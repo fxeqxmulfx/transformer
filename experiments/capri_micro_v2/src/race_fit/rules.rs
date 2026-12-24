@@ -34,6 +34,48 @@ fn sizes(arm: Arm, seed: u32, rule: Rule) -> Vec<Vec<f64>> {
     out
 }
 
+/// The names in the file of `imitate`: a network imitated with the whole activation, and with its odd half alone.
+const IMITATED: [(&str, Rule); 2] = [("imitated", WHOLE_RULE), ("imitated-odd", Rule { even: 0.0, ..WHOLE_RULE })];
+
+/// `fit imitate OUT.csv FROM COUNT`: the first 80 and 200 updates of a start on the whole table with the batches of `Again`, so that they share
+/// with the arm `Whole` nothing but the start; the quantities of the waves there, in the columns of `fit read`.
+pub fn imitate(out: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
+    let monomials = quantities::monomials();
+    let names: Vec<String> = quantities::NAMES.iter().map(|name| name.to_string()).chain(monomials.iter().map(quantities::monomial_name)).collect();
+    let next = std::sync::atomic::AtomicU32::new(seeds.start);
+    let text = std::sync::Mutex::new(format!("arm,start,epoch,frequency,{}\n", names.join(",")));
+    let work = || {
+        loop {
+            let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if seed >= seeds.end {
+                return;
+            }
+            for (name, rule) in IMITATED {
+                let mut host = Host::new(shape(), even_start(seed)).with_rule(rule);
+                let (cells, mut sampler) = Arm::Again.cells(seed);
+                for epoch in 1..=20 {
+                    for _ in 0..UPDATES {
+                        let batch: Vec<Row> = sampler.next().iter().map(|&place| cells[place]).collect();
+                        host.update(&batch, PLAIN);
+                    }
+                    if epoch != 8 && epoch != 20 {
+                        continue;
+                    }
+                    let waves = quantities::Waves::of(&host.state().params);
+                    for frequency in 1..=FREQUENCIES {
+                        let mut values: Vec<String> = waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
+                        values.resize(names.len(), "0".into());
+                        let line = format!("{name},{seed},{epoch},{frequency},{}\n", values.join(","));
+                        text.lock().expect("no worker fails").push_str(&line);
+                    }
+                }
+            }
+        }
+    };
+    std::thread::scope(|scope| (0..3).for_each(|_| drop(scope.spawn(work))));
+    Ok(std::fs::write(out, text.into_inner().expect("no worker fails"))?)
+}
+
 /// `fit rules FROM COUNT`: under each rule, the agreement of the two networks among the waves whose sign stays and among the others.
 pub fn compare(seeds: std::ops::Range<u32>) {
     let jobs: Vec<(usize, u32)> = (0..RULES.len()).flat_map(|rule| seeds.clone().map(move |seed| (rule, seed))).collect();

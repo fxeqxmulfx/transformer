@@ -1,21 +1,26 @@
 # With equal row powers, what in the first weights still tells the winners?
 
-Track *fit-learned* of S16. Code: `src/race_fit.rs`, `src/race_fit/quantities.rs`, `src/race_fit/learn.rs`, command `fit`.
+Track *fit-learned* of S16. Code: `src/race_fit.rs` and `src/race_fit/` (`quantities.rs`, `learn.rs`, `plant.rs`, `rules.rs`), command `fit`; the switches of the training are in `src/race_causes/host.rs`.
 
 ## Answer
 
-With the 48 row powers made equal, what the start decides can be read far better than was thought, up to a wall, and the wall has a place.
+(Corrected after a review; what was withdrawn is in *What the review changed*.)
 
-- **How much is decided.** On the whole table two networks from one even start end with wave sizes that correlate at 0.977: the start is nearly everything. With two different halves they agree at 0.670.
-- **How much is read.** A linear sum of 206 quantities of low order, fitted to 200 starts and frozen, foretells the sizes on 100 new starts with 0.62 on halves and 0.66 on the whole table, and puts the six largest above the others in 82 to 85% of
-  the pairs. That is 57% of what the start decides whatever the half, and 44% on the whole table. The best score known had 66% of the pairs at epoch 300; there this one has 76%. With natural powers 74% of what the start decides about the
-  sizes is read at epoch 100 and 65% at 300, where the row power alone reads 48% and 41%.
+With the 48 row powers made equal, what the start decides can be read far better than was thought, but only in part, and the unread part sits in the phases of the waves.
+
+- **How much is decided.** On the whole table two networks from one even start end, at epoch 100, with wave sizes that correlate at 0.977: the start is nearly everything. With two different halves they agree at 0.670, and at epoch 300 at 0.528.
+- **How much is read.** A linear sum of 206 quantities of the first weights, fitted to 200 starts and frozen, foretells the sizes on 100 new starts with 0.62 on halves and 0.66 on the whole table, and puts the six largest above the others in 82 to 85% of
+  the pairs. That is 57% of what the start decides whatever the half, and 44% on the whole table. *At epoch 300 it is 41%*: correlation 0.46 to 0.47, 76 to 78% of the pairs, where the best score known had 66%. With natural powers 74% of what
+  the start decides about the sizes is read at epoch 100 and 65% at 300, where the row power alone reads 48% and 41%.
 - **What it is.** First the *self copy* `C_k = Re Σ_i u_i w̄_i`, how much of the wave `Up` and `Down` together hand through (−0.40). At the first weights every cell answers `a`; the odd half of the activation adds `(g/4s) C_k` to that wrong answer, and the
-  loss pushes the wave down in proportion. It is a cause: shuffle the copies and the winners go with them. After it, each worth 0.1 to 0.2: the pace `Σ (|uv|² + |uw|² + |vw|²)`, more cosine than sine, the overlaps with the other waves.
-- **Where the rest sits.** In phases, and not in one wave at a time. Turn 23 waves and the 24 *left alone*, with every quantity of their own unchanged, keep only 0.62 of the variance of their order (whole table; of 0.98). So no score that looks at each wave
-  by itself can pass 0.79 there, however clever. Of the 0.98, 0.43 is read, at most 0.19 is a wave's own and unread, and at least 0.36 belongs to how the phases
-  of the waves sit together.
-- **Since when.** There is no moment. The copy tells first, the row power within ten updates, the pace by update 30, the drives last (an order in time; the steps between them were not tested by intervention). Relations between waves do their part in the first 100 updates, the origin of the logarithm after them, through the drives.
+  loss pushes the wave down in proportion. It is a cause: shuffle the copies, through `Down` or through `Up`, and the winners go with them. After it, each worth 0.1 to 0.2: the pace `Σ (|uv|² + |uw|² + |vw|²)`, more cosine than sine, the overlaps with the other waves.
+- **What the start decides by what** (whole table, by turning waves; of 0.98): 0.44 without any phase, 0.17 by how the phases of different waves fit together, 0.37 by the phases against the origin `x = 1` of the logarithm. The linear score has 0.30 of the first,
+  0.03 of the second, 0.10 of the third.
+- **How waves act on one another.** Turn 23 waves and the 24 *left alone*, with every quantity of their own unchanged, keep only 0.62. So no score made of a wave's own quantities can pass a correlation of 0.79. But let the odd waves change their sign so that all relations
+  between waves stay (`x → −x`), and the even ones keep 0.93 (the reviewer: 0.88). So other waves reach a wave mostly through relations, and the relations are of an *odd* number of waves, that is `j + l = k` first of all: they are made by the even half of the activation (its
+  square). Without it three quarters of the early loss is gone; AdamW's step by sign has no part in it.
+- **Since when.** There is no single moment, but there is a window: a linear forecast gains fastest between updates 80 and 450. Relations between waves act in updates 10 to 200, the origin mostly after update 80, as the drives grow.
+- **What a better score needs.** It has to run. The same columns read after an imitation of the first 80 or 200 updates, on other batches, foretell 0.78 and 0.87 (63% and 77% of what the start decides on the whole table); without the even half 0.72 and 0.71.
 
 ## Question
 
@@ -144,7 +149,7 @@ decision this is, 30 of these test starts (1131 to 1160) are trained on another 
 ### After the interventions on the phases were read
 
 `shaken` 0.988 (20 networks): the noise of normalizing again is nothing. 21 failed: `shifted` agrees with the untouched network at 0.51, no better than `turned` (0.52); with the untouched network on the *whole* table 0.54
-against 0.48, where the untouched one on the half has 0.77. So nearly all that turning destroys lies in the origin `x = 1`, that is in the phase of each wave against the clock, and the relations of three waves carry little.
+against 0.48, where the untouched one on the half has 0.77. So nearly all that turning destroys lies in the origin `x = 1`, that is in the phase of each wave against the clock, and the relations of three waves carry little. *(Wrong; see What the review changed.)*
 Yet waves left alone, whose own phases stay, lose their order when others turn. So what a wave's phase gives it depends on what the others' phases give them. When do the left alone part? `partly` and `shifted`
 again for 30 starts, saved on the way (`fit parting`).
 
@@ -207,6 +212,7 @@ All numbers are means over networks with standard errors. "Test": the regression
 | the same even start, another half, another order | 100 (test) | 0.670 ± 0.010 | 0.03 |
 | the same even start, half against whole table | 100 (test) | 0.771, 0.767 ± 0.007 | 0.02 |
 | the same even start, whole table, another order | 60 | 0.977 ± 0.001 | |
+| the same even start, another half, another order, at epoch 300 | 24 | 0.528 ± 0.038 (at 100, 14 of them have 0.652 ± 0.038) | |
 | the same start with natural powers, another half, another order | 30 (test) | 0.836 ± 0.009; at epoch 300 0.723 ± 0.015 | 0.00 |
 
 **What the first weights foretell, equal powers.** Ridge regressions fitted to 3001 to 3200:
@@ -219,11 +225,21 @@ All numbers are means over networks with standard errors. "Test": the regression
 | the 98 listed | 0.637 | 0.614 ± 0.008 | 0.608 | 0.650 | 0.83 / 0.81 / 0.85 |
 | **and the 108 sums over the units** | 0.648 | **0.619 ± 0.009** | **0.614** | **0.657** | **0.84 / 0.82 / 0.85** |
 
-With starts one further on every score has 0.00 to 0.03. A score that read all that the start decides whatever the half would have √0.670 = 0.82. So the last line reads `0.617² / 0.670` = 57% of it, and on the whole table
-`0.657² / 0.977` = 44%. At epoch 300 (24 even networks, outside the fit) the correlation is 0.460 ± 0.023 and the AUC 0.763 ± 0.019; the best score known had 0.66.
+The same regressions with the columns sorted by what they can see (made after the review, so not frozen; `whole`, 100 test starts):
 
-Of the parts, over five folds: the quantities that do not change when waves are turned 0.55, those that do 0.31, the exact pulls 0.46, all 0.63. The columns through the Gram matrix add 0.001, the triads 0.006, the 108 sums 0.011,
-the 465 products of 30 columns −0.008. The ends of the list are reached: **no further sum of low order over the units, about one wave, helps.**
+| columns that see | number | test, `first` | `second` | `whole` |
+|---|---|---|---|---|
+| no phase of any wave (`phaseless`) | 57 | 0.522 ± 0.010 | 0.523 | 0.552 |
+| and the relations between waves that a shift keeps (`related`) | 66 | 0.546 ± 0.010 | 0.550 | 0.579 |
+| all phases of the wave itself, none of another (`apart`) | 79 | 0.589 ± 0.009 | 0.580 | 0.622 |
+| these and the 108 sums | 187 | 0.594 ± 0.009 | 0.586 | 0.629 |
+
+With starts one further on every score has 0.00 to 0.03. A score that read all that the start decides whatever the half would have √0.670 = 0.82. So the last line reads `0.617² / 0.670` = 57% of it, and on the whole table
+`0.657² / 0.977` = 44%. These shares hold at epoch 100. At epoch 300 (24 even starts, outside the fit) the 98 columns have 0.460 ± 0.023 with `first` and 0.471 ± 0.031 with `second`, AUC 0.763 ± 0.019 and 0.778 ± 0.020, where the best score known had 0.66; the two networks agree at 0.528, so `0.460 · 0.471 / 0.528` = 41% is read there.
+The 98 are not all of low order in one wave: 8 of them (`pull_`, `step_`) are the exact gradient of the whole loss, a backward pass, and 11 are products of three waves. Those 19 see the phases of other waves.
+
+Of the parts, over five folds: the quantities that see no phase 0.55, those that change when a wave is turned 0.31, the exact pulls 0.46, all 0.63. The columns through the Gram matrix add 0.001, the triads 0.006, the 108 sums 0.011,
+the 465 products of 30 columns −0.008. **No further sum of low order over the units, about one wave, helps** a linear score.
 
 Single quantities at the start against `whole` (200 starts, each ± 0.01): pull on the rows +0.44, self copy −0.41, copies through the Gram matrix −0.37, `|ŵ|²` weighted by the unit's content +0.19, pace +0.17, `Σ max(Re u v̄ w̄, 0)` +0.16,
 cosine excess `Re e·e` +0.16, size +0.14, crowding of the rows +0.14 and of their quarter turn −0.11, ellipticity `|e·e|²` +0.12, drive +0.12. Nothing (within ± 0.02): `e* J e`, participation over the channels, the constant row and the row of 0 along the wave,
@@ -253,15 +269,83 @@ and `0.546² / 0.723` = 41% at 300, all quantities together 74% and 65%. In nami
 | 23 waves turned at random | the same, and all that is the other 24 waves' own | 0.465 ± 0.021 | 0.478 ± 0.023 |
 | ... among the turned | | 0.384 ± 0.029 | |
 | ... among the 24 left alone | | **0.554 ± 0.023** | |
-| the rows renamed `x → 5^τ x` | that and every relation of three waves, exactly | 0.513 ± 0.016 | 0.543 ± 0.017 |
+| the rows renamed `x → 5^τ x` | that and every relation of three waves, exactly | 0.513 ± 0.016 (not to be compared, see below) | 0.543 ± 0.017 |
 
-1. **The self copy is a cause.** The outcome follows the new copies at −0.379 ± 0.017 and the old ones at 0.002 ± 0.018. The regression, fitted to other starts, foretells the *change* of every wave's size with 0.905 ± 0.003.
+1. **The self copy is a cause.** The outcome follows the new copies at −0.379 ± 0.017 and the old ones at 0.002 ± 0.018. The reviewer moved the copies by the least change of `Up` instead, on the whole table and other starts: −0.384 ± 0.028 and −0.012 ± 0.042 (10).
+   The regression, fitted to other starts, foretells the *change* of every wave's size with 0.905 ± 0.003, but this tests its copy columns alone: the change of the copy by itself has −0.899 ± 0.004.
 2. **More of a cosine is a cause, a small one:** +0.142 ± 0.016. Six random waves given both advantages take 0.361 ± 0.021 of the six first places (the same six in the untouched network 0.153 ± 0.017, by chance 0.128).
-3. **The phases against the origin `x = 1` hold a third to a half of the choice.** Renaming the rows turns every wave by a multiple of its number and leaves all else to the last digit; it costs as much as turning all waves at random. One table serves
-   `a`, `b` and `a / b`, so the clock's drive `Re Σ u v̄ w̄` sees the phase of a single wave.
-4. **A wave's fate is not its own.** The waves left alone keep every quantity of their own. Whatever function of a wave's own readings one may write down, it gives them the same value in both networks, so its correlation with the outcome is at most
-   `√0.554` = 0.74 on these cells (derived: the covariance of two outcomes that share the readings is the variance of what the shared part foretells). 45% of the variance is what the *other* waves' phases do.
-5. The regression reads the change that a turn makes badly: 0.35 ± 0.02 (`turned`), 0.34 (`partly`), 0.32 (`shifted`), 40 starts each, against 0.905 for the copies. So this is where the unread part sits.
+3. **A shift on a half is no clean test.** The rows are renamed and the cells are not, so the rows meet other cells of the table, and another half alone brings 0.98 down to 0.67. What phases do is measured on the whole table.
+
+### What the phases decide, on the whole table
+
+All with the batches of `whole`; agreement of `ln size` with the untouched network at the same epoch, 47 waves. Starts 3241 to 3264 for the shift, the turn of all waves and the change of all signs (24), the first 12 of them for the signs of 24 waves and `x → −x`. The last column: the reviewer's networks at epoch 100, from starts he made with his own code (3201 on).
+The arms share the batches with the untouched network, so up to 0.02 of each number may be the batches' and not the start's; turning also makes the rows be normalized again, which costs about 0.01.
+
+| changed in the start | what stays | epoch 3 | 8 | 20 | 45 | 100 | reviewer |
+|---|---|---|---|---|---|---|---|
+| batches in another order | all | | | | | 0.977 ± 0.001 (60) | |
+| logarithm shifted | all relations between waves | 0.987 | 0.960 ± 0.002 | 0.867 ± 0.007 | 0.777 ± 0.013 | **0.626 ± 0.025** (0.598 ± 0.023 on 30 others) | 0.608 ± 0.036 (10) |
+| all waves turned at random | nothing that has a phase | 0.931 | 0.798 ± 0.013 | 0.633 ± 0.020 | 0.574 ± 0.018 | **0.437 ± 0.029** | 0.423 ± 0.033 (10) |
+| all rows change their sign | all products of an even number of waves | 0.880 | 0.658 ± 0.017 | 0.468 ± 0.018 | 0.419 ± 0.021 | **0.321 ± 0.025** | |
+| 24 random waves change their sign: the 23 others | their own | 0.920 | 0.807 ± 0.019 | 0.668 ± 0.038 | 0.666 ± 0.027 | **0.617 ± 0.045** | 0.642 ± 0.041 (20) |
+| `x → −x`, the odd waves change their sign: the even ones | their own and all relations | 0.994 | 0.988 ± 0.001 | 0.971 ± 0.003 | 0.947 ± 0.007 | **0.930 ± 0.011** | 0.876 ± 0.016 (20) |
+| 23 waves turned at random: the 24 left alone (40 starts) | their own | | | | | 0.616 ± 0.025 | |
+| ... the turned | | | | | | 0.473 ± 0.035 | |
+
+**The budget.** Given what an arm keeps, the two outcomes are two draws from one law, so their agreement is the share of the variance that the kept part decides (derived). Without phases 0.44; with the relations between waves 0.61 (54 starts); with the origin too 0.98.
+A score that sees only a part of the start is bounded by the same shares, and can be set beside them:
+
+| of the start | decides at epoch 100 | the linear score reads | unread |
+|---|---|---|---|
+| what has no phase | 0.44 | 0.552² = 0.30 | 0.13 |
+| and how the phases of waves fit together | 0.61 | 0.579² = 0.34 | 0.28 |
+| and the phases against `x = 1`: everything | 0.98 | 0.657² = 0.43 | 0.55 |
+
+So half of what is unread (0.27 of 0.55) needs the phases against `x = 1`, and the other half is shared between the relations and what has no phase at all.
+
+**One wave and the others.** Whatever function of a wave's own readings one may write down, it has the same value for a wave left alone, so its correlation with the outcome is at most `√0.616` = 0.79 (on halves `√0.554` = 0.74). Of the 0.98, the columns that see no other wave's phase read
+`0.629²` = 0.40; at most 0.22 more is a wave's own and unread; at least 0.36 is what the *other* waves' phases do, and of this the pulls and triads read 0.04. (The 0.62 still holds the relations among the 24 waves left alone, so a wave's own share may be smaller.)
+The regression sees a little of the change in the waves left alone: change against change 0.212 ± 0.034 with all 98 columns, 0.077 ± 0.033 with those that see no other wave; for all 47 waves 0.39 to 0.43 after a shift and 0.46 to 0.48 after turning or negating all (on halves 0.31 to 0.35).
+What the others do goes mostly through relations: when these are kept (`x → −x`) a wave loses 0.05 (the reviewer: 0.10), when a random half of the others changes sign 0.36 (0.34).
+
+**Relations of how many waves?** Changing the sign of all rows is the same, at every update, as reversing the even half of the activation (derived; test `the_even_half_can_be_taken_out_or_reversed`). Split the outcome, for fixed amplitudes, into a part that keeps its value when all waves change sign
+and a part that changes its sign with them. With agreement `r` under the reversal the second has the variance `(1 − r)/2`, and what is left beside the phaseless part is the first one's share that has phases:
+
+| share of the variance at epoch | 3 | 8 | 20 | 45 | 100 |
+|---|---|---|---|---|---|
+| without phases | 0.93 | 0.80 | 0.63 | 0.57 | 0.44 |
+| products of an odd number of waves | 0.06 | 0.17 | 0.27 | 0.29 | 0.34 |
+| with phases, an even number | 0.01 | 0.03 | 0.10 | 0.14 | 0.22 |
+| *or, split by the shift:* relations between waves | 0.06 | 0.16 | 0.23 | 0.20 | 0.19 |
+| the phases against `x = 1` | 0.01 | 0.04 | 0.13 | 0.22 | 0.37 |
+
+At epoch 8 five sixths of all that phases do is odd in the number of waves. The relations of four waves, which the cube in the odd half makes, can have at most 0.03 ± 0.02 of it. (A small mixture: the constant row changes its sign here and not in the turned starts, so its product with a wave's own two readings counts as odd;
+the columns of this kind, `bent_copy_`, foretell 0.01 to 0.02.) Three waves are told from four by this, not from five; three is the leading order of the even half, `h²/4`.
+
+**What makes them.** Trained on the processor, 12 starts (3271 to 3282), agreement after 24 random waves changed sign, among the waves whose sign stayed:
+
+| training | epoch 3 | 8 | 20 | the others at 8 |
+|---|---|---|---|---|
+| as it is | 0.926 ± 0.007 | 0.806 ± 0.023 | 0.710 ± 0.030 | 0.775 ± 0.014 |
+| half of the even half | 0.959 ± 0.005 | 0.899 ± 0.014 | 0.830 ± 0.024 | 0.898 ± 0.006 |
+| a quarter of it | 0.971 ± 0.004 | 0.935 ± 0.010 | 0.894 ± 0.017 | 0.945 ± 0.003 |
+| none, the odd half alone | 0.975 ± 0.003 | 0.949 ± 0.008 | 0.918 ± 0.010 | 0.962 ± 0.002 |
+| one variance of AdamW for each matrix | 0.919 ± 0.006 | 0.791 ± 0.019 | 0.700 ± 0.025 | 0.764 ± 0.015 |
+
+So the even half of the activation is the cause of three quarters of the early loss (0.194 falls to 0.051), as the reviewer found on 12 other starts (0.184 to 0.046), and the loss goes back with its strength, to the power 1.5 to 1.7 (2 for a small disturbance).
+AdamW's step by the sign of single weights is not a cause: with one variance for each matrix nothing changes.
+
+**A score that runs.** 80 or 200 updates from the start with *other* batches (those of `again`), once with the whole activation and once with its odd half; the 98 columns there, a regression fitted to 100 starts, judged on `whole` at epoch 100 of the 100 test starts:
+
+| columns read | `first` | `second` | `whole` | AUC, `whole` |
+|---|---|---|---|---|
+| at the start (fitted to the same 100) | 0.605 | 0.602 | 0.644 ± 0.008 | 0.844 |
+| after 80 updates | 0.718 | 0.723 | **0.783 ± 0.006** | 0.916 |
+| after 200 updates | 0.763 | 0.763 | **0.867 ± 0.004** | 0.951 |
+| after 80 updates of the odd half alone | 0.662 | 0.658 | 0.717 ± 0.007 | 0.879 |
+| after 200 | 0.649 | 0.636 | 0.705 ± 0.008 | 0.871 |
+
+This is a function of the start and no formula: it is a fifth of the training. It says where the unread part goes. Of the variance on `whole` the start's columns read 0.41; 80 updates of the odd half alone bring it to 0.51, where it stops; with the even half it is 0.61 after 80 updates and 0.75 after 200.
 
 ### Followed back in time
 
@@ -270,7 +354,7 @@ Correlation (five folds, 200 starts) with which all 98 quantities at one epoch f
 | read at epoch | 0 | 1 | 3 | 8 | 20 | 45 | 70 |
 |---|---|---|---|---|---|---|---|
 | outcome, whole table | 0.605 | 0.641 | 0.700 | 0.778 | 0.876 | 0.960 | 0.988 |
-| only what no turn changes | 0.55* | | 0.643 | 0.728 | 0.831 | 0.940 | |
+| only what no turn of the wave itself changes | 0.55* | | 0.643 | 0.728 | 0.831 | 0.940 | |
 | only what a turn changes | 0.31* | | 0.528 | 0.672 | 0.839 | 0.950 | |
 | forecast of epoch 8 | 0.82 | 0.87 | 0.95 | | | | |
 | forecast of epoch 45 | 0.65 | 0.69 | 0.75 | 0.84 | 0.95 | | |
@@ -289,22 +373,16 @@ Single quantities, against `whole` at 100:
 | `|Σ u v̄ w̄|²` | 0.03 | 0.10 | 0.20 | 0.32 | 0.48 | 0.69 |
 
 The order is this. At epoch 0 the copy is there. Its pull is one on the rows (derived), and after ten updates the row power, equal at the start, already tells 0.39. The pace of the wave follows (0.50 at epoch 3), and the drive comes last (0.47 at 20). Each of these is foretold well from
-the start: row power at 8 by 0.91, `|û|²` 0.90, copy 0.92, size 0.86; the drive, which is the phases' part, least, 0.83 at 8 and 0.73 at 20. There is no epoch at which the choice falls. The knowledge that a list of low order can hold comes in evenly with the
-logarithm of the time, 0.06 to 0.10 for each factor of 2 to 3, and what the start could foretell fades at the same pace.
+the start: row power at 8 by 0.91, `|û|²` 0.90, copy 0.92, size 0.86; the drive, which is the phases' part, least, 0.83 at 8 and 0.73 at 20. There is no epoch at which the choice falls, but the knowledge does not come in evenly either. In shares of the variance (the first line of the table squared, with the epochs between), for each unit of the
+logarithm of time:
 
-**When the changed networks part from the untouched ones** (30 starts, same cells, correlation of the sizes at the same epoch, here not of their logarithms; errors 0.01 to 0.02 up to epoch 20, 0.05 at 100):
-
-| epoch | 1 | 3 | 5 | 8 | 12 | 20 | 45 | 70 | 100 |
+| between epochs | 1, 2 | 2, 3 | 3, 5 | 5, 8 | 8, 12 | 12, 20 | 20, 30 | 30, 45 | 45, 70 |
 |---|---|---|---|---|---|---|---|---|---|
-| 23 waves turned: the 24 left alone | 0.98 | 0.94 | 0.90 | 0.82 | 0.75 | 0.69 | 0.62 | 0.56 | 0.46 |
-| the turned ones | 0.97 | 0.92 | 0.86 | 0.78 | 0.68 | 0.60 | 0.50 | 0.42 | 0.35 |
-| logarithm shifted, all waves | 0.99 | 0.97 | 0.95 | 0.91 | 0.84 | 0.75 | 0.64 | 0.54 | 0.44 |
-| its drives | 0.02 | 0.02 | 0.03 | 0.05 | 0.07 | 0.15 | 0.36 | 0.44 | 0.41 |
+| gain of the linear forecast | 0.06 | 0.08 | 0.10 | 0.13 | 0.17 | 0.19 | 0.20 | 0.18 | 0.12 |
 
-So the phases act twice. *First, in some 100 updates, through the relations between waves*: at epoch 8 a random turn has cost the waves left alone 0.18 and the turned ones 0.22, the shift, which keeps those relations, 0.09.
-*Then, from epoch 10 to 100, through the origin*: the shifted network holds to the old order while no wave has a drive to speak of, and leaves it as the drives grow, which start from other values and come only half of the way to the old ones.
-
-(The largest waves weigh more here: on the same 30 starts the logarithms of the waves left alone agree at 0.519 at epoch 100. These networks were trained on the processor and compared with ones of the card; control: 12 untouched starts trained on both agree at 1.00 at every epoch.)
+It triples and is largest between updates 80 and 450, the window in which the half is known to act. The changed networks part from the untouched ones in windows too (the table on the whole table above): relations between waves cost 0.06 by epoch 3, 0.16 by epoch 8, 0.23 by epoch 20 and nothing more after;
+the phases against `x = 1` cost 0.04 by epoch 8, 0.13 by 20, 0.22 by 45 and 0.37 by 100. At epoch 8 a shift costs a fifth of what a random turn of all waves does, at epoch 100 two thirds. The drives of a shifted network, unlike the old ones at first (0.07 at epoch 8), come half of the way
+to them (0.50 at 45, 0.58 at 70).
 
 ## The predictions
 
@@ -341,28 +419,47 @@ So the phases act twice. *First, in some 100 updates, through the relations betw
 | 30 | own score 0.55 to 0.60, old 0.35 to 0.50, change 0.55 for copies, 0.25 for the others | 0.59, 0.33 to 0.50, 0.905, 0.32 to 0.35 | yes, the change more |
 | 32 | at 300: 0.52, AUC 0.80 (0.76 to 0.84) | 0.460 ± 0.023, 0.763 ± 0.019 | at the lower edge |
 | 31 | whole table: left alone 0.62, turned 0.42, shifted 0.58 | 0.616 ± 0.025, 0.473 ± 0.035 (40), 0.598 ± 0.023 (30) | yes |
+| 33 | all rows negated: 0.85, 0.53, 0.26, 0.15 at epochs 3, 8, 20, 100 (± 0.08) | 0.88, 0.66, 0.47, 0.32 | **no** after epoch 3: part of what phases do is even; far below the turned ones, as foretold |
+| 34 | all turned 0.92, 0.78, 0.61, 0.42; shifted 0.99, 0.96, 0.84, 0.60 | 0.93, 0.80, 0.63, 0.44; 0.99, 0.96, 0.87, 0.63 | yes |
+| 35 | signs, waves left alone 0.93, 0.80, 0.68, 0.64; `x → −x` 0.99, 0.99, 0.97, 0.88 | 0.92, 0.81, 0.67, 0.62; 0.99, 0.99, 0.97, 0.93 | yes, the last a little higher |
+| 36 | even half whole 0.82, half 0.92, none 0.95; one variance a matrix 0.82 | 0.806, 0.899, 0.949; 0.791 | yes, the loss at one half a little larger |
+| 37 | columns without phases 0.55, related 0.56, apart 0.62, all 0.65 | 0.552, 0.579, 0.622, 0.650 | yes |
+| 38 | two halves at 300: 0.54; score 0.46, 0.49; 40 to 42% | 0.528; 0.460, 0.471; 41% | yes |
+| 39 | imitated 0.77, 0.87; without the even half 0.66, 0.68 | 0.783, 0.867; 0.717, 0.705 | the first two yes; without the even half more is read than foretold |
 | 26 | natural twins 0.75 at 100, 0.65 at 300; the score on them 0.76, 0.8 of what the start decides read | 0.836, 0.723; 0.787; 74% | the twins agree more, the score as foretold |
-
-**On the whole table** the same two interventions (compared with `whole`, same batches, ceiling 0.977 for another order): waves left alone 0.616 ± 0.025, turned waves 0.473 ± 0.035 (40 starts), logarithm shifted 0.598 ± 0.023 (30).
-The frozen score has `0.657² = 0.43`, that is 70% of what any function of a wave's own quantities could have (0.616), and nothing of the 0.36 that is left.
 
 ## Derived, measured, guessed
 
-- *Derived:* why the copy pushes a wave down (first gradient, above); the bound from the waves left alone; that a renaming `x → 5^τ x` keeps every quantity that a joint turn keeps.
-- *Measured:* all numbers. *By intervention:* the copy, the cosine excess, the phases against the origin, the phases of the other waves.
-- *Guessed:* that the early relations are those of three waves `j + l = k`, which the square of the activation makes. For it: a shift, which keeps them, costs half as much at epoch 8 as a turn, which breaks them. Against it: the six `triad` columns foretell next to
-  nothing (0.09 together). Adam, which moves each weight by the sign of the sum of all waves' pulls, joins the waves too, and was not taken out here.
+- *Derived:* why the copy pushes a wave down (first gradient, above); that agreement under an intervention is the share decided by what it keeps, and the bound from the waves left alone; that a renaming `x → 5^τ x` keeps every relation between waves; that changing the sign of all rows
+  is reversing the even half of the activation, and the split into odd and even.
+- *Measured:* all numbers. *By intervention:* the copy, the cosine excess, the phases against the origin, the phases of the other waves, the even half of the activation as what joins the waves in the first 200 updates, and that AdamW's signs do not.
+- *Guessed:* that the odd relations are those of *three* waves `j + l = k` and not of five. For it: they are the leading order of the even half. The columns that measure the first push along them foretell little (`related` adds 0.03 of the variance, of 0.17), so if it is right, what counts is their
+  work over the first 200 updates and not at the first one.
 
 ## Limits
 
-One shape, one recipe, equal powers but for the natural networks. The outcome is the size at epoch 100, not the winners at 300; between the two the AUC is 0.977, but the correlation of all sizes 0.875. 48 is left out everywhere. "Order at most 4" holds for sums over the units of
-one wave's readings; sums over pairs of units, and of three waves outside the listed triads, were not tried. A regression says what foretells, not what acts: only the four interventions do. Most of the test networks were trained on the processor and the choosing ones on the card, which makes no difference (control: 12 starts on both, 1.00).
+One shape, one recipe, equal powers but for the natural networks. The budget by phases was measured at epoch 100 on 24 to 54 starts, so its lines are good to 0.03; the even half was taken out only for the first 20 epochs, since the drive `Re Σ u v̄ w̄`, a product of three, needs it. The outcome is the size at epoch 100, not the winners at 300; between the two the AUC is 0.977, but the correlation of all sizes 0.875. 48 is left out everywhere. "Order at most 4" holds for sums over the units of
+one wave's readings; sums over pairs of units, and of three waves outside the listed triads, were not tried. A regression says what foretells, not what acts: only the interventions do. Most of the test networks were trained on the processor and the choosing ones on the card, which makes no difference (control: 12 starts on both, 1.00).
 The share "57% of what the start decides" takes the correlation of two networks for the variance that the start explains, which holds for standardized outcomes on the mean over the waves.
 In naming the winners with natural powers nothing is gained over the score of `prediction`.
 
-## Withdrawn
+## What the review changed
 
-"With all row powers equal no score of the first weights says who wins." It does, in 82 to 85% of the pairs at epoch 100 and 76% at 300.
+The review repeated the numbers with its own reader, logarithm, Fourier sums, regression and starts; what it repeated agreed (not repeated: the AUCs at epoch 100, the noise control, the planted arm, the single quantities and forecasts by epoch, the 465 products). Four conclusions did not stand and are withdrawn:
+
+1. "The phases against `x = 1` matter as much as random turns, so nearly all that turning destroys lies in the origin, and the relations of three waves carry little." The comparison was made on a half, where a shifted table meets other cells. On the whole table a shift leaves 0.63 and a turn of all waves 0.44:
+   relations between waves decide 0.17, the origin 0.37.
+2. "The readable part grows evenly in the logarithm of time." Its rate triples and peaks between updates 80 and 450.
+3. "A shift costs half as much as a turn at first, and as much later." That was measured on the half and with raw sizes. It costs a fifth at epoch 8 and two thirds at epoch 100.
+4. "0.43 is read, 0.19 is a wave's own and unread, nothing of the 0.36 that is collective is read." The score is not made of a wave's own quantities: 0.40 is read by columns that see no other wave's phase, 0.04 by the others, and at most 0.22 is own and unread.
+
+Also said too broadly: "57% of what the start decides" holds at epoch 100, at 300 it is 41%; "foretells the change with 0.905" tests the copy alone. The guess about AdamW's step by sign is refuted, that about the square of the activation is confirmed by taking the even half out.
+
+Where the review is corrected in its turn, in small things: it counts 24 of the columns as seeing other waves' phases. By their definitions 19 do. The other five (`turn_square`, `constant_along_square`, the three `side` copies) are squares of numbers near 0 that hold nothing of another wave, and
+they stay at 0.97 to 0.99 for the waves left alone, near the 0.99 that the noise of normalizing alone leaves. (The review took their logarithms, where a small change of a number near 0 counts for much; presumably this is why it saw them move.) Its budget (0.42, 0.18, 0.37) is reproduced on other starts (0.44, 0.17, 0.37). The waves left alone under `x → −x` keep 0.930 ± 0.011 here (12) and 0.876 ± 0.016 there (20), a little
+more than the errors allow; together 0.90.
+
+Withdrawn of the first round: "With all row powers equal no score of the first weights says who wins." It does, in 82 to 85% of the pairs at epoch 100 and 76 to 78% at 300.
 
 ## Commands
 
@@ -372,4 +469,12 @@ In naming the winners with natural powers nothing is gained over the score of `p
     B fit learn joint choose.csv,test.csv first 0 copy_uw,pull_rows,all,all+sums first+whole test
     B fit learn trace choose.csv whole whole
     B fit effects R 3001 60 ; B fit kept 3001 6 ; B fit parting R partly 3001 30
-    B fit learn foretell choose.csv R 3001 60
+    B fit learn foretell choose.csv R 3001 60 [apart]
+    # after the review
+    B fit train R negated-whole 3241 24     # also all-turned-whole, shifted-whole (24); signs-whole, reversed-whole (12); second 3001 24 300
+    B fit parting R negated-whole 3241 24   # and so on
+    B fit rules 3271 12                     # the even half and AdamW's variance, processor
+    B fit learn joint choose.csv,test.csv first 0 phaseless,related,apart,apart+sums first+whole test
+    B fit learn foretell choose.csv R 3241 24
+    B fit imitate imitated-one.csv 3001 100 ; B fit imitate imitated-two.csv 3201 100
+    B fit learn joint choose.csv,test.csv,imitated-one.csv,imitated-two.csv imitated 8,20 all whole test   # and imitated-odd

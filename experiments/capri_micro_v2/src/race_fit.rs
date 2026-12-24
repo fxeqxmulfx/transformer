@@ -366,8 +366,9 @@ pub fn command(args: &[String]) -> Result<()> {
             rules::compare(seeds(from, count)?);
             Ok(())
         }
+        ["imitate", out, from, count] => rules::imitate(Path::new(out), seeds(from, count)?),
         ["learn", ref rest @ ..] => learn::command(rest),
-        _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | effects DIR FROM COUNT | parting DIR ARM FROM COUNT | kept FROM COUNT | rules FROM COUNT | learn ...".into()),
+        _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | effects DIR FROM COUNT | parting DIR ARM FROM COUNT | kept FROM COUNT | rules FROM COUNT | imitate OUT.csv FROM COUNT | learn ...".into()),
     }
 }
 

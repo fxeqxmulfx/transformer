@@ -311,8 +311,8 @@ fn average(columns: &[&Vec<f64>]) -> Vec<f64> {
     standardized(&sums)
 }
 
-/// The quantities that change when a wave is turned as a whole, `e_k → e^{iθ} e_k`. All others, but for the pulls, which are the
-/// loss's own mixture, stay.
+/// The quantities that change when a wave is turned as a whole, `e_k → e^{iθ} e_k`, the others standing. The rest stay, but for the pulls, which
+/// are the loss's own mixture; four of the rest (`JOINED`) change when other waves are turned.
 pub const PHASED: [&str; 29] = [
     "drive", "cosine_excess", "constant_along", "constant_turned", "zero_along", "twist_uw", "twist_vw", "twist_uv",
     "doubling_u", "doubling_v", "doubling_uv", "fair_drive", "real_u", "real_v", "real_w", "real_drive_u",
