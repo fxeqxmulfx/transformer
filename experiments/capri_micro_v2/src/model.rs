@@ -154,8 +154,7 @@ pub fn blocks(w: &[f64], shape: Shape, a: u32, b: u32) -> (Vec<f64>, Vec<Block>)
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
         let input = shape.input(&x);
         let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| input[j] * up[j * hidden + k]).sum()).collect();
-        let raw: Vec<f64> =
-            (0..width).map(|j| (0..hidden).map(|k| shape.activate(pre[k]) * down[k * width + j]).sum()).collect();
+        let raw: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| shape.activate(pre[k]) * down[k * width + j]).sum()).collect();
         let scale = (raw.iter().map(|v| v * v).sum::<f64>() / width as f64 + RMS_EPS).sqrt();
         x.iter_mut().zip(&raw).for_each(|(x, v)| *x += g * (v / scale));
         blocks.push(Block { pre, raw, scale });

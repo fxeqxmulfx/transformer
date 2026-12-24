@@ -474,8 +474,8 @@ mod tests {
     fn the_longest_waves_are_picked() {
         let wins: Vec<f64> = (0..FREQUENCIES).map(|place| f64::from(u8::from(place < 6))).collect();
         let outcome = Outcome { shares: wins.clone(), sizes: wins.clone(), wins };
-        let falling: Vec<f64> = (0..FREQUENCIES).map(|place| 100.0 - place as f64).collect();
-        let rising: Vec<f64> = (0..FREQUENCIES).map(|place| 100.0 + place as f64).collect();
+        let falling: Vec<f64> = (0..FREQUENCIES).map(|place| 1.0 / (1.0 + place as f64)).collect();
+        let rising: Vec<f64> = (0..FREQUENCIES).map(|place| 1.0 + place as f64).collect();
         assert!((foretold(&falling, &outcome) - 1.0).abs() < 1e-12);
         assert!((foretold(&rising, &outcome) + 1.0 / 7.0).abs() < 1e-12);
     }
