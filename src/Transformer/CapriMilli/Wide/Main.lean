@@ -62,16 +62,17 @@ variable {shape : Shape}
 For every `probability < 1` there is a number of blocks `least` such that the following holds for
 every network of the architecture with one pass, at least `least` blocks, more than `97` channels
 and at least `903264` feed-forward units, one for each question, and for every bound of the
-activation.
+activation. As in the program, the vocabulary is `97` and the window `3` (`divisionShape`).
 
 There is a bound of the rate, known before anything is drawn. Draw all numbers of the network from
-the law of the program's start, where the table has the variance `1 / width`. Set `Out` of the
-blocks after the first and `Down` of all blocks to zero (`silenced`). With at least the given
-`probability` the network that was drawn has this property (`StagesAnswer`): go through the blocks
-in their order; at each block, for every small weight decay and every rate below the bound, from
-almost every start of its `Down`, gradient descent on the loss of the whole network over all
-questions converges, and it may stop at any late enough step; after the last block the network gives
-the right class the strictly largest logit (`LargestLogit`) at all `903264` questions.
+the law of the program's start; the table has the variance `1 / width`, and the matrices may have
+any positive variances. Set `Out` of the blocks after the first and `Down` of all blocks to zero
+(`silenced`). With at least the given `probability` the network that was drawn has this property
+(`StagesAnswer`): go through the blocks in their order; at each block, for every small weight decay
+and every rate below the bound, from almost every start of its `Down` under any law `downLaw`
+without a singular part, gradient descent on the loss of the whole network over all questions
+converges, and it may stop at any late enough step; after the last block the network gives the right
+class the strictly largest logit (`LargestLogit`) at all `903264` questions.
 
 The table, the attention of the first block and all `Up` keep their random start. The bound of the
 weight decay of a stage may depend on everything drawn and trained before it, and the late enough
@@ -109,7 +110,8 @@ at least `899 / 900`. The recorded runs have the same `128` channels, `4` blocks
 place of `903264`. -/
 theorem twenty_seven_blocks_training_answers (width : shape.width = 128)
     (one_pass : shape.passes = 1) (many : 27 ≤ (shape.layers : ℕ))
-    (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ} (bound_pos : 0 < activationBound) :
+    (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ}
+    (bound_pos : 0 < activationBound) :
     ∃ rateBound > (0 : ℝ),
       ∀ downLaw : Layer (divisionShape shape).toShape → Measure (DownMatrix shape),
       (∀ block, downLaw block ≪ volume) →

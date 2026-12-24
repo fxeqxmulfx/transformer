@@ -7,8 +7,8 @@ public import Transformer.CapriMilli.Wide.FeaturesNetwork
 # A much wider Capri-Milli: the training block by block
 
 Target T9, the training itself, in the network of `experiments/capri_milli_v3/capri_milli_v3.cu`,
-`struct Reference`, as `V3.Defs` states it, on all questions `q = (a / b + c) mod 97`. The blocks are
-trained one after another. In the stage of a block
+`struct Reference`, as `V3.Defs` states it, on all questions `q = (a / b + c) mod 97`. The blocks
+are trained one after another. In the stage of a block
 
 * only its matrix `Down` changes (`withDown`). It gets a fresh random start;
 * the loss is that of the whole network: the mean cross-entropy of its logits over all `903264`
@@ -16,20 +16,21 @@ trained one after another. In the stage of a block
 * a step is plain gradient descent on this loss (`trainedDown`). The training stops at some step and
   this `Down` is frozen.
 
-`StagesAnswer` says that this training ends with a network that answers every question right. It is a
-recursion over the blocks, and the order of its quantifiers is the order of the choices:
+`StagesAnswer` says that this training ends with a network that answers every question right. It is
+a recursion over the blocks, and the order of its quantifiers is the order of the choices:
 
 1. `rateBound` is fixed for all stages, before anything is drawn;
 2. at each stage a bound of the weight decay is known, which may depend on all numbers that the
-   network has now. Then come any smaller weight decay and any rate below `rateBound`;
+   network has now. Then come any smaller weight decay and any rate below `rateBound`, which
+   may differ from stage to stage;
 3. then the start of `Down` is drawn. "Almost every" is about this one draw, with everything before
    it fixed;
 4. then any late enough step is chosen for the stop, and the next stage begins.
 
 The statement is nested. It is not a statement about the product law of the starts of all stages,
 because nothing here says that the choices of 2 and 4 can be made measurably. It is not empty: from
-laws that are not zero it gives a network that differs from the first one in the matrices `Down` only
-and answers every question right (`StagesAnswer.exists_weights`).
+laws that are not zero it gives a network that differs from the first one only in the matrices
+`Down` and answers every question right (`StagesAnswer.exists_weights`).
 
 Before its stage a block changes nothing (`visit_of_still`).
 

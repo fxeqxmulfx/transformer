@@ -35,12 +35,13 @@ namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape}
 
-/-- **The training fails only where nearly best writes are not enough.** One pass, more channels than
-the `97` classes, one unit for each question. For every law of the start with positive variances,
-the starts from which the training of all blocks does not lead to right answers have at most the
-probability of the starts for which nearly best writes are not enough. -/
+/-- **The training fails only where nearly best writes are not enough.** One pass, more channels
+than the `97` classes, one unit for each question. For every law of the start with positive
+variances, the starts from which the training of all blocks does not lead to right answers have at
+most the probability of the starts for which nearly best writes are not enough. -/
 theorem exists_rate_not_stagesAnswer_le (one_pass : shape.passes = 1) (room : 97 < shape.width)
-    (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ} (bound_pos : 0 < activationBound) :
+    (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ}
+    (bound_pos : 0 < activationBound) :
     ∃ rateBound > (0 : ℝ),
       ∀ downLaw : Layer (divisionShape shape).toShape → Measure (DownMatrix shape),
       (∀ block, downLaw block ≪ volume) → ∀ variance : Coordinate (divisionShape shape) → NNReal,

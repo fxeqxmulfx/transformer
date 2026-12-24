@@ -64,7 +64,8 @@ theorem enoughStages_of_separated (one_pass : shape.passes = 1)
   intro question base writes start adds near other different
   obtain ⟨direction, direction_le, separates⟩ := separated (residueToken (answer question))
   refine score_lt_of_crossEntropy_lt_log_two (direction_stages_suffice (base := base)
-    (writes := writes) (blocks := shape.layers) Fintype.card_pos gap_pos ?_ (fun token => (meanSquare_rmsNorm_lt rowEps_pos _).le)
+    (writes := writes) (blocks := shape.layers) Fintype.card_pos gap_pos ?_
+    (fun token => (meanSquare_rmsNorm_lt rowEps_pos _).le)
     direction_le separates ?_ (fun stage channel => by rw [adds, ← scale]; rfl)
     (by rw [← scale]; exact near)) different
   · rw [card_channel, Fintype.card_fin]

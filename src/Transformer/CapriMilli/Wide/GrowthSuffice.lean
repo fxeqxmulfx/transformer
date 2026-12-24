@@ -12,8 +12,8 @@ stream before the first write has mean square at most `4` and every row of the t
 the best write end with a loss below `log 2` (`direction_stages_suffice`), so with the right answer
 (`score_lt_of_crossEntropy_lt_log_two`).
 
-`target_stages_suffice` is target T9c of `WideTargets.lean`: the case in which the row of the right
-class itself is the write to compare with.
+`target_stages_suffice` is target T9c: the case in which the row of the right class itself is the
+write to compare with.
 -/
 
 @[expose] public section

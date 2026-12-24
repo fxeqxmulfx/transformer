@@ -9,8 +9,8 @@ public import Transformer.CapriMilli.Wide.GrowthLong
 `Spread.separated` (`GrowthExplicit.lean`) gives the gap `(√(floor / (eps + floor)) - √share) *
 channels`. The table of `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, has the variance
 `1 / width`, and the `ε` of its RMSNorm is `10⁻⁵`. So for widths far above `10⁵` the first root is
-small, and for a fixed `share` that gap is negative. Here the products of different rows are measured
-in the same unit as the product of a row with itself.
+small, and for a fixed `share` that gap is negative. Here the products of different rows are
+measured in the same unit as the product of a row with itself.
 
 Let `keptSize eps variance = √(variance / 4 / (eps + variance / 4))`, the part of its length that a
 row of mean square `variance / 4` keeps. On a balanced table (`GrowthLong.lean`) every row has at

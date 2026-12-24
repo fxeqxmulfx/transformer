@@ -12,8 +12,8 @@ channels, with the unit `keptSize * n` of `GrowthWidth.lean`,
 
 * the gap is at least `3 / 4` of the unit (`Balanced.separated`);
 * at the row of a token plus one scaled write no class leads another by more than `16` units;
-* `log (2 classes)` is assumed to be at most `6` units, which is so for `97` classes and the variance
-  `1 / n` at every `n ≥ 97` (`TrainingWidths.lean`).
+* `log (2 classes)` is assumed to be at most `6` units, which is so for `97` classes and the
+  variance `1 / n` at every `n ≥ 97` (`TrainingWidths.lean`).
 
 A block adds `1 / √(2 blocks)` times a write, so all of them add up to `√(blocks / 2)` gaps. From
 `1800` blocks on this is at least `30 * 3 / 4 = 22.5` units, more than `16 + 6`
@@ -75,7 +75,8 @@ theorem Balanced.stages_loss_lt [Fintype category]
     (div_le_one (by positivity)).2 (Real.one_le_sqrt.2 (by linarith))
   have steps : (30 : ℝ) ≤ √(blocks / 2) := Real.le_sqrt_of_sq_le (by linarith)
   refine Wide.stages_loss_lt (deficit := 16 * unit) (by positivity) (by positivity) (Eq.le ?_)
-    separates (fun answer => ?_) ?_ adds fun stage before => near stage before direction direction_le
+    separates (fun answer => ?_) ?_ adds fun stage before =>
+      near stage before direction direction_le
   · field_simp
   · have split (place : category) : ∑ index, base 0 index * rmsNorm eps (raw place) index =
         ∑ index, rmsNorm eps (raw token) index * rmsNorm eps (raw place) index +

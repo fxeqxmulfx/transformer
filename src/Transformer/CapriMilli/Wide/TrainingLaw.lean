@@ -8,8 +8,9 @@ public import Transformer.CapriMilli.Wide.FeaturesLater
 
 Source: `initial` of `experiments/capri_milli_v2/capri_milli_v2.cu`, which
 `experiments/capri_milli_v3` shares. It draws independent centered Gaussians for the table and the
-matrices, with the variance one over the number of inputs: `1 / width` for the table, the queries,
-keys and values, `Out` and `Up`, and one over the number of units for `Down` (`programVariance`).
+matrices. The variance is `1 / width` for the table and one over the number of inputs for a matrix:
+`1 / width` for the queries, keys and values, `Out` and `Up`, and one over the number of units for
+`Down` (`programVariance`).
 The training of target T9 draws `Down` of a block anew at its stage. `programDownLaw` is the same
 law for this draw. It has no singular part (`programDownLaw_absolutelyContinuous`), so what holds
 for almost every `Down` in the sense of Lebesgue measure holds with probability one for it.
@@ -27,7 +28,8 @@ namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape}
 
-/-- The variances of `initial`: one over the number of inputs of the matrix. -/
+/-- The variances of `initial`: `1 / width` for the table and one over the number of inputs for a
+matrix. The offsets and the gains are not random, and their variance is not used. -/
 noncomputable def programVariance (shape : Shape) : Coordinate shape → NNReal
   | .down _ _ _ => 1 / shape.projectedWidth
   | _ => 1 / shape.width
@@ -59,7 +61,8 @@ of probability at least `probability`. The set where it holds need not be measur
 theorem exists_measurable_starts {start : Type*} [MeasurableSpace start] {law : Measure start}
     [IsProbabilityMeasure law] {property : start → Prop} {probability : ENNReal}
     (at_most : probability ≤ 1) (fails : law {point | ¬ property point} ≤ 1 - probability) :
-    ∃ starts, MeasurableSet starts ∧ probability ≤ law starts ∧ ∀ point ∈ starts, property point := by
+    ∃ starts, MeasurableSet starts ∧ probability ≤ law starts ∧
+      ∀ point ∈ starts, property point := by
   refine ⟨(toMeasurable law {point | ¬ property point})ᶜ, (measurableSet_toMeasurable _ _).compl,
     ?_, fun point outside => ?_⟩
   · rw [prob_compl_eq_one_sub (measurableSet_toMeasurable _ _), measure_toMeasurable]

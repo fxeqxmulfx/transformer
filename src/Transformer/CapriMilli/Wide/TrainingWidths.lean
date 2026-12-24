@@ -152,7 +152,8 @@ example : ∃ bands : ℕ+, ∃ weights : Weights (divisionShape ⟨⟨97, 1, ba
   have half := bound.trans (balanced shape.width (by omega))
   by_contra! none
   have room : 97 ≤ shape.width := by omega
-  have empty (raw : Token (divisionShape shape).toShape → Channel (divisionShape shape).toShape → ℝ) :
+  have empty
+      (raw : Token (divisionShape shape).toShape → Channel (divisionShape shape).toShape → ℝ) :
       ¬ Balanced (1 / 4 * ((1 / shape.width : NNReal) : ℝ)) (4 * ((1 / shape.width : NNReal) : ℝ))
         (1 / 256) raw := fun right =>
     none bands (fun coordinate => match coordinate with
