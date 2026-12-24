@@ -434,35 +434,47 @@ fn at_the_gap(sets: &[Set], random: &mut Random, text: &mut String) -> Result<()
     Ok(())
 }
 
-/// Does the pull on equal waves order the heights of the winners inside a network? And with the pulls of a random set?
+/// Does the pull on equal waves order the heights of the winners inside a network? And the pull on the same wave among
+/// random companions, or the pulls of a random set?
 fn order_of_heights(last: &[&Vec<Pull>], random: &mut Random, text: &mut String) -> Result<()> {
     writeln!(
         text,
         "\n== rank correlation within a network of a winner's height with the pull on it in its set of equal waves, 48 left out (standard error, \
-         networks): its own set, a random set"
+         networks): its own set, the same wave among random companions, a random set"
     )?;
+    let plain = |set: Set| set.members().into_iter().filter(|&k| k != FREQUENCIES).collect::<Vec<usize>>();
     for height in [0.5, 1.0, 2.0] {
-        let (mut own, mut other) = (vec![], vec![]);
+        let mut columns = [const { Vec::new() }; 3];
         for pulls in last {
             let set = holding(pulls, WON);
-            let read = |random_set: Set| -> Vec<f64> {
-                let members = random_set.members();
-                let pulls = even_pulls(&members, height);
-                members.iter().zip(pulls).filter(|(k, _)| **k != FREQUENCIES).map(|(_, pull)| pull).collect()
-            };
-            let heights: Vec<f64> =
-                set.members().iter().filter(|&&k| k != FREQUENCIES).map(|&k| pulls[k - 1].height).collect();
-            if heights.len() < 4 {
+            let own = plain(set);
+            if own.len() < 4 {
                 continue;
             }
-            for (column, set) in [(&mut own, set), (&mut other, redrawn(random, every(), set))] {
-                let value = correlation(&ranks(&read(set)), &ranks(&heights));
+            // The pull on `k` where its companions are those of `set`.
+            let on = |k: usize, set: Set| {
+                let members: Vec<usize> = without(set, Set::of([k])).members().into_iter().chain([k]).collect();
+                even_pulls(&members, height).pop().unwrap_or(f64::NAN)
+            };
+            let company = |random: &mut Random, k: usize| {
+                union(drawn(random, without(every(), Set::of([k])), own.len() - 1), sign(set))
+            };
+            let other = redrawn(random, every(), set);
+            let read = [
+                own.iter().map(|&k| on(k, set)).collect::<Vec<f64>>(),
+                own.iter().map(|&k| on(k, company(random, k))).collect(),
+                plain(other).into_iter().map(|k| on(k, other)).collect(),
+            ];
+            let heights = ranks(&own.iter().map(|&k| pulls[k - 1].height).collect::<Vec<f64>>());
+            for (column, read) in columns.iter_mut().zip(read) {
+                let value = correlation(&ranks(&read), &heights);
                 if value.is_finite() {
                     column.push(value);
                 }
             }
         }
-        writeln!(text, "height {height}: {}  {}", with_error(&own), with_error(&other))?;
+        let [own, moved, other] = columns.map(|column| with_error(&column));
+        writeln!(text, "height {height}: {own}  {moved}  {other}")?;
     }
     Ok(())
 }
