@@ -50,3 +50,27 @@ No unit feels another unit and no wave another wave: 128 × 48 separate races.
 7. One ingredient taken out of the real network at a time, same first weights: none keeps more than 70% of the
    main waves (chance: about 20%). Most change: the optimizer and the tied rows; then half against full table;
    least: decay and the order of the batches.
+
+## 3. What tying the rows does to the equation (derived after the first numbers for prediction 6 were seen)
+
+Seen first: over the 200 shared networks the power `|R_k|²` of a wave in the first rows (`R_k`, a complex
+vector of 128 channels, is the table's Fourier coefficient) ranks winners above losers with AUC 0.853, the
+drive with 0.567, the race of small logits with 0.720. Row power was expected at 0.6. The reason proposed:
+
+`u_i(a) = Up_i · r_a`, so `û_ik = Up_i · R_k`, and the flow moves `Up_i` and `Down_i`, not `û`. From
+`Down_i' = c Σ_l 2 Re( R_l conj(û_il conj(v̂_il)) )` and `R_l · R_k ≈ 0`, `R_l · conj(R_k) ≈ 0` for `l ≠ k`
+(random vectors of 128 channels; also `R_k · R_k ≈ 0` and `R_k · J conj(R_k) ≈ 0`, each up to about `1/√128` of
+`|R_k|²`), while the rows stand still,
+
+    ŵ_ik' = c |R_k|² û_ik conj(v̂_ik),   and likewise for û and v̂:                                 (2)
+
+system (1) again, with the rate `c/N` replaced by `c |R_k|²`. So `T_ik → T_ik(1) / |R_k|²`. As `û`, `v̂`, `ŵ` are
+themselves `|R_k|` times fixed Gaussian numbers, the speed of wave `k` is `|R_k|³` times a number of the unit:
+the power enters all 128 races of a wave at once, the phases enter each unit by chance and average out.
+
+8. On the 200 networks the count of units whose least corrected time `T_ik / |R_k|²` falls on `k` ranks the
+   winners better than the uncorrected count (0.780), at 0.85 or more.
+9. Same table with `Up` and `Down` of another seed: at least 45% of the main waves stay. Same `Up` and `Down`
+   with the table of another seed: at most 25% (chance about 14%).
+10. All 48 powers made equal in the first rows, nothing else changed: the network still ends with 5 to 8 main waves,
+    fewer than 35% of them those it had, and no score of the first weights ranks them with more than 0.65.
