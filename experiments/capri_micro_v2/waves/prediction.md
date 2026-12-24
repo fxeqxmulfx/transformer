@@ -1,0 +1,38 @@
+# Can the winning waves be foretold from the first weights?
+
+Track `prediction` of S16. Code: `src/race_prediction.rs`, command `race-prediction`.
+
+## Question
+
+A network ends with about 7 to 11 of the 48 frequencies. Which ones can be told from its weights at
+epoch 0, how early is the race decided, and does the irregularity of the trained half add anything?
+
+## Written before any result (2026-12-24)
+
+**Outcome.** The winners of a network are its `main` frequencies at epoch 300 (at least 5% of the units'
+strength, `explain::main_frequencies`), fixed now. Seeds 1001–1100 choose the score, 1101–1200 test it
+once. Per network: the area under the curve (AUC, the chance that a winner scores above a loser), and the
+precision among the top 8. Chance: 0.5, and the number of winners over 48. A second control scores a
+network with the winners of the next seed: it keeps what the frequency's own number would tell.
+
+**Derivation behind the candidates.** Let `e_k ∈ C^128` be the wave of the normalized rows at frequency
+`k`. Unit `i` reads `u = ⟨Up_i, e_k⟩`, `v = ⟨Up_i, J e_k⟩`, writes `w = ⟨Down_i, e_k⟩`, and the drive is
+`D(e_k) = Re Σ_i u ū' w̄ / 8` with `u' = v`: *one* cubic form `D`, the same for every frequency, taken at 48
+independent Gaussian vectors. At the start the logit of `q = a` is `⟨r_a, r_a⟩ = 128`, far above all
+others (deviation about 18), so the softmax is saturated, the loss is `z_a − z_{a/b}`, linear in the
+logits, and over the whole table its gradient pushes every `D(e_k)` with the same weight. Nothing but
+`e_k` and the shared form tells the frequencies apart. So a score is a function of `(e_k, Up, Down)`,
+the same function for every `k`, and the split enters only through the characters of its mask.
+
+**Expected, in numbers** (test seeds, medians over networks):
+
+1. The best score from the first weights alone: AUC 0.66 (0.60 to 0.72), precision among 8 of 0.32
+   against a chance of about 0.19. It involves the drive, not the table's share alone.
+2. `table_share` alone at epoch 0: AUC 0.58 (0.53 to 0.63).
+3. The gradient at the start on the seed's own half adds at most 0.03 to the AUC of the weights.
+4. The split's character sums alone: AUC 0.50 ± 0.02; added to the start, less than 0.01.
+5. The frozen score reaches AUC 0.75 by epoch 5 and 0.90 by epoch 30: the race is decided before the
+   held-out half is answered.
+6. Ceilings, by a twin network trained from the same first weights (the twin's units' strength at epoch
+   300 as the score): other split and batches 0.78, same split and other batches 0.85, the same split and
+   batches with other weights 0.50. No score from the weights alone can beat the first by much.
