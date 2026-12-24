@@ -234,7 +234,10 @@ fn deviation(values: &[f64]) -> f64 {
 fn quantile(values: &[f64], share: f64) -> f64 {
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
-    sorted.get(((sorted.len() as f64 * share) as usize).min(sorted.len().saturating_sub(1))).copied().unwrap_or(f64::NAN)
+    sorted
+        .get(((sorted.len() as f64 * share) as usize).min(sorted.len().saturating_sub(1)))
+        .copied()
+        .unwrap_or(f64::NAN)
 }
 
 /// Median with the 10% and 90% quantiles.
@@ -401,7 +404,10 @@ fn rates(name: &str, sets: &[Set], random: &mut Random, text: &mut String) -> Re
         spread(&null_between),
         beyond(between(&seen), &null_between)
     )?;
-    writeln!(text, "gcd  members  wins a frequency (standard error over networks)  against gcd 1  uniform sets' 95%  p")?;
+    writeln!(
+        text,
+        "gcd  members  wins a frequency (standard error over networks)  against gcd 1  uniform sets' 95%  p"
+    )?;
     for &divisor in &classes {
         let size = members(divisor).count() as f64;
         let each: Vec<f64> =
@@ -476,7 +482,8 @@ fn company(name: &str, sets: &[Set], null: &[Vec<Set>], text: &mut String) -> Re
                 &draws
                     .iter()
                     .map(|draw| {
-                        let square = |&(place, center, width): &(usize, f64, f64)| ((draw[place] - center) / width).powi(2);
+                        let square =
+                            |&(place, center, width): &(usize, f64, f64)| ((draw[place] - center) / width).powi(2);
                         mean(&columns.iter().map(square).collect::<Vec<_>>()).sqrt()
                     })
                     .collect::<Vec<_>>()
@@ -523,7 +530,10 @@ fn triples(set: Set) -> Vec<([usize; 3], bool)> {
 /// When the triples that add to zero go: their count at every epoch against exchanged sets, and how often
 /// a triple of winners at `from` is whole at `to`, against the other triples of the same networks.
 fn sums(runs: &BTreeMap<u32, Run>, epochs: &[usize], random: &mut Random, text: &mut String) -> Result<()> {
-    writeln!(text, "\n== k1 + k2 + k3 = 0 and k with 2k through training\nepoch  seen  expected  ratio  z  with 48 among them: seen  expected  ratio  z  k and 2k: seen  expected  ratio  z  percentile of the least gap: mean  z  weighed by the drive: mean  z")?;
+    writeln!(
+        text,
+        "\n== k1 + k2 + k3 = 0 and k with 2k through training\nepoch  seen  expected  ratio  z  with 48 among them: seen  expected  ratio  z  k and 2k: seen  expected  ratio  z  percentile of the least gap: mean  z  weighed by the drive: mean  z"
+    )?;
     for &epoch in epochs {
         let checkpoints: Vec<&Vec<Reading>> = runs.values().filter_map(|run| run.get(&epoch)).collect();
         let sets: Vec<Set> = checkpoints.iter().map(|readings| winners(readings)).collect();
@@ -537,20 +547,36 @@ fn sums(runs: &BTreeMap<u32, Run>, epochs: &[usize], random: &mut Random, text: 
         for place in [5, 9, 0] {
             let column: Vec<f64> = null.iter().map(|counts| counts[place]).collect();
             let (center, width) = (mean(&column), deviation(&column));
-            write!(text, "  {}  {center:.1}  {:.2}  {:+.2}", seen[place], seen[place] / center, (seen[place] - center) / width)?;
+            write!(
+                text,
+                "  {}  {center:.1}  {:.2}  {:+.2}",
+                seen[place],
+                seen[place] / center,
+                (seen[place] - center) / width
+            )?;
         }
         let [_, even, weighed] = placed(&checkpoints, &null_sets, random);
         for values in [even, weighed] {
-            write!(text, "  {:.3}  {:+.2}", mean(&values), (mean(&values) - 0.5) * (12.0 * values.len() as f64).sqrt())?;
+            write!(
+                text,
+                "  {:.3}  {:+.2}",
+                mean(&values),
+                (mean(&values) - 0.5) * (12.0 * values.len() as f64).sqrt()
+            )?;
         }
         writeln!(text)?;
     }
-    writeln!(text, "triples of winners still whole: from  to  those that add to zero  the others  ratio  p by exchange within networks")?;
+    writeln!(
+        text,
+        "triples of winners still whole: from  to  those that add to zero  the others  ratio  p by exchange within networks"
+    )?;
     for (from, to) in [(70, 100), (100, 150), (100, 300), (150, 300)] {
         let networks: Vec<Vec<(bool, bool)>> = runs
             .values()
             .filter_map(|run| Some((winners(run.get(&from)?), winners(run.get(&to)?))))
-            .map(|(old, new)| triples(old).into_iter().map(|(three, zero)| (zero, three.iter().all(|&k| new.holds(k)))).collect())
+            .map(|(old, new)| {
+                triples(old).into_iter().map(|(three, zero)| (zero, three.iter().all(|&k| new.holds(k)))).collect()
+            })
             .collect();
         let count = |zero: bool, whole: bool| -> f64 {
             networks.iter().flatten().filter(|triple| triple.0 == zero && (triple.1 || !whole)).count() as f64
@@ -609,7 +635,13 @@ fn placed(checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random)
 }
 
 /// The gaps of the networks' sets against the null's sets of the same network.
-fn gaps(name: &str, checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random, text: &mut String) -> Result<()> {
+fn gaps(
+    name: &str,
+    checkpoints: &[&Vec<Reading>],
+    null: &[Vec<Set>],
+    random: &mut Random,
+    text: &mut String,
+) -> Result<()> {
     let [gaps, even, weighed] = placed(checkpoints, null, random);
     let width = 1.0 / (12.0 * checkpoints.len() as f64).sqrt();
     writeln!(text, "\n== {name}, least gap of the winners, waves alike: {}", spread(&gaps))?;
@@ -681,7 +713,10 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
         let mut events = 0;
         for frequency in 1..=FREQUENCIES {
             let rivals = |member: bool| {
-                (1..=FREQUENCIES).filter(move |&k| old.holds(k) == member).map(move |k| even_gap(old.turned(k))).collect::<Vec<_>>()
+                (1..=FREQUENCIES)
+                    .filter(move |&k| old.holds(k) == member)
+                    .map(move |k| even_gap(old.turned(k)))
+                    .collect::<Vec<_>>()
             };
             if new.holds(frequency) && !old.holds(frequency) && share(before, frequency) < FAINT {
                 entered.push(percentile(even_gap(old.turned(frequency)), &rivals(false)));
@@ -778,9 +813,8 @@ pub fn pressures(params: &[f32], shape: Shape, seed: u32) -> Vec<Pull> {
             let wave: Vec<f64> = (0..ORDER).map(|offset| cosine(frequency * offset)).collect();
             let folded = if frequency == FREQUENCIES { 1.0 } else { 2.0 };
             let height = folded / ORDER as f64 * middle.iter().zip(&wave).map(|(z, c)| z * c).sum::<f64>();
-            let without = |height: f64| {
-                cells.iter().map(|cell| pull(cell, &wave, height)).sum::<f64>() / cells.len() as f64
-            };
+            let without =
+                |height: f64| cells.iter().map(|cell| pull(cell, &wave, height)).sum::<f64>() / cells.len() as f64;
             Pull { pressure: without(0.0), cross: without(height), height, units: units[frequency - 1] }
         })
         .collect()
@@ -823,10 +857,8 @@ pub fn pressure_rows(path: &std::path::Path, shape: Shape) -> Result<Vec<String>
 /// The largest frequencies among which the growth is compared.
 const RACERS: usize = 24;
 
-/// Does the pull of the loss say which waves grow, how high do the winners stand in the logits, and how many
-/// units does each class of frequencies hold? `file` is what `census pressure` wrote for the same networks.
-pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
-    let runs = read_waves(waves_file)?;
+/// What `census pressure` wrote, by seed and epoch.
+fn read_pulls(file: &str) -> Result<BTreeMap<(u32, usize), Vec<Pull>>> {
     let mut readings: BTreeMap<(u32, usize), Vec<Pull>> = BTreeMap::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let fields: Vec<&str> = line.split(',').collect();
@@ -838,11 +870,22 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
             height: fields[6].parse()?,
         });
     }
+    Ok(readings)
+}
+
+/// Does the pull of the loss say which waves grow, how high do the winners stand in the logits, and how many
+/// units does each class of frequencies hold? `file` is what `census pressure` wrote for the same networks.
+pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
+    let runs = read_waves(waves_file)?;
+    let readings = read_pulls(file)?;
     let mut text = String::new();
     let mut epochs: Vec<usize> = readings.keys().map(|key| key.1).collect();
     epochs.sort_unstable();
     epochs.dedup();
-    writeln!(text, "units whose three waves peak at one frequency: all, and a frequency of each class over one of gcd 1")?;
+    writeln!(
+        text,
+        "units whose three waves peak at one frequency: all, and a frequency of each class over one of gcd 1"
+    )?;
     writeln!(text, "epoch  networks  units  gcd 2  3  4  6  8  12  16  24  32  48  (standard error of 48)")?;
     for &epoch in &epochs {
         let networks: Vec<&Vec<Pull>> =
@@ -850,7 +893,8 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
         let rate = |divisor: usize| -> Vec<f64> {
             let members: Vec<usize> =
                 (1..=FREQUENCIES).filter(|&k| greatest_common_divisor(k, ORDER) == divisor).collect();
-            let one = |pulls: &&Vec<Pull>| mean(&members.iter().map(|&k| pulls[k - 1].units as f64).collect::<Vec<_>>());
+            let one =
+                |pulls: &&Vec<Pull>| mean(&members.iter().map(|&k| pulls[k - 1].units as f64).collect::<Vec<_>>());
             networks.iter().map(one).collect()
         };
         let base = mean(&rate(1));
@@ -867,7 +911,9 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
             let networks = readings.iter().filter(|(key, _)| key.1 == epoch);
             let known = networks.filter_map(|((seed, _), pulls)| Some((winners(runs.get(seed)?.get(&epoch)?), pulls)));
             known
-                .flat_map(|(set, pulls)| set.members().into_iter().map(|k| (k, pulls[k - 1].height)).collect::<Vec<_>>())
+                .flat_map(|(set, pulls)| {
+                    set.members().into_iter().map(|k| (k, pulls[k - 1].height)).collect::<Vec<_>>()
+                })
                 .filter(|&(k, _)| (k == FREQUENCIES) == sign)
                 .map(|(_, height)| height)
                 .collect()
@@ -914,6 +960,122 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
             }
             writeln!(text, "  {:.4}", mean(&wide))?;
         }
+    }
+    Ok(text)
+}
+
+/// The heights of the waves after a flow from `heights`: each is `D = κ x³` of three equal factors and
+/// `x' = κ x² · pull`, `κ` 1 and `√2` at 48 (`unit_race`), until they add up to `total`. The pull is that of the
+/// softmax of all waves, or with `shared` off that of the wave's own.
+pub fn grown(heights: &[f64], total: f64, shared: bool) -> Vec<f64> {
+    let waves: Vec<Vec<f64>> =
+        (1..=FREQUENCIES).map(|k| (0..ORDER).map(|offset| cosine(k * offset)).collect()).collect();
+    let mut heights: Vec<f64> = heights.iter().map(|height| height.max(1e-3)).collect();
+    for _ in 0..20_000 {
+        if heights.iter().sum::<f64>() >= total {
+            break;
+        }
+        let logits: Vec<f64> = (0..ORDER)
+            .map(|offset| heights.iter().zip(&waves).map(|(height, wave)| height * wave[offset]).sum())
+            .collect();
+        let rates: Vec<f64> = (0..FREQUENCIES)
+            .map(|place| {
+                let own: Vec<f64>;
+                let felt = if shared {
+                    &logits
+                } else {
+                    own = waves[place].iter().map(|value| heights[place] * value).collect();
+                    &own
+                };
+                // D' = 3 κ x² x' with x = (D / κ)^{1/3}, over D.
+                let pace = paces(place + 1);
+                3.0 * pace * (heights[place] / pace).cbrt() * pull(felt, &waves[place], 0.0)
+            })
+            .collect();
+        let step = 0.02 / rates.iter().copied().fold(0.0, |largest: f64, rate| largest.max(rate.abs()));
+        heights.iter_mut().zip(&rates).for_each(|(height, rate)| *height *= (step * rate).exp());
+    }
+    heights
+}
+
+/// The clock's height of a unit's three waves over the product of their root mean squares, against another wave's.
+fn paces(frequency: usize) -> f64 {
+    if frequency == FREQUENCIES { 2.0_f64.sqrt() } else { 1.0 }
+}
+
+/// The flow of every network from its heights at epoch `from` to its winners at epoch `to`: does it lose the
+/// triples that add to zero, and does it name the winners?
+pub fn flows(waves_file: &str, file: &str, from: usize, to: usize) -> Result<String> {
+    let (runs, pulls) = (read_waves(waves_file)?, read_pulls(file)?);
+    let mut random = Random(0x666c6f77);
+    let largest = |heights: &[f64], count: usize| -> Set {
+        let mut order: Vec<usize> = (1..=FREQUENCIES).collect();
+        order
+            .sort_by(|&left, &right| (heights[right - 1] / paces(right)).total_cmp(&(heights[left - 1] / paces(left))));
+        Set::of(order[..count].iter().copied())
+    };
+    let heights = |pulls: &[Pull]| pulls.iter().map(|pull| pull.height).collect::<Vec<f64>>();
+    let networks: Vec<(Vec<f64>, f64, Set)> = runs
+        .iter()
+        .filter_map(|(&seed, run)| {
+            let (start, end) = (heights(pulls.get(&(seed, from))?), heights(pulls.get(&(seed, to))?));
+            Some((start, end.iter().map(|height| height.max(0.0)).sum(), winners(run.get(&to)?)))
+        })
+        .collect();
+    let real: Vec<Set> = networks.iter().map(|network| network.2).collect();
+    let own = |shared: bool| -> Vec<Set> {
+        networks.iter().map(|(start, total, set)| largest(&grown(start, *total, shared), set.count())).collect()
+    };
+    let mut text = String::new();
+    writeln!(
+        text,
+        "{} networks from epoch {from} to {to}\nsets  share of the winners at {to}  k1 + k2 + k3 = 0: seen  expected  ratio  z  \
+         percentile of the least gap  wins of 48",
+        networks.len()
+    )?;
+    let first: Vec<Set> = networks.iter().map(|(start, _, set)| largest(start, set.count())).collect();
+    let named = |sets: &[Set]| -> Vec<f64> {
+        let share = |(set, real): (&Set, &Set)| {
+            set.members().iter().filter(|&&k| real.holds(k)).count() as f64 / real.count() as f64
+        };
+        sets.iter().zip(&real).map(share).collect()
+    };
+    let (shared, alone) = (own(true), own(false));
+    for (name, sets) in [
+        ("the network", &real),
+        ("the largest heights at the start", &first),
+        ("the flow", &shared),
+        ("the flow, every wave by itself", &alone),
+    ] {
+        let null = exchanged(sets, &mut random);
+        let column: Vec<f64> = null.iter().map(|sets| relations(sets)[5]).collect();
+        let (seen, center) = (relations(sets)[5], mean(&column));
+        let places: Vec<f64> = sets
+            .iter()
+            .enumerate()
+            .map(|(network, &set)| {
+                let others: Vec<f64> = null.iter().step_by(4).map(|sets| even_gap(sets[network])).collect();
+                percentile(even_gap(set), &others)
+            })
+            .collect();
+        writeln!(
+            text,
+            "{name}  {:.3}  {seen}  {center:.1}  {:.2}  {:+.2}  {:.3}  {}",
+            mean(&named(sets)),
+            seen / center,
+            (seen - center) / deviation(&column),
+            mean(&places),
+            sets.iter().filter(|set| set.holds(FREQUENCIES)).count()
+        )?;
+    }
+    for (name, other) in [("the largest heights at the start", &first), ("every wave by itself", &alone)] {
+        let gain: Vec<f64> = named(&shared).iter().zip(named(other)).map(|(one, two)| one - two).collect();
+        writeln!(
+            text,
+            "winners named by the flow less {name}: {:+.3} (standard error {:.3})",
+            mean(&gain),
+            deviation(&gain) / (gain.len() as f64).sqrt()
+        )?;
     }
     Ok(text)
 }
@@ -1027,7 +1189,10 @@ pub fn report(waves_file: &str, curves_file: &str, epoch: usize) -> Result<Strin
     let epochs: Vec<usize> = runs.values().next().ok_or("no run")?.keys().copied().collect();
     let sets_at = |epoch: usize| -> Vec<Set> { at(epoch).into_iter().map(|readings| winners(readings)).collect() };
     let last = sets_at(epoch);
-    writeln!(text, "epoch  networks  winners (deviation)  share of the size they hold  also winners at {epoch}  by chance")?;
+    writeln!(
+        text,
+        "epoch  networks  winners (deviation)  share of the size they hold  also winners at {epoch}  by chance"
+    )?;
     for &time in &epochs {
         let (mut counts, mut held, mut stay, mut chance) = (vec![], vec![], vec![], vec![]);
         for run in runs.values() {
@@ -1166,7 +1331,6 @@ mod tests {
         }
     }
 
-
     /// Three equal real waves `x' = x² / 2` escape at `2 / x`; a turn of the phases that keeps
     /// `φ_u − φ_v − φ_w` changes nothing, and opposed waves turn before they grow.
     #[test]
@@ -1259,6 +1423,22 @@ mod tests {
             }
         }
         assert_eq!(group_winners(&params, shape), vec![(1, 0)]);
+    }
+
+    /// Without the shared softmax the order of the heights never changes, but for 48; with it, of three equal
+    /// waves that add to zero none grows as far as a wave that adds to nothing.
+    #[test]
+    fn a_shared_softmax_holds_the_sums_back() {
+        let mut start = vec![0.01; FREQUENCIES];
+        for (frequency, height) in [(5, 0.50), (13, 0.50), (18, 0.50), (22, 0.48)] {
+            start[frequency - 1] = height;
+        }
+        let alone = grown(&start, 12.0, false);
+        let shared = grown(&start, 12.0, true);
+        assert!(alone[4] > alone[21] && (alone[4] - alone[17]).abs() < 1e-9);
+        assert!([5, 13, 18].iter().all(|k| shared[k - 1] < shared[21]), "{shared:?}");
+        let total: f64 = shared.iter().sum();
+        assert!((12.0..12.5).contains(&total), "{total}");
     }
     #[test]
     fn ranks_and_percentiles_share_their_ties() {

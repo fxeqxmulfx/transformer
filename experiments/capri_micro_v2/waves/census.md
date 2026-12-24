@@ -201,11 +201,23 @@ are its `n` largest `D / κ`, `n` the network's own count. The control is the sa
     0.45 to 0.55.
 19. The flow names more of the winners at 300 than the largest heights at epoch 100 do (about 0.75), by at least 0.03, and more than the control.
 
+
+| 180 networks, epoch 100 to 300 | share of the real winners | zero triples: seen / expected | z | percentile of the least gap | wins of 48 |
+|---|---|---|---|---|---|
+| the network | 1 | 98 / 168.8 = 0.58 | −6.4 | 0.665 | 94 |
+| the largest heights at epoch 100 | 0.821 | 164 / 177.5 = 0.92 | −1.2 | 0.529 | 59 |
+| the flow under the shared softmax | 0.823 | 118 / 179.1 = **0.66** | −5.3 | 0.623 | 53 |
+| the same flow, every wave by itself | 0.818 | 163 / 180.1 = **0.91** | −1.5 | 0.540 | 48 |
+
+18 holds: 48 numbers, one stopping sum and no fitted constant lose the sums if the waves share a softmax and keep them if they do not. 19 fails: the flow names no more winners than the largest heights do
+(+0.002, standard error 0.006); four in five winners are plain in the heights at epoch 100, and which others come is not told by this. The flow also gives 48 too few wins (53 against 94): the late arrivals of 48 are not in it.
+
+`$B census flow $R/census/waves.csv $R/census/pull.csv 100 300`
 ## Limits
 
 - Only this shape, rate and decay, and epoch 300: sets still grow after it (6.1 winners, the long runs end with 7 to 11).
 - The expansion of the loss is in small heights; at epoch 300 the heights are 3 to 5, so it names the terms and their signs but not the size of the effect. That the sums go *because* of the loss rests on the
-  time course, the doubled effect at 48 and the cross pressure, not on an intervention.
+  time course, the doubled effect at 48, the cross pressure and the flow with and without a shared softmax, not on an intervention in the training itself.
 - The unit race of 48 leaves the rows at rest. It gives 1.5 and the count of units grows to 2.3 by epoch 100; the step from units to a win in half of the networks is measured, not derived.
 - "Winner" is a threshold at 5%; near it a frequency flickers, so changes are counted only if the size was below half the threshold on the other side.
 

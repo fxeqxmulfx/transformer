@@ -825,6 +825,7 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `census interplay WAVES.csv PRESSURE.csv`: whether that pull says which waves grow.
 /// `census group-table FILE`: the table of `Z/2 × Z/48` for `train --table`; `census group WIDTH 1 HIDDEN FILE.bin...`:
 /// the characters of that group which win in each checkpoint.
+/// `census flow WAVES.csv PRESSURE.csv FROM TO`: the flow of the 48 heights from epoch `FROM` to `TO`.
 /// `census units`: how often one unit alone would end at 48 (`race_census::unit_race`).
 fn census(args: &[String], variant: Variant) -> Result<()> {
     match args {
@@ -860,9 +861,12 @@ fn census(args: &[String], variant: Variant) -> Result<()> {
             let odds = race_census::unit_race(60_000, &mut data::Random(1));
             println!("odds of 48 against another frequency in one unit: {odds:.2}");
         }
+        [mode, waves, pressure, from, to] if mode == "flow" => {
+            print!("{}", race_census::flows(waves, pressure, from.parse()?, to.parse()?)?)
+        }
         [mode, waves, pressure] if mode == "interplay" => print!("{}", race_census::interplay(waves, pressure)?),
         [waves, curves, epoch] => print!("{}", race_census::report(waves, curves, epoch.parse()?)?),
-        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|units|group-table|group ...".into()),
+        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|flow|units|group-table|group ...".into()),
     }
     Ok(())
 }
