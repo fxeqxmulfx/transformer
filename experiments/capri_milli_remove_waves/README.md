@@ -29,6 +29,13 @@ any three of them at least 99.6% stay right, and with the best four alone 100%, 
 many waves hold the variance, not how many the answer needs. It breaks when most of them are gone, see
 [how many waves are enough](#how-many-waves-are-enough).
 
+**What sets the waves apart is how few of them do it.** As many characters or random directions hold only 19% to 34% of
+the function in the last row, against 90% to 92% for the waves, so that they break nothing is also a matter of size. At
+the same size a removal does not tell the bases apart: 87 or 88 random directions that hold as much as the waves leave 6%
+to 9% right, and the 43, 42 and 42 characters that hold 90% leave 12%, 17% and 14%. Neither does a turn: these
+characters turned put 100% of the answers on `u x + c`. But 4 waves alone keep 95% to 99.9% right and 4 characters 5% to
+8%, and 9 to 13 waves turned move every answer, as many characters 3% at most.
+
 | Run | Place | Taken out, or turned | Right without it: seen / held-out / hidden | Without as many of the other basis | Without as many random directions | Turned: on the shifted answer | As many of the other basis turned | Read there |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | --- |
 | `s4` | last row at `c` | 9 waves: 36, 39, 38, 42, 27, 44, 18, 48, 29 | 1.6 / 1.6 / 0.8 | 100 | 100 (100–100) | 100 | 0.0 | waves |
@@ -104,6 +111,9 @@ function of `x`. The change of a row depends on this mean alone, and the rest of
 **The components.** Every function of `x` with mean 0 is a sum of 48 waves, or of 48 characters and one more function,
 the contrast of its value at 0 with the mean of the others: a character is 0 at 0 and cannot say that `x` is 0. *The
 chosen components* are the largest at that place that together hold 90% of the function.
+For characters the 90%, and the 99% of the table, are of the function over `x ≠ 0`, as in `capri_milli_bases`. Of the
+whole function they hold less where the contrast at 0 is large. That is so in `path0`: its 15 and 36 characters in both
+rows after block 3 hold 65% and 71%, and its 3 characters at `b` after block 3 hold 44%.
 
 - **Remove**: the chosen components are subtracted.
 - **Keep**: all others are subtracted; with characters the contrast at 0 stays.
@@ -723,7 +733,8 @@ seen, held-out and hidden triples.
   same number and the same variance is nearly the same space (overlap 0.9 and more at `c8` in the long runs), and only
   the turns and the other basis can tell. Where a removal is marked `r`, as at most places where characters were
   removed, the harm may be that of the variance: there the turns alone speak for the basis, and where they do not land,
-  nothing does.
+  nothing does. In the last row of the long runs even the turns do not tell, since 42 or 43 characters turned move every
+  answer as well: there the small number of waves that is enough speaks for them.
 - **Much more at `c8` than the comparison of the bases.** The scores are one matrix away from that row. A removal there
   takes the components out of the scores and does nothing else, and that a turn lands follows from what a keep shows.
   The comparison with as many characters is the part that could have gone the other way.
