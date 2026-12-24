@@ -828,6 +828,7 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `EPOCH` on, those that `RACES`, an `OUT` of the same seeds, names.
 /// All three write `OUT-tones.csv` and `OUT-steps.csv`.
 /// `timeline report OUT` and `timeline contest OUT` print the tables of `waves/timeline.md`;
+/// `timeline curves FILE` gives the epochs of the time table from the curves of `train`;
 /// `timeline compare EPOCH BASE OTHER...` puts other trainings of the same seeds beside `BASE`;
 /// `timeline silence WIDTH 1 HIDDEN RACES EPOCHS FOLDER...` prints the forces with the winners' waves taken away.
 
@@ -841,6 +842,8 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
     match (mode.as_str(), rest) {
         ("report", [out]) => return Ok(race_timeline::report::print(&load(out)?)),
         ("contest", [out]) => return Ok(race_timeline::contest::print(&load(out)?)),
+        ("curves", [file]) => return Ok(race_timeline::contest::print_curves(&std::fs::read_to_string(file)?)),
+
         ("compare", [since, base, others @ ..]) => {
             let others = others.iter().map(|out| Ok((out.clone(), load(out)?))).collect::<Result<Vec<_>>>()?;
             return Ok(race_timeline::contest::compare(&load(base)?, &others, since.parse()?));

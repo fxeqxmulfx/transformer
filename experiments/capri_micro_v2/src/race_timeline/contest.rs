@@ -224,8 +224,45 @@ fn taxes(races: &[Race]) {
     }
 }
 
+/// The epochs of the time table from the curves of `train`, which hold every epoch and need no line between
+/// checkpoints.
+pub fn print_curves(text: &str) {
+    let mut runs: Vec<(&str, Vec<[f64; 4]>)> = Vec::new();
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        if runs.last().is_none_or(|(seed, _)| *seed != fields[3]) {
+            runs.push((fields[3], Vec::new()));
+        }
+        let number = |place: usize| fields[place].parse().unwrap_or(f64::NAN);
+        runs.last_mut().expect("a run was pushed").1.push([number(7), number(8), number(9), number(10)]);
+    }
+    println!("{} networks, every epoch", runs.len());
+    let events: [(&str, usize, f64); 7] = [
+        ("training loss under ln 97", 2, -(97.0f64).ln()),
+        ("training loss under 0.1", 2, -0.1),
+        ("training cells right 50%", 1, 0.5),
+        ("training cells right 99%", 1, 0.99),
+        ("held-out cells right 10%", 3, 0.1),
+        ("held-out cells right 50%", 3, 0.5),
+        ("held-out cells right 90%", 3, 0.9),
+    ];
+    for (name, column, level) in events {
+        let scale = if column == 2 { -1.0 } else { 1.0 / HALF as f64 };
+        let found: Vec<f64> = runs
+            .iter()
+            .map(|(_, rows)| {
+                let [times, values] = [(0, 1.0), (column, scale)]
+                    .map(|(place, scale)| rows.iter().map(|row| scale * row[place]).collect::<Vec<_>>());
+                crossing(&times, &values, level, true)
+            })
+            .collect();
+        println!("{name} | {} | {:.2}", spread(&found), share_of(&found, |epoch| !epoch.is_nan()));
+    }
+}
+
 pub fn print(races: &[Race]) {
     taxes(races);
+
     pulls(races);
     rivals(races);
     along_time(races);
@@ -235,16 +272,21 @@ pub fn print(races: &[Race]) {
 /// amplitudes are those of the table before the norm.
 pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
     println!(
-        "run | networks | constant % | its own losers' amplitude, 300 over 0 | the base's losers', 300 over {since} | winners of a network | all winners | new: losers of the base | winner's drive | held-out right % | training right % | winners in common, all networks | by chance | base winners | networks above chance"
+        "run | networks | constant % | its own losers' amplitude, 300 over 0 | the base's losers', 300 over {since} | winners of a network | all winners | new: losers of the base | winner's drive | held-out right % | training right % | winners in common, all networks | by chance | base winners | networks above chance | chance that a new winner's share at {since} is above a remaining loser's | new winners' amplitude, 300 over {since} | theirs in the base run"
+
+
     );
     let show = |name: &str, races: &[Race]| {
+
         let pairs: Vec<(&Race, &Race)> = races
             .iter()
             .filter_map(|race| Some((base.iter().find(|other| other.run == race.run)?, race)))
             .collect();
         let (mut common, mut chance, mut named, mut above) = (0, 0.0, 0, 0);
-        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 8];
+        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 11];
         for (base, race) in &pairs {
+
+
             let [first, from, last] = [0, since, 300].map(|epoch| reading_at(race, epoch).expect("the epoch was read"));
             let ratio = |before: &Reading, wanted: &[usize]| {
                 // A wave that is held at zero is left out.
@@ -252,6 +294,12 @@ pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
                 median(&kept.map(|&k| last.tones[k].raw / before.tones[k].raw).collect::<Vec<_>>())
             };
             let (own, others) = (places(race, true), places(base, true));
+            let new: Vec<usize> = own.iter().copied().filter(|k| !others.contains(k)).collect();
+            let of_base = |k: usize| {
+                let raw = |epoch: usize| reading_at(base, epoch).expect("the epoch was read").tones[k].raw;
+                raw(300) / raw(since)
+            };
+
             let both = own.iter().filter(|k| others.contains(k)).count();
             let expected = (own.len() * others.len()) as f64 / FREQUENCIES as f64;
             common += both;
@@ -267,13 +315,23 @@ pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
                 median(&own.iter().map(|&k| last.tones[k].drive).collect::<Vec<_>>()),
                 100.0 * last.right[1] as f64 / HALF as f64,
                 100.0 * last.right[0] as f64 / HALF as f64,
+                separation(
+                    &places(base, false).iter().map(|&k| from.tones[k].share).collect::<Vec<_>>(),
+                    &places(base, false).iter().map(|&k| race.winners[k]).collect::<Vec<_>>(),
+                ),
+                ratio(from, &new),
+                median(&new.iter().map(|&k| of_base(k)).collect::<Vec<_>>()),
             ];
+
+
             columns.iter_mut().zip(entries).for_each(|(column, entry)| column.push(entry));
         }
         let c: Vec<String> = columns.iter().map(|column| spread(column)).collect();
         let all: f64 = columns[3].iter().sum();
         println!(
-            "{name} | {} | {} | {} | {} | {} | {all} | {} | {} | {} | {} | {common} | {chance:.1} | {named} | {above}",
+            "{name} | {} | {} | {} | {} | {} | {all} | {} | {} | {} | {} | {common} | {chance:.1} | {named} | {above} | {} | {} | {}",
+
+
             pairs.len(),
             c[0],
             c[1],
@@ -282,9 +340,14 @@ pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
             c[4],
             c[5],
             c[6],
-            c[7]
+            c[7],
+            c[8],
+            c[9],
+            c[10]
         );
+
     };
+
     show("base", base);
     others.iter().for_each(|(name, races)| show(name, races));
 }

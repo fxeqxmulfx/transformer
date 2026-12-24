@@ -348,6 +348,10 @@ fn losers(races: &[Race]) {
     );
     let total = |reading: &Reading| reading.row_norm.powi(2);
     for (from, to) in [(0.0, 300.0), (0.0, 12.0), (12.0, 45.0), (45.0, 100.0), (100.0, 300.0), (12.0, 300.0)] {
+        if races.iter().any(|race| times(race)[race.readings.len() - 1] < to) {
+            continue;
+        }
+
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
         for race in races {
             let at = |epoch: f64| {
