@@ -179,7 +179,9 @@ impl Race {
             if living.map(|(speed, _)| (speed / mean - 1.0).abs()).fold(0.0, f64::max) < 1e-4 {
                 break;
             }
-            logs.iter_mut().zip(speeds).for_each(|(log, speed)| *log = (*log + 0.05 * (speed - mean) / fastest).max(-60.0));
+            logs.iter_mut()
+                .zip(speeds)
+                .for_each(|(log, speed)| *log = (*log + 0.05 * (speed - mean) / fastest).max(-60.0));
         }
         scales
     }
@@ -252,7 +254,9 @@ pub fn read(params: &[f32], shape: Shape) -> Reading {
         .map(|unit| {
             let row = &down[unit * width..][..width];
             (0..hidden)
-                .map(|other| row.iter().zip(&down[other * width..][..width]).map(|(x, y)| x * y).sum::<f64>() / width as f64)
+                .map(|other| {
+                    row.iter().zip(&down[other * width..][..width]).map(|(x, y)| x * y).sum::<f64>() / width as f64
+                })
                 .collect()
         })
         .collect();
@@ -260,8 +264,7 @@ pub fn read(params: &[f32], shape: Shape) -> Reading {
     let mut scale_sum = 0.0;
     for numerator in 0..ORDER {
         for divisor in 0..ORDER {
-            let values: Vec<f64> =
-                signals.iter().map(|[u, v, _]| shape.activate(u[numerator] + v[divisor])).collect();
+            let values: Vec<f64> = signals.iter().map(|[u, v, _]| shape.activate(u[numerator] + v[divisor])).collect();
             let square: f64 = values
                 .iter()
                 .zip(&gram)
@@ -345,10 +348,8 @@ pub fn arithmetic(count: usize, draws: u64, targets: &[f64]) -> (f64, Vec<f64>) 
         })
         .collect();
     let gaps = middle(sets.iter().map(|set| least_gap(set)).collect())[1];
-    let scales = targets
-        .iter()
-        .map(|&target| middle(sets.iter().map(|set| needed_scale(set, target)).collect())[1])
-        .collect();
+    let scales =
+        targets.iter().map(|&target| middle(sets.iter().map(|set| needed_scale(set, target)).collect())[1]).collect();
     (gaps, scales)
 }
 

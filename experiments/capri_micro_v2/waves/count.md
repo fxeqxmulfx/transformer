@@ -3,6 +3,27 @@
 Track `count` of S16. Question: a network of width 128 and hidden width 128 ends with 7 to 11 of the 48
 frequencies. Why not 1, and why not 48? What moves the number?
 
+## Answer (14:45)
+
+1. **Not 1, because of the shape of the loss** (measured by intervention). With the linear loss, which no answer
+   satisfies, the same eight networks go on to one or two waves (median effective number 1.8 at epoch 150, the clock's
+   total amplitude 83 of the 90.5 that the norms allow). Under cross-entropy a few waves leave wrong answers where all of
+   them nearly come round together, and the push goes to the waves that tell these apart. The arithmetic of `Z/96`
+   puts the price of 2 or 3 waves at 25 to 138 of total amplitude for a loss of 0.1, and of 6 to 8 at 9.
+2. **Not 48, because a wave ahead grows faster** (derived, then measured). The loss alone is content with 48. The clock's
+   amplitude is a product of six factors, so its logarithm grows as its 2/3 power; measured 0.70. All waves grow
+   level to about epoch 45 (effective number 40), then the field falls to 5.5 by epoch 150. The race run on from epoch 45
+   with nothing fitted ends with 4.6 (forty networks); with exponent 1/3 with 23.
+3. **Then the number rises again, slowly** (measured, not explained): 6.2 at epoch 300 (forty networks), 6.9 at
+   500 and 7.8 at 1000 (ten others, `runs/bounded`), 8.0 at 2000 (the five of them still running).
+   So "7 to 11" is two numbers added: 5 or 6 that win the race, and some 2 that come in later.
+4. **It is not a capacity.** Sixteen times more units, or sixteen times more width, leave the number of waves above 5%
+   between 4.5 and 6: 6 units a wave at H = 32, about 100 at H = 512.
+5. **The model fails on what a softer or sharper loss does.** It foretold fewer waves for a softer loss and more for a
+   sharper one. The opposite happened, in 8 of 8 networks for the softer one: 11.3 at T = 0.3, 6.2 at 1, 4.9 at 3. So "the
+   race is cut short when the loss has fallen, at the total amplitude the arithmetic asks for" is **refuted** as the law of
+   the final number. What stays: the exponent, the fall from 40 to 5 or 6, and the linear loss.
+
 ## Written before any network of this track was read (2026-12-24, 13:05)
 
 Measures, fixed here. `S_k` is the amplitude of `cos(2πk(log a − log b − log q)/96)` in the logits, over all
@@ -117,3 +138,84 @@ the race proper begins at about epoch 70.
 
 `count-standing`, the model's waves that can stand side by side for ever at a fixed `Σ S`, exponent 2/3, medians of 15
 draws: 1.0 at Σ S = 2, 2.0 at 4, 3.0 at 6, 3.7 at 8, 3.8 at 10, 4.0 at 14, 4.8 at 20, 5.5 at 30.
+
+## Results for the other networks (14:45)
+
+Eight seeds (1001 to 1008) for the losses and H = 32, six (1001 to 1006) for the rest, but five for W = 512; 300 epochs unless
+said. A seventh network of H = 512 and a sixth of W = 512 were cut off by the time limit; the first is counted at the fall.
+`N` at the end is the reading fixed before. `N` at the fall, at the first saved epoch where the clock alone has a loss of 0.1
+or less, was added after the end of W = 512 was seen, and the race's `N` at 0.1 stands beside it. Median (least to most).
+
+| network | race, N at 0.01, and as a ratio of the base times 6.2 | N at the end | race, N at 0.1 | N at the fall | above 5% |
+|---|---|---|---|---|---|
+| base | 5.1, 6.2 | 6.2 (5.5 to 8.0) | 5.0 | 5.6 (4.7 to 7.1) | 6 |
+| H = 32 | 2.8, 3.4 | 4.7 (3.1 to 9.6) | 2.5 | 5.2 (6 of 8 fell) | 5 |
+| H = 64 | 3.5, 4.3 | 5.6 (5.0 to 6.9) | 3.4 | 5.8 (5.0 to 6.9) | 5.5 |
+| H = 256 | 7.5, 9.1 | 6.1 (5.7 to 8.0) | 8.0 | 5.6 (5.3 to 7.7) | 6 |
+| H = 512 | 11.1, 13.5 | 8.2 (6.9 to 8.8) | 13.9 | 13.6 (10.1 to 20.3) | 5 |
+| W = 32, 450 epochs | 2.9, 3.5 | 4.2 (3.6 to 4.8) | 2.5 | 4.4 (2 of 6 fell) | 4.5 |
+| W = 64 | 3.3, 4.0 | 5.9 (4.8 to 7.1) | 3.0 | 5.1 (3.4 to 6.0) | 6 |
+| W = 256 | 8.9, 10.8 | 7.2 (6.0 to 8.8) | 10.1 | 7.5 (6.4 to 22.4) | 5 |
+| W = 512 | 16.6, 20.2 | 8.4 (7.3 to 10.1) | 20.9 | 18.8 (7.2 to 33.7) | 6 |
+| start × 0.25 | 2.5, 3.0 | 4.5 (3.7 to 5.5) | | 3.8 (3.0 to 4.7) | 4 |
+| start × 0.5 | 3.2, 3.9 | 6.4 (5.2 to 7.4) | 3.2 | 5.5 (3.1 to 9.3) | 6 |
+| start × 2 | 9.9, 12 | 8.4 (6.1 to 12.2), still falling | 11.7 | 1 of 6 fell | 4.5 |
+| start × 4 | 15 or more | 38 (28 to 41), the race not run | | none fell | |
+| rate 0.003, 100 epochs | as the base | 5.6 (4.5 to 8.3) | | 6.1 (4.4 to 9.8) | 5 |
+| decay 1 | fewer by 1 or more | 4.7 (4.0 to 6.8), fewer in 6 of 6 | | 4.9 (4.0 to 6.5) | 5 |
+| 3500 cells, 450 epochs | within 1 | 7.8 (6.7 to 9.3), more in 6 of 6 | | 8.2 (5.4 to 13.2) | 7 |
+| 2600 cells, 450 epochs | (asked only of networks that answer) | 23 (6.9 to 31), 97 to 120 held-out right | | none fell | |
+
+| loss | race | N at the end | N on the way |
+|---|---|---|---|
+| T = 0 | 1 to 2 | 2.6 (1.1 to 5.7) | 2.0, 1.8, 1.9 at epochs 100, 150, 200 (1.0 to 7.9) |
+| T = 0.3 | 3.1 | **11.3 (9.8 to 12.7)**, more than the base in 8 of 8 | 5.5 at epoch 100, 7.2 at 150 |
+| T = 1 | 4.9 | 6.2 (5.5 to 8.0) | |
+| T = 3 | 17 | **4.9 (3.9 to 6.2)**, fewer in 6 of 8 | 40.6 at epoch 45, 21.6 at 150 |
+| T = 10 | 36 | 10.3, three networks, total amplitude 0.8: not finished | 39 at epoch 100 |
+
+What held: T = 0 goes to one or two waves; the order of the sizes, as medians, for W and, less H = 256, for H; the rate; decay 1. What
+failed: the size of the effect (16 times the hidden width gives 1.7 times the waves at the end, the race said 4); T = 0.3 and T = 3, in the wrong
+direction; 3500 cells, more by 1.6 against the base's epoch 300 (the base at the same epoch 450 was not saved, and it gains
+about 0.7 by epoch 500). "16 units a wave" (2, 4, 8, 16, 32) fails: 4.7, 5.6, 6.2, 6.1, 8.2. "The fewest waves
+the loss needs falls with W" fails: the number rises. Not measured: decay 0 and 0.1 at 300 epochs (in the ten long
+runs decay 0 and 0.01 give the same: 6.9 and 6.9 at epoch 500, 7.8 and 7.8 at 1000), rate 0.0003 (stopped by the clock), `Up` alone.
+
+At the fall the large networks agree with the race (13.6 against 13.9 for H = 512, 18.8 against 20.9 for W = 512), the
+small ones have twice as many as it says, H = 256 fewer (5.6 against 8.0). Large networks go on losing waves after their loss has fallen (18.8 to
+8.4), small ones gain. So late training draws every size towards 5 to 9 effective waves: that, and not the end of the race, is why sizes
+differ so little.
+
+The race run on from each network's own clock at the last saved epoch with a clock loss of 3.5 or more (this rule was fixed before the
+runs), against `N` at the fall, medians: W = 64 4.4 and 5.1, W = 256 10.7 and 7.5, H = 32 2.4 and 5.2, start × 0.25 2.7 and
+3.8, start × 0.5 5.0 and 5.5, decay 1 6.0 and 4.9, rate 7.0 and 6.1, 3500 cells 7.7 and 8.2. For the two sizes of 512 the only
+such epoch is 0, where half of the amplitudes are negative and the race means nothing (2.0 against 13.6 and 18.8). Network by network, the
+logarithms correlate at 0.50 (50 networks) without those, and at −0.05 (61) with them.
+
+A guess, not tested: with T = 0.3 the loss stays alive longer at the same total amplitude, so the slow second stage, in
+which the loss adds waves because it wants all 48, runs faster (7 to 11 waves between epochs 150 and 300, where T = 1 takes
+1000 epochs from 6 to 8). With T = 3 the training cells are learned by heart while the clock is still small (4622 of 4656
+trained cells right, 437 held out, seed 1008), and the second stage has no loss to run on.
+
+## Commands
+
+`B` is the binary, `F` are checkpoints; the outputs are in `runs/race/count`.
+
+```text
+B count-theory ; B count-standing
+B count W 1 H OUT.csv F... --bound 6            # N, waves above 5%, Σ S, the loss of the clock alone
+B count-race 128 1 128 T F... --bound 6         # the race run on from a checkpoint
+B count-start 128 1 128 SEED 2 2 2 START.bin    # every start weight × 2, then: train ... SEED ... --start START.bin
+B train 128 1 128 OUT 1001,...,1008 300 0.001:0.01:1e-8:sharpness=0.3 --bound 6 --save-at 0,20,45,70,100,150,200,300
+B train W 1 H OUT SEEDS 300 0.001:0.01:1e-8 --bound 6 --save-at 0,20,45,70,100,150,200,300
+```
+
+## Limits
+
+- 300 epochs. H = 512, W = 256, T = 3 and start × 2 answer few held-out cells by then (medians 835, 2056, 474 and 209 of 4656), so
+  their numbers are of a clock inside a network that still answers by heart. No held-out accuracy was foretold.
+- The checkpoints are 25 to 100 epochs apart, so `N` at the fall is read up to 100 epochs late.
+- The spread between networks (5.5 to 8.0 at the base) is as large as most effects; six networks cannot resolve one wave.
+- The race treats the units as one number for each frequency, holds the six factors balanced, and leaves out AdamW,
+  the minibatches and memorization. Its start at one size (0.60, 0.43) is measured, not derived.
+- Four exponents were tried on the clocks of epoch 45. 2/3 had been derived and committed before.
