@@ -144,3 +144,26 @@ Expectation 14 was written after the first line of the twins table was seen, bef
   half and order are not repeated, so the 0.17 left to the order may hold some noise of the machine.
 - Points 1 to 4 are a derivation to first order at the start, checked by the correlation −0.94 and by the scores. That
   the length *causes* the win is not shown here: that needs a wave made longer by hand (track `planting`).
+
+## Second round: designs and expectations (after a review)
+
+A reviewer recounted the tables above with code of his own, trained 28 more twins (starts 1061–1074) and 11 networks with exchanged tables, and
+objected to the derivation, to "adds nothing" about the split and to "decided". Written before a number of this section was computed; I know the
+reviewer's numbers, so 15, 19 and 20 are recounts and not forecasts.
+
+- 15. *What the units add.* Fitted on 1001–1060, read on 1061–1200, frequency 48 left out: the length alone has a mean AUC of 0.845, with `unit_gain`,
+  `self_copy`, the amplitudes of `u`, `v`, `w` and the drive 0.89. Over the frequencies the powers of `u`, `v`, `w` at equal length spread as much as the length, 9%.
+- 16. *What the missing shift symmetry could let in.* One table serves `a`, `b` and `q`, so shifting the logarithm is not a symmetry of the
+  network, and the real part of `e·e`, how much more of a wave is cosine than sine, may count to first order. The drive and the self copy do not
+  contain it to that order. Its AUC on 200 networks: 0.50 ± 0.02.
+- 17. *The split, start by start.* For one start and two halves, does the difference of the first steps of the share foretell the difference of
+  the winners? Reviewer: correlation 0.12 ± 0.02 on 22 starts. On my own ten twins, whose halves he did not use: 0.12, between 0.04 and 0.20; the right half
+  named in 0.62 of the cases.
+- 18. *When it is settled.* The missing test: networks 1061–1072 are taken at epoch 20, 45, 70 or 100 with Adam's memory and trained to 300 on
+  another half in another order, or on the same half in another order. Correlation of the winners with those of the untouched run, over the starts: other half
+  0.62 / 0.72 / 0.82 / 0.90 (0.56 from epoch 0); same half 0.89 at 20 and 0.92 at 45 (0.88 from epoch 0). The same half and order must give the untouched run bit for bit.
+- 19. *The first derivation against the real training.* `self_copy` against the change of the share: −0.79 after one epoch, −0.69 after eight.
+- 20. A score fitted again at each epoch reads 0.96 at 20, 0.98 at 45, 0.99 at 70.
+- 21. *Why all waves shrink together.* Past the block the loss touches the constant wave only (point 4) and pushes it up in proportion to
+  itself; the rows have a fixed length, so every other wave loses the same fraction. If this is the reason, then over networks the mean relative first
+  step of the 48 shares goes as minus the constant's share at the start: correlation −0.8 (−0.6 to −0.95) on 1001–1060.
