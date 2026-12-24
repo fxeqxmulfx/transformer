@@ -60,7 +60,7 @@ derived above for six factors, it ends with 6.0 waves at a loss of 0.1 over the 
 twelve (measured at epoch 150: 5.97, median of the twelve). With 1/3 it ends with 24, and with 1 or 4/3 with fewer
 than 2. The four exponents were tried together; 2/3 is the one derived before.
 
-## Predictions for other networks, written before any of them was trained (13:16)
+## Predictions for other networks, written before any of them was trained (13:14)
 
 The race with its start and spread set at W = H = 128 (`Race::calibrated`: two numbers, 0.60 and 0.43), and
 `start ∝ √(W H)`, `spread² ∝ 2.25/W + 1.06/H`, `B = g W`. `N` at a loss of 0.01, median of 51 draws. In
@@ -88,3 +88,8 @@ same; only the scale at which the loss has fallen moves, by `1/T`.
 | 1 | 4.9 | |
 | 3 | 13 | |
 | 10 | 25 or more | |
+
+Added at 13:24, still before any of these networks was trained: the race run on from the twelve clocks of epoch 45 at
+other sharpnesses gives, at a sharpened loss of 0.1 and 0.01, `T = 0.25`: 2.6 and 3.3 (8 and 5 races of 12 get
+there), `0.5`: 2.9 and 3.0, `2`: 12.6 and 10.3, `4`: 25.8 and 21.1, `10`: 38.9 and 36.2. So the entries of the table for
+`T = 3` and `T = 10`, which were guesses, become 17 and 36.
