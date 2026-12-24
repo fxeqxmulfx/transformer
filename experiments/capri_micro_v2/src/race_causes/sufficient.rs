@@ -28,7 +28,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 38] = [
+const ARMS: [&str; 39] = [
     "whole",
     "order",
     "half",
@@ -67,6 +67,7 @@ const ARMS: [&str; 38] = [
     "other-mean",
     "other-zero",
     "random-others",
+    "each-signs",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -481,16 +482,21 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             start.up = times(&turn(&mut random, HIDDEN, false), &start.up);
             start.down = times(&turn(&mut random, HIDDEN, false), &start.down);
         }
-        "up-signs" | "down-signs" | "both-signs" => {
-            let mut units: Vec<usize> = (0..HIDDEN).collect();
-            random.shuffle(&mut units);
-            for &unit in &units[..HIDDEN / 2] {
-                if arm != "down-signs" {
-                    start.up[unit].iter_mut().for_each(|value| *value = -*value);
-                }
-                if arm != "up-signs" {
-                    start.down[unit].iter_mut().for_each(|value| *value = -*value);
-                }
+        "up-signs" | "down-signs" | "both-signs" | "each-signs" => {
+            let mut half = || {
+                let mut units: Vec<usize> = (0..HIDDEN).collect();
+                random.shuffle(&mut units);
+                units.truncate(HIDDEN / 2);
+                units
+            };
+            let first = half();
+            // `each-signs`: the units whose `Down` turns are drawn apart from those whose `Up` turns.
+            let second = if arm == "each-signs" { half() } else { first.clone() };
+            if arm != "down-signs" {
+                first.iter().for_each(|&unit| start.up[unit].iter_mut().for_each(|value| *value = -*value));
+            }
+            if arm != "up-signs" {
+                second.iter().for_each(|&unit| start.down[unit].iter_mut().for_each(|value| *value = -*value));
             }
         }
         "seconds-own" | "moments-own" => {

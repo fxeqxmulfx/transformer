@@ -150,3 +150,16 @@ start draws its direction. Every unit then works around its own bias `Up_i·(m +
 Read since, in `equal`: `mixed-together` 0.29 ± 0.04, `amplitudes-and-sums` 0.10 ± 0.05 (forecast 0.55), `up-signs` 0.18 ± 0.06, `random-units` 0.17 ± 0.06. `random-units` keeps 13% of the units, drawn at random, and
 `other-units` (0.41) the 87% that are not strongest at a winner; each lacks its control, so `random-others` keeps 87% drawn at random. Expected: `own-units` 0.22, not told from `random-units`; `random-others` 0.50, a little above `other-units`.
 If a winner won through the units that read it best at the start, `own-units` would be far above `random-units` and `other-units` near it.
+
+### Parity, and what an overlap means (written before `up-signs`, `down-signs`, `each-signs`, `other-mean`, `together-and-mean` were read in `equal-all`)
+
+Read in `equal-all`: `order` 0.89 ± 0.03, `both-signs` 0.36 ± 0.06, `mixed-together` 0.26 ± 0.08, `together-and-thirds` 0.17 ± 0.04, its control 0.20 ± 0.05, `seconds-own` 0.15 ± 0.05, `table` 0.01 ± 0.05; `mixed-apart` 0.17 (5 networks).
+
+An overlap of winners understates what is shared. Let every wave have a hidden score, normal over the waves, and let the 13% with the highest win. Two networks whose scores correlate by `ρ` have the overlap (derived, bivariate normal):
+ρ = 0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95 give 0.14, 0.27, 0.34, 0.43, 0.53, 0.67, 0.76. If the score is a *sum* of a part that an arm keeps and one that it redraws, `ρ` is the share of its variance in the
+kept part. So 0.89 is ρ 0.98, 0.36 is 0.62, 0.26 is 0.49, 0.15 is 0.32.
+
+Whether the score is a sum can be tested by signs. A sum over the units of products of weights is even or odd in `Up`, and even or odd in `Down`: four classes. `both-signs` keeps (even, even) and (odd, odd), `up-signs` (even, even) and
+(even, odd), `down-signs` (even, even) and (odd, even), and a new arm `each-signs`, the signs of `Up_i` and of `Down_i` drawn apart, (even, even) alone. For a sum
+`ρ(both) + ρ(up) + ρ(down) − 2 ρ(each) = ρ(order) = 0.98`. If the classes act only together it is well below. Expected: overlap `up-signs` 0.28, `down-signs` 0.22, `each-signs` 0.16, so ρ 0.62 + 0.52 + 0.43 − 2 · 0.34 = 0.9.
+`other-mean` and `together-and-mean` are expected in `equal-all` as in `equal`: 0.45, and 0.10 above `mixed-together`.
