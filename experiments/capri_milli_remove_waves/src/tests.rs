@@ -3,6 +3,7 @@
 use crate::{
     basis::{Basis, Operator, every_frequency},
     model::{BANDS, HEADS, LAYERS, PARAMETERS, Program, SCALARS_AT, STATES, WIDTH},
+    plan::{FACTORS, Function, STEPS, Sets, Settings, choose, plan, subsets},
     reference,
     run::{Action, Change, Job, Network, PAIRS, Place, Position},
     spectrum::Random,
@@ -60,6 +61,45 @@ fn the_stream_is_that_of_the_reference() {
                 assert!((found - sum / PAIRS as f64).abs() < 1e-9);
             }
         }
+    }
+}
+
+/// All sets of a size, each once, and named sets do what the sweep does with the same components.
+#[test]
+fn sets_of_components() {
+    let sets = subsets(&[7, 3, 9, 4, 1], 3);
+    assert_eq!((sets.len(), &sets[0], &sets[9]), (10, &vec![7, 3, 9], &vec![9, 4, 1]));
+    assert!(sets.iter().enumerate().all(|(place, set)| set.len() == 3 && !sets[..place].contains(set)));
+    assert_eq!((subsets(&[7, 3], 0), subsets(&[7, 3], 3)), (vec![vec![]], vec![]));
+    let program = Program::Mixed;
+    let network = Network::new(&drawn_parameters(program), program);
+    let parts = parts_of_triples(&Split::new(0, 500));
+    let reading = network.read(&[3], &[3], &parts, 4);
+    let settings = |sweeps_alone: bool, sets: Option<Sets>| Settings {
+        count: None,
+        draws: 0,
+        factors: FACTORS,
+        steps: STEPS,
+        contrast_stays: true,
+        sweeps_alone,
+        sets,
+    };
+    for basis in [Basis::Characters, Basis::Waves] {
+        let function = Function::parse("c8");
+        let order = choose(&function.gram(&reading), basis).order;
+        let lines = |settings: Settings| {
+            let mut lines = plan(function, basis, &reading, &settings, 0);
+            let jobs = Vec::from_iter(lines.iter_mut().flat_map(|line| line.jobs.drain(..)));
+            network.run(&jobs, &[3], &parts, 4)
+        };
+        // The third step of the sweep has the four largest components.
+        let swept = lines(settings(true, None));
+        // In another order, for a set has none.
+        let set = vec![order[2], order[0], order[3], order[1]];
+        let named = lines(settings(false, Some(Sets::Named(vec![set]))));
+        assert_eq!(named.len(), 2);
+        assert!(same(&named[0][1], &swept[4][1]) && same(&named[1][1], &swept[5][1]));
+        assert!(!same(&named[0][1], &named[1][1]));
     }
 }
 

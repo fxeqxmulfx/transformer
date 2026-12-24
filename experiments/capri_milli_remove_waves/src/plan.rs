@@ -174,8 +174,29 @@ impl Planner<'_> {
     }
 }
 
+/// Every set of `size` of the components, in the order of the components.
+pub fn subsets(components: &[usize], size: usize) -> Vec<Vec<usize>> {
+    match components.split_first() {
+        _ if size == 0 => vec![vec![]],
+        None => vec![],
+        Some((&first, rest)) => {
+            let with_first = subsets(rest, size - 1).into_iter().map(|set| [vec![first], set].concat());
+            with_first.chain(subsets(rest, size)).collect()
+        }
+    }
+}
+
+/// The sets of components that are tried one by one, each removed and each kept alone.
+#[derive(Clone)]
+pub enum Sets {
+    /// These, by their frequencies, on all triples.
+    Named(Vec<Vec<usize>>),
+    /// Every set of so many of the chosen components, on the sample.
+    OfSize(usize),
+}
+
 /// How a plan is made.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Settings {
     /// The number of components, if not as many as hold 90%.
     pub count: Option<usize>,
@@ -187,10 +208,12 @@ pub struct Settings {
     pub contrast_stays: bool,
     /// The sweeps alone, on all triples.
     pub sweeps_alone: bool,
+    /// These sets of components and nothing else.
+    pub sets: Option<Sets>,
 }
 
 /// All changes of a function in the components of `basis`.
-pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Settings, seed: u64) -> Vec<Line> {
+pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: &Settings, seed: u64) -> Vec<Line> {
     let gram = function.gram(reading);
     let other = basis.other();
     let own_choice = choose(&gram, basis);
@@ -221,6 +244,23 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
     };
     if settings.sweeps_alone {
         sweeps(&mut planner);
+        return planner.lines;
+    }
+    if let Some(sets) = &settings.sets {
+        let (sets, on_all) = match sets {
+            Sets::Named(sets) => (sets.clone(), true),
+            Sets::OfSize(size) => (subsets(&own, *size), false),
+        };
+        for set in sets {
+            let directions = basis.components(&set);
+            let names = Vec::from_iter(set.iter().map(usize::to_string)).join("+");
+            let removal = Operator::remove(&directions);
+            planner.add("remove a set", set.len(), on_all, vec![(directions.clone(), removal, None)]).count =
+                names.clone();
+            let directions = kept(basis, &directions);
+            let keep = Operator::keep(&directions);
+            planner.add("keep a set", set.len(), on_all, vec![(directions, keep, None)]).count = names;
+        }
         return planner.lines;
     }
 

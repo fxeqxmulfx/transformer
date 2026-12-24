@@ -80,6 +80,28 @@ switch() {
     }' "$2"
 }
 
+# subsets NAME RUN-UPDATE CHANGE forecast|measured : a line of the table of all subsets of the chosen waves of the last
+# row: for sets of 1, 2, ... waves the least, median and largest share right, as the clock foretells it for all triples
+# or as measured on the held-out ones of the sample
+subsets() {
+  local size
+  printf "| %s |" "$1"
+  for size in 1 2 3 4 5 6 7 8 9; do
+    local folder=sets-$size
+    [ "$4" = forecast ] && folder=foretold-sets-$size
+    [ -e "$folder/$2.txt" ] || { printf " |"; continue; }
+    awk -F'\t' -v change="$3" -v kind="$4" '
+      $1 == change && (kind == "forecast" ? $6 == "clock\47s forecast" : $6 == "sample") {
+        words = split($7, word, " "); print kind == "forecast" ? word[words] : $8
+      }' "$folder/$2.txt" | sort -g | awk "$shared"'
+        { right[NR] = $1 }
+        END {
+          printf " %s / %s / %s |", whole(right[1]), whole((right[int((NR + 1) / 2)] + right[int((NR + 2) / 2)]) / 2), whole(right[NR])
+        }'
+  done
+  echo
+}
+
 declare -A update=([s4]=441047 [s3]=441047 [v3]=441000 [path0]=100000 [path1]=100000)
 declare -A folder=([b2]=first [b4]=early [b6]=denominator [c4]=second [c6]=third [c7]=third [c8]=last [s6]=third [d6]=both)
 file() { echo "${2:-${folder[$place]}}/$1-${update[$1]}.txt"; }
@@ -121,4 +143,12 @@ done
 echo "Around the switch"
 for one in s4-120000 s4-124000 s4-127250 s3-300000 s3-304000 s3-307000 v3-172000 v3-181000 v3-207000; do
   switch "\`${one%-*}\`, ${one#*-}" switch/$one.txt
+done
+
+echo "Subsets of the chosen waves"
+for change in "keep a set" "remove a set"; do
+  for one in s4-441047 s3-441047 v3-441000; do
+    subsets "\`${one%-*}\`, $change, forecast" $one "$change" forecast
+    subsets "\`${one%-*}\`, $change, measured" $one "$change" measured
+  done
 done

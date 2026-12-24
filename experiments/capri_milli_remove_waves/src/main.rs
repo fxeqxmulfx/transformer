@@ -3,7 +3,8 @@
 //!
 //! `capri-milli-remove-waves --program capri_milli_mixed|capri_milli_v3 [--seed S] [--hide-pairs N] [--threads T]
 //! [--places b6c,c8,s6w,...] [--count K] [--draws 20] [--sample 8]
-//! [--factors 5,23,60] [--steps 1,17,40] [--contrast-goes] [--sweeps-alone] WEIGHTS`
+//! [--factors 5,23,60] [--steps 1,17,40] [--contrast-goes] [--sweeps-alone] [--sets 39+42,36+38 | --sets-of 4]
+//! [--foretell] WEIGHTS`
 //!
 //! Without places it reads the untouched network and what its additive clock foretells. A place is a letter and the
 //! number of writes before it, two a block: `b6` is the quotient `x = a / b` at the position of `b` after block 3, `c8`
@@ -13,7 +14,9 @@
 //! for all triples and one for those of the sample of values of `c`, or the latter alone; with several draws a cell is the
 //! median and in brackets the least and the most.
 //! `--contrast-goes` takes the contrast at 0 away too when only some characters are kept. `--sweeps-alone` runs the
-//! sweeps over the number of components and nothing else, on all triples.
+//! sweeps over the number of components and nothing else, on all triples. `--sets` removes and keeps the components of
+//! these frequencies and nothing else, on all triples; `--sets-of` does so with every set of so many of the chosen ones, on
+//! the sample. `--foretell` runs no changed network: for changes of the last row it prints the clock's forecast alone.
 
 mod basis;
 mod clock;
@@ -34,7 +37,7 @@ mod tests;
 
 use basis::{Basis, Operator};
 use model::{Program, WIDTH};
-use plan::{FACTORS, Function, Line, STEPS, Settings, Variable, choose, plan, shifts};
+use plan::{FACTORS, Function, Line, STEPS, Sets, Settings, Variable, choose, plan, shifts};
 use run::{Job, Network, PAIRS, Position, Reading, Tallies};
 use spectrum::{Gram, Random};
 use split::{MODULUS, Split};
@@ -79,6 +82,7 @@ struct Options {
     places: Vec<PlaceOption>,
     sample: usize,
     settings: Settings,
+    foretell: bool,
     file: String,
 }
 
@@ -86,7 +90,7 @@ fn options() -> Options {
     let (mut program, mut file) = (None, None);
     let (mut seed, mut pairs, mut threads, mut places, mut count, mut draws) = (0, 0, 3, vec![], None, 20);
     let (mut sample, mut factors, mut steps) = (8, FACTORS, STEPS);
-    let (mut contrast_stays, mut sweeps_alone) = (true, false);
+    let (mut contrast_stays, mut sweeps_alone, mut sets, mut foretell) = (true, false, None, false);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().unwrap_or_else(|| panic!("{argument} needs a value"));
@@ -113,12 +117,19 @@ fn options() -> Options {
             "--steps" => steps = three(value()),
             "--contrast-goes" => contrast_stays = false,
             "--sweeps-alone" => sweeps_alone = true,
+            "--sets" => {
+                let set = |set: &str| set.split('+').map(|frequency| frequency.parse().expect("a frequency")).collect();
+                sets = Some(Sets::Named(value().split(',').map(set).collect()));
+            }
+            "--sets-of" => sets = Some(Sets::OfSize(value().parse().expect("a number of components"))),
+            "--foretell" => foretell = true,
             _ => file = Some(argument),
         }
     }
     let program = program.expect("--program capri_milli_mixed or capri_milli_v3");
-    let settings = Settings { count, draws, factors, steps, contrast_stays, sweeps_alone };
-    Options { program, seed, pairs, threads, places, sample, settings, file: file.expect("a file of weights") }
+    let settings = Settings { count, draws, factors, steps, contrast_stays, sweeps_alone, sets };
+    let file = file.expect("a file of weights");
+    Options { program, seed, pairs, threads, places, sample, settings, foretell, file }
 }
 
 /// The summands on which the random controls are run, the same for every file.
@@ -235,10 +246,16 @@ fn main() {
     let mut plans = Vec::new();
     for place in &options.places {
         for basis in place.bases() {
-            let mut lines = plan(place.function, basis, &reading, options.settings, place.seed(&options.file, basis));
+            let mut lines = plan(place.function, basis, &reading, &options.settings, place.seed(&options.file, basis));
             let jobs = Vec::from_iter(lines.iter_mut().flat_map(|line| line.jobs.drain(..)));
             plans.push(Plan { place, basis, lines, jobs });
         }
+    }
+    if options.foretell {
+        for plan in &plans {
+            plan.lines.iter().for_each(|line| plan.print_forecast(line, &reading));
+        }
+        return;
     }
     // The places at `c` share one untouched run up to the first of them. Those at `b` need a memory for every change.
     let (at_summand, at_denominator): (Vec<Plan>, Vec<Plan>) =
@@ -266,15 +283,7 @@ impl Plan<'_> {
     fn print(&self, tallies: &mut impl Iterator<Item = Tallies>, reading: &Reading) {
         for line in &self.lines {
             let tallies = Vec::from_iter(tallies.by_ref().take(line.draws));
-            let head = format!(
-                "{}\t{}\t{}\t{}\t{:.1} / {:.2}",
-                line.name,
-                self.place.name,
-                self.basis.name(),
-                line.count,
-                100.0 * line.held,
-                line.overlap
-            );
+            let head = self.head(line);
             for (which, triples) in ["all", "sample"].into_iter().enumerate() {
                 let summaries = tallies.iter().map(|tallies| &tallies[which]);
                 let summaries = summaries.filter(|tally| tally.parts[0].triples > 0).map(|tally| tally.summary());
@@ -283,15 +292,26 @@ impl Plan<'_> {
                     println!("{head}\t{triples}\t{}", cells(&summaries));
                 }
             }
-            if self.place.name == "c8" && (line.name.starts_with("remove") || line.name.starts_with("keep")) {
-                let forecast = clock::forecast(&reading.clock, &line.operator, &reading.leads);
-                println!(
-                    "{head}\tclock's forecast\tahead {:.1} lead {:.2} right {:.2}",
-                    100.0 * forecast.ahead,
-                    forecast.lead,
-                    100.0 * forecast.right
-                );
-            }
+            self.print_forecast(line, reading);
+        }
+    }
+
+    fn head(&self, line: &Line) -> String {
+        let (place, basis) = (&self.place.name, self.basis.name());
+        format!("{}\t{place}\t{basis}\t{}\t{:.1} / {:.2}", line.name, line.count, 100.0 * line.held, line.overlap)
+    }
+
+    /// What the clock foretells, where it can: of components taken from the last row.
+    fn print_forecast(&self, line: &Line, reading: &Reading) {
+        if self.place.name == "c8" && (line.name.starts_with("remove") || line.name.starts_with("keep")) {
+            let forecast = clock::forecast(&reading.clock, &line.operator, &reading.leads);
+            println!(
+                "{}\tclock's forecast\tahead {:.1} lead {:.2} right {:.2}",
+                self.head(line),
+                100.0 * forecast.ahead,
+                forecast.lead,
+                100.0 * forecast.right
+            );
         }
     }
 }

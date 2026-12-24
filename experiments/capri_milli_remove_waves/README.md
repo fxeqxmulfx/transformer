@@ -531,6 +531,43 @@ program will find what the check's outputs already show, and one of them contrad
     of the three factors in `path1`. The waves put 30%, 38% and 44% there (60% at the most), and 99% and 100% in `s4`
     and `v3`.
 
+### Predictions made after a review
+
+A reviewer of this README objected to the sentence that the long runs *need* 9, 11 and 13 waves. These are the waves
+that hold 90% of the function of `x`; the sweeps above already show that 4 of them alone keep 95% to 99.9% right. They
+split each set in two and found either half enough. So 19 is not blind; 20 and 21 are written from the clock's forecast
+for every subset of the chosen waves (`--foretell`, which runs no changed network). They also noted that the runs without
+hidden pairs differ from the long ones in length too, 100,000 updates against 441,000. For 22 only the untouched file
+was read, but the table around the switch had shown what the last row of `v3` is like at 172,000. All four were
+committed before their own runs.
+
+19. **Either half of the chosen waves is enough** (last row, all triples). Kept alone, `39, 42, 44, 48` and
+    `36, 38, 27, 18, 29` in `s4`, `48, 8, 43, 23, 42` and `3, 36, 27, 17, 34, 4` in `s3`, `22, 9, 37, 2, 13, 39` and
+    `8, 48, 42, 32, 21, 18, 17` in `v3` each leave at least 95% right, and each half removed at least 99%.
+20. **No wave is needed, and no two are.** Each of the 33 chosen waves removed by itself leaves at least 99.9% right,
+    and so does every pair of them, 169 in all; every three at least 99.5%.
+21. **How many are enough.** Of all sets of a size kept alone, the best one first leaves 99% right at 3, 4 and 4 waves
+    (`s4`, `s3`, `v3`), and every one does from 6, 8 and 9 waves on, each number to within one. If it took nearly all of
+    the 9, 11 and 13 before every set did, the word *need* would have been right.
+
+    The forecast, percent of all triples right for the worst / the median / the best set of a size:
+
+    | Waves in the set | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | `s4`, kept alone | 2 / 2 / 2 | 2 / 7 / 22 | 4 / 78 / 99.7 | 23 / 99.9 / 100 | 88 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | |
+    | `s3`, kept alone | 2 / 2 / 2 | 2 / 3 / 9 | 2 / 24 / 92 | 4 / 82 / 100 | 14 / 99.8 / 100 | 51 / 100 / 100 | 98 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 |
+    | `v3`, kept alone | 1 / 1 / 1 | 1 / 1 / 4 | 1 / 9 / 84 | 1 / 56 / 99.9 | 3 / 94 / 100 | 7 / 99.8 / 100 | 31 / 100 / 100 | 88 / 100 / 100 | 99.7 / 100 / 100 |
+    | `s4`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 99.7 / 100 / 100 | 89 / 100 / 100 | 32 / 99.8 / 100 | 14 / 86 / 99 | 3 / 22 / 50 | |
+    | `s3`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 98 / 100 / 100 | 53 / 100 / 100 | 15 / 99.8 / 100 | 4 / 84 / 100 | 2 / 26 / 92 | 2 / 4 / 10 |
+    | `v3`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 98 / 100 / 100 | 86 / 100 / 100 | 56 / 100 / 100 | 35 / 99 / 100 | 6 / 89 / 100 |
+22. **`v3` at 100,000 updates**, with its hidden pairs, the length of the short runs and the initial weights of `path0`:
+    is it like them or like its own end? If the length makes the difference, then at `c8` 16 waves removed leave 15% to
+    50% of the held-out triples right (28% and 34% in the short runs, 1.0% at its end), 16 waves kept at least 60% (89%
+    and 88%; 100%), 4 waves kept at most 40% (17% and 23%; 95%), and at `c6` 16 characters removed at most 15% (4% and
+    4%; 99%). With both rows after block 3 changed at once, 36 characters turned put at least 90% on `u x + c` and 36
+    waves at most 60% on `q + d` (`path0`: 99.6% and 38%). If it is the hidden pairs, at most 5% are right without 16
+    waves at `c8`, and at least 80% without 16 characters at `c6`.
+
 ## Checks
 
 - On synthetic rows: all components of both bases, with the contrast at 0 for the characters, take out the same;

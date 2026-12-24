@@ -34,9 +34,33 @@ for one in path1:100000 s3:441047; do go factors-early $one --places b4c --sampl
 # Made when this program was compared with the check: the sweeps on all triples; what the check calls keeping and its
 # shifts, 5^37 = 56 and 37; predictions 17 and 18, the latter with the number of characters that hold 99% of both rows.
 for one in $ends; do go exact $one --places c8,c7,c6 --sweeps-alone; go exact-both $one --places d6 --sweeps-alone; done
+for one in s4:441047:41 s3:441047:26 v3:441000:46 path0:100000:36 path1:100000:37; do
+  go both99 ${one%:*} --places d6c --count ${one##*:} --draws 0
+done
+go contrast path0:100000 --places c8c,c6c --contrast-goes
+for one in path1:100000 s3:441047; do go contrast $one --places c6c --contrast-goes; done
+go contrast-early s3:441047 --places b4c --sample 4 --contrast-goes
 for one in $ends; do
   go same $one --places c8,c6,b6c,b4c --contrast-goes --factors 56,56,56 --steps 37,37,37 --draws 0
 done
 go parity v3:441000 --places b2c --draws 0 --factors 25,43,53
 go parity-more v3:441000 --places b2c --draws 0 --factors 25,43,53 --count 7
 go parity-odd v3:441000 --places b2c --draws 0 --factors 5,23,60 --count 7
+# Made after a review, predictions 19 to 22: named halves of the chosen waves, all their subsets with what the clock
+# foretells of each, and the run with hidden pairs at the length of the runs without.
+for one in s4:441047/39+42+44+48,36+38+27+18+29 s3:441047/48+8+43+23+42,3+36+27+17+34+4 \
+  v3:441000/22+9+37+2+13+39,8+48+42+32+21+18+17; do
+  go halves ${one%/*} --places c8w --sets ${one#*/}
+done
+for one in s4:441047:9 s3:441047:11 v3:441000:13; do
+  for size in $(seq 1 $((${one##*:} - 1))); do
+    go foretold-sets-$size ${one%:*} --places c8w --sets-of $size --foretell
+    go sets-$size ${one%:*} --places c8w --sets-of $size
+  done
+done
+go untouched v3:100000
+go sixteen v3:100000 --places c8 --count 16
+go exact v3:100000 --places c8,c7,c6 --sweeps-alone
+go exact-both v3:100000 --places d6 --sweeps-alone
+go both v3:100000 --places d6c --count 15
+go both99 v3:100000 --places d6c --count 36 --draws 0
