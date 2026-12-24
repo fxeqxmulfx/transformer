@@ -190,6 +190,12 @@ signs, of variance `t`: random signs lose `t`, the reversal loses `2t`. From the
     On the test, whole table: columns blind to every phase 0.55, those a shift keeps 0.56, those blind to the other waves' phases 0.62, all 0.65.
 38. Two even networks on different halves at epoch 300: 0.54 (24 starts, 16 of them the reviewer's networks); the frozen score 0.46 with one, 0.49 with the other: 40% to 42% read.
 
+Seen since: `negated-whole` 0.88 / 0.66 / 0.47 / 0.32 (33 fails after epoch 3: the reversal costs less than foretold, though 1.7 times what random turns cost at epoch 8). The last thing the reviewer proposes is a score that follows
+the products of three waves over the first updates. The shortest such score is the network itself, imitated for 80 or 200 updates with *other* batches: whatever it holds is a function of the start. `fit imitate` does this
+for starts 3001 to 3100 (fit) and 3201 to 3300 (test), once with the whole activation and once without its even half; the same 98 columns are read off the imitation and a regression foretells `whole` at epoch 100.
+
+39. Read off the start itself 0.65. Imitated with the whole activation 0.77 after 80 updates, 0.87 after 200. Without the even half 0.66 and 0.68: running on adds next to nothing, so what the columns of the start miss comes in through the even half.
+
 ## Results
 
 All numbers are means over networks with standard errors. "Test": the regressions were frozen in commit `1f38806fa`, before any test start was read.
