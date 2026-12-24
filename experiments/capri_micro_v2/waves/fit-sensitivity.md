@@ -102,3 +102,8 @@ Written after the pushed scores of 7 networks were read (best at `τ` = 0.25, no
 
 20. Real networks stop early: along the push `Up` and `Down` have gone 0.2 to 0.35 of a deviation by update 30 and no further than 0.4 by update 120, because by then the answer `a` has been taken back and the gradient turns to
     the task. (An unbroken push would be 0.34 at update 30 and 1.4 at update 120.)
+
+Written after the way of real networks was read (0.27 in `Up`, 0.32 in `Down`, 0.18 in the rows, reached by update 80 to 120), before these two:
+
+21. The end of the push follows from the start: the loss over the whole table falls along the push and is least at a length of 0.3 to 0.4 (`valley`).
+22. The formulas read at the pushed start (`forms ... 0.25`) catch more of the square of the slopes after 450 updates than at the start: 0.45 against 0.34, and few of them are needed (three give 0.40).

@@ -7,6 +7,7 @@ use super::{FREQUENCIES, Fourier, Start, Weights, file_name, load, log, on_card,
 use crate::Result;
 use crate::data;
 use crate::engine::{Engine, State};
+use crate::race_causes::host::Host;
 use crate::waves;
 use kernite_cuda::Cuda;
 use std::path::Path;
@@ -182,6 +183,37 @@ pub fn steered(base: &Path, recipe: &str, file: &Path) -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+/// `sensitivity valley SEEDS RECIPE`: the mean loss of the pushed starts over the whole table by the length of the push, and the length at which
+/// it is least: where the push has to end, from the first weights alone.
+pub fn valley(starts: &str, recipe: &str) -> Result<()> {
+    let (shape, fourier) = (shape(), Fourier::new());
+    let lengths: Vec<f64> = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5].to_vec();
+    let mut losses = vec![Vec::new(); lengths.len()];
+    let mut least = Vec::new();
+    for seed in seeds(starts)? {
+        let mut start = Start::new(seed, &format!("{recipe}+whole"), shape, &fourier)?;
+        start.cells.sort_unstable();
+        let weights = Weights::new(&start.params, shape);
+        for (&length, losses) in lengths.iter().zip(&mut losses) {
+            let pushed = pushed(&weights, length);
+            let mut params: Vec<f32> = Vec::new();
+            for (row, scale) in pushed.rows.chunks_exact(shape.width).zip(&pushed.scales) {
+                params.extend(row.iter().map(|value| *value as f32 * scale));
+            }
+            params.extend(pushed.up.values.iter().chain(&pushed.down.values).map(|value| *value as f32));
+            losses.push(Host::new(shape, params).score(&start.cells).1);
+        }
+        let last = |at: &usize| *losses[*at].last().expect("a loss was read");
+        let best = (0..lengths.len()).min_by(|one, two| last(one).total_cmp(&last(two))).expect("lengths");
+        least.push(lengths[best]);
+    }
+    for (length, losses) in lengths.iter().zip(&losses) {
+        println!("{length},{}", mean_error(losses));
+    }
+    println!("least at {}", mean_error(&least));
     Ok(())
 }
 

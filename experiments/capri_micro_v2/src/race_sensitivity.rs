@@ -522,7 +522,10 @@ pub fn command(args: &[String]) -> Result<()> {
             forms::shares(Path::new(directory), updates.parse()?, starts, recipe)
         }
         ["forms", directory, updates, starts, recipe, names] => {
-            forms::fit(Path::new(directory), updates.parse()?, starts, recipe, names)
+            forms::fit(Path::new(directory), updates.parse()?, starts, recipe, names, 0.0)
+        }
+        ["forms", directory, updates, starts, recipe, names, push] => {
+            forms::fit(Path::new(directory), updates.parse()?, starts, recipe, names, push.parse()?)
         }
         ["operator", directory, updates, starts, recipe] => {
             forms::operator(Path::new(directory), updates.parse()?, starts, recipe)
@@ -550,6 +553,7 @@ pub fn command(args: &[String]) -> Result<()> {
             formula,
         ),
         ["pushes", starts, ..] => push::pushes(starts, &words[2..]),
+        ["valley", starts, recipe] => push::valley(starts, recipe),
         ["steered", base, recipe, file] => push::steered(Path::new(base), recipe, Path::new(file)),
         ["judge", scores, outcomes, ..] => forms::judge(Path::new(scores), Path::new(outcomes), &words[3..]),
         _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge|degree|classes|relations|steer|steered ...".into()),

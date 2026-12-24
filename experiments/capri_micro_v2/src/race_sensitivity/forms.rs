@@ -354,15 +354,16 @@ fn caught(one: &Products, chosen: &[usize], weights: &[f64]) -> f64 {
     1.0 - left / one.whole
 }
 
-/// `sensitivity forms DIR UPDATES SEEDS RECIPE all|NAME,...`: the weights with which the slopes of the formulas add up best to
+/// `sensitivity forms DIR UPDATES SEEDS RECIPE all|NAME,... [LENGTH]`: the weights with which the slopes of the formulas add up best to
 /// the true ones, one set for all networks and frequencies, and the share of the square of the slopes that they give in a
-/// network left out of the fit; first each formula by itself.
-pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: &str) -> Result<()> {
+/// network left out of the fit; first each formula by itself. With a length the formulas are read after a first push
+/// of this length (`push.rs`), which their slopes take for one way, the same for all starts near this one.
+pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: &str, push: f64) -> Result<()> {
     let names: Vec<&str> = if names == "all" { FORMS.to_vec() } else { names.split(',').collect() };
     let (shape, fourier, starts) = (shape(), Fourier::new(), seeds(starts)?);
     let one = |seed: u32| -> Result<Products> {
         let start = Start::new(seed, recipe, shape, &fourier)?;
-        let weights = Weights::new(&start.params, shape);
+        let weights = super::push::pushed(&Weights::new(&start.params, shape), push);
         let slopes = centered(load(&file_name(directory, recipe, updates, seed))?.1);
         let forms: Vec<Vec<Vec<f32>>> =
             names.iter().map(|name| form_slopes(&weights, &fourier, name)).collect::<Result<_>>()?;
