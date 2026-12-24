@@ -1154,5 +1154,5 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     (`src/waves.rs`). Shared data: `runs/race/seeds`, 200 seeds.
   - S15, outcome: README, "How one block divides, by intervention". Predictions 1 to 9 on SiLU: 1, 3, 4, 8 hold, 2 and 6
     fail, 5 holds in its first half alone (every unit one wave: 99.5% right, but the least margin falls), 7 fails as
-    written and holds with the activation in place of its second order; 9 waits for `runs/bounded/cells-N`.
+    written and holds with the activation in place of its second order; 9 holds (`runs/bounded/cells-N`, README).
     a to f on bounded-silu hold as medians, g fails.

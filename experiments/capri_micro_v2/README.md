@@ -591,6 +591,15 @@ ten networks:
   *without* it on 9 networks, with one tie; on seeds 11 and 43 only the ones trained with decay fall to 16%
   and 89% when each unit is cut to one wave. That was not predicted.
 
+- **Between 25% and 30% of the table the rule appears.** Bounded-silu, decay 0.01, 20,000 updates on `N` trained
+  cells, seeds 11, 17, 23 and 29: every trained cell is right at every `N`, and of the held-out half are right
+
+  | `N` | 466 to 1862 (5% to 20%) | 2328 (25%) | 2794 (30%) | 3259 (35%) | 3725 (40%) | 4656 (50%) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | held out | 1.8% to 2.2% | 2.7% to 9.2% | 93.7% to 98.3% | 99.6% to 99.9% | 99.4% to 100% | 99.9% to 100% |
+
+  The number of updates is a choice: at 25% the networks may still be on their way.
+
 Of the nine predictions written before the SiLU networks were read, the second (either part of SiLU alone,
 and its second-order form), the fifth in its second half (units of one wave have the larger least margin)
 and the sixth (half of the units are enough) failed, and the seventh as a formula to second order. Of the
