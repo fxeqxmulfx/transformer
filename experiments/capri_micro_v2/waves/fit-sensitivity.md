@@ -125,3 +125,4 @@ Written after `steer` had been read (along the formula 18 of 18 win) and before 
 
 26. Steering in `Up` and `Down` alone, the table untouched to the last bit, by a way of length 0.1 (0.5% of the start's length, 1/3 of the step above): the strength after 450 updates grows by 0.35 (1.6 deviations of a network's
     waves), and of the waves that lost before half win at 3000 updates (chance 0.12).
+27. (After 26 was read: 0.22 and 5 of 15.) The same with the step of the other arms, 0.3: the strength grows by 0.65 and 0.8 of the losers win.
