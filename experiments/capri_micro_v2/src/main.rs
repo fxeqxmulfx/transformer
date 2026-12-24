@@ -17,6 +17,7 @@ mod lazy;
 mod model;
 mod neurons;
 mod probe;
+mod race_count;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -818,6 +819,94 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `count WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the number of waves of each checkpoint
+/// (`race_count::HEADER`), in the order of the files. `count-theory`: what `race_count` foretells, before
+/// any network is read. `count-start WIDTH 1 HIDDEN SEED TABLE UP DOWN OUT.bin`: the initial weights of
+/// `SEED` with the table, `Up` and `Down` times these factors. See `waves/count.md`.
+fn count(args: &[String], variant: Variant) -> Result<()> {
+    match args {
+        [name] if name == "count-theory" => {
+            let targets = [1.0, 0.1, 0.01, 0.001];
+            println!("m waves of random frequencies, equal amplitudes: least gap, and the scale needed for a loss of {targets:?}");
+            for waves in (1..=16).chain([20, 24, 32, 48]) {
+                let (gap, scales) = race_count::arithmetic(waves, 201, &targets);
+                let scales: Vec<String> = scales.iter().map(|scale| format!("{scale:.1}")).collect();
+                println!("{waves:3} {gap:.4} {}", scales.join(" "));
+            }
+            println!("the race: effective number of waves (10%, median, 90%) and waves above 5%, at each loss");
+            let sizes = [32, 64, 128, 256, 512];
+            let networks = sizes.iter().map(|&hidden| (128, hidden, 1.0));
+            let networks = networks.chain(sizes.iter().map(|&width| (width, 128, 1.0)));
+            let networks = networks.chain([(64, 64, 1.0), (256, 256, 1.0)]);
+            for (width, hidden, factor) in networks.chain([0.25, 0.5, 2.0].map(|factor| (128, 128, factor))) {
+                let race = race_count::Race::of(width, hidden, factor);
+                let runs: Vec<_> = std::thread::scope(|scope| {
+                    let targets = &targets;
+                    let run = |part: u64| move || (0..17).map(|seed| race.run(3 * seed + part, targets)).collect::<Vec<_>>();
+                    let workers: Vec<_> = (0..3).map(|part| scope.spawn(run(part))).collect();
+                    workers.into_iter().flat_map(|worker| worker.join().expect("a race ends")).collect()
+                });
+                print!(
+                    "W {width:3} H {hidden:3} up x{factor}: B {:.1} start {:.2} spread {:.3} |",
+                    race.bound, race.start, race.spread
+                );
+                for place in 0..targets.len() {
+                    let reached: Vec<&Vec<f64>> =
+                        runs.iter().filter_map(|run| run.get(place)).map(|finish| &finish.scales).collect();
+                    if reached.len() < 26 {
+                        print!(" {} of 51 |", reached.len());
+                        continue;
+                    }
+                    let [low, median, high] =
+                        race_count::middle(reached.iter().map(|scales| race_count::effective(scales)).collect());
+                    let above =
+                        race_count::middle(reached.iter().map(|scales| race_count::above(scales, 0.05) as f64).collect())[1];
+                    print!(" {low:.1} {median:.1} {high:.1} ({above}) |");
+                }
+                println!();
+            }
+            Ok(())
+        }
+        [name, width, depth, hidden, seed, table, up, down, out] if name == "count-start" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let factors: [f32; 3] = [table.parse()?, up.parse()?, down.parse()?];
+            let mut params = data::initial(seed.parse()?, shape.width, shape.depth, shape.hidden);
+            for (place, value) in params.iter_mut().enumerate() {
+                *value *= factors[usize::from(place >= shape.up(0)) + usize::from(place >= shape.down(0))];
+            }
+            let zeros = vec![0.0; params.len()];
+            State { moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0, params }.save(Path::new(out))
+        }
+        [name, width, depth, hidden, out, files @ ..] if name == "count" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            if shape.depth != 1 || variant.input_norm {
+                return Err("count reads one block under mask 643".into());
+            }
+            let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+            writeln!(out, "{}", race_count::HEADER)?;
+            let read = |file: &String| -> Result<String> {
+                let path = Path::new(file);
+                let epoch = path.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix('e'));
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let reading = race_count::read(&State::load(path)?.params, shape);
+                Ok(reading.row(run, epoch.ok_or("e*.bin")?.parse()?))
+            };
+            for files in files.chunks(3) {
+                let rows: Vec<Result<String>> = std::thread::scope(|scope| {
+                    let workers: Vec<_> = files.iter().map(|file| scope.spawn(|| read(file))).collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker reads its file")).collect()
+                });
+                for row in rows {
+                    writeln!(out, "{}", row?)?;
+                }
+            }
+            Ok(())
+        }
+        _ => Err("usage: count WIDTH 1 HIDDEN OUT.csv FILE.bin... | count-theory | \
+                  count-start WIDTH 1 HIDDEN SEED TABLE UP DOWN OUT.bin"
+            .into()),
+    }
+}
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -970,6 +1059,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c.starts_with("count")) {
+        return count(&args, variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
