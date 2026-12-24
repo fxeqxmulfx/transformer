@@ -32,6 +32,42 @@ const PADDED: usize = 128;
 /// A row without a target.
 pub const NONE: u32 = u32::MAX;
 
+/// The kernels and the orders of sums of an update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trainer {
+    /// The recipe's, of the bits it gave before the fused trainer.
+    Recipe,
+    /// The fused trainer, for runs of width 128: the attention's blocks' sums of the gains' and the
+    /// offsets' gradients summed in a tree of two levels, `fan` chunks of a layer's blocks each in
+    /// their order, then the chunks in theirs. Its gradients are not the recipe's bits.
+    Fused,
+}
+
+impl Trainer {
+    /// The trainer of `name`, as `--trainer` writes it.
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "recipe" => Ok(Trainer::Recipe),
+            "fused" => Ok(Trainer::Fused),
+            other => Err(format!("unknown trainer {other}: recipe or fused").into()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Trainer::Recipe => "recipe",
+            Trainer::Fused => "fused",
+        }
+    }
+}
+
+/// The chunks of the first level of the fused trainer's tree over a layer's `blocks` blocks: the
+/// greatest power of two up to 32 that divides `blocks`, so that each chunk is `blocks / fan` of
+/// them; 1 is a tree of one level, the recipe's sum.
+fn fan(blocks: usize) -> usize {
+    1 << blocks.trailing_zeros().min(5)
+}
+
 /// `windows` and windows of no targets after them, of `positions` each, as many as make their rows
 /// whole tiles of 64.
 fn padded(windows: usize, positions: usize) -> usize {
@@ -309,6 +345,7 @@ pub enum Decayed {
 
 pub struct Recipe {
     shape: Shape,
+    trainer: Trainer,
     decayed: Decayed,
     /// The weights of the table and the matrices that updates leave alone.
     frozen: std::ops::Range<usize>,
@@ -330,6 +367,8 @@ pub struct Recipe {
     offset_parts: Buffer<f32>,
     gain_parts: Buffer<f32>,
     layer_offsets: Buffer<f32>,
+    /// The first level of the fused trainer's tree, `fan` runs of 32 of each layer.
+    tree: Buffer<f32>,
     hyper: Buffer<f32>,
     /// The same without the decay: of the gains and the offsets, and of the weights that do not decay.
     still: Buffer<f32>,
@@ -465,6 +504,7 @@ impl Recipe {
         let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
+            trainer: Trainer::Recipe,
             decayed: Decayed::All,
             frozen: 0..0,
             fit,
@@ -482,6 +522,7 @@ impl Recipe {
             offset_parts: cuda.alloc(s.layers * blocks * 32)?,
             gain_parts: cuda.alloc(s.layers * blocks * 32)?,
             layer_offsets: cuda.alloc(s.layers * 32)?,
+            tree: cuda.alloc(s.layers * 32 * 32)?,
             hyper: cuda.alloc(3 * chunk)?,
             still: cuda.alloc(3 * chunk)?,
             ang: Angles {
@@ -524,6 +565,11 @@ impl Recipe {
                 f2: cuda.alloc(64)?,
             },
         })
+    }
+
+    /// This model trained by `trainer`.
+    pub fn with_trainer(self, trainer: Trainer) -> Self {
+        Recipe { trainer, ..self }
     }
 
     /// Writes the windows of a run of updates, `tokens` and `targets` by position as `attend`
@@ -689,14 +735,14 @@ impl Recipe {
     /// The backward pass of the windows of slot `i` from the logits' cotangents in `dlogits`, after
     /// their forward pass, into `g`, `dgain` and `doffset`.
     fn pull_back(&mut self, i: usize) -> Result<()> {
-        let (w, s, fit) = (self.padded, self.shape, self.fit);
+        let (w, s, fit, trainer) = (self.padded, self.shape, self.fit, self.trainer);
         let (r, h, vocab) = (s.positions * w, s.ffn, s.tokens);
         let (width, words, heads) = (s.width, s.width / 2, s.heads);
         let (active, inverse_width) = (fit.active, fit.inverse_width);
         let (rw, rh) = (r * words, r * h / 2);
         #[rustfmt::skip]
         let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, xs, acts, kept, grads, dlogits, dx, da,
-                     parts, offset_parts, gain_parts, layer_offsets, spare, .. } = self;
+                     parts, offset_parts, gain_parts, layer_offsets, tree, spare, .. } = self;
         let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
         let t = &k.ten;
         let gamma = s.gamma() as f32;
@@ -741,8 +787,23 @@ impl Recipe {
         // layer's after another's.
         let (layers, blocks, bands) = (s.layers as u32, (runs / 32) as u32, s.bands() as u32);
         let by_layer = Grid::of([s.layers, 1, 1], [32, 32, 1]);
-        k.rows.sum_blocks(by_layer, &*gain_parts, dgain, layers, blocks, heads as u32, heads as u32)?;
-        k.rows.sum_blocks(by_layer, &*offset_parts, layer_offsets, layers, blocks, bands, 32)?;
+        match trainer {
+            Trainer::Recipe => {
+                k.rows.sum_blocks(by_layer, &*gain_parts, dgain, layers, blocks, heads as u32, heads as u32)?;
+                k.rows.sum_blocks(by_layer, &*offset_parts, layer_offsets, layers, blocks, bands, 32)?;
+            }
+            Trainer::Fused => {
+                // Chunk `c` of layer `l` is layer `l fan + c` of `blocks / fan` blocks to the first
+                // level, whose sums are a layer's `fan` blocks to the second.
+                let fan = fan(blocks as usize) as u32;
+                let chunks = Grid::of([s.layers * fan as usize, 1, 1], [32, 32, 1]);
+                let (layer_chunks, chunk) = (layers * fan, blocks / fan);
+                k.rows.sum_blocks(chunks, &*gain_parts, tree, layer_chunks, chunk, heads as u32, 32)?;
+                k.rows.sum_blocks(by_layer, &*tree, dgain, layers, fan, heads as u32, heads as u32)?;
+                k.rows.sum_blocks(chunks, &*offset_parts, tree, layer_chunks, chunk, bands, 32)?;
+                k.rows.sum_blocks(by_layer, &*tree, layer_offsets, layers, fan, bands, 32)?;
+            }
+        }
         let one = Grid::of([1, 1, 1], [256, 1, 1]);
         k.rows.sum_parts::<0>(one, doffset, &*layer_offsets, bands, 1, bands, layers, 32)?;
         // The weights' gradients of every block, each matrix of all of them at once.

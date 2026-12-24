@@ -4,7 +4,7 @@
 //! by up to 2⁻⁸ of itself, so the two agree to a few in a hundred, each weight's block of the
 //! gradient as a whole.
 
-use super::{Decayed, NONE, Recipe};
+use super::{Decayed, NONE, Recipe, Trainer};
 use crate::Result;
 use crate::data::{self, BOS, Divide, EOS, OVER, PLUS};
 use crate::engine::Engine;
@@ -25,6 +25,17 @@ fn apart(a: &[f32], b: &[f32]) -> f64 {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn one_step_matches_the_fp32_engine() -> Result<()> {
+    one_step_of_each(Trainer::Recipe)
+}
+
+/// The same of the fused trainer.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn one_step_of_the_fused_trainer_matches_the_fp32_engine() -> Result<()> {
+    one_step_of_each(Trainer::Fused)
+}
+
+fn one_step_of_each(trainer: Trainer) -> Result<()> {
     let cuda = Cuda::new()?;
     // Of 64 windows, and of 39, a batch of rows of no 8s whose attention's blocks have idle lanes.
     let shapes = [
@@ -37,14 +48,14 @@ fn one_step_matches_the_fp32_engine() -> Result<()> {
         (512, 8, 512, 1, 64),
     ];
     for (width, heads, ffn, layers, windows) in shapes {
-        one_step_of(&cuda, Shape::new(width, heads, ffn, layers), windows)?;
+        one_step_of(&cuda, Shape::new(width, heads, ffn, layers), windows, trainer)?;
     }
     Ok(())
 }
 
 /// One forward and backward pass and one update of a model of `shape` over `windows` windows.
-fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize) -> Result<()> {
-    println!("{shape:?}, {windows} windows");
+fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize, trainer: Trainer) -> Result<()> {
+    println!("{shape:?}, {windows} windows, the {} trainer", trainer.name());
     let mut weights = data::initial(5, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
     // Gains and offsets away from 1 and 0, so that their gradients and LeRoPE's turns are not
@@ -53,7 +64,7 @@ fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize) -> Result<()> {
         *x += 0.3 * ((i as f32 * 0.7).sin());
     }
     let rows: Vec<_> = Divide::new(3).seen[..windows].to_vec();
-    let mut recipe = Recipe::new(cuda, shape, &weights, windows, 8, 1)?;
+    let mut recipe = Recipe::new(cuda, shape, &weights, windows, 8, 1)?.with_trainer(trainer);
     let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
     for (w, &[a, b, c, q]) in rows.iter().enumerate() {
         (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
@@ -164,13 +175,57 @@ fn a_windows_logits_are_the_same_in_any_batch() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn two_runs_end_in_the_same_weights() -> Result<()> {
+    two_runs_of(Trainer::Recipe, Activation::Silu)
+}
+
+/// The same of the fused trainer and the bounded SiLU.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn two_runs_of_the_fused_trainer_end_in_the_same_weights() -> Result<()> {
+    two_runs_of(Trainer::Fused, Activation::BoundedSilu)
+}
+
+/// At the shape of the runs, 2,048 windows of width 128 and 4 blocks, of 2,048 attention blocks a
+/// layer, so that the fused trainer's tree is 32 chunks of 64 blocks: its gradient is the recipe's,
+/// bit for bit, but for the gains' and the offsets', the tree's sums, which are within FP32's
+/// rounding of the recipe's and not all the same.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn the_fused_trainers_gradient_is_the_recipes_but_for_its_sums() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let shape = Shape::new(128, 4, 128, 4).with_activation(Activation::BoundedSilu);
+    let (weights, windows) = (data::initial(9, shape), 2048);
+    let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
+    for (w, &[a, b, c, q]) in Divide::new(3).seen[..windows].iter().enumerate() {
+        (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
+        targets[2 * windows + w] = q;
+    }
+    let gradient = |trainer: Trainer| -> Result<Vec<f32>> {
+        let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 32, 1)?.with_trainer(trainer);
+        recipe.load(&tokens, &targets, &[1.0 - 1e-7, 1e-2, 0.02f32.sqrt()])?;
+        recipe.loss_gradient(0)
+    };
+    let (recipe, fused) = (gradient(Trainer::Recipe)?, gradient(Trainer::Fused)?);
+    let (matrices, summed) = (0..shape.gains(), shape.gains()..shape.parameters());
+    let differ = matrices.clone().filter(|&i| recipe[i].to_bits() != fused[i].to_bits()).count();
+    let summed_apart = apart(&fused[summed.clone()], &recipe[summed.clone()]);
+    println!(
+        "{differ} of the {} values of the table and the matrices differ, the sums {summed_apart:.2e}",
+        matrices.len()
+    );
+    assert_eq!(differ, 0);
+    assert!(0.0 < summed_apart && summed_apart < 1e-5, "{summed_apart}");
+    Ok(())
+}
+
+fn two_runs_of(trainer: Trainer, activation: Activation) -> Result<()> {
     let cuda = Cuda::new()?;
     for (width, heads, ffn, layers, windows) in [(128, 4, 128, 4, 2048), (64, 2, 64, 2, 512), (512, 16, 512, 1, 256)] {
-        let shape = Shape::new(width, heads, ffn, layers);
+        let shape = Shape::new(width, heads, ffn, layers).with_activation(activation);
         let weights = data::initial(9, shape);
         let rows = &Divide::new(3).seen;
         let run = || -> Result<(Vec<f32>, Vec<f64>)> {
-            let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 32, 3)?;
+            let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 32, 3)?.with_trainer(trainer);
             let (mut tokens, mut targets) = (vec![0; 9 * windows], vec![NONE; 9 * windows]);
             for i in 0..3 {
                 for w in 0..windows {
@@ -210,17 +265,24 @@ fn two_runs_end_in_the_same_weights() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn six_positions_match_binary64() -> Result<()> {
-    six_positions_of(Activation::Silu)
+    six_positions_of(Activation::Silu, Trainer::Recipe)
 }
 
 /// The same of Capri-Milli v3's bounded SiLU between Up and Down.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn the_bounded_silu_matches_binary64() -> Result<()> {
-    six_positions_of(Activation::BoundedSilu)
+    six_positions_of(Activation::BoundedSilu, Trainer::Recipe)
 }
 
-fn six_positions_of(activation: Activation) -> Result<()> {
+/// The same of the fused trainer and the bounded SiLU.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn the_fused_trainer_matches_binary64() -> Result<()> {
+    six_positions_of(Activation::BoundedSilu, Trainer::Fused)
+}
+
+fn six_positions_of(activation: Activation, trainer: Trainer) -> Result<()> {
     let shape = Shape::new(128, 4, 128, 2).window(data::TOKENS, data::OP_POSITIONS).with_activation(activation);
     let mut weights = data::initial(9, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
@@ -236,7 +298,7 @@ fn six_positions_of(activation: Activation) -> Result<()> {
         })
         .collect();
     let cuda = Cuda::new()?;
-    let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 8, 1)?;
+    let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 8, 1)?.with_trainer(trainer);
     let (mut tokens, mut targets) = (vec![0; 6 * windows], vec![NONE; 6 * windows]);
     for (w, x) in picked.iter().enumerate() {
         (0..6).for_each(|t| tokens[t * windows + w] = x[t]);

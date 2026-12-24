@@ -143,7 +143,8 @@ products run over the same `k` in the same order.
 target/release/capri-milli-mixed recipe [--width D --heads H] --layers 32 --ffn 128 [--updates N | --epochs E] \
     [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
     --quotient-then-sum] \
-    [--rate R] [--decay W] [--seed S] [--activation silu|bounded-silu] | tee runs/LABEL.log
+    [--rate R] [--decay W] [--seed S] [--activation silu|bounded-silu] [--trainer recipe|fused] \
+    | tee runs/LABEL.log
 ```
 
 `--activation bounded-silu` puts the function of Capri-Milli v3
@@ -156,6 +157,16 @@ that `f` is rounded to. It costs nothing measured: 0.524 ms an update of width 1
 2,048 windows on the RTX 5070 Ti, against 0.525 of SiLU. SiLU stays the default and gives the bits
 it gave before; `shape.txt` names the activation, and one that names none is of SiLU. The FP32
 engine of `train` has SiLU alone.
+
+`--trainer fused` trains by the fused trainer, built for the runs of width 128, 4 blocks and
+2,048 windows, and measured of the bounded SiLU; `recipe` is the default and gives the bits it
+gave before. Its gradients are not the recipe's bits, so its runs are a set of their own; the
+log's first line names the trainer. So far it differs in one sum (see "Speed"): attention's
+backward stores a run of 32 sums of the gains' and the offsets' gradients a block, 2,048 blocks
+a layer at 2,048 windows, which `sum_blocks` summed on one block of 1,024 threads a layer; the
+fused trainer sums them in a tree of two levels, `fan` chunks of a layer's blocks, each in their
+order, `fan` the greatest power of two up to 32 that divides the blocks, then the chunks in
+theirs, by the same kernel.
 
 The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_v2.cu`: of the rates
 `10⁻³`, `10⁻²` and `10⁻¹`, `--quotient-only` below learns `a / b` of half of the pairs at the
@@ -218,7 +229,12 @@ rounded up.
   and loss as of SiLU, its gradient within 0.25–6.7% of central differences of the binary64 loss,
   Up's and Down's within 0.48–0.89%, where SiLU's is within 0.008–4.3%, the most of both in Q, K
   and V; and both checks of the same logits in any batch, of a scoring batch and of saved weights,
-  with it.
+  with it;
+- of the fused trainer: of the bounded SiLU at the runs' shape, 2,048 windows, a tree of 32 chunks
+  of 64 blocks, the gradient of the table and the matrices the recipe's bit for bit and the gains'
+  and the offsets' `2.3 · 10⁻⁷` apart from it; the one step against the FP32 engine, of SiLU, of
+  the gains and offsets within 1.4–2.5% and 0.6–4.7%, as the recipe's; the 6 positions against
+  binary64 of the bounded SiLU; and two runs of the same weights.
 
 A mutation of each kernel test (the sign of the angles' gradient, the mean of the norm, the
 position of SSMax's factor) and of the engine's wiring (the wrong activation for Down's
@@ -281,6 +297,34 @@ The first form added each split's part to a zeroed buffer by atomics, and then `
 summed the parts; it took up to 20% longer at width 64, and 7% at width 128 with 32 blocks and 2,048
 windows. One split for every product took 31.53 ms an update against 31.77 at width 512 with
 32 blocks and 2,048 windows, but at the small widths the splits are what fill the SMs.
+
+#### The fused trainer
+
+Of the runs' shape, width 128, 4 heads, FFN 128, 4 blocks and 2,048 windows, of the bounded
+SiLU, on 2026-12-24 an update's kernels took 505 µs of the 525 µs of an update, by the medians of
+300 updates under `nsys`, so that the GPU is idle for 4% of it, between kernels:
+
+| Kernels | µs an update |
+| --- | ---: |
+| the weights' gradients, `gemm<1, 0, 5, 8>` and `sum_parts`, six matrices of all blocks | 140 |
+| the products of the input gradients | 113 |
+| the products of the forward pass | 87 |
+| attention, the backward 64 of it | 85 |
+| the row kernels: norms 41, `sum_blocks` 22, the loss, AdamW, the lookup | 81 |
+
+Of a product's shape at width 128, `6,144 × 128 × 128`, 4.7 µs a launch, sums of FP16 in place of
+FP32 made the update 5% faster at most: the products wait on memory and on their own start, not
+on the tensor cores. Attention's backward reads all it reads from the L2 cache (`ncu`, 100%) and
+issues 2.35 instructions a cycle of 4, of 29% of an SM's warps, which its 11.3 KB of shared
+memory and 95 registers a thread allow.
+
+| `--trainer fused` | ms an update | `sum_blocks` of the gains and the offsets, µs |
+| --- | ---: | ---: |
+| `recipe` | 0.526, 0.526, 0.527 | 7.30 + 7.33 |
+| their sums in a tree of two levels | 0.520, 0.520, 0.519 | 2.69 + 1.12 + 2.69 + 0.93 |
+
+The runs of `recipe-bench --layers 4 --batch 2048 --updates 1000 --activation bounded-silu`
+alternated the two trainers.
 
 ### Widths, depths and batches
 

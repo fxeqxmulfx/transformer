@@ -34,7 +34,7 @@ use crate::Result;
 use crate::analysis::{hidden_of, index, shape_of};
 use crate::data::{Divide, Row, inverses};
 use crate::model::{P, Shape};
-use crate::recipe::{NONE, Recipe};
+use crate::recipe::{NONE, Recipe, Trainer};
 use crate::spectral::{CLOCK, ORDER, PARTS, Spectrum, TABLE, TRIPLES, candidates, over_values, scored};
 use crate::{Run, Then, asked};
 use kernite_cuda::Cuda;
@@ -440,6 +440,7 @@ pub(crate) fn opened<'a>(cuda: &'a Cuda, dir: &'a Path, rate: f64, decay: f64) -
         fewer: None,
         order: seed,
         from: 0,
+        trainer: Trainer::Recipe,
     };
     let with = Training { rate, decay, trained: data.seen, marks, run };
     Ok((Readings { cuda, dir, shape, table, inverse: inverses() }, with))

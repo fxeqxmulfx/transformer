@@ -66,7 +66,7 @@ use data::{BATCH, Batches, Divide, Row, Split};
 use engine::{AdamW, Engine};
 use kernite_cuda::Cuda;
 use model::{Activation, Shape};
-use recipe::{Decayed, NONE, Recipe};
+use recipe::{Decayed, NONE, Recipe, Trainer};
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -280,6 +280,8 @@ struct Run {
     order: u64,
     /// The update that the moments start at 0 after.
     from: usize,
+    /// The kernels and the orders of sums of the updates.
+    trainer: Trainer,
 }
 
 impl Run {
@@ -370,7 +372,7 @@ fn task_scores<const N: usize>(model: &mut Recipe, tasks: &[Task<N>]) -> Result<
 fn on_pairs<const N: usize>(cuda: &Cuda, shape: Shape, run: &Run, tasks: &[Task<N>], together: bool) -> Result<()> {
     let examples: Vec<_> = tasks.iter().flat_map(|task| task.trained.iter().copied()).collect();
     let weights = data::initial(run.seed as u32, shape);
-    let mut model = Recipe::new(cuda, shape, &weights, run.batch, SCORE_WINDOWS, EVERY)?;
+    let mut model = Recipe::new(cuda, shape, &weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     let start = Instant::now();
     let (mut step, mut now) = (0, 0);
     while step < run.updates {
@@ -409,6 +411,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (32, 128, 500, 512);
     let (mut width, mut heads) = (128, 4);
     let mut activation = Activation::Silu;
+    let mut trainer = Trainer::Recipe;
     for pair in args.chunks(2) {
         let [name, value] = pair else { return Err(format!("recipe-bench: {} needs a value", pair[0]).into()) };
         match name.as_str() {
@@ -419,14 +422,15 @@ fn recipe_bench(args: &[String]) -> Result<()> {
             "--updates" => updates = value.parse()?,
             "--batch" => batch = value.parse()?,
             "--activation" => activation = Activation::named(value)?,
+            "--trainer" => trainer = Trainer::named(value)?,
             other => return Err(format!("recipe-bench: unknown option {other}").into()),
         }
     }
     let shape = Shape::new(width, heads, ffn, layers).with_activation(activation).check()?;
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
-    let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0 };
+    let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?.with_trainer(trainer);
+    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0, trainer };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -507,6 +511,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
     let (mut width, mut heads) = (128, 4);
     let mut activation = Activation::Silu;
+    let mut trainer = Trainer::Recipe;
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
@@ -527,6 +532,7 @@ fn recipe(args: &[String]) -> Result<()> {
             "--epochs" => epochs = Some(value()?.parse()?),
             "--batch" => batch = value()?.parse()?,
             "--activation" => activation = Activation::named(value()?)?,
+            "--trainer" => trainer = Trainer::named(value()?)?,
             "--rate" => rate = value()?.parse()?,
             "--decay" => decay = value()?.parse()?,
             "--decay-until" => decay_until = value()?.parse()?,
@@ -607,10 +613,10 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from }
+        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from, trainer }
     };
     let header = |shape: Shape| {
-        println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
+        println!("# Kernite BF16 {} trainer: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", trainer.name(), shape.parameters());
         if decay_until < usize::MAX {
             match then_decay {
                 Then::Decay(kept) => println!("the decay is that of {kept:?} alone after update {decay_until}"),
@@ -670,7 +676,7 @@ fn recipe(args: &[String]) -> Result<()> {
         }
         None => data::initial(seed as u32, shape),
     };
-    let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
+    let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     if let Some(name) = &frozen {
         let groups = drift::groups(shape);
         let (_, range) = groups.iter().find(|group| group.0 == *name).ok_or(format!("recipe: no group {name}"))?;

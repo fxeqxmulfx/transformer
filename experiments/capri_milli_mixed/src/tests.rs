@@ -2,7 +2,7 @@
 //! reference of `model.rs` and central differences of its loss, and the first AdamW update. The
 //! GPU tests are ignored by default: `cargo test --release -- --include-ignored`.
 
-use crate::recipe::NONE;
+use crate::recipe::{NONE, Trainer};
 use crate::{Result, Run, Then, wsd};
 use crate::data::{self, Random, Row};
 use crate::engine::{AdamW, Engine, line, matrix};
@@ -592,6 +592,7 @@ fn a_longer_run_waits_at_the_peak() {
         fewer: None,
         order: 4,
         from: 0,
+        trainer: Trainer::Recipe,
     };
     let (plain, longer) = (run(0), run(300));
     for step in 1..=1000 {
@@ -616,6 +617,7 @@ fn fewer_windows_are_the_first_of_the_batch() {
         fewer,
         order: 4,
         from: 0,
+        trainer: Trainer::Recipe,
     };
     let example = |i: usize| ([i as u32; 3], [NONE, NONE, i as u32]);
     let (tokens, targets, _) = run(None).windows(1000, example, 248, 4);
