@@ -262,7 +262,28 @@ At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-ou
     losers' share was then 0.51, 0.59, 0.58, not under 0.5. And at epoch 1500 they stand at 80%, 89%, 84%, nearly still: the training loss is exactly 0 in FP32 from
     about epoch 800, nothing is left to clear the remaining losers (45% to 54% of the table). So the tax has to be collected while there is a loss.
 
+## The fourth round: after the review
+
+A reviewer took the winners' waves away and saw losers win in their place (six networks, seeds 1121 to 1126). That contradicts "the winners do not push the losers out".
+The predictions below were written before any run of this round was looked at, but after the reviewer's numbers were known. They use other networks, seeds 1001 to 1012, and add
+the controls that were missing.
+
+16. **How firm is a choice.** The same twelve seeds on the processor with every initial weight changed by one part in a thousand: at least 90% of the winners stay. The rounding of the processor
+    against that of the graphics card: at least 95%. So the losses of names without the vote (30 of 56) are real changes.
+17. **Winners taken away at epoch 45** (held at zero in the table from then on): 5 to 7 losers of the plain run win in the median network and at least 90% of the held-out cells are right at epoch 300.
+    *Control*, as many of the strongest losers taken away instead: at least 85% of the winners stay, at most one new one in the median network, and the other losers fall as in the plain run,
+    within 10%. *Half of the winners* taken away: about as many new ones as were taken, within one.
+18. **Tax and winners apart.** Without the vote `⟨x₀, r_q⟩` *and* with the winners of that training taken away at 45, as many losers win as with the vote, and the others keep at least 0.85 of their amplitude.
+    So with the vote on or off the number of places is the same, and only with the vote do those without a place leave the table.
+19. **Which vote.** Without `⟨r_a, r_q⟩` alone the constant holds under 5%; without `⟨J r_b, r_q⟩` alone 55% to 65%.
+20. **The gain without the vote.** At `g = 1/2` and no vote, held-out right at epoch 300 is between 20% and 70% (99.9% with the vote).
+21. **At once.** On the shared networks, the forces on the losers with the winners' waves silenced in the normalized rows, nothing put in their place and nothing trained. At epoch 100 the training loss goes above 3 and
+    the median loser's force, less the mean over the table, comes at least halfway to zero; silencing as many of the strongest losers changes it by less than 10%. At epoch 45 neither
+    changes it by more than 10%. The mean over the table is negative up to epoch 150 in at least 95% of the networks: then the normalization hands power back to every wave, and the winners
+    cannot take the losers down through it, only through the loss.
+
 ## What this says about the question
+
 
 - *Why few waves.* **Measured, and tested by switches:** the block would keep all waves; the vote for `a` removes those that do not pay. The less it takes, the more of the table the losers keep
   (amplitude left 0.21, 0.40, 0.64, 0.79, 0.90) and the later the held-out half is answered.
