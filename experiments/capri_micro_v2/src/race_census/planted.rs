@@ -88,13 +88,23 @@ fn flipped(differences: &[f64], random: &mut Random) -> f64 {
     (beyond + 1) as f64 / f64::from(draws + 1)
 }
 
+/// The median, of two middle values their mean.
+fn middle(values: &[f64]) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0
+}
+
 /// What the networks of one arm did, by seed.
 struct Outcome {
     /// The planted waves that hold 5% of the units' strength at the epochs `READ`.
     held: [Vec<bool>; 3],
     strangers: f64,
+    /// The share of the units' strength that the planted waves hold at the last epoch.
+    share: f64,
     /// The planted waves with 5% of the summed heights at the last epoch, in the network and after the flow.
     high: [Vec<bool>; 2],
+    /// The first epoch with 90% of the held-out cells right; one past the last if there is none.
     learned: f64,
     right: f64,
 }
@@ -127,8 +137,9 @@ fn outcomes(folder: &std::path::Path, arm: &Arm) -> Result<BTreeMap<u32, Outcome
             Outcome {
                 held,
                 strangers: strangers as f64,
+                share: arm.waves.iter().map(|&k| last[k - 1].strength).sum(),
                 high: [&end, &grown].map(|heights| planted(&|k| heights[k - 1] >= 0.05 * total)),
-                learned: crossing(curve, 0.9).ok_or("a planted network does not learn")? as f64,
+                learned: crossing(curve, 0.9).unwrap_or(curve.len() + 1) as f64,
                 right: curve.last().ok_or("an empty curve")?.1 as f64,
             },
         );
@@ -145,13 +156,14 @@ pub fn report(folder: &str) -> Result<String> {
     let mut text = String::new();
     let count = |planted: &[bool]| planted.iter().filter(|&&won| won).count() as f64;
     type Read<'a> = (&'a str, &'a dyn Fn(&Outcome) -> f64);
-    let reads: [Read; 9] = [
+    let reads: [Read; 10] = [
         ("planted winners at 100", &|outcome| count(&outcome.held[0])),
         ("planted winners at 150", &|outcome| count(&outcome.held[1])),
         ("planted winners at 300", &|outcome| count(&outcome.held[2])),
         ("of these gcd 1", &|outcome| count(&outcome.held[2][..3])),
         ("of these gcd 2", &|outcome| count(&outcome.held[2][3..])),
         ("other winners at 300", &|outcome| outcome.strangers),
+        ("share of the strength in planted waves at 300", &|outcome| outcome.share),
         ("planted waves with 5% of the heights at 300", &|outcome| count(&outcome.high[0])),
         ("the same after the flow from 100", &|outcome| count(&outcome.high[1])),
         ("first epoch with 90% held out", &|outcome| outcome.learned),
@@ -190,7 +202,7 @@ pub fn report(folder: &str) -> Result<String> {
                 ARMS[two].name,
                 mean(&differences),
                 deviation(&differences) / (differences.len() as f64).sqrt(),
-                quantile(&differences, 0.5),
+                middle(&differences),
                 differences.len() - below - above,
                 flipped(&differences, &mut random)
             )?;
@@ -203,6 +215,11 @@ pub fn report(folder: &str) -> Result<String> {
 mod tests {
     use super::*;
     use crate::explain::Spectrum;
+
+    #[test]
+    fn the_middle_of_an_even_count_lies_between() {
+        assert_eq!([middle(&[4.0, 1.0, 3.0]), middle(&[4.0, 1.0, 3.0, 2.0])], [3.0, 2.5]);
+    }
 
     /// The arms are what the notes say: sums, least gaps, and a class for a class.
     #[test]

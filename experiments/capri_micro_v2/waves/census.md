@@ -242,6 +242,11 @@ In both arms with sums each wave of gcd 1 sits in two sums and each of gcd 2 in 
 24. `sums-narrow` reaches 90% held out later than `free` in at least 17 of 20 networks, by a median of 20 to 50 epochs; `sums-wide` later than `free` by a median of 5 to 25.
 25. Held-out cells right at 300: `sums-narrow` below `free` in at least 17 of 20, by a median of 80 to 220; `sums-wide` below `free` by 20 to 120.
 
+Added when the 60 networks had been trained and before their report was read (seen by then: the last held-out scores of five networks of `sums-wide` and of two of
+`free`, 3027 and 3031, in which `sums-wide` is ahead by 118 and 139 cells, against 25; and that one network of `sums-narrow`, 3024, does not reach 90% by epoch 300; it counts as 301):
+
+34. A graded measure beside the winners, the share of the units' strength that the six planted waves hold at 300: `sums-narrow` less `free` −0.02 to −0.10, `sums-wide` less `free` −0.01 to −0.08.
+
 The review also found that part of a wave's height at epoch 100, read on the training cells, is fitted to the training half. Heights on held-out cells are read now as well. Predicted: the median winner is 1.5 to 3 times
 as high on the training cells at epoch 100; (26) the flow from the held-out heights loses the sums as well (0.55 to 0.8 of the null) and (27) names at least 0.02 more of the winners than the flow from the
 heights on training cells.
