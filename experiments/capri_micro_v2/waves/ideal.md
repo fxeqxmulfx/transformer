@@ -74,3 +74,20 @@ the power enters all 128 races of a wave at once, the phases enter each unit by 
    with the table of another seed: at most 25% (chance about 14%).
 10. All 48 powers made equal in the first rows, nothing else changed: the network still ends with 5 to 8 main waves,
     fewer than 35% of them those it had, and no score of the first weights ranks them with more than 0.65.
+
+## 4. The speed of the drive (derived after predictions 9 and 10 were seen to fail)
+
+Seen first (12 networks): the table alone keeps 31% of the winners, not 45%; with all row powers made equal 54%
+of the winners stay, not fewer than 35%. So the power of the rows is a proxy. By (2) the drive
+`D_k = Re Σ_i û_ik conj(v̂_ik) conj(ŵ_ik)` starts as a sum of 128 terms of random phase, but its speed is a sum of
+128 positive terms,
+
+    D_k' = c |R_k|² Σ_i ( |v̂_ik ŵ_ik|² + |û_ik ŵ_ik|² + |û_ik v̂_ik|² ) =: c S_k,                             (3)
+
+which holds the row power and also how much the units happen to look along `R_k`. (The rows' own motion adds
+a like positive sum, left out here.)
+
+11. `S_k`, read from the first weights with nothing fitted, ranks the winners of the 200 networks with AUC 0.88
+    or more, better than the row power (0.853).
+12. On the 12 networks that start with equal powers, scored from their own first weights: `S_k` at least 0.70,
+    the drive at most 0.65.
