@@ -28,7 +28,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 37] = [
+const ARMS: [&str; 38] = [
     "whole",
     "order",
     "half",
@@ -66,6 +66,7 @@ const ARMS: [&str; 37] = [
     "together-and-mean",
     "other-mean",
     "other-zero",
+    "random-others",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -609,13 +610,17 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             let wanted: Vec<f64> = origin.iter().map(|&from| powers[from]).collect();
             start.rows = with_powers(&moved.rows(&start.rows), &wanted);
         }
-        "own-units" | "other-units" | "random-units" => {
+        "own-units" | "other-units" | "random-units" | "random-others" => {
             let winners = winners()?;
             let mut own: Vec<bool> = strongest(&whole).iter().map(|wave| winners.contains(wave)).collect();
             kept = own.iter().filter(|&&own| own).count() as f64 / HIDDEN as f64;
             match arm {
                 "other-units" => own.iter_mut().for_each(|own| *own = !*own),
                 "random-units" => random.shuffle(&mut own),
+                "random-others" => {
+                    own.iter_mut().for_each(|own| *own = !*own);
+                    random.shuffle(&mut own);
+                }
                 _ => {}
             }
             for unit in (0..HIDDEN).filter(|&unit| !own[unit]) {

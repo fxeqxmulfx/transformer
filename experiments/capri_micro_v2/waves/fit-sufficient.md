@@ -144,3 +144,9 @@ start draws its direction. Every unit then works around its own bias `Up_i·(m +
 - `other-mean`: everything kept but the direction of `m`. Expected overlap in `equal` 0.45 (0.81 if the constant does not matter).
 - `other-zero`: everything kept but the row of the number 0, which is no wave either. Expected 0.70.
 - `together-and-mean`: table, all products of two, and the products of two readings of a wave with the bias of the unit (and with `Down_i·(m + J m)`), 72 a wave. Expected 0.10 above `mixed-together`.
+
+### Units by who they belong to (written before `own-units` and `random-others` were trained)
+
+Read since, in `equal`: `mixed-together` 0.29 ± 0.04, `amplitudes-and-sums` 0.10 ± 0.05 (forecast 0.55), `up-signs` 0.18 ± 0.06, `random-units` 0.17 ± 0.06. `random-units` keeps 13% of the units, drawn at random, and
+`other-units` (0.41) the 87% that are not strongest at a winner; each lacks its control, so `random-others` keeps 87% drawn at random. Expected: `own-units` 0.22, not told from `random-units`; `random-others` 0.50, a little above `other-units`.
+If a winner won through the units that read it best at the start, `own-units` would be far above `random-units` and `other-units` near it.
