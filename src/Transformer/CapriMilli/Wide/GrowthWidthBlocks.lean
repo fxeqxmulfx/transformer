@@ -14,7 +14,7 @@ channels, with the unit `keptSize * n` of `GrowthWidth.lean`,
 * at the row of a token plus one scaled write no class leads another by more than `16` units
   (`Balanced.start_behind_le`);
 * `log (2 classes)` is assumed to be at most `6` units, which is so for `97` classes and the
-  variance `1 / n` at every `n ≥ 97` (`TrainingWidths.lean`).
+  variance `1 / n` at every `n ≥ 97` (`log_classes_le`).
 
 A block adds `1 / √(2 blocks)` times a write, so all of them add up to `√(blocks / 2)` gaps. From
 `1800` blocks on this is at least `30 * 3 / 4 = 22.5` units, more than `16 + 6`
@@ -25,6 +25,7 @@ one write, so this is the network only if `Out` is zero in every block after the
 
 @[expose] public section
 
+open Transformer.Capri (rowEps)
 open Transformer.Landscape.Neural (crossEntropy meanSquare rmsNorm)
 
 namespace Transformer.CapriMilli.Wide
@@ -109,8 +110,33 @@ theorem Balanced.stages_loss_lt [Fintype category]
   · have := mul_le_mul_of_nonneg_right steps (by positivity : 0 ≤ 3 / 4 * unit)
     linarith
 
-/-! The witness: the two unit rows of two channels, with `1800` stages that exist by
-`exists_nearly_best_stages`. -/
+/-- With the variance `1 / width` the unit `keptSize * width` is at least `1` for `97` or more
+channels. -/
+theorem one_le_keptSize_mul {width : ℕ} (room : 97 ≤ width) :
+    1 ≤ keptSize rowEps (1 / width) * width := by
+  have cast_le : (97 : ℝ) ≤ width := by exact_mod_cast room
+  have width_pos : (0 : ℝ) < width := by linarith
+  have kept : 1 / (width : ℝ) ≤ keptSize rowEps (1 / width) := by
+    refine Real.le_sqrt_of_sq_le ?_
+    rw [div_pow, one_pow, rowEps, div_le_div_iff₀ (by positivity) (by positivity)]
+    field_simp
+    nlinarith
+  calc (1 : ℝ) = 1 / width * width := by field_simp
+    _ ≤ _ := mul_le_mul_of_nonneg_right kept width_pos.le
+
+/-- So `log (2 * 97)` is at most six units. -/
+theorem log_classes_le {width : ℕ} (room : 97 ≤ width) :
+    Real.log (2 * (97 : ℕ)) ≤ 6 * (keptSize rowEps (1 / width) * width) := by
+  have up : Real.log (2 * (97 : ℕ)) ≤ Real.log (2 ^ 8) :=
+    Real.log_le_log (by norm_num) (by norm_num)
+  rw [Real.log_pow] at up
+  have base := Real.log_two_lt_d9
+  norm_num at up base
+  exact le_trans (by norm_num; linarith)
+    (mul_le_mul_of_nonneg_left (one_le_keptSize_mul room) (by norm_num))
+
+/-! The witnesses: the two unit rows of two channels, with `1800` stages that exist by
+`exists_nearly_best_stages`, and `128` channels for the logarithm. -/
 
 example : ∃ base : ℕ → Fin 2 → ℝ, crossEntropy (fun answer : Fin 2 => ∑ index,
     base 1800 index * rmsNorm (1 / 4) (Pi.single answer 1 : Fin 2 → ℝ) index) 1 < Real.log 2 := by
@@ -130,5 +156,7 @@ example : ∃ base : ℕ → Fin 2 → ℝ, crossEntropy (fun answer : Fin 2 => 
 example (answer target : Fin 2) := balanced_unit_rows.start_behind_le two_pos (eps := 1 / 4)
   (by norm_num) one_pos (scale := 1) zero_le_one le_rfl (token := 0) (first := 0)
   (by simp [meanSquare]) (fun _ => rfl) answer target
+
+example := log_classes_le (width := 128) (by norm_num)
 
 end Transformer.CapriMilli.Wide

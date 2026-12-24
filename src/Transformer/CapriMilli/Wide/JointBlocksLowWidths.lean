@@ -129,6 +129,13 @@ theorem exists_blocks_low_everyWidth {failure : ENNReal} (failure_ne : failure �
 
 /-! The witnesses, with the threshold `1 / 1000000`. -/
 
+example : ∃ bands blocks : ℕ+, ∃ weights : Weights (divisionShape (oneHead bands blocks)),
+    LowAfterStages (1 / 1000000) weights :=
+  let ⟨bands, room, weights, balanced⟩ :=
+    exists_balanced_weights (lowBlocks (1 / 1000000)).succPNat
+  ⟨bands, _, weights,
+    lowAfterStages_of_balanced rfl room (by norm_num) (Nat.le_succ _) balanced⟩
+
 example := exists_blocks_low 4 16 (by decide) one_pos (failure := 1 / 100) (by norm_num)
   (threshold := 1 / 1000000) (by norm_num)
 

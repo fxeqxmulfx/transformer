@@ -143,8 +143,8 @@ example : ∃ rate > (0 : ℝ), ∃ decay > (0 : ℝ), ∀ᵐ start : EuclideanS
   obtain ⟨rateBound, rateBound_pos, nearly⟩ := stage_nearly_best (question := Fin 2)
     (unit := Fin 2) (channel := Fin 3) (category := Fin 2) (by simp) (eps := 1e-5) (by norm_num)
     1 1 1
-  obtain ⟨decayBound, bound_pos, reaches⟩ := nearly _ _ witness_independent (witness_feature_le ())
-    (witness_row_le ()) 1e-3 (by norm_num)
+  obtain ⟨decayBound, bound_pos, reaches⟩ := nearly _ _ witness_independent witness_feature_le
+    witness_row_le 1e-3 (by norm_num)
   exact ⟨rateBound / 2, half_pos rateBound_pos, decayBound / 2, half_pos bound_pos,
     (reaches _ (half_pos bound_pos) (half_lt_self bound_pos) 0 id _ (half_pos rateBound_pos)
       (half_lt_self rateBound_pos)).mono fun _ => And.left⟩

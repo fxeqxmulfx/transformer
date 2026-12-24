@@ -154,7 +154,8 @@ example := ae_exists_tendsto_of_isCompact (volume : Measure ℝ)
       exact Real.le_sqrt_of_sq_le (by linarith))
   (rate := 1 / 2) (by norm_num) (by norm_num)
 
-example := exists_gradient_slope (eps := 1e-5) (by norm_num) witness_feature_le witness_row_le 1
+example := exists_gradient_slope (eps := 1e-5) (by norm_num)
+  (fun _ : Unit => witness_feature_le) (fun _ => witness_row_le) 1
   (fun _ => 0) fun _ => id
 
 example : ∃ rate > (0 : ℝ), ∀ᵐ start : EuclideanSpace ℝ (Fin 2 × Fin 3), ∃ limit, Tendsto
@@ -164,7 +165,7 @@ example : ∃ rate > (0 : ℝ), ∀ᵐ start : EuclideanSpace ℝ (Fin 2 × Fin 
   obtain ⟨rateBound, rateBound_pos, converges⟩ := exists_rate_tendsto (question := Fin 2)
     (unit := Fin 2) (channel := Fin 3) (category := Fin 2) (eps := 1e-5) (by norm_num) 1 1 1 1
   refine ⟨rateBound / 2, half_pos rateBound_pos, ?_⟩
-  filter_upwards [converges _ _ (witness_feature_le ()) (witness_row_le ()) 0 id 0.01 (by norm_num)
+  filter_upwards [converges _ _ witness_feature_le witness_row_le 0 id 0.01 (by norm_num)
     (by norm_num) _ (half_pos rateBound_pos) (half_lt_self rateBound_pos)] with start found
   exact found.imp fun _ => And.right ∘ And.right
 

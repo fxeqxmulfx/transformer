@@ -61,8 +61,9 @@ theorem all_weights_training_answers {chance : ENNReal} (chance_pos : 0 < chance
     ((add_le_add_left (enough shape room.le one_pass many variance _ table) _).trans
       (ENNReal.add_halves chance).le)⟩
 
-/-- **`27` blocks at the recorded `128` channels**: all weights trained at every step, and every
-question answered right with the probability `449 / 450` at least. -/
+/-- **`27` blocks at the recorded `128` channels**: all weights may train at every step, those
+other than one matrix `Down` slowly, and every question is answered right with the probability
+`449 / 450` at least. The recorded network has `4` blocks and `128` units, not `903264`. -/
 theorem twenty_seven_blocks_released_answers (width : shape.width = 128)
     (one_pass : shape.passes = 1) (many : 27 ≤ (shape.layers : ℕ))
     (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ}
@@ -86,8 +87,11 @@ theorem twenty_seven_blocks_released_answers (width : shape.width = 128)
       (le_of_eq ?_))⟩
   rw [← ENNReal.add_div, ENNReal.div_eq_div_iff] <;> norm_num
 
-/-! The witness: `27` blocks of `4` heads and `16` bands with one unit for each question, the bound
-`6` of the activation and all variances but those of the table equal to `1`. -/
+/-! The witnesses: the probability `1 / 100` for the first theorem, whose conditions on the network
+are met in `MainOneDraw.lean`; and `27` blocks of `4` heads and `16` bands with one unit for each
+question, the bound `6` of the activation and the variances of the program. -/
+
+example := all_weights_training_answers (chance := 1 / 100) (by simp)
 
 example : ∃ rate > (0 : ℝ), ∃ decay : ℕ → ℝ, ∃ steps : ℕ → ℕ, ∃ paceBound > (0 : ℝ), ∃ draw,
     ∀ pace, SlowOthers paceBound pace → ∀ question, LargestLogit 6

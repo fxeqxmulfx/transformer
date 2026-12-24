@@ -166,12 +166,12 @@ example := steady_probability (scores := fun (_ : Unit) (point : ℝ) => ![point
   (by simp [Fin.forall_fin_two]) 0
 
 /-- The features of the witnesses are at most `1`. -/
-theorem witness_feature_le (_member : Unit) (item input : Fin 2) :
+theorem witness_feature_le (item input : Fin 2) :
     |(if item = input then 1 else 0 : ℝ)| ≤ 1 := by
   split_ifs <;> simp
 
 example (first second : EuclideanSpace ℝ (Fin 2 × Fin 3)) (item : Fin 2) (index : Fin 3) :=
-  abs_product_sub_le witness_feature_le () first second item index
+  abs_product_sub_le (fun _ : Unit => witness_feature_le) () first second item index
 
 end
 

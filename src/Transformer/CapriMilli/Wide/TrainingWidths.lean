@@ -37,31 +37,6 @@ namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape}
 
-/-- With the variance `1 / width` the unit `keptSize * width` is at least `1` for `97` or more
-channels. -/
-theorem one_le_keptSize_mul {width : ℕ} (room : 97 ≤ width) :
-    1 ≤ keptSize rowEps (1 / width) * width := by
-  have cast_le : (97 : ℝ) ≤ width := by exact_mod_cast room
-  have width_pos : (0 : ℝ) < width := by linarith
-  have kept : 1 / (width : ℝ) ≤ keptSize rowEps (1 / width) := by
-    refine Real.le_sqrt_of_sq_le ?_
-    rw [div_pow, one_pow, rowEps, div_le_div_iff₀ (by positivity) (by positivity)]
-    field_simp
-    nlinarith
-  calc (1 : ℝ) = 1 / width * width := by field_simp
-    _ ≤ _ := mul_le_mul_of_nonneg_right kept width_pos.le
-
-/-- So `log (2 * 97)` is at most six units. -/
-theorem log_classes_le {width : ℕ} (room : 97 ≤ width) :
-    Real.log (2 * (97 : ℕ)) ≤ 6 * (keptSize rowEps (1 / width) * width) := by
-  have up : Real.log (2 * (97 : ℕ)) ≤ Real.log (2 ^ 8) :=
-    Real.log_le_log (by norm_num) (by norm_num)
-  rw [Real.log_pow] at up
-  have base := Real.log_two_lt_d9
-  norm_num at up base
-  exact le_trans (by norm_num; linarith)
-    (mul_le_mul_of_nonneg_left (one_le_keptSize_mul room) (by norm_num))
-
 /-- **On a balanced table `1800` blocks are enough at every width** from `97` on. -/
 theorem enoughStages_of_balanced (one_pass : shape.passes = 1) (room : 97 ≤ shape.width)
     (many : 1800 ≤ (shape.layers : ℕ)) {weights : Weights (divisionShape shape)}
@@ -162,36 +137,42 @@ theorem exists_blocks_enoughStages_everyWidth {failure : ENNReal} (failure_ne : 
           exact_mod_cast (show 0 < 97 by decide).trans_le room
         positivity) failure_ne
 
-/-! The witnesses: `128` channels for the logarithm; for the last statement the probability
-`1 / 100`; and a balanced table of `97` tokens, which exists at a large enough width because almost
-all wide tables are balanced. -/
+/-- One head with as many bands as it takes, for the witnesses of balanced tables. -/
+abbrev oneHead (bands blocks : ℕ+) : Shape := ⟨⟨97, 1, bands, blocks, 3, none⟩, 1⟩
 
-example := log_classes_le (width := 128) (by norm_num)
-
-example : ∃ bands : ℕ+, ∃ weights : Weights (divisionShape ⟨⟨97, 1, bands, 1800, 3, none⟩, 1⟩),
-    EnoughStages weights := by
+/-- Balanced tables exist: almost all wide tables are balanced. -/
+theorem exists_balanced_weights (blocks : ℕ+) : ∃ bands : ℕ+, 97 ≤ (oneHead bands blocks).width ∧
+    ∃ weights : Weights (divisionShape (oneHead bands blocks)),
+      Balanced (1 / 4 * (1 / ((oneHead bands blocks).width : ℝ)))
+        (4 * (1 / ((oneHead bands blocks).width : ℝ))) (1 / 256)
+        fun (token : Token (divisionShape (oneHead bands blocks)).toShape)
+          (channel : Channel (divisionShape (oneHead bands blocks)).toShape) =>
+            weights (.table token channel) := by
   obtain ⟨wide, balanced⟩ := exists_channels_balanced 97 (failure := 1 / 2) (by norm_num)
-  set bands : ℕ+ := (wide + 97).succPNat
-  set shape : Shape := ⟨⟨97, 1, bands, 1800, 3, none⟩, 1⟩
+  set shape := oneHead (wide + 97).succPNat blocks with shape_eq
   have width_eq : shape.width = 1 * (2 * (wide + 97 + 1)) := rfl
-  have width_pos : (0 : NNReal) < shape.width := by
-    exact_mod_cast (show 0 < shape.width by omega)
+  have width_pos : (0 : NNReal) < shape.width := by exact_mod_cast (show 0 < shape.width by omega)
   have bound := tableLaw_not_balanced_le (token := Token (divisionShape shape).toShape)
-    (channel := Channel (divisionShape shape).toShape) (variance := 1 / shape.width)
-    (by positivity)
+    (channel := Channel (divisionShape shape).toShape) (variance := 1 / shape.width) (by positivity)
   rw [card_channel, Fintype.card_fin] at bound
   have half := bound.trans (balanced shape.width (by omega))
+  refine ⟨_, show 97 ≤ shape.width by omega, ?_⟩
   by_contra! none
-  have room : 97 ≤ shape.width := by omega
   have empty
       (raw : Token (divisionShape shape).toShape → Channel (divisionShape shape).toShape → ℝ) :
       ¬ Balanced (1 / 4 * ((1 / shape.width : NNReal) : ℝ)) (4 * ((1 / shape.width : NNReal) : ℝ))
-        (1 / 256) raw := fun right =>
-    none bands (fun coordinate => match coordinate with
+        (1 / 256) raw := fun right => none (fun coordinate => match coordinate with
       | .table token channel => raw token channel
-      | _ => 0) (enoughStages_of_balanced rfl room le_rfl (by push_cast at right; exact right))
+      | _ => 0) (by push_cast at right; exact right)
   simp only [empty, not_false_eq_true, Set.ofPred_true, measure_univ] at half
   norm_num at half
+
+/-! The witnesses: a balanced table, and the probability `1 / 100`. -/
+
+example : ∃ bands : ℕ+, ∃ weights : Weights (divisionShape (oneHead bands 1800)),
+    EnoughStages weights :=
+  let ⟨bands, room, weights, balanced⟩ := exists_balanced_weights 1800
+  ⟨bands, weights, enoughStages_of_balanced rfl room le_rfl balanced⟩
 
 example := exists_blocks_enoughStages_everyWidth (failure := 1 / 100) (by norm_num)
 

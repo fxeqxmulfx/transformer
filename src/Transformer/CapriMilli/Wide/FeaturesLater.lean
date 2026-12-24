@@ -129,6 +129,10 @@ private theorem unit_features_independent :
 
 private theorem small_rate : (1 / 1000 : ℝ) * (1 / 100) ≠ 1 := by norm_num
 
+example := ae_stageRun (channel := Fin 2) (features := fun first : Fin 2 => (Pi.single first 1 :
+    Fin 2 → ℝ)) (eps := 1) (scale := 1) one_pos (fun _ _ => 5) (fun (_ : Fin 1) _ => 1)
+  (fun _ => 0) small_rate (Measure.ae_ne volume 0)
+
 example := ae_run_rowAfterStage (channel := Fin 2) (eps := 1) (scale := 1) one_pos one_ne_zero
   unit_features_independent (fun _ _ => 5) (fun (_ : Fin 1) _ => 1) (fun _ => 0) small_rate
 

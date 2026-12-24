@@ -127,7 +127,8 @@ theorem lowAfterStages_of_separated (one_pass : shape.passes = 1) {threshold : �
     exact near stage before direction direction_le
 
 /-! The witnesses: the two classes of `twoRows` and stages that all write the row `1` of the right
-class. The network is a witness in `JointBlocksLowWidths.lean`. -/
+class. For the network the zero weights, whose scores are all `0`, with the threshold `194`, twice
+the number of classes; `JointBlocksLowWidths.lean` has small thresholds. -/
 
 example := stages_loss_lt_threshold (blocks := 8) (deficit := 0) (tolerance := 0) (threshold := 1)
   zero_le_two le_rfl one_pos (by norm_num) twoRows_separate
@@ -140,5 +141,10 @@ example := stages_loss_lt_threshold (blocks := 8) (deficit := 0) (tolerance := 0
     norm_num
     linarith)
   (risingStream_succ _) fun _ _ => (add_zero _).ge
+
+example : LowAfterStages 194 (0 : Weights (divisionShape trainedShape)) :=
+  lowAfterStages_of_separated (shape := trainedShape) rfl (gap := 0) (deficit := 0) (by norm_num)
+    le_rfl (fun _ => ⟨0, by simp [meanSquare], fun _ _ => by simp⟩)
+    (fun _ _ => by simp [tiedReadout, tableRow, Landscape.Neural.rmsNorm]) (by norm_num)
 
 end Transformer.CapriMilli.Wide

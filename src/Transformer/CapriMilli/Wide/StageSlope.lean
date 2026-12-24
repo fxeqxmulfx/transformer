@@ -140,17 +140,19 @@ section
 variable (item input : Fin 2) (output : Fin 3) (down : EuclideanSpace ℝ (Fin 2 × Fin 3))
 
 /-- The class rows of the witnesses are at most `1`. -/
-theorem witness_row_le (_member : Unit) (answer : Fin 2) (index : Fin 3) :
+theorem witness_row_le (answer : Fin 2) (index : Fin 3) :
     |(![![1, 0, 0], ![0, 1, 0]] : Fin 2 → Fin 3 → ℝ) answer index| ≤ 1 := by
   fin_cases answer <;> fin_cases index <;> simp
 
 example := gradient_stageLoss_apply (eps := 1e-5) (by norm_num) ![![1, 0], ![0, 1]] 1 0.01 0
   ![![1, 0, 0], ![0, 1, 0]] (id : Fin 2 → Fin 2) down input output
 
-example := steady_costSlope (eps := 1e-5) (by norm_num) witness_feature_le witness_row_le 1 0
+example := steady_costSlope (eps := 1e-5) (by norm_num) (fun _ : Unit => witness_feature_le)
+  (fun _ => witness_row_le) 1 0
   (fun _ => id) item output
 
-example := steady_gradient (eps := 1e-5) (by norm_num) witness_feature_le witness_row_le 1 0
+example := steady_gradient (eps := 1e-5) (by norm_num) (fun _ : Unit => witness_feature_le)
+  (fun _ => witness_row_le) 1 0
   (fun _ => id) input output
 
 end

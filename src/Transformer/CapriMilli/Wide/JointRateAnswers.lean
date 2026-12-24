@@ -43,8 +43,9 @@ open Transformer.Grokking.Protocol.AdamConvergence (initialLaw undecayedStart)
 
 namespace Transformer.CapriMilli.Wide
 
-/-- **All weights trained together answer every question right, with probability as close to `1` as
-one likes, if the layer is wide enough.** The head of the file says what is chosen by hand. -/
+/-- **All weights trained together answer every question right until an offset or a gain passes
+`bound`, with probability as close to `1` as one likes, if the layer is wide enough.** That none
+ever passes it is not proved. The head of the file says what is chosen by hand. -/
 theorem wide_joint_training_answers {chance tolerance level : ℝ} (chance_pos : 0 < chance)
     (tolerance_pos : 0 < tolerance) (level_pos : 0 < level) (level_le : level ≤ 1 / 10 ^ 16) :
     ∃ channelBound : ℕ, ∀ heads bands : ℕ+, channelBound ≤ channelsOf heads bands →
@@ -110,6 +111,10 @@ theorem wide_joint_training_answers {chance tolerance level : ℝ} (chance_pos :
   · rw [← pacedRun_add] at lower
     exact .inl (allRight_of_jointLoss_lt decay_pos.le (lower.trans_lt reached))
 
-/-! `JointRateOne.lean` has a network, a start, a decay and a rate that satisfy every condition. -/
+/-! The witness for the conditions before the network. `JointRateOne.lean` has a network, a start, a
+decay and a rate that satisfy the conditions inside the statement. -/
+
+example := wide_joint_training_answers (chance := 1 / 100) (tolerance := 1 / 100)
+  (level := 1 / 10 ^ 16) (by norm_num) (by norm_num) (by norm_num) le_rfl
 
 end Transformer.CapriMilli.Wide

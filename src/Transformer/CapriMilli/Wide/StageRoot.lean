@@ -184,10 +184,11 @@ example := abs_rootSize_sub_le (eps := 1e-5) (by norm_num) ![1, 0] ![0, 1] (dist
 example := abs_inv_rootSize_sub_le (eps := 1e-5) (by norm_num) ![1, 0] ![0, 1] (distance := 1)
   (by simp [Fin.forall_fin_two])
 
-example := steady_inv_rootSize (channel := Fin 3) (eps := 1e-5) (by norm_num) witness_feature_le
-  item
+example := steady_inv_rootSize (channel := Fin 3) (eps := 1e-5) (by norm_num)
+  (fun _ : Unit => witness_feature_le) item
 
-example := steady_written (eps := 1e-5) (by norm_num) witness_feature_le item index
+example := steady_written (eps := 1e-5) (by norm_num)
+  (fun _ : Unit => witness_feature_le) item index
 
 end
 
