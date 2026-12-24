@@ -572,6 +572,8 @@ fn reads(options: &Options, task: &Task) {
             let parts = functions.map(|function| (function.spectrum(task, basis), function.size()));
             (0..FREQUENCIES).map(|index| parts.iter().map(|(spectrum, size)| spectrum[index] / size).sum()).collect()
         };
+        let counts = functions.map(|function| needed(&spectrum(function, Basis::Characters), share));
+        println!("\n{} characters at b and {} at c", counts[0], counts[1]);
         several(task, share, &spectrum, &|make| experiment.answers_to_both(&sample, make));
     }
 }

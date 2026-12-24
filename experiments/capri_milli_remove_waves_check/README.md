@@ -12,7 +12,8 @@ Take these components out of the row of a trained network, or keep them alone, o
 network run on the changed row, and see what it answers.
 
 This folder is the second of two experiments on the question, written from the CUDA sources without the first one's
-code or numbers. Nothing is trained.
+code or numbers. Nothing is trained. The two were compared afterwards, line by line, and the answer of both together
+stands in [`capri_milli_remove_waves`](../capri_milli_remove_waves#two-programs).
 
 ## In short
 
@@ -198,10 +199,12 @@ No part breaks alone: the hidden pairs go with the rest. The untouched leads are
 
 **After the last block (`c4`).** By the rule above the three long runs use their 9, 11 and 13 waves, and the basis with
 them: as many characters do nothing of the kind. Four waves can go and at least 99.9% stay right, with eight gone 21%,
-20% and 62% do; the clock with its noise had said 26%, 24% and 51%. Without the chosen waves the wrong answers scatter:
-no one sum takes more than 5.9% of them all. Turned, the network is nearly as sure of the wrong
-answer as it was of the right one: a margin of 12.7, 13.4 and 12.0. With random phases most answers still agree on one
-sum, 76% to 89% in the median, but the margin is 1.2 to 1.8. In `path0` and `path1` the chosen characters pass the
+20% and 62% do; the clock with its noise had said 26%, 24% and 51%. Without the chosen waves 50%, 74%
+and 80% of all answers are `c` itself, as if `x` were 0, and the rest scatter: no one sum takes more than 5.9%. (This
+text first said that all of them scatter. The program had left out the answer `c`, as the comparison with the first one
+showed.) Turned, the network is nearly as sure of the wrong answer as it was of the right one: a margin of 12.7, 13.4
+and 12.0. With random phases most answers still agree on one sum, 76% to 89% in the median, but the margin is 1.2 to
+1.8. In `path0` and `path1` the chosen characters pass the
 three tests of the rule, and as many waves do better in all three. So these runs do not use the *characters* there,
 though those hold more of the variance. The largest 8 waves, too, matter more than the largest 8 characters: 80% and
 77% right without them, against 92% and 93%.
@@ -281,7 +284,8 @@ of the turns by 20 shifts only some land. With the characters for 99% turned, in
 8%; in `s3` 5^25 and 5^71 land 97% and 94%, the others under 25%; in `path0` the best is 76%, in `s4` all land 55% to
 79%. These are the shifts that leave one large character as it is or nearly so: 48, the sign that tells squares from
 the rest, in `v3`, 18 in `path1`, 23 in `s3`. So this character of `x` reaches `c` by another road too, not as a
-function of `x` at `b`. From where was not measured. It was noticed after looking.
+function of `x` at `b`. From where was not measured. It was noticed after looking. The first program,
+which turns the row after block 1 alone, found the same for `v3` when asked: even powers of 5 land, odd ones do not.
 
 ## Checks
 
@@ -299,10 +303,11 @@ function of `x` at `b`. From where was not measured. It was noticed after lookin
 ```sh
 cargo test --release      # 1 to 2 minutes
 cargo build --release
-./accuracies.sh           # arguments of all four: the folders of runs of capri_milli_mixed and capri_milli_v3
+./accuracies.sh           # arguments of all five: the folders of runs of capri_milli_mixed and capri_milli_v3
 ./untouched.sh
 ./changes.sh              # an hour on 3 busy threads, 0.6 GB; a file of runs/ for each network and place
 ./reads.sh
+./compared.sh             # the runs made for the comparison with the first program, 25 minutes
 ```
 
 The files of `runs/` also hold the doses of 1 to 48 components and all controls at 1 and 4 components.

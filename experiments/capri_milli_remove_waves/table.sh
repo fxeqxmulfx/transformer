@@ -55,13 +55,14 @@ reach() {
     }' "$1"
 }
 
-# sweep NAME FILE PLACE : what is right with the 4, 8 and 16 largest kept, and with as many removed
+# sweep NAME FILE PLACE : what is right of all held-out triples with the 4, 8 and 16 largest kept, and with as many
+# removed
 sweep() {
   awk -F'\t' -v name="$1" -v place="$3" "$shared"'
     function cell(change, basis) {
       return whole(right[change, basis, 4]) " / " whole(right[change, basis, 8]) " / " whole(right[change, basis, 16])
     }
-    $2 == place && $1 ~ /, sweep$/ && $6 == "sample" { right[$1, $3, $4 + 0] = $8 }
+    $2 == place && $1 ~ /, sweep$/ && $6 == "all" { right[$1, $3, $4 + 0] = $8 }
     END {
       printf "| %s | `%s` | %s | %s | %s | %s |\n", name, place, cell("keep, sweep", "waves"),
         cell("keep, sweep", "characters"), cell("remove, sweep", "waves"), cell("remove, sweep", "characters")
@@ -90,6 +91,7 @@ for run in s4 s3 v3; do main $run c7 waves; done
 main v3 c6 waves
 for run in s4 s3; do main $run c6 characters; done
 for run in s4 s3; do main $run d6 characters; done
+main v3 d6 characters
 main s4 b4 characters
 main s3 b4 characters
 main v3 b2 characters
@@ -97,7 +99,7 @@ for run in s4 s3 v3; do main $run s6 waves; done
 for run in path0 path1; do
   main $run c8 waves sixteen
   main $run c8 characters sixteen
-  for place in c7 c6 c4; do main $run $place characters; done
+  for place in c7 d6 c6 c4; do main $run $place characters; done
   main $run s6 waves
 done
 
@@ -111,8 +113,8 @@ done
 echo "Sweeps"
 for run in s4 s3 v3 path0 path1; do
   for place in c6 d6 c7 c8; do
-    [ -e "$(file $run)" ] || continue
-    sweep "\`$run\`" "$(file $run)" $place
+    exact=exact; [ $place = d6 ] && exact=exact-both
+    sweep "\`$run\`" "$(file $run $exact)" $place
   done
 done
 
