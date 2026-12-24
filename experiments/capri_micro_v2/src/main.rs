@@ -17,6 +17,7 @@ mod lazy;
 mod model;
 mod neurons;
 mod probe;
+mod race_memory;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -818,6 +819,70 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `memory` (`waves/memory.md`, `race_memory.rs`):
+/// - `shuffled SEED OUT` writes the table with its answers shuffled, for `train --table`;
+/// - `prices OUT.csv STARTS SEED,... CELLS,...` what a unit pays on the trained cells, of `a / b` and of
+///   the shuffled table;
+/// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
+///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
+///   and `--table SEED` takes the answers of `shuffled SEED`.
+fn memory(args: &[String], variant: Variant) -> Result<()> {
+    let mut args = args.to_vec();
+    let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
+    let table = take_count(&mut args, "--table")?.map(|seed| race_memory::shuffled(seed as u32));
+    let split_of = |seed: u32, cells: usize, table: Option<&Vec<u32>>| {
+        let mut split = Split::new(seed);
+        split.train.truncate(cells);
+        if let Some(table) = table {
+            let relabel = |row: &mut data::Row| row[2] = table[row[0] as usize * (data::P - 1) + row[1] as usize - 1];
+            split.train.iter_mut().chain(&mut split.heldout).for_each(relabel);
+        }
+        split
+    };
+    let list = |text: &str| text.split(',').map(str::parse::<usize>).collect::<std::result::Result<Vec<_>, _>>();
+    match &args[..] {
+        [command, seed, out] if command == "shuffled" => {
+            let answers = race_memory::shuffled(seed.parse()?);
+            let rows = answers.chunks(data::P - 1);
+            let lines = rows.map(|row| row.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+            std::fs::write(out, lines.collect::<Vec<_>>().join("\n") + "\n")?;
+        }
+        [command, out, starts, seeds, counts] if command == "prices" => {
+            let mut out = std::fs::File::create(out)?;
+            writeln!(out, "{}", race_memory::PRICE_HEADER)?;
+            for seed in list(seeds)? {
+                let table = race_memory::shuffled(seed as u32);
+                for cells in list(counts)? {
+                    for (name, table) in [("division", None), ("shuffled", Some(&table))] {
+                        let mut split = split_of(seed as u32, HALF, table);
+                        // Past the half, the first held-out cells too.
+                        split.train.append(&mut split.heldout);
+                        split.train.truncate(cells);
+                        writeln!(out, "{}", race_memory::price_row(name, seed as u32, &split.train, starts.parse()?))?;
+                    }
+                }
+            }
+        }
+        [command, width, depth, hidden, out, files @ ..] if command == "follow" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let mut out = std::fs::File::create(out)?;
+            writeln!(out, "{}", race_memory::HEADER)?;
+            for file in files {
+                let path = Path::new(file);
+                let name = |path: &Path| path.file_stem().and_then(|name| name.to_str()).unwrap_or("").to_string();
+                let epoch: usize = name(path).strip_prefix('e').ok_or("e*.bin")?.parse()?;
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("*-sSEED-*")?;
+                let split = split_of(seed.parse()?, cells, table.as_ref());
+                let reading = race_memory::follow(&State::load(path)?.params, shape, &split.train, &split.heldout);
+                writeln!(out, "{}", reading.row(run, epoch, cells))?;
+            }
+        }
+        _ => return Err("usage: memory shuffled | prices | follow, see main.rs".into()),
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -970,6 +1035,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "memory") {
+        return memory(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
