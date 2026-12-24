@@ -95,3 +95,17 @@ Check: 8 untouched networks trained here have, at epoch 300, the drives of the s
 If the start decides through the trilinear size `Σ A B C`, a factor on it counts the same wherever it comes from. Then the
 probit slope on the units' part, `ln size - 3 · advantage` against its network's mean, is a third of the table's: 20.5 / 3 = 6.8.
 The phases' part, drive over size, has a small slope: a spread of it (0.09) moves the score by at most 0.2.
+
+**That prediction failed.** 182 untouched networks, 8554 frequencies, 1022 won, all three causes in one fit:
+
+| at the start | slope (halves of the networks) | spread | moves the score by |
+|---|---|---|---|
+| ln of the amplitude in the rows | 21.0 (20.8, 21.3) | 0.044 | 0.92 |
+| ln of the units' own part of the size | 1.8 (1.4, 2.1), foretold 6.8 | 0.090 | 0.16 |
+| drive / size | 1.8 (1.9, 1.6) | 0.090 | 0.16 |
+
+A percent more of a wave in the table counts twelve times as much as a percent more in the units. So the size of the trilinear term
+at the start is not what decides; the table is. The derivation of the swap above took 21% of the lottery for the units and is
+wrong with it. Read again, still before any planted network: the table 0.85 / 1.90 = 45%, the units' size and phases 3%, 52% unknown to this
+fit. If the unknown half is the data, a network with B's units keeps 0.8 to 0.9 of A's winners and one with B's data 0.35; if it is
+finer detail of the units, the other way round.
