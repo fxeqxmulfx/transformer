@@ -9,7 +9,10 @@
 
 use super::*;
 use crate::model::rms_norm;
+use moments::Wanted;
 use std::f64::consts::TAU;
+
+mod moments;
 
 type Vectors = Vec<Vec<f64>>;
 
@@ -23,7 +26,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 27] = [
+const ARMS: [&str; 31] = [
     "whole",
     "order",
     "half",
@@ -51,6 +54,10 @@ const ARMS: [&str; 27] = [
     "moved-waves",
     "moved-readings",
     "amplitudes-and-sums",
+    "seconds-own",
+    "moments-own",
+    "together-and-thirds",
+    "together-and-thirds-across",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -477,6 +484,16 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 }
             }
         }
+        "seconds-own" | "moments-own" => {
+            (start.up, start.down) = (fresh.up, fresh.down);
+            let wanted = if arm == "seconds-own" { Wanted::Seconds } else { Wanted::Both };
+            kept = moments::move_until(&mut start, &whole, &both, wanted);
+        }
+        "together-and-thirds" | "together-and-thirds-across" => {
+            let turn = turn(&mut random, HIDDEN, false);
+            (start.up, start.down) = (times(&turn, &start.up), times(&turn, &start.down));
+            kept = moments::mix_until(&mut start, &whole, &both, arm == "together-and-thirds");
+        }
         "powers" => {
             start = fresh;
             start.rows = with_powers(&start.rows, &powers);
@@ -652,9 +669,8 @@ fn appended(path: &Path) -> Result<std::fs::File> {
 }
 
 /// Train one arm of one start and add its rows to `out`.
-fn one(trainer: &mut impl Trainer, frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>, mut out: &std::fs::File) -> Result<()> {
+fn one(trainer: &mut impl Trainer, frame: &str, arm: &str, seed: u32, built: &Built, mut out: &std::fs::File) -> Result<()> {
     let clock = std::time::Instant::now();
-    let built = build(frame, arm, seed, winners)?;
     let split = Split::new(built.half);
     trainer.begin(built.start.weights())?;
     let mut sampler = Sampler::new(built.order, split.train.len());
@@ -802,14 +818,31 @@ pub fn command(words: &[&str]) -> Result<()> {
             if *how == "train" {
                 let cuda = Cuda::new()?;
                 let mut engine = Engine::new(&cuda, SHAPE, &data::initial(0, WIDTH, 1, HIDDEN))?;
-                return jobs.iter().try_for_each(|(arm, seed)| one(&mut engine, frame, arm, *seed, own(seed), &file));
+                // Two threads build the starts ahead, so that the card does not wait for them.
+                let (jobs, own, next) = (&jobs, &own, &std::sync::atomic::AtomicUsize::new(0));
+                return std::thread::scope(|scope| {
+                    let (send, receive) = std::sync::mpsc::sync_channel(4);
+                    for _ in 0..2 {
+                        let send = send.clone();
+                        scope.spawn(move || {
+                            while let Some((arm, seed)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                                let built = build(frame, arm, *seed, own(seed)).map_err(|error| error.to_string());
+                                if send.send((*arm, *seed, built)).is_err() {
+                                    return;
+                                }
+                            }
+                        });
+                    }
+                    drop(send);
+                    receive.into_iter().try_for_each(|(arm, seed, built)| one(&mut engine, frame, arm, seed, &built?, &file))
+                });
             }
             let next = std::sync::atomic::AtomicUsize::new(0);
             std::thread::scope(|scope| {
                 let work = || -> Result<()> {
                     let mut trainer = Host::new(SHAPE, data::initial(0, WIDTH, 1, HIDDEN));
                     while let Some((arm, seed)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                        one(&mut trainer, frame, arm, *seed, own(seed), &file)?;
+                        one(&mut trainer, frame, arm, *seed, &build(frame, arm, *seed, own(seed))?, &file)?;
                     }
                     Ok(())
                 };

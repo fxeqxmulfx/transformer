@@ -88,3 +88,34 @@ Added after `mixed-together` and `mixed-apart` were read in `natural` (0.39 and 
 - `amplitudes-and-sums`: table, `A`, `B`, `C` *and* `φ_u − φ_v − φ_w` of every unit at every frequency kept, the single phases drawn anew. This is all that the term `u v w` of
   each unit says about one wave at a time. If the choice is made by each wave for itself, through `Σ A B C cos(...)` and the way that sum grows, this arm keeps nearly all that can be kept: 0.55 in `equal` (0.45 to 0.65).
 - As mixing the units costs more than I thought, single units matter: I now expect `up-signs` (the even part kept) at 0.5 and not 0.3, and above `both-signs` (the odd part kept).
+
+### The second ladder: which moment of the units (written after a restart; read so far: `mixed-*` in `natural`; `order`, `table`, `mixed-apart`, `both-signs`, `other-units` and 3 networks of `up-signs` in `equal`)
+
+Seen in `equal`: `order` 0.81, `table` −0.03 ± 0.04, `mixed-apart` 0.08 ± 0.05, `both-signs` 0.27 ± 0.07, `up-signs` 0.04 (3 networks), `other-units` 0.41 ± 0.05.
+
+The network does not see the order of its units. So all that a start says through them is a cloud of 128 points `z_i = (Up_i, Down_i)` in 256 dimensions, that is its moments:
+the sums over the units of products of two weights, of three, and so on. (The activation has `f(0) = 0`, so the sum of the points themselves never enters alone.) The odd half of the activation,
+`h/2`, needs only the products of two; the clock, `h²/4`, those of three. The arms above are steps of this ladder:
+
+| arm | what stays |
+|---|---|
+| `mixed-apart` | products of two inside `Up` and inside `Down` |
+| `mixed-together` | all products of two, `Σ_i z_i z_iᵀ`, to the last digit; nothing else |
+| `both-signs` | all products of an even number of weights; the odd ones are drawn anew |
+| `up-signs` | products even in `Up`; among those of two the map `Up → Down` is lost, among those of three the drive `u v w` stays |
+
+New arms (`src/race_causes/sufficient/moments.rs`). *Readings of one wave*: the eight numbers a unit reads along its cosine and sine, plain and through `J`, with `Up_i` and with `Down_i`.
+
+| arm | what stays |
+|---|---|
+| `seconds-own` | table; fresh matrices moved until all products of two readings of *one wave* (36 a wave) are summed over the units as in the start: each wave by itself, no relation between waves |
+| `moments-own` | the same with the products of three as well (120 a wave more) |
+| `together-and-thirds` | table, all products of two weights, and the 120 products of three readings of each wave; the mixing matrix is moved until they fit |
+| `together-and-thirds-across` | control: as many products of three, but each of readings from four different waves |
+
+Expected in `equal`:
+
+- `mixed-together`: my 0.45 stands, but I now think 0.25, close to `both-signs`.
+- `seconds-own` 0.20: a little less than `mixed-together`, as the waves overlap by a tenth.
+- `together-and-thirds` 0.45, `moments-own` 0.35, `together-and-thirds-across` within 0.05 of `mixed-together`. If instead the thirds of each wave add nothing, the rest of the fit is in products of four and more, or
+  in products of three that join different waves, and no sum over the units about a wave by itself is enough.
