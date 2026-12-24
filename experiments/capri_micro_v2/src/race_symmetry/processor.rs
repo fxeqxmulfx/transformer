@@ -60,16 +60,69 @@ fn normalized_back(rows: &[f32], scales: &[f32], slopes: &[f32], width: usize, g
 
 /// What pulls on the logits.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Residual {
+pub enum Residual<'a> {
     /// Cross-entropy: the probabilities less the answer.
     Loss,
     /// `1/97` less the answer: what is left of the loss's when the network knows nothing, so that the
     /// table alone pulls.
     Table,
+    /// These residuals, a row of 97 for each cell, divided by the number of cells: with those of another
+    /// state, the slope with its probabilities held.
+    Held(&'a [f32]),
+}
+
+/// The part of the activation that the units write: `f = h̃ / 2 + h̃ (σ(h) − 1/2)`, `h̃ = c tanh(h / c)`, is
+/// the sum of an odd and an even function.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    Whole,
+    Odd,
+    Even,
+    /// The units write nothing.
+    Absent,
+}
+
+impl Part {
+    /// The value and the slope.
+    fn of(self, value: f32, bound: f32) -> (f32, f32) {
+        let (gate, curve) = (1.0 / (1.0 + (-value).exp()), (value / bound).tanh());
+        let (weight, growth) = match self {
+            Part::Whole => (gate, gate * (1.0 - gate)),
+            Part::Odd => (0.5, 0.0),
+            Part::Even => (gate - 0.5, gate * (1.0 - gate)),
+            Part::Absent => (0.0, 0.0),
+        };
+        (bound * curve * weight, (1.0 - curve * curve) * weight + bound * curve * growth)
+    }
+}
+
+/// Which terms of the logits there are. With `scales`, one for each cell, the RMSNorm of the units' write
+/// divides by these and has no slope of its own, so that the slopes of the parts add up.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'a> {
+    /// `⟨r_a, r_q⟩ + ⟨J r_b, r_q⟩`, the path past the block.
+    pub past: bool,
+    pub part: Part,
+    pub scales: Option<&'a [f32]>,
+}
+
+pub const WHOLE: Terms = Terms { past: true, part: Part::Whole, scales: None };
+
+/// The slope of every weight, the residuals of the cells divided by their number, and the scales of
+/// the units' writes.
+pub struct Slopes {
+    pub weights: Vec<f32>,
+    pub residuals: Vec<f32>,
+    pub scales: Vec<f32>,
 }
 
 /// The gradient of every weight for the mean over `cells` of the loss with this residual.
 pub fn gradient(weights: &[f32], shape: Shape, cells: &[Row], residual: Residual) -> Vec<f32> {
+    slopes(weights, shape, cells, residual, WHOLE).weights
+}
+
+/// `gradient` for some of the terms of the logits.
+pub fn slopes(weights: &[f32], shape: Shape, cells: &[Row], residual: Residual, terms: Terms) -> Slopes {
     let Shape { width, hidden, .. } = shape;
     let bound = shape.bound.expect("bounded-silu") as f32;
     let gain = shape.gain() as f32;
@@ -83,17 +136,17 @@ pub fn gradient(weights: &[f32], shape: Shape, cells: &[Row], residual: Residual
         }
     }
     let before = multiply(&state, up, width, hidden);
-    // `c tanh(h / c) σ(h)` and its slope.
-    let (activations, bends): (Vec<f32>, Vec<f32>) = before
-        .iter()
-        .map(|&value| {
-            let (gate, curve) = (1.0 / (1.0 + (-value).exp()), (value / bound).tanh());
-            (bound * curve * gate, gate * (1.0 - curve * curve + bound * curve * (1.0 - gate)))
-        })
-        .unzip();
+    let (activations, bends): (Vec<f32>, Vec<f32>) = before.iter().map(|&value| terms.part.of(value, bound)).unzip();
     let write = multiply(&activations, down, hidden, width);
-    let (unit_write, write_scales) = normalized(&write, width);
-    let last: Vec<f32> = state.iter().zip(&unit_write).map(|(value, write)| value + gain * write).collect();
+    let (unit_write, write_scales) = match terms.scales {
+        None => normalized(&write, width),
+        Some(scales) => {
+            let rows = write.chunks_exact(width).zip(scales);
+            (rows.flat_map(|(row, &scale)| row.iter().map(move |value| value / scale)).collect(), scales.to_vec())
+        }
+    };
+    let past = if terms.past { 1.0 } else { 0.0 };
+    let last: Vec<f32> = state.iter().zip(&unit_write).map(|(value, write)| past * value + gain * write).collect();
     let mut pull = multiply(&last, &transposed(&table, width), width, P);
     let share = 1.0 / cells.len() as f32;
     for (logits, cell) in pull.chunks_exact_mut(P).zip(cells) {
@@ -105,18 +158,27 @@ pub fn gradient(weights: &[f32], shape: Shape, cells: &[Row], residual: Residual
                 logits.iter_mut().for_each(|value| *value *= share / total);
             }
             Residual::Table => logits.fill(share / P as f32),
+            Residual::Held(_) => continue,
         }
         logits[cell[2] as usize] -= share;
     }
+    if let Residual::Held(known) = residual {
+        pull.copy_from_slice(known);
+    }
     let upstream = multiply(&pull, &table, P, width);
     let mut on_table = multiply(&transposed(&pull, P), &last, cells.len(), width);
-    let on_write = normalized_back(&write, &write_scales, &upstream, width, gain);
+    let on_write = if terms.scales.is_none() {
+        normalized_back(&write, &write_scales, &upstream, width, gain)
+    } else {
+        let rows = upstream.chunks_exact(width).zip(&write_scales);
+        rows.flat_map(|(row, &scale)| row.iter().map(move |slope| gain * slope / scale)).collect()
+    };
     let on_down = multiply(&transposed(&activations, hidden), &on_write, cells.len(), width);
     let mut on_units = multiply(&on_write, &transposed(down, width), width, hidden);
     on_units.iter_mut().zip(&bends).for_each(|(value, bend)| *value *= bend);
     let on_up = multiply(&transposed(&state, width), &on_units, cells.len(), hidden);
     let through = multiply(&on_units, &transposed(up, hidden), hidden, width);
-    let total = upstream.iter().zip(&through).map(|(first, second)| first + second).collect::<Vec<f32>>();
+    let total = upstream.iter().zip(&through).map(|(first, second)| past * first + second).collect::<Vec<f32>>();
     for (&[numerator, divisor, _], slope) in cells.iter().zip(total.chunks_exact(width)) {
         let first = &mut on_table[numerator as usize * width..][..width];
         first.iter_mut().zip(slope).for_each(|(value, slope)| *value += slope);
@@ -129,7 +191,7 @@ pub fn gradient(weights: &[f32], shape: Shape, cells: &[Row], residual: Residual
     let mut out = normalized_back(raw, &scales, &on_table, width, 1.0);
     out.extend(on_up);
     out.extend(on_down);
-    out
+    Slopes { weights: out, residuals: pull, scales: write_scales }
 }
 
 /// The weights and moments of a run on the processor.
@@ -187,6 +249,7 @@ mod tests {
             let loss = |weights: &[f64]| match residual {
                 Residual::Loss => model::loss(weights, shape, &cells),
                 Residual::Table => table_loss(weights),
+                Residual::Held(_) => unreachable!("not tried here"),
             };
             for group in [0..shape.up(0), shape.up(0)..shape.down(0), shape.down(0)..weights.len()] {
                 let (mut plus, mut minus, mut expected) = (wide.clone(), wide.clone(), 0.0);
@@ -203,5 +266,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// With the scales held the slopes of the path past the block and of the odd and the even part of the
+    /// activation add up to the whole; the residuals of a state, held, give its slope again.
+    #[test]
+    fn the_parts_of_the_slope_add_up() {
+        let shape = Shape { bound: Some(6.0), ..Shape::new(12, 1, 16) };
+        let weights = data::initial(11, 12, 1, 16);
+        let cells = [[7, 7, 1], [0, 9, 0], [6, 3, 2], [96, 95, 50], [5, 1, 5]];
+        let whole = slopes(&weights, shape, &cells, Residual::Table, WHOLE);
+        let slope = |past: bool, part: Part| {
+            let terms = Terms { past, part, scales: Some(&whole.scales) };
+            slopes(&weights, shape, &cells, Residual::Table, terms).weights
+        };
+        let together = slope(true, Part::Whole);
+        let parts = [slope(true, Part::Absent), slope(false, Part::Odd), slope(false, Part::Even)];
+        for (place, value) in together.iter().enumerate() {
+            let sum: f32 = parts.iter().map(|part| part[place]).sum();
+            assert!((sum - value).abs() < 1e-5, "{sum} against {value}");
+            // The table's rows have two of the parts, `Up` and `Down` no slope from the path past the block.
+            assert!(place < shape.up(0) || parts[0][place] == 0.0);
+        }
+        let loss = slopes(&weights, shape, &cells, Residual::Loss, WHOLE);
+        let held = slopes(&weights, shape, &cells, Residual::Held(&loss.residuals), WHOLE);
+        assert!(loss.weights.iter().zip(&held.weights).all(|(x, y)| (x - y).abs() < 1e-6));
     }
 }

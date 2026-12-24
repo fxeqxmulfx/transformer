@@ -153,6 +153,14 @@ were known when this was written, so only the lines marked *new* are forecasts.
   `h/2` is the same bilinear form with `g Down Up / 2s` between the rows, a random matrix that keeps lengths, so
   it is `g / 2s ≈ 0.4` times that, 0.11, and a sixth of its power.
 - `census`, `climb` and the order of the first weights are read again on data that the review has read.
+- Added after the shutdown, when the 36 runs of `batches` and `negative` had been made and only their scores on
+  the held-out half had been read. *New*, a graded measure beside the winners, the correlation of the units'
+  strengths over the frequencies 1 to 47: `batches` 0.80 to 0.95; `negative` 0.55 to 0.75; in `negative` the even
+  frequencies above the odd ones by 0 to 0.15; two seeds 0 ± 0.05. The review's reader, on the 12 runs of `shift`,
+  had shown 18 of 22 winners kept where the phase was turned by less than 60° and 31 of 56 where it was turned
+  further; if that is an effect of the phase and not of small numbers, `negative` must show it, evens above odds.
+- `pull` by parts and with the probabilities held, `climb` with the constant left in, `thresholds` and `order`: the
+  review's numbers are known, so these are repetitions and no forecasts.
 
 # Results
 

@@ -29,7 +29,7 @@ const ORDER: usize = P - 1;
 /// The frequencies `0..=48`, `k` and `96 − k` folded.
 const FREQUENCIES: usize = ORDER / 2 + 1;
 /// A frequency is main when it carries this share of the units' strength.
-const MAIN_SHARE: f64 = 0.05;
+pub const MAIN_SHARE: f64 = 0.05;
 /// The turns `x → x · 5^shift` that the splices try.
 const SHIFTS: [usize; 6] = [1, 7, 19, 32, 48, 71];
 
