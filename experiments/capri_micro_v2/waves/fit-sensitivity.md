@@ -135,10 +135,10 @@ Numbers are means over networks ± the standard error. "Pairs": the chance that 
 
 1. **Before any wave is learned every network makes the same move, and a wave is as good as it stands after that move.** The first loss (125) says that every cell answers `a`. Its gradient can be written down from the first weights:
    `G Downᵀ` in `Up`, `Upᵀ G` in `Down`, `r (M + Mᵀ)` in the rows. Real networks go along it with a cosine of 0.75 for 30 updates and stop at about 0.3 of a first deviation. The bare power of a wave, read after this move, puts winners above losers in 0.880 of the
-   pairs of 100 new networks (0.847 before it), and with equal powers in 0.73 (0.49 before it, by construction).
-2. **The slopes of the training name the formula without seeing an outcome.** Six terms, their weights fitted to the slopes of three networks: correlation 0.845 ± 0.004 with the log strengths after 450 updates on 100 new networks, 0.890 ± 0.007
+   pairs of 100 networks that no fit has used (0.847 before it), and with equal powers in 0.73 (0.49 before it, by construction).
+2. **The slopes of the training name the formula without seeing an outcome.** Six terms, their weights fitted to the slopes of three networks: correlation 0.845 ± 0.004 with the log strengths after 450 updates on 100 networks that no fit has used (1101 to 1200), 0.890 ± 0.007
    of the pairs (the best score fitted to outcomes: 0.895). Twelve terms from two networks of equal powers: 0.660 ± 0.012 and 0.785 ± 0.013 on 40 new ones (best known there: 0.66 of the pairs).
-3. **It is a cause.** A start moved by 1.6% of its length along the formula of a wave drawn at random makes this wave win in 18 of 18 networks; a random move of the same length changes nothing. In `Up` and `Down` alone, by 0.5%: 5 of the 15 that had lost.
+3. **It is a cause.** A start moved by 1.6% of its length along the formula of a wave drawn at random makes this wave win in 18 of 18 networks; a random move of the same length changes nothing. With the table untouched and the same way gone in `Up` and `Down` alone, 11 of the 14 that had lost win.
 4. **What is left has no simple formula.** The slopes give the mean degree of the outcome in the Gaussian start: 5.4 after 450 updates. The part that the formula holds has degree 2.7, the rest degree 12.
 5. **Waves do not meet by arithmetic.** The slope of `F_k` in another wave `j` points to the plane of `k` (5 to 6 times chance), and to `j ± k` no more than to any wave (1.0 times).
 
@@ -174,7 +174,7 @@ rows, `r − τ r (M + Mᵀ)`, do the same to the wave's power. So with equal po
 ### The slopes
 
 *Against real runs* (450 updates, 1001 with equal powers, central differences): along the slope of a wave 1 to 2% off at steps of 0.003 and 0.03, 9% at 0.3; along random directions correlation over the waves 0.996 to 0.997 and size 2 to 5% off at 0.3,
-but 0.82 to 0.97 and 3 to 10% off at smaller steps. There the signs of the first updates jump, which the reverse run leaves out; rounding may have a part too, this was not taken apart.
+but 0.82 to 0.97 and 3 to 11% off at smaller steps. There the signs of the first updates jump, which the reverse run leaves out; rounding may have a part too, this was not taken apart.
 
 *Shares of the square of the slopes*, equal powers (plain starts at 450 agree within 0.02):
 
@@ -255,8 +255,9 @@ One of the 47 waves is drawn at random (2 a network, 9 networks with equal power
 | the slope of the twelve terms | 0.3 | +1.77 ± 0.06 | 18 of 18 | 15 of 15 | 0.85 ± 0.01 |
 | a random direction | 0.3 | 0.00 ± 0.00 | 3 of 18 | 0 of 15 | 0.994 ± 0.001 |
 | the twelve terms in `Up` and `Down` alone | 0.1 | +0.22 ± 0.01 | 8 of 18 | 5 of 15 | 0.994 ± 0.002 |
+| the same | 0.3 | +0.68 ± 0.02 | 14 of 17 | **11 of 14** | 0.955 ± 0.008 |
 
-The second row lengthens the wave in the table too, which was known to work. The last leaves the table as it is: the fit of `Up` and `Down` to a wave is a cause by itself. The two waves of a network share its start, so the 18 are not fully independent.
+The second row lengthens the wave in the table too, which was known to work. The last two leave the table as it is to the last bit: the fit of `Up` and `Down` to a wave is a cause by itself. (One of the 18 runs of the last row was cut off by the clock.) The two waves of a network share its start, so the 18 are not fully independent.
 
 ### Predictions
 
@@ -287,6 +288,7 @@ The second row lengthens the wave in the table too, which was known to work. The
 | 24 | plain 0.78, 0.70, pairs 0.89 | 0.845, 0.749, 0.890 | yes |
 | 25 | turned plain start within 0.06 of 0.97, 0.90, 0.68, 0.28, 0.05 | 0.97, 0.91, 0.74, 0.41 ± 0.09, 0.20 ± 0.13 | the first three |
 | 26 | `Up` and `Down` alone, 0.1: +0.35, half of the losers | +0.22, 5 of 15 | partly |
+| 27 | the same, 0.3: +0.65, 0.8 of the losers | +0.675 ± 0.023, 11 of 14 | yes |
 
 ## Limits
 
@@ -310,5 +312,5 @@ The second row lengthens the wave in the table too, which was known to work. The
     B sensitivity pushes 1001..1010 'CHECKPOINT-OF-{S}' ...;  B sensitivity valley 1001..1010 plain
     B sensitivity compare O/turns.csv equal;  B sensitivity classes O/turns.csv equal equal+flip-up equal+flip-down equal+flip-units
     B sensitivity reach O/slopes 450 1001..1003 plain F
-    B sensitivity steer O/steered.csv O/slopes 450 1001..1009 equal 0.3 2 F slope,formula,random      # and 0.1 with units
+    B sensitivity steer O/steered.csv O/slopes 450 1001..1009 equal 0.3 2 F slope,formula,random      # and 0.1, 0.3 with units
     B sensitivity train O/bases.csv 450,3000 1001..1009 equal;  B sensitivity steered O/bases.csv equal O/steered.csv
