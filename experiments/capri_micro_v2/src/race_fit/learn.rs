@@ -110,6 +110,12 @@ impl Data {
         self.table(arm, epoch, start).map(|table| &table[place])
     }
 
+    /// The outcome of the arm named, at epoch 100, or at the epoch after an `@`.
+    fn outcome(&self, target: &str, start: u32) -> Option<&Vec<f64>> {
+        let (arm, epoch) = target.split_once('@').map_or((target, END), |(arm, epoch)| (arm, epoch.parse().expect("an epoch")));
+        self.column(arm, epoch, start, self.place("size").ok()?)
+    }
+
     fn starts(&self) -> BTreeSet<u32> {
         self.tables.values().flat_map(|tables| tables.keys().copied()).collect()
     }
@@ -126,17 +132,18 @@ impl Data {
 /// The epoch at which the outcome is read.
 const END: usize = 100;
 
-/// `learn ceiling FILES`: how well the networks of one start agree, and those of different starts.
-fn ceiling(data: &Data) -> Result<()> {
+/// `learn ceiling FILES [test]`: how well the networks of one start agree, and those of different starts.
+fn ceiling(data: &Data, part: bool) -> Result<()> {
     let size = data.place("size")?;
     let starts = data.starts();
     println!("first network,second network,starts,correlation of ln size,standard error,AUC of the largest six,standard error,of another start");
     let mut pairs = vec![("first", END, "second", END), ("first", END, "whole", END), ("second", END, "whole", END)];
+    pairs.extend([("natural", END, "twin", END), ("natural", 300, "twin", 300), ("natural", END, "natural", 300)]);
     pairs.extend([("first", END, "first", 300), ("whole", END, "whole", 300), ("whole", 8, "first", 8)]);
     for (one, one_epoch, other, other_epoch) in pairs {
         let mut same = (Vec::new(), Vec::new());
         let mut foreign = Vec::new();
-        for &start in &starts {
+        for &start in starts.iter().filter(|&&start| !part || tested(start)) {
             let Some(first) = data.column(one, one_epoch, start, size) else { continue };
             if let Some(second) = data.column(other, other_epoch, start, size) {
                 same.0.push(product(first, second));
@@ -351,11 +358,10 @@ fn inputs(data: &Data, table: &Table, names: &str) -> Result<Vec<Vec<f64>>> {
 /// `learn joint FILES ARM EPOCH COLUMNS TARGETS [test]`: a ridge regression of the outcome, the mean over the arms
 /// `TARGETS` (joined by `+`), on the columns of the arm at the epoch.
 fn joint(data: &Data, arm: &str, epoch: usize, names: &str, targets: &str, test: bool) -> Result<()> {
-    let size = data.place("size")?;
     let mut cases = Vec::new();
     for start in data.starts() {
         let outcomes: Vec<&Vec<f64>> =
-            targets.split('+').filter_map(|target| data.column(target, END, start, size)).collect();
+            targets.split('+').filter_map(|target| data.outcome(target, start)).collect();
         let Some(table) = data.table(arm, epoch, start).filter(|_| !outcomes.is_empty()) else { continue };
         cases.push(Case { start, inputs: inputs(data, table, names)?, outcome: average(&outcomes) });
     }
@@ -363,15 +369,15 @@ fn joint(data: &Data, arm: &str, epoch: usize, names: &str, targets: &str, test:
     let (weights, ridge, value) = fit(&chosen);
     print!("{arm} {epoch},{names},{targets},{} starts,ridge {ridge},five folds {value:.3}", chosen.len());
     if test {
-        for judge in ["first", "second", "whole", "natural"] {
+        for judge in ["first", "second", "whole", "first@300", "natural", "natural@300", "twin", "twin@300"] {
             let (mut values, mut areas, mut foreign) = (Vec::new(), Vec::new(), Vec::new());
             for case in cases.iter().filter(|case| tested(case.start)) {
                 let score = foretold(&weights, &case.inputs);
-                if let Some(outcome) = data.column(judge, END, case.start, size) {
+                if let Some(outcome) = data.outcome(judge, case.start) {
                     values.push(product(&score, outcome));
                     areas.push(area(&score, outcome));
                 }
-                if let Some(outcome) = data.column(judge, END, case.start + 1, size) {
+                if let Some(outcome) = data.outcome(judge, case.start + 1) {
                     foreign.push(product(&score, outcome));
                 }
             }
@@ -453,7 +459,7 @@ fn trace(data: &Data, arm: &str, target: &str) -> Result<()> {
 pub fn command(words: &[&str]) -> Result<()> {
     let epochs = |list: &str| -> Result<Vec<usize>> { Ok(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?) };
     match *words {
-        ["ceiling", files] => ceiling(&Data::load(files)?),
+        ["ceiling", files, ref test @ ..] => ceiling(&Data::load(files)?, test == ["test"]),
         ["single", files, arm, target, list] => single(&Data::load(files)?, arm, target, &epochs(list)?),
         ["joint", files, arm, list, names, targets, ref test @ ..] => {
             let data = Data::load(files)?;

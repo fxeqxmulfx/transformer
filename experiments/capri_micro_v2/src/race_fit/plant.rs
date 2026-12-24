@@ -120,9 +120,12 @@ fn closeness(first: &[Complex], second: &[Complex]) -> f64 {
 
 /// The start of an arm.
 pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
+    if matches!(arm, Arm::Twin | Arm::Natural) {
+        return data::initial(seed, WIDTH, 1, HIDDEN);
+    }
     let (mut weights, order) = (even_start(seed), order(seed));
     match arm {
-        Arm::First | Arm::Second | Arm::Whole | Arm::Again | Arm::Natural => {}
+        Arm::First | Arm::Second | Arm::Whole | Arm::Again | Arm::Twin | Arm::Natural => {}
         Arm::Partly => {
             let mut random = data::Random(u64::from(seed) ^ 0x706172746c790001);
             let mut angles = vec![0.0; COUNT];

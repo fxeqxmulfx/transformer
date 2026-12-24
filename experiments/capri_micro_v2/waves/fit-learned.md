@@ -119,3 +119,9 @@ networks with natural powers: the same lists with `row_power`, fitted to 1001 to
 23. Test, 3201 to 3300, epoch 0: the 98 and the sums together 0.60 with `first`, 0.60 with `second`, 0.62 with `whole` (each ± 0.03); AUC for the six largest 0.82; starts one further on 0.00 ± 0.02.
 24. `first` and `second` agree at 0.66 (0.62 to 0.70) on the test starts. So the forecast reads 0.36 of 0.66: 55% of what the start decides whatever the half, and on the whole table 0.38 of 0.98.
 25. Natural powers: `row_power` alone 0.50, with `copy_uw` 0.60, all 0.70 (AUC 0.90).
+
+Read on the test: the natural networks foretell to 0.789 ± 0.006 at epoch 100 (AUC 0.902), better than expected (25 failed on the good side; `row_power` alone 0.648, expected 0.50). To know what part of the start's
+decision this is, 30 of these test starts (1131 to 1160) are trained on another half in another order (`twin`) up to epoch 300.
+
+26. `natural` and `twin` agree at 0.75 (0.70 to 0.82) at epoch 100 and at 0.65 (0.58 to 0.72) at 300; the frozen score has 0.76 with `twin` at 100. So at epoch 100 about 0.8 of what the start decides is read.
+27. A regression fitted to the outcome at 300 of 1001 to 1130 has 0.68 (0.64 to 0.72) on the test, AUC 0.89.

@@ -146,13 +146,15 @@ enum Arm {
     Shaken,
     /// As `Whole`, in another order: what the batches alone change.
     Again,
+    /// The first weights of a shared network as they are, with another half in another order.
+    Twin,
     /// The shared networks of the first round, with their natural powers; they are only read.
     Natural,
 }
 
-const ARMS: [Arm; 11] = [
+const ARMS: [Arm; 12] = [
     Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::Again,
-    Arm::Natural,
+    Arm::Twin, Arm::Natural,
 ];
 
 impl Arm {
@@ -168,6 +170,7 @@ impl Arm {
             Arm::Shifted => "shifted",
             Arm::Shaken => "shaken",
             Arm::Again => "again",
+            Arm::Twin => "twin",
             Arm::Natural => "natural",
         }
     }
@@ -178,7 +181,7 @@ impl Arm {
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
         let own = match self {
-            Arm::Second | Arm::Whole => seed + OTHER,
+            Arm::Second | Arm::Whole | Arm::Twin => seed + OTHER,
             Arm::Again => seed + 2 * OTHER,
             _ => seed,
         };
@@ -317,7 +320,7 @@ pub fn command(args: &[String]) -> Result<()> {
     };
     match words[..] {
         [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
-            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly, shifted, shaken or again")?;
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly, shifted, shaken, again or twin")?;
             let last = last.first().map(|last| last.parse()).transpose()?;
             train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
