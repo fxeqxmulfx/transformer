@@ -75,3 +75,27 @@ So the network learns its list first. The waves come after it, out of what the l
    table, to within 10%; at 4656 the shuffled ones take at least 1.3 times as long to 99%.
 7. After 5,000 updates the mean lift of the trained answers at `N = 4656` is 1.6 times higher on `a / b` than on the
    shuffled table, and at `N = 1862` the same to within 10%.
+
+### What `follow` gave at first, and why the split has to be in three (4 seeds, 1001 to 1004)
+
+Prediction 3: the shared part of the push at epoch 0 is 0.2497 to 0.2502 (held). Its share of the gradient in the
+weights is 0.0036, not 0.25 (failed). The rest of the push is not a list alone: at the start the network answers `a / b = a` with a logit of
+128, and unlearning this is a function of `a` and `q`, which the held-out cells need as much as the trained ones (a step along the rest takes as much off
+the held-out loss). Prediction 4 as written failed for the same reason. Also, a function of `a` and `q` can be a list of
+its own: each `(a, q)` belongs to one `b`, so raising the answers seen in row `a` lifts trained cells and lowers held-out ones (lift +2.3
+and −1.7 at epoch 5).
+
+What I read there and did not expect: from epoch 100 to 150 the trained cells go from 40% to 99%, and 80% of the lift they gain is gained by the
+held-out cells too. So the last half of the trained cells may not be learned by the list at all.
+
+So the push is now cut in three orthogonal parts, as `decompose.rs` cuts the logits: the *clock*, a function of `a / (b q)`;
+the *pairs*, functions of `(a, q)`, `(b, q)` and `q`; the *list*, what is left. For each part `T` the yield
+`|gradient of T|² / |T|²` is the loss that a unit of push buys, per step.
+
+## Predictions, set 3 (before the split in three was run, and before the shuffled runs were read)
+
+8. The yield of the clock over the yield of the list is 1 to within a factor 1.5 at epochs 0 to 3 (the kernel is diagonal in the
+   cells), above 5 at epoch 100 and above 20 at epoch 150. The yield of the pairs is above 50 times the list's at epoch 0.
+9. The yield of the list changes by less than a factor 3 from epoch 30 to 150.
+10. On the shuffled table at `N = 4656` the trained cells pass 40% at about the same update as on `a / b` (within
+    20%) but take at least twice as long to 99%, if they get there within 5,000 updates. (This makes prediction 6 sharper.)
