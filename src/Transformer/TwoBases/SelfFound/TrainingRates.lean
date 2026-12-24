@@ -10,9 +10,9 @@ training of `TrainingDefs`.
 
 Gradient descent with a fixed rate may leave every bounded set from a start that is too large, so
 its theorems say that almost every start ends well for every small enough rate, and how small
-depends on the start. `ae_layer_of_small_rates` is `ae_layer_of_one_unit` of `TrainingRule` for this case.
-The rules are numbered, as gradient descent with the rates `1 / (count + 1)` is, and each unit may
-take any number that is large enough for the table that it meets and for its start.
+depends on the start. `ae_layer_of_small_rates` is `ae_layer_of_one_unit` of `TrainingRule` for
+this case. The rules are numbered, as gradient descent with the rates `1 / (count + 1)` is, and each
+unit may take any number that is large enough for the table that it meets and for its start.
 
 **The waves stand in the threshold, not in the training.** How large is enough (`enough` in the
 theorem) is read off the ends of the runs, and there the proof asks whether a run ends with a single

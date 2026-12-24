@@ -24,8 +24,8 @@ What is built in, chosen by hand:
 * **The unit is given the labels of the quotient.** The task `a / b + c` is split into two
   operations, and each has labels of its own. A network that learns `a / b + c` sees only the final
   answer. The labels of `a / b` are the answers of its questions with `c = 0`, but nothing tells it
-  to learn these first. So the theorem says what training finds when it is asked for the quotient. It
-  does not say that a first layer finds a Dirichlet character when it is trained through a second
+  to learn these first. So the theorem says what training finds when it is asked for the quotient.
+  It does not say that a first layer finds a Dirichlet character when it is trained through a second
   one. That training is not treated here.
 * Numerators and answers run over the nonzero remainders. The numerator `0`, whose answer is `0`, is
   not treated here either.
