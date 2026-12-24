@@ -2,6 +2,7 @@ module
 
 public import Transformer.Grokking.FiniteRecovery.PrimeDivisionGRH
 import Transformer.GRH
+import TauCeti.Analysis.SpecialFunctions.Integrals.InvLog
 
 /-!
 # Prime division samples in short intervals

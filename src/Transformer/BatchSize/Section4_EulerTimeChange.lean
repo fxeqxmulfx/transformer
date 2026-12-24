@@ -32,8 +32,8 @@ def eulerTimeExpand (t : ℝ≥0) : ℝ≥0 := t ^ 2 + 2 * t
 
 /-- The slow clock is continuous, Section 4.3 (2)--(3). -/
 theorem eulerTimeCompress_continuous : Continuous eulerTimeCompress := by
-  apply Continuous.subtype_mk
-  exact ((continuous_const.add NNReal.continuous_coe).sqrt.sub continuous_const)
+  refine NNReal.isEmbedding_coe.continuous_iff.2 ?_
+  exact (continuous_const.add NNReal.continuous_coe).sqrt.sub continuous_const
 
 /-- The inverse clock is continuous, Section 4.3 (2)--(3). -/
 theorem eulerTimeExpand_continuous : Continuous eulerTimeExpand :=
