@@ -13985,13 +13985,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`chebCoordinate_reverse`](src/Transformer/DASH/SectionA_ScalarChebyshev.lean#L85) | theorem | proved |
 | [`unmapped_scalar_counterexample`](src/Transformer/DASH/SectionA_ScalarChebyshev.lean#L98) | theorem | proved |
 
-**[Transformer.DASH.SectionA_WeightedOrthogonality](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean)** — 54 lines
+**[Transformer.DASH.SectionA_WeightedOrthogonality](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean)** — 55 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`chebT_weighted_integrable`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L22) | theorem | proved |
-| [`chebT_weighted_orthogonality`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L32) | theorem | proved |
-| [`chebyshev_cosine_coefficient_identity`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L48) | theorem | proved |
+| [`chebT_weighted_integrable`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L23) | theorem | proved |
+| [`chebT_weighted_orthogonality`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L33) | theorem | proved |
+| [`chebyshev_cosine_coefficient_identity`](src/Transformer/DASH/SectionA_WeightedOrthogonality.lean#L49) | theorem | proved |
 
 **[Transformer.DASH.SectionB_Dampening](src/Transformer/DASH/SectionB_Dampening.lean)** — 107 lines
 
@@ -24046,7 +24046,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`arbitrarily_small_error_moves_half_step`](src/Transformer/Grokking/AdamW/GradientError.lean#L128) | theorem | proved |
 | [`native_nearzero_coordinate_error`](src/Transformer/Grokking/AdamW/GradientError.lean#L145) | theorem | proved |
 
-**[Transformer.Grokking.AdamW.InvariantGradient](src/Transformer/Grokking/AdamW/InvariantGradient.lean)** — 128 lines
+**[Transformer.Grokking.AdamW.InvariantGradient](src/Transformer/Grokking/AdamW/InvariantGradient.lean)** — 130 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -24055,10 +24055,10 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`scaleMap_apply`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L39) | theorem | proved |
 | [`scaleMap_single`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L44) | theorem | proved |
 | [`invariant_inv`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L54) | theorem | proved |
-| [`partialDeriv_scale`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L64) | theorem | proved |
-| [`coordinateRun_invariant`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L94) | theorem | proved |
-| [`firstShare`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L106) | def |  |
-| [`firstShare_scale`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L108) | theorem | proved |
+| [`partialDeriv_scale`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L65) | theorem | proved |
+| [`coordinateRun_invariant`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L96) | theorem | proved |
+| [`firstShare`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L108) | def |  |
+| [`firstShare_scale`](src/Transformer/Grokking/AdamW/InvariantGradient.lean#L110) | theorem | proved |
 
 **[Transformer.Grokking.AdamW.LossDescent](src/Transformer/Grokking/AdamW/LossDescent.lean)** — 159 lines
 
@@ -36297,7 +36297,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP`](src/Transformer/Grokking/FiniteRecovery/PrimeDivisionEstimate.lean#L138) | theorem | proved |
 | [`primeDivisionCount_sub_logIntegral_isBigO_of_psiAP`](src/Transformer/Grokking/FiniteRecovery/PrimeDivisionEstimate.lean#L168) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivisionGRH](src/Transformer/Grokking/FiniteRecovery/PrimeDivisionGRH.lean)** — 207 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivisionGRH](src/Transformer/Grokking/FiniteRecovery/PrimeDivisionGRH.lean)** — 208 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -37598,15 +37598,15 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`measureReal_primeDivisionSGD97RecoveryFailure_le`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/SGDRecoveryTail.lean#L126) | theorem | proved |
 | [`eventually_measureReal_primeDivisionSGD97RecoveryFailure_le_of_grh`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/SGDRecoveryTail.lean#L136) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivision.ShortIntervals](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean)** — 127 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivision.ShortIntervals](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean)** — 128 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`log_add_le_two_mul_log`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L23) | theorem | proved |
-| [`sqrt_add_mul_log_add_le`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L32) | theorem | proved |
-| [`exists_abs_primeDivisionCount_increment_le_of_grh`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L47) | theorem | proved |
-| [`logIntegral_increment_lower_bound`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L68) | theorem | proved |
-| [`exists_primeDivision_in_shortInterval_of_grh`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L93) | theorem | proved |
+| [`log_add_le_two_mul_log`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L24) | theorem | proved |
+| [`sqrt_add_mul_log_add_le`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L33) | theorem | proved |
+| [`exists_abs_primeDivisionCount_increment_le_of_grh`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L48) | theorem | proved |
+| [`logIntegral_increment_lower_bound`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L69) | theorem | proved |
+| [`exists_primeDivision_in_shortInterval_of_grh`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/ShortIntervals.lean#L94) | theorem | proved |
 
 **[Transformer.Grokking.FiniteRecovery.PrimeDivision.SignedRecoveryRate](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/SignedRecoveryRate.lean)** — 68 lines
 
@@ -51983,16 +51983,16 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`generic_quadrant_family_noncollinear`](src/Transformer/Interpolation/Section4_GenericQuadrantFamily.lean#L106) | theorem | proved |
 | [`generic_old_outside_transfer_plane`](src/Transformer/Interpolation/Section4_GenericQuadrantFamily.lean#L116) | theorem | proved |
 
-**[Transformer.Interpolation.Section4_GenericQuadrantPoints](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean)** — 168 lines
+**[Transformer.Interpolation.Section4_GenericQuadrantPoints](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean)** — 169 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`dense_compl_proper_subspace`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L36) | theorem | proved |
-| [`exists_quadrant_unit_avoiding_subspaces`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L45) | theorem | proved |
-| [`span_pair_ne_top_of_three_le`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L81) | theorem | proved |
-| [`exists_quadrant_point_avoiding_planes`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L96) | theorem | proved |
-| [`plane_exclusion_reversed`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L110) | theorem | proved |
-| [`quadrant_unit_noncollinear`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L126) | theorem | proved |
+| [`dense_compl_proper_subspace`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L37) | theorem | proved |
+| [`exists_quadrant_unit_avoiding_subspaces`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L46) | theorem | proved |
+| [`span_pair_ne_top_of_three_le`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L82) | theorem | proved |
+| [`exists_quadrant_point_avoiding_planes`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L97) | theorem | proved |
+| [`plane_exclusion_reversed`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L111) | theorem | proved |
+| [`quadrant_unit_noncollinear`](src/Transformer/Interpolation/Section4_GenericQuadrantPoints.lean#L127) | theorem | proved |
 
 **[Transformer.Interpolation.Section4_LawsToGeneric](src/Transformer/Interpolation/Section4_LawsToGeneric.lean)** — 154 lines
 
@@ -54079,7 +54079,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`originWeightedCoeffs`](src/Transformer/Landscape/AnalyticPreparation/SequenceScaling.lean#L156) | def |  |
 | [`originWeightedCoeffs_apply`](src/Transformer/Landscape/AnalyticPreparation/SequenceScaling.lean#L174) | lemma | proved |
 
-**[Transformer.Landscape.AnalyticPreparation.SequenceShifts](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean)** — 170 lines
+**[Transformer.Landscape.AnalyticPreparation.SequenceShifts](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean)** — 171 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -54095,13 +54095,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`seqLowCut_apply_of_le`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L88) | lemma | proved |
 | [`norm_seqLowCut_le`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L92) | theorem | proved |
 | [`seqLowCut_add`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L101) | lemma | proved |
-| [`seqLowCut_smul`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L109) | lemma | proved |
-| [`seqLowCutCLM`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L116) | def |  |
-| [`seqHighShift_seqLowCut`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L126) | theorem | proved |
-| [`seqLowShift_highShift_add_lowCut`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L134) | theorem | proved |
-| [`seqDivisionPerturbation`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L146) | def |  |
-| [`seqDivisionPerturbation_apply`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L150) | lemma | proved |
-| [`norm_seqDivisionPerturbation_le`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L154) | theorem | proved |
+| [`seqLowCut_smul`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L110) | lemma | proved |
+| [`seqLowCutCLM`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L117) | def |  |
+| [`seqHighShift_seqLowCut`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L127) | theorem | proved |
+| [`seqLowShift_highShift_add_lowCut`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L135) | theorem | proved |
+| [`seqDivisionPerturbation`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L147) | def |  |
+| [`seqDivisionPerturbation_apply`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L151) | lemma | proved |
+| [`norm_seqDivisionPerturbation_le`](src/Transformer/Landscape/AnalyticPreparation/SequenceShifts.lean#L155) | theorem | proved |
 
 **[Transformer.Landscape.AnalyticPreparation.SequenceUniqueness](src/Transformer/Landscape/AnalyticPreparation/SequenceUniqueness.lean)** — 83 lines
 
@@ -55052,7 +55052,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`eigenvalue_nonneg`](src/Transformer/Landscape/Neural/Tangent/Basic.lean#L100) | theorem | proved |
 | [`loss_eq_mean_squared`](src/Transformer/Landscape/Neural/Tangent/Basic.lean#L110) | theorem | proved |
 
-**[Transformer.Landscape.Neural.Tangent.Spectral](src/Transformer/Landscape/Neural/Tangent/Spectral.lean)** — 151 lines
+**[Transformer.Landscape.Neural.Tangent.Spectral](src/Transformer/Landscape/Neural/Tangent/Spectral.lean)** — 150 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -55417,7 +55417,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.Landscape.RealAnalyticGerms.DivisionExamples](src/Transformer/Landscape/RealAnalyticGerms/DivisionExamples.lean)** — 101 lines, aggregator
 
-**[Transformer.Landscape.RealAnalyticGerms.DivisionExistence](src/Transformer/Landscape/RealAnalyticGerms/DivisionExistence.lean)** — 127 lines
+**[Transformer.Landscape.RealAnalyticGerms.DivisionExistence](src/Transformer/Landscape/RealAnalyticGerms/DivisionExistence.lean)** — 126 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -55486,7 +55486,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | --- | --- | --- |
 | [`Ideal.fg_of_remainder_kernel`](src/Transformer/Landscape/RealAnalyticGerms/NoetherianRemainder.lean#L30) | theorem | proved |
 
-**[Transformer.Landscape.RealAnalyticGerms.PolynomialGerms](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean)** — 150 lines
+**[Transformer.Landscape.RealAnalyticGerms.PolynomialGerms](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean)** — 149 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -55497,7 +55497,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`IsPreparedGermDivision`](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean#L70) | def |  |
 | [`functionGerm_coe_fin_sum`](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean#L76) | theorem | proved |
 | [`coe_remainderPolynomialGerm_ofFunction`](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean#L86) | theorem | proved |
-| [`coe_preparedDivisionExpression_ofFunction`](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean#L127) | theorem | proved |
+| [`coe_preparedDivisionExpression_ofFunction`](src/Transformer/Landscape/RealAnalyticGerms/PolynomialGerms.lean#L126) | theorem | proved |
 
 **[Transformer.Landscape.RealAnalyticGerms.Preparation](src/Transformer/Landscape/RealAnalyticGerms/Preparation.lean)** — 99 lines
 
@@ -60733,7 +60733,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`norm_iteratedFDeriv_two_cubicCharacteristicCorrection_le`](src/Transformer/Modes/Section3_CubicHigherDerivatives.lean#L125) | theorem | proved |
 | [`norm_iteratedFDeriv_three_cubicCharacteristicCorrection_le`](src/Transformer/Modes/Section3_CubicHigherDerivatives.lean#L146) | theorem | proved |
 
-**[Transformer.Modes.Section3_CubicHigherGaussianComparison](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean)** — 159 lines
+**[Transformer.Modes.Section3_CubicHigherGaussianComparison](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean)** — 158 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -60741,8 +60741,8 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`iteratedFDeriv_three_characteristic2_stdGauss2_zero`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L42) | theorem | proved |
 | [`cubicCharacteristicCorrection_stdGauss2`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L65) | theorem | proved |
 | [`iteratedFDeriv_cubicCharacteristicCorrection_stdGauss2`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L75) | theorem | proved |
-| [`norm_iteratedFDeriv_two_characteristic2_sub_gaussian_sub_cubic_le`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L86) | theorem | proved |
-| [`norm_iteratedFDeriv_three_characteristic2_sub_gaussian_sub_cubic_le`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L130) | theorem | proved |
+| [`norm_iteratedFDeriv_two_characteristic2_sub_gaussian_sub_cubic_le`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L85) | theorem | proved |
+| [`norm_iteratedFDeriv_three_characteristic2_sub_gaussian_sub_cubic_le`](src/Transformer/Modes/Section3_CubicHigherGaussianComparison.lean#L129) | theorem | proved |
 
 **[Transformer.Modes.Section3_CubicHigherTaylor](src/Transformer/Modes/Section3_CubicHigherTaylor.lean)** — 155 lines
 
@@ -62961,8 +62961,8 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | declaration | kind | status |
 | --- | --- | --- |
 | [`AnalyticLiftSpace`](src/Transformer/Optimization/AnalyticLift.lean#L23) | structure |  |
-| [`AnalyticLiftSpace.real`](src/Transformer/Optimization/AnalyticLift.lean#L32) | def |  |
-| [`AnalyticLiftSpace.prod`](src/Transformer/Optimization/AnalyticLift.lean#L34) | def |  |
+| [`AnalyticLiftSpace.real`](src/Transformer/Optimization/AnalyticLift.lean#L32) | abbrev |  |
+| [`AnalyticLiftSpace.prod`](src/Transformer/Optimization/AnalyticLift.lean#L34) | abbrev |  |
 | [`HasAnalyticLift`](src/Transformer/Optimization/AnalyticLift.lean#L41) | structure |  |
 | [`of_analytic`](src/Transformer/Optimization/AnalyticLift.lean#L53) | theorem | proved |
 | [`clm`](src/Transformer/Optimization/AnalyticLift.lean#L63) | theorem | proved |
@@ -83009,7 +83009,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`ofReal_sq_mul_measure_le`](src/Transformer/Wiener/DoobFinite.lean#L92) | theorem | proved |
 | [`lintegral_runningMax_sq_le`](src/Transformer/Wiener/DoobFinite.lean#L126) | theorem | proved |
 
-**[Transformer.Wiener.DoobGrid](src/Transformer/Wiener/DoobGrid.lean)** — 193 lines
+**[Transformer.Wiener.DoobGrid](src/Transformer/Wiener/DoobGrid.lean)** — 195 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -83021,13 +83021,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exists_dyadicTime_tendsto`](src/Transformer/Wiener/DoobGrid.lean#L63) | theorem | proved |
 | [`gridFiltration`](src/Transformer/Wiener/DoobGrid.lean#L97) | def |  |
 | [`submartingale_abs_dyadic`](src/Transformer/Wiener/DoobGrid.lean#L102) | theorem | proved |
-| [`gridMax`](src/Transformer/Wiener/DoobGrid.lean#L118) | def |  |
-| [`gridMax_mono`](src/Transformer/Wiener/DoobGrid.lean#L121) | theorem | proved |
-| [`ofReal_gridMax_le`](src/Transformer/Wiener/DoobGrid.lean#L130) | theorem | proved |
-| [`iSup_enorm_eq_iSup_gridMax`](src/Transformer/Wiener/DoobGrid.lean#L139) | theorem | proved |
-| [`measurable_gridMax`](src/Transformer/Wiener/DoobGrid.lean#L155) | theorem | proved |
-| [`aemeasurable_iSup_enorm`](src/Transformer/Wiener/DoobGrid.lean#L161) | theorem | proved |
-| [`lintegral_enorm_sq_le_of_le`](src/Transformer/Wiener/DoobGrid.lean#L175) | theorem | proved |
+| [`gridMax`](src/Transformer/Wiener/DoobGrid.lean#L119) | def |  |
+| [`gridMax_mono`](src/Transformer/Wiener/DoobGrid.lean#L122) | theorem | proved |
+| [`ofReal_gridMax_le`](src/Transformer/Wiener/DoobGrid.lean#L131) | theorem | proved |
+| [`iSup_enorm_eq_iSup_gridMax`](src/Transformer/Wiener/DoobGrid.lean#L140) | theorem | proved |
+| [`measurable_gridMax`](src/Transformer/Wiener/DoobGrid.lean#L156) | theorem | proved |
+| [`aemeasurable_iSup_enorm`](src/Transformer/Wiener/DoobGrid.lean#L162) | theorem | proved |
+| [`lintegral_enorm_sq_le_of_le`](src/Transformer/Wiener/DoobGrid.lean#L176) | theorem | proved |
 
 **[Transformer.Wiener.Existence](src/Transformer/Wiener/Existence.lean)** — 160 lines
 
