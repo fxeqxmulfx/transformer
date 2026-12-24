@@ -25,6 +25,7 @@ mod race_equations;
 mod race_prediction;
 mod race_planting;
 mod race_groups;
+mod race_ideal;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -987,6 +988,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "race-prediction") {
         return race_prediction::command(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "ideal") {
+        return race_ideal::command(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
