@@ -28,6 +28,9 @@ mod race_groups;
 mod race_ideal;
 mod race_memory;
 mod race_timeline;
+mod race_continue;
+mod race_count;
+mod race_lead;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -123,7 +126,11 @@ impl std::str::FromStr for Seeds {
 impl std::fmt::Display for Seeds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self { weights, split, batches } = self;
-        if weights == split && split == batches { write!(f, "{weights}") } else { write!(f, "{weights}-{split}-{batches}") }
+        if weights == split && split == batches {
+            write!(f, "{weights}")
+        } else {
+            write!(f, "{weights}-{split}-{batches}")
+        }
     }
 }
 
@@ -1093,6 +1100,236 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `count WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the number of waves of each checkpoint
+/// (`race_count::HEADER`), in the order of the files. `count-theory` and `count-standing`: what `race_count` foretells, before
+/// any network is read. `count-start WIDTH 1 HIDDEN SEED TABLE UP DOWN OUT.bin`: the initial weights of
+/// `SEED` with the table, `Up` and `Down` times these factors. `count-race WIDTH 1 HIDDEN SHARPNESS
+/// FILE.bin...`: the race of `race_count::Race` run on from each checkpoint's clock, for three
+/// exponents, and for 2/3 with the same push on every wave. `count-continue WIDTH 1 HIDDEN OUT.csv FOLDER TRIAL SEEDS
+/// FROM EPOCHS ARM...`: twins of the networks of `FOLDER` that part at the epoch `FROM` (`race_continue::Arm`), read at
+/// each of `EPOCHS`; `count-arms FILE.csv...`: its tables. See `waves/count.md`.
+fn count(args: &[String], variant: Variant) -> Result<()> {
+    match args {
+        [name] if name == "count-theory" => {
+            let targets = [1.0, 0.1, 0.01, 0.001];
+            println!(
+                "m waves of random frequencies, equal amplitudes: least gap, and the scale needed for a loss of {targets:?}, median and (least) over the sets"
+            );
+            for waves in (1..=16).chain([20, 24, 32, 48]) {
+                let (gap, scales) = race_count::arithmetic(waves, 1001, &targets);
+                let scales: Vec<String> =
+                    scales.iter().map(|[median, least]| format!("{median:.1} ({least:.1})")).collect();
+                println!("{waves:3} {gap:.4} {}", scales.join(" "));
+            }
+            println!(
+                "the race, set at W = H = 128: effective number of waves (10%, median, 90%) and waves above 5%, at each loss"
+            );
+            let sizes = [32, 64, 128, 256, 512];
+            let networks = sizes.iter().map(|&hidden| (128, hidden, 1.0));
+            let networks = networks.chain(sizes.iter().map(|&width| (width, 128, 1.0)));
+            let networks = networks.chain([(64, 64, 1.0), (256, 256, 1.0)]);
+            for (width, hidden, factor) in networks.chain([0.5, 2.0].map(|factor| (128, 128, factor))) {
+                let race = race_count::Race::calibrated(width, hidden, factor);
+                let runs: Vec<_> = std::thread::scope(|scope| {
+                    let targets = &targets;
+                    let run =
+                        |part: u64| move || (0..17).map(|seed| race.run(3 * seed + part, targets)).collect::<Vec<_>>();
+                    let workers: Vec<_> = (0..3).map(|part| scope.spawn(run(part))).collect();
+                    workers.into_iter().flat_map(|worker| worker.join().expect("a race ends")).collect()
+                });
+                print!(
+                    "W {width:3} H {hidden:3} up x{factor}: B {:.1} start {:.2} spread {:.3} |",
+                    race.bound, race.start, race.spread
+                );
+                for place in 0..targets.len() {
+                    let reached: Vec<&Vec<f64>> =
+                        runs.iter().filter_map(|run| run.get(place)).map(|finish| &finish.scales).collect();
+                    if reached.len() < 26 {
+                        print!(" {} of 51 |", reached.len());
+                        continue;
+                    }
+                    let [low, median, high] =
+                        race_count::middle(reached.iter().map(|scales| race_count::effective(scales)).collect());
+                    let above = race_count::middle(
+                        reached.iter().map(|scales| race_count::above(scales, 0.05) as f64).collect(),
+                    )[1];
+                    print!(" {low:.1} {median:.1} {high:.1} ({above}) |");
+                }
+                println!();
+            }
+            Ok(())
+        }
+        [name] if name == "count-standing" => {
+            println!(
+                "the waves that stand side by side at a fixed sum of amplitudes, exponents 1/3, 2/3 and 1, 15 draws each"
+            );
+            for total in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 14.0, 17.0, 20.0, 30.0, 40.0] {
+                print!("{total:4}");
+                for exponent in [1.0 / 3.0, 2.0 / 3.0, 1.0] {
+                    let race = race_count::Race { exponent, ..race_count::Race::calibrated(128, 128, 1.0) };
+                    let counts: Vec<f64> = std::thread::scope(|scope| {
+                        let run = |part: u64| {
+                            move || {
+                                (0..5)
+                                    .map(|seed| race_count::effective(&race.standing(3 * seed + part, total)))
+                                    .collect::<Vec<_>>()
+                            }
+                        };
+                        let workers: Vec<_> = (0..3).map(|part| scope.spawn(run(part))).collect();
+                        workers.into_iter().flat_map(|worker| worker.join().expect("a race ends")).collect()
+                    });
+                    let [low, median, high] = race_count::middle(counts);
+                    print!(" | {low:.1} {median:.1} {high:.1}");
+                }
+                println!();
+            }
+            Ok(())
+        }
+        [name, width, depth, hidden, sharpness, files @ ..] if name == "count-race" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let sharpness: f64 = sharpness.parse()?;
+            let targets = [1.0, 0.1, 0.01, 0.001];
+            println!(
+                "exponent,file,start_effective,start_sum,effective_1,above_1,effective_0.1,above_0.1,effective_0.01,above_0.01,effective_0.001,above_0.001"
+            );
+            for file in files {
+                let clock = race_count::read(&State::load(Path::new(file))?.params, shape).clock;
+                let sum: f64 = clock.iter().filter(|&&scale| scale > 0.0).sum();
+                let sixth = 2.0 / 3.0;
+                for (name, exponent, level) in
+                    [("1/3", 0.5 * sixth, false), ("2/3", sixth, false), ("1", 1.0, false), ("2/3 level", sixth, true)]
+                {
+                    let race =
+                        race_count::Race { exponent, level, ..race_count::Race::of(shape.width, shape.hidden, 1.0) };
+                    let ends: Vec<String> = race
+                        .follow(&clock, sharpness, &targets)
+                        .iter()
+                        .map(|end| {
+                            format!(
+                                "{:.2},{}",
+                                race_count::effective(&end.scales),
+                                race_count::above(&end.scales, 0.05)
+                            )
+                        })
+                        .collect();
+                    println!("{name},{file},{:.2},{sum:.3},{}", race_count::effective(&clock), ends.join(","));
+                }
+            }
+            Ok(())
+        }
+        [name, width, depth, hidden, seed, table, up, down, out] if name == "count-start" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let factors: [f32; 3] = [table.parse()?, up.parse()?, down.parse()?];
+            let mut params = data::initial(seed.parse()?, shape.width, shape.depth, shape.hidden);
+            for (place, value) in params.iter_mut().enumerate() {
+                *value *= factors[usize::from(place >= shape.up(0)) + usize::from(place >= shape.down(0))];
+            }
+            let zeros = vec![0.0; params.len()];
+            State { moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0, params }.save(Path::new(out))
+        }
+        [name, width, depth, hidden, out, files @ ..] if name == "count" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            if shape.depth != 1 || variant.input_norm {
+                return Err("count reads one block under mask 643".into());
+            }
+            let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+            writeln!(out, "{}", race_count::HEADER)?;
+            let read = |file: &String| -> Result<String> {
+                let path = Path::new(file);
+                let epoch = path.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix('e'));
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let reading = race_count::read(&State::load(path)?.params, shape);
+                Ok(reading.row(run, epoch.ok_or("e*.bin")?.parse()?))
+            };
+            for files in files.chunks(3) {
+                let rows: Vec<Result<String>> = std::thread::scope(|scope| {
+                    let workers: Vec<_> = files.iter().map(|file| scope.spawn(|| read(file))).collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker reads its file")).collect()
+                });
+                for row in rows {
+                    writeln!(out, "{}", row?)?;
+                }
+            }
+            Ok(())
+        }
+        [name, width, depth, hidden, out, folder, trial, seeds, from, epochs, arms @ ..]
+            if name == "count-continue" =>
+        {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let (from, adamw): (usize, _) = (from.parse()?, adamw(trial)?);
+            let list = |text: &str| -> Result<Vec<u32>> {
+                Ok(text.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)
+            };
+            let epochs: Vec<usize> = list(epochs)?.into_iter().map(|epoch| epoch as usize).collect();
+            let mut out = std::fs::File::create(out)?;
+            writeln!(out, "{}", race_continue::HEADER)?;
+            let cuda = Cuda::new()?;
+            let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+            // The card trains the next arm while three threads read the waves of the last ones.
+            type Job<'a> = (u32, &'a String, usize, std::sync::Arc<Vec<f32>>, State, Vec<f64>);
+            let (jobs, queue) = std::sync::mpsc::sync_channel::<Job>(12);
+            let (queue, out) = (std::sync::Mutex::new(queue), std::sync::Mutex::new(out));
+            std::thread::scope(|scope| -> Result<()> {
+                for _ in 0..3 {
+                    scope.spawn(|| {
+                        loop {
+                            let job = queue.lock().expect("no reader fails").recv();
+                            let Ok((seed, name, epoch, first, state, push)) = job else { break };
+                            let arm = name.parse().expect("parsed before");
+                            let both = (&first[..], &state);
+                            let rows = race_continue::rows((seed, from, name), arm, epoch, both, &push, shape);
+                            out.lock().expect("no reader fails").write_all(rows.as_bytes()).expect("the disk has room");
+                        }
+                    });
+                }
+                let jobs = jobs;
+                for seed in list(seeds)? {
+                    let file = format!(
+                        "{folder}/bounded-6-w{width}-d{depth}-h{hidden}-s{seed}-{}/e{from:05}.bin",
+                        trial.replace(':', "_")
+                    );
+                    let state = State::load(Path::new(&file))?;
+                    for name in arms {
+                        let mut first = None;
+                        let read = |epoch, state: State, push| {
+                            let first = first.get_or_insert_with(|| std::sync::Arc::new(state.params.clone())).clone();
+                            jobs.send((seed, name, epoch, first, state, push)).map_err(|_| "the readers stopped".into())
+                        };
+                        race_continue::run(
+                            &mut engine,
+                            shape,
+                            (seed, from, &state),
+                            (name.parse()?, adamw),
+                            &epochs,
+                            read,
+                        )?;
+                    }
+                }
+                Ok(())
+            })
+        }
+        [name, files @ ..] if name == "count-arms" => {
+            let texts = files.iter().map(std::fs::read_to_string).collect::<std::io::Result<Vec<_>>>()?;
+            let all = race_continue::fields(&texts)?;
+            for table in [
+                race_continue::lead_table(&all),
+                race_continue::settled_table(&all),
+                race_continue::place_table(&all),
+                race_continue::twin_table(&all),
+                race_continue::spread_table(&all, Shape::parse("128", "1", "128", variant)?),
+                race_continue::speed_table(&all),
+                race_continue::late_table(&all),
+                race_continue::offset_table(&all),
+            ] {
+                println!("{}\n", table.join("\n"));
+            }
+            Ok(())
+        }
+        _ => Err("usage: count WIDTH 1 HIDDEN OUT.csv FILE.bin... | count-theory | \
+                  count-start WIDTH 1 HIDDEN SEED TABLE UP DOWN OUT.bin"
+            .into()),
+    }
+}
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -1279,6 +1516,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "timeline") {
         return timeline(&args[1..], variant);
     }
+    if args.first().is_some_and(|c| c.starts_with("count")) {
+        return count(&args, variant);
+    }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
     }
@@ -1296,9 +1536,7 @@ fn main() -> Result<()> {
     let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
     let when = match (take_count(&mut args, "--save")?, take_text(&mut args, "--save-at")?) {
         (Some(count), None) => Some(When::Every(count)),
-        (None, Some(list)) => {
-            Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?))
-        }
+        (None, Some(list)) => Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)),
         (None, None) => None,
         _ => return Err("--save and --save-at exclude each other".into()),
     };
@@ -1408,7 +1646,12 @@ mod tests {
     #[ignore = "requires NVIDIA CUDA"]
     fn gpu_matches_the_binary64_reference() -> Result<()> {
         let masks = |shape: Shape| {
-            [shape, Shape { input_norm: true, ..shape }, Shape { bound: Some(6.0), ..shape }, Shape { bound: Some(0.5), ..shape }]
+            [
+                shape,
+                Shape { input_norm: true, ..shape },
+                Shape { bound: Some(6.0), ..shape },
+                Shape { bound: Some(0.5), ..shape },
+            ]
         };
         for shape in [Shape::new(16, 4, 16), Shape::new(24, 2, 32)].into_iter().flat_map(masks) {
             let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
