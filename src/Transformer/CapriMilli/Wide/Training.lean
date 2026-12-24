@@ -32,7 +32,8 @@ because nothing here says that the choices of 2 and 4 can be made measurably. It
 laws that are not zero it gives a network that differs from the first one only in the matrices
 `Down` and answers every question right (`StagesAnswer.exists_weights`).
 
-Before its stage a block changes nothing (`visit_of_still`).
+Before its stage a block after the first changes nothing, since its `Out` and `Down` are zero
+(`visit_of_still`). The first block keeps its random `Out` and adds its attention write.
 
 This training is chosen by hand and is not that of the program, which trains all numbers at once by
 AdamW on random minibatches of a part of the questions; the full list is in `Defs.lean`.

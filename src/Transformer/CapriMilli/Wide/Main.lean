@@ -7,8 +7,9 @@ public import Transformer.CapriMilli.Wide.TrainingWidths
 # A much wider Capri-Milli, trained block by block, answers every question
 
 Target T9. The network is Capri-Milli v3 of `experiments/capri_milli_v3/capri_milli_v3.cu`,
-`struct Reference`, with one pass and in real arithmetic, on the task `q = (a / b + c) mod 97`. Its
-forward pass is the one of `V3.Defs`, unchanged. The main theorem is
+`struct Reference`, with one pass and in real arithmetic, on the task `q = (a / b + c) mod 97`, with
+the `97` classes of `train_division` there. Its forward pass is the one of `V3.Defs`, unchanged.
+The main theorem is
 `training_answers_every_question`; `twenty_seven_blocks_training_answers` is the case of `128`
 channels with numbers.
 
@@ -19,8 +20,9 @@ offsets `0` and gains `1`. Later each block draws a start for its matrix `Down`,
 without a singular part, for example independent Gaussians (`programDownLaw`).
 
 **What is set to zero by hand.** `Out` of every block after the first, for good, and `Down` of every
-block until its stage (`silenced`). So only the first block has attention, and a block before its
-stage is the identity (`visit_of_still`).
+block until its stage (`silenced`). So only the first block has attention, and every later block is
+the identity before its stage (`visit_of_still`). The first block adds its attention write from the
+beginning.
 
 **What is trained, and in which order.** Only the matrices `Down`, one block after another from the
 first to the last. The stage of a block is gradient descent on the mean cross-entropy of the whole

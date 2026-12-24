@@ -63,7 +63,10 @@ Target T9: an end-to-end theorem about learning for the architecture of Capri-Mi
 `V3.Defs`) on `q = (a / b + c) mod 97`, made much wider than the recorded network: at least one
 feed-forward unit for each of the `903264` questions, more than `97` channels and enough blocks.
 From a random start and trained block by block on the full table, it answers every question, with
-probability as close to `1` as one likes (`training_answers_every_question` in `Main`). With `128`
+probability as close to `1` as one likes if there are enough blocks for that probability
+(`training_answers_every_question` in `Main`). The probability is that of the
+table, the attention and all `Up`; the starts of the matrices `Down` are treated stage by stage,
+almost every one at each. With `128`
 channels and `27` blocks the probability is at least `899 / 900`
 (`twenty_seven_blocks_training_answers`).
 
@@ -95,8 +98,8 @@ with nearly its best write (`target_stage`, `stage_nearly_best`).
 
 **Enough stages (T9c).** Nearly best writes add up to the right answer (`target_stages_suffice`).
 
-* `GrowthLoss`, `GrowthExists`, `GrowthStages`, `GrowthSuffice`: the loss of a question falls by a
-  factor at each stage.
+* `GrowthLoss`, `GrowthExists`, `GrowthStages`, `GrowthSuffice`: at each stage the exponential of
+  the loss of a question, less `1`, falls by a factor, up to the tolerance.
 * `GrowthSeparated`, `GrowthTable`, `GrowthRows`, `GrowthNetwork`, `GrowthParallel`: almost every
   table separates its rows, with one gap for all but a small part of the tables.
 * `GrowthTilt`, `GrowthCosine`, `GrowthPairs`, `GrowthExplicit`, `GrowthBlocks`, `GrowthStart`:

@@ -13,8 +13,9 @@ independent centered Gaussians of one variance, the start of
 (`measure_long_le`), by the same exponential bound as for the short rows in `GrowthCosine.lean`.
 
 With the bounds `variance / 4` and `4 variance` and squared cosines up to `1 / 256` the probability
-of the contrary is below a sum of three powers of numbers below `1`, whose exponent is the number of
-channels (`tableLaw_not_balanced_le`). So it tends to `0` as the table gets wider
+of the contrary is at most a sum of three multiples of powers of numbers below `1`, whose exponent
+is the number of channels (`tableLaw_not_balanced_le`). The factors depend on the number of classes
+only. So it tends to `0` as the table gets wider
 (`exists_channels_balanced`), whatever the variance is. The upper bound is needed because `ε` in the
 RMSNorm does not become smaller with the variance `1 / width` of the program: at a width far above
 `1 / ε` the length of a normalized row is nearly proportional to the length of the row
