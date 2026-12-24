@@ -179,3 +179,24 @@ runs of `runs/bounded` 8 to 10 do at the end; there the constant holds 0.63 of t
 at 20 −185, at 30 −18, at 45 −6. The tax is highest exactly when the waves pay nothing back. By epoch 30 half of the table has
 moved into the constant, which votes for nobody and pays no tax (its own fitness is under 0.2 of the loss at every epoch), and the block
 has cancelled the rest of the vote.
+
+**One line for all frequencies.** Over the 47 frequencies of a network (48 left out: its drive counts four times over) and an interval between two checkpoints,
+
+    d ln(power of the wave in the table)/dt = interest · D/S − tax
+
+`D/S`, drive over share, is by the derivation the part of the block's fitness that the clock earns. Fitted in each of 120 networks after the
+first tables had been seen (so this is a description of these networks, not a prediction):
+
+| epochs | interest per epoch | tax per epoch | explained | D/S, winner / loser | winners with interest above tax | losers |
+|---|---|---|---|---|---|---|
+| 8 → 12 | 0.0014 [−0.0002, 0.0031] | 0.013 [0.011, 0.016] | 0.05 | 1.1 / 0.6 | 0 | 0 |
+| 12 → 20 | 0.0010 [0.0001, 0.0020] | 0.029 [0.026, 0.032] | 0.07 | 1.5 / 0.9 | 0 | 0 |
+| 20 → 30 | 0.0012 [0.0003, 0.0020] | 0.033 [0.030, 0.036] | 0.14 | 1.8 / 1.0 | 0 | 0 |
+| 30 → 45 | 0.0014 [0.0010, 0.0019] | 0.006 [0.005, 0.007] | 0.39 | 2.0 / 1.1 | 0 [0, 0.14] | 0 |
+| 45 → 70 | 0.0018 [0.0013, 0.0023] | 0.005 [0.004, 0.006] | 0.62 | 2.9 / 1.5 | 0.67 [0.17, 1] | 0.07 [0.02, 0.14] |
+| 70 → 100 | 0.0020 [0.0016, 0.0024] | 0.008 [0.006, 0.010] | 0.82 [0.66, 0.90] | 5.4 / 2.4 | 0.83 [0.50, 1] | 0.09 [0.02, 0.17] |
+| 100 → 150 | 0.0012 [0.0004, 0.0019] | 0.010 [0.006, 0.013] | 0.77 [0.41, 0.88] | 11 / 3.4 | 0.71 [0.25, 1] | 0.02 [0, 0.12] |
+| 200 → 300 | 0.00007 | 0.003 | 0.50 | 70 / 2.6 | 0.67 | 0 |
+
+The interest stays between 0.0010 and 0.0020 while the loss falls from 48 to 2; the tax falls 6-fold when the vote for `a` is out. The break-even `D/S = tax/interest` then
+drops to about 3, and only the frequencies above it grow. It rises again to 4 and 9 as the winners set the pace, which leaves the late ones behind.
