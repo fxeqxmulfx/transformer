@@ -6,7 +6,12 @@
 //! winners `S` is as likely as `m S`: the rates are equal within a class of `gcd(k, 96)`, and pairs are
 //! counted by their orbits under the 16 maps. Every p-value is the share of a null's draws, never a formula.
 
-use crate::data::{HALF, P, Random};
+use crate::data::{HALF, P, Random, Split};
+use crate::engine::State;
+use crate::explain::{Activation, Change, Network, Scale};
+use crate::model::{self, Shape};
+use crate::neurons;
+use crate::spectrum::discrete_log;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::fmt::Write;
@@ -631,6 +636,145 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
     Ok(())
 }
 
+/// One cell in so many of the training half is read for the pressure.
+const SKIP: usize = 4;
+
+/// The pressure on every frequency and the units that hold it, of one checkpoint: `1 − Σ_t p_t cos(2πkt/96)`,
+/// the rate at which a little more of the wave `cos(k(α − β − γ))` in the logits lowers the cross-entropy, a
+/// mean over training cells with `a ≠ 0`; and the units whose `u`, `v` and `w` all peak at `k`.
+pub fn pressures(params: &[f32], shape: Shape, seed: u32) -> (Vec<f64>, Vec<usize>) {
+    let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
+    let rows = (0..P).map(|number| model::rms_norm(&weights[number * shape.width..][..shape.width])).collect();
+    let network = Network::new(&weights, shape, [&rows; 3]);
+    let whole = Change { activation: Activation::Whole, past: true, block: true, scale: Scale::Own };
+    let (_, log) = discrete_log();
+    // The softmax by the offset of the candidate from the answer, 0 the answer itself.
+    let mut offsets = vec![0.0; ORDER];
+    let mut cells = 0.0;
+    for &[a, b, quotient] in Split::new(seed).train.iter().filter(|row| row[0] != 0).step_by(SKIP) {
+        let logits = network.logits(a as usize, b as usize, whole);
+        let largest = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let weights: Vec<f64> = logits.iter().map(|value| (value - largest).exp()).collect();
+        let total: f64 = weights.iter().sum();
+        for candidate in 1..P {
+            offsets[(log[candidate] + ORDER - log[quotient as usize]) % ORDER] += weights[candidate] / total;
+        }
+        cells += 1.0;
+    }
+    let pressure = (1..=FREQUENCIES).map(|frequency| pull(&offsets, frequency, cells)).collect();
+    let mut units = vec![0; FREQUENCIES];
+    for unit in neurons::units(params, shape) {
+        if unit.k[0] == unit.k[1] && unit.k[1] == unit.k[2] {
+            units[unit.k[0] - 1] += 1;
+        }
+    }
+    (pressure, units)
+}
+
+/// `1 − Σ_t p_t cos(2πkt/96)`, `p` the `offsets` over `cells`.
+fn pull(offsets: &[f64], frequency: usize, cells: f64) -> f64 {
+    let wave = |place: usize| (TAU * (frequency * place % ORDER) as f64 / ORDER as f64).cos();
+    1.0 - offsets.iter().enumerate().map(|(place, share)| share * wave(place)).sum::<f64>() / cells
+}
+
+pub const PRESSURE_HEADER: &str = "run,epoch,frequency,pressure,units";
+
+/// The rows of `pressures` for the checkpoint file `path`, its run named by its folder as in `waves`.
+pub fn pressure_rows(path: &std::path::Path, shape: Shape) -> Result<Vec<String>> {
+    let name = |part: Option<&std::ffi::OsStr>| part.and_then(|name| name.to_str()).unwrap_or("").to_string();
+    let run = name(path.parent().and_then(|folder| folder.file_name()));
+    let epoch: usize = name(path.file_stem()).trim_start_matches('e').parse()?;
+    let seed = seed_of(&run).ok_or("a run's name ends in -sSEED-TRIAL")?;
+    let (pressure, units) = pressures(&State::load(path)?.params, shape, seed);
+    let row = |(place, (pressure, units)): (usize, (&f64, &usize))| {
+        format!("{run},{epoch},{},{pressure:.6},{units}", place + 1)
+    };
+    Ok(pressure.iter().zip(&units).enumerate().map(row).collect())
+}
+
+/// The largest frequencies among which the growth is compared.
+const RACERS: usize = 24;
+
+/// Does the pressure say which waves grow? And how many units does each class of frequencies hold?
+/// `file` is what `census pressure` wrote for the same networks.
+pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
+    let runs = read_waves(waves_file)?;
+    let mut readings: BTreeMap<(u32, usize), Vec<(f64, f64)>> = BTreeMap::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        let seed = seed_of(fields[0]).ok_or("a run's name ends in -sSEED-TRIAL")?;
+        readings.entry((seed, fields[1].parse()?)).or_default().push((fields[3].parse()?, fields[4].parse()?));
+    }
+    let mut text = String::new();
+    let mut epochs: Vec<usize> = readings.keys().map(|key| key.1).collect();
+    epochs.sort_unstable();
+    epochs.dedup();
+    writeln!(text, "units whose three waves peak at one frequency: all, and a frequency of each class over one of gcd 1")?;
+    writeln!(text, "epoch  networks  units  gcd 2  3  4  6  8  12  16  24  32  48  (standard error of 48)")?;
+    for &epoch in &epochs {
+        let networks: Vec<&Vec<(f64, f64)>> =
+            readings.iter().filter(|(key, _)| key.1 == epoch).map(|(_, readings)| readings).collect();
+        let rate = |divisor: usize| -> Vec<f64> {
+            let members: Vec<usize> =
+                (1..=FREQUENCIES).filter(|&k| greatest_common_divisor(k, ORDER) == divisor).collect();
+            let one = |readings: &&Vec<(f64, f64)>| mean(&members.iter().map(|&k| readings[k - 1].1).collect::<Vec<_>>());
+            networks.iter().map(one).collect()
+        };
+        let base = mean(&rate(1));
+        let all: Vec<f64> = networks.iter().map(|readings| readings.iter().map(|reading| reading.1).sum()).collect();
+        write!(text, "{epoch:>5}  {:>4}  {:.1}", networks.len(), mean(&all))?;
+        for divisor in [2, 3, 4, 6, 8, 12, 16, 24, 32, 48] {
+            write!(text, "  {:.2}", mean(&rate(divisor)) / base)?;
+        }
+        writeln!(text, "  ({:.2})", deviation(&rate(48)) / (networks.len() as f64).sqrt() / base)?;
+    }
+    writeln!(
+        text,
+        "\npressure and the growth of the drive to the next saved epoch, over the {RACERS} largest frequencies of a network: \
+         mean over networks of the rank correlation at a fixed present drive\nfrom  to  networks  deviation of the \
+         pressure  own pressure (standard error)  the next network's pressure (standard error)  own, without 48 (standard error)"
+    )?;
+    for &from in &epochs {
+        let (mut own, mut other, mut without, mut wide, mut next) = (vec![], vec![], vec![], vec![], 0);
+        let seeds: Vec<u32> = runs.keys().copied().filter(|&seed| readings.contains_key(&(seed, from))).collect();
+        for (place, seed) in seeds.iter().enumerate() {
+            let run = &runs[seed];
+            let Some((&to, after)) = run.range(from + 1..).next() else { continue };
+            next = to;
+            let before = &run[&from];
+            let measure = |pressure: &[(f64, f64)], skipped: usize| {
+                let mut order: Vec<usize> = (1..=FREQUENCIES).filter(|&k| k != skipped).collect();
+                order.sort_by(|&left, &right| before[right - 1].size.total_cmp(&before[left - 1].size));
+                order.truncate(RACERS);
+                let column = |read: &dyn Fn(usize) -> f64| order.iter().map(|&k| read(k)).collect::<Vec<f64>>();
+                let growth = column(&|k| after[k - 1].size.ln() - before[k - 1].size.ln());
+                partial(&column(&|k| pressure[k - 1].0), &growth, &column(&|k| before[k - 1].size))
+            };
+            let mine = &readings[&(*seed, from)];
+            own.push(measure(mine, 0));
+            without.push(measure(mine, 48));
+            other.push(measure(&readings[&(seeds[(place + 1) % seeds.len()], from)], 0));
+            wide.push(deviation(&mine.iter().map(|reading| reading.0).collect::<Vec<_>>()));
+        }
+        if own.len() > 1 {
+            let error = |values: &[f64]| deviation(values) / (values.len() as f64).sqrt();
+            writeln!(
+                text,
+                "{from:>4}  {next}  {}  {:.4}  {:+.3} ({:.3})  {:+.3} ({:.3})  {:+.3} ({:.3})",
+                own.len(),
+                mean(&wide),
+                mean(&own),
+                error(&own),
+                mean(&other),
+                error(&other),
+                mean(&without),
+                error(&without)
+            )?;
+        }
+    }
+    Ok(text)
+}
+
 /// A unit's three waves of one frequency as complex numbers, or as real ones at frequency 48.
 type Trio = [(f64, f64); 3];
 
@@ -740,6 +884,7 @@ pub fn report(waves_file: &str, curves_file: &str, epoch: usize) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data;
 
     /// 11 classes with 16, 8, 8, 4, 4, 2, 2 and four times 1 frequencies, and the orbits cover all pairs.
     #[test]
@@ -847,6 +992,45 @@ mod tests {
         for seed in [1, 2, 3] {
             println!("odds of 48 against another frequency: {:.2}", unit_race(20_000, &mut Random(seed)));
         }
+    }
+
+    /// The pressure is the slope of the cross-entropy: a wave `e cos(kt)` added to the logits of a clock
+    /// changes `ln Σ exp z − z_0` by `−e` times it. With an even softmax it is 1 for every frequency.
+    #[test]
+    fn the_pressure_is_the_slope_of_the_loss() {
+        let waves = [(5, 1.2), (13, 0.7), (18, 0.9)];
+        let logit = |offset: usize, extra: (usize, f64)| -> f64 {
+            let wave = |(k, height): (usize, f64)| height * (TAU * (k * offset) as f64 / 96.0).cos();
+            waves.iter().copied().chain([extra]).map(wave).sum()
+        };
+        let loss = |extra: (usize, f64)| {
+            (0..96).map(|offset| logit(offset, extra).exp()).sum::<f64>().ln() - logit(0, extra)
+        };
+        let total: f64 = (0..96).map(|offset| logit(offset, (1, 0.0)).exp()).sum();
+        let offsets: Vec<f64> = (0..96).map(|offset| logit(offset, (1, 0.0)).exp() / total).collect();
+        for frequency in [5, 7, 8, 48] {
+            let slope = (loss((frequency, 1e-5)) - loss((frequency, -1e-5))) / 2e-5;
+            assert!((slope + pull(&offsets, frequency, 1.0)).abs() < 1e-8, "{frequency}");
+            assert!((pull(&[1.0 / 96.0; 96], frequency, 1.0) - 1.0).abs() < 1e-12);
+        }
+        // 5 + 13 = 18 adds to zero: without the third wave the pressure on 18 is lower than on 7.
+        let pair = |offset: usize| -> f64 { (0.8 * (TAU * (5 * offset) as f64 / 96.0).cos() + 0.8 * (TAU * (13 * offset) as f64 / 96.0).cos()).exp() };
+        let total: f64 = (0..96).map(pair).sum();
+        let offsets: Vec<f64> = (0..96).map(|offset| pair(offset) / total).collect();
+        assert!(pull(&offsets, 18, 1.0) < pull(&offsets, 7, 1.0) - 0.05);
+    }
+
+    /// With all candidates' rows alike the softmax is even over the candidates, and every pressure is 1.
+    #[test]
+    fn the_pressure_of_alike_rows_is_one() {
+        let shape = Shape::new(12, 1, 16);
+        let mut params = data::initial(11, 12, 1, 16);
+        let first = params[..12].to_vec();
+        for row in params[..P * 12].chunks_mut(12) {
+            row.copy_from_slice(&first);
+        }
+        let (pressure, _) = pressures(&params, shape, 11);
+        assert!(pressure.iter().all(|value| (value - 1.0).abs() < 1e-9), "{pressure:?}");
     }
     #[test]
     fn ranks_and_percentiles_share_their_ties() {

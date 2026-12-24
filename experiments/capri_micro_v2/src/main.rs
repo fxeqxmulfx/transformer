@@ -821,11 +821,36 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 
 /// `census WAVES.csv CURVES.csv EPOCH`: which frequencies win at `EPOCH`, how many and with whom, over the
 /// networks of a file of `waves` and the curves of their training (`waves/census.md`).
-fn census(args: &[String]) -> Result<()> {
-    let [waves, curves, epoch] = args else {
-        return Err("usage: census WAVES.csv CURVES.csv EPOCH".into());
-    };
-    print!("{}", race_census::report(waves, curves, epoch.parse()?)?);
+/// `census pressure WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the pull of the loss on every frequency.
+/// `census interplay WAVES.csv PRESSURE.csv`: whether that pull says which waves grow.
+/// `census units`: how often one unit alone would end at 48 (`race_census::unit_race`).
+fn census(args: &[String], variant: Variant) -> Result<()> {
+    match args {
+        [mode, width, depth, hidden, out, files @ ..] if mode == "pressure" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+            writeln!(out, "{}", race_census::PRESSURE_HEADER)?;
+            for files in files.chunks(3) {
+                let blocks: Vec<Result<Vec<String>>> = std::thread::scope(|scope| {
+                    let read = |file| scope.spawn(move || race_census::pressure_rows(Path::new(file), shape));
+                    let workers: Vec<_> = files.iter().map(read).collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker reads its file")).collect()
+                });
+                for block in blocks {
+                    for row in block? {
+                        writeln!(out, "{row}")?;
+                    }
+                }
+            }
+        }
+        [mode] if mode == "units" => {
+            let odds = race_census::unit_race(60_000, &mut data::Random(1));
+            println!("odds of 48 against another frequency in one unit: {odds:.2}");
+        }
+        [mode, waves, pressure] if mode == "interplay" => print!("{}", race_census::interplay(waves, pressure)?),
+        [waves, curves, epoch] => print!("{}", race_census::report(waves, curves, epoch.parse()?)?),
+        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|units ...".into()),
+    }
     Ok(())
 }
 
@@ -983,7 +1008,7 @@ fn main() -> Result<()> {
         return waves(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "census") {
-        return census(&args[1..]);
+        return census(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
