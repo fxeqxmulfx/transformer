@@ -86505,7 +86505,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`selfFedRun_tenth_to_half`](src/Transformer/TwoBases/SelfFedRun.lean#L64) | lemma | proved |
 | [`selfFedRun_half_to_rest`](src/Transformer/TwoBases/SelfFedRun.lean#L75) | lemma | proved |
 
-**[Transformer.TwoBases.SelfFound](src/Transformer/TwoBases/SelfFound.lean)** — 120 lines, aggregator
+**[Transformer.TwoBases.SelfFound](src/Transformer/TwoBases/SelfFound.lean)** — 136 lines, aggregator
 
 **[Transformer.TwoBases.Takeover](src/Transformer/TwoBases/Takeover.lean)** — 192 lines
 

@@ -114,7 +114,23 @@ These are measurements and not theorems.
   question is answered right all the same.
 
 So both bases, and the quotient by itself, at `b`, appear in networks that were told of neither.
-But there is one run of each seed, the numbers are shares of variance, and no character or wave was
-taken out to see what breaks. They do not show that the networks compute with the bases, and the
-theorems above do not explain these networks, whose units, weights and training are different.
+These numbers are shares of variance and do not show that a network uses a basis. For that,
+`experiments/capri_milli_remove_waves` takes characters and waves out of the last weights of the
+same five networks and counts the right answers.
+
+* The three long runs read the answer from waves in the last row at `c`. There 9, 11 and 13 waves
+  hold 90% of the function of the quotient. Without them between 0.5% and 1.6% of the answers are
+  right, as by guessing. With them alone, the rest of that function gone, all are. Turned by the
+  phase of a shift, they move every answer by that shift.
+* As many characters taken out there break nothing, but they hold less of the function, and at the
+  same size a removal does not tell the bases apart. What speaks for the waves is how few are
+  enough: the four largest alone keep 95% to 99.9% of the held-out answers right, the four largest
+  characters 5% to 8%. No single wave is needed.
+* Characters are read earlier. At `b`, without 5 of them after block 2 in one long run and without 4
+  after block 1 in another, 9.6% and 4.5% of the held-out answers are right.
+* In the two shorter runs no small set of waves carries the answer: without the 16 largest 28% and
+  34% are still right. That this comes from the hidden pairs, which they lack, is not shown.
+
+There is one run of each seed, and the theorems above do not explain these networks, whose units,
+weights and training are different.
 -/
