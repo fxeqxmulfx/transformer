@@ -631,6 +631,59 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
     Ok(())
 }
 
+/// A unit's three waves of one frequency as complex numbers, or as real ones at frequency 48.
+type Trio = [(f64, f64); 3];
+
+/// The rate at which gradient ascent on `Re(u v̄ w̄)` moves the waves, times `pace`.
+fn ascent([u, v, w]: Trio, pace: f64) -> Trio {
+    [
+        (pace * (v.0 * w.0 - v.1 * w.1), pace * (v.0 * w.1 + v.1 * w.0)),
+        (pace * (u.0 * w.0 + u.1 * w.1), pace * (u.1 * w.0 - u.0 * w.1)),
+        (pace * (u.0 * v.0 + u.1 * v.1), pace * (u.1 * v.0 - u.0 * v.1)),
+    ]
+}
+
+/// The time after which the waves have grown without bound.
+fn escape(mut waves: Trio, pace: f64) -> f64 {
+    let step = |waves: Trio, rate: Trio, time: f64| -> Trio {
+        std::array::from_fn(|role| (waves[role].0 + time * rate[role].0, waves[role].1 + time * rate[role].1))
+    };
+    let mut time = 0.0;
+    loop {
+        let largest = waves.iter().map(|wave| wave.0.hypot(wave.1)).fold(0.0, f64::max);
+        if largest > 60.0 || time > 60.0 {
+            return time;
+        }
+        let length = 0.05 / (pace * largest);
+        let middle = step(waves, ascent(waves, pace), length / 2.0);
+        waves = step(waves, ascent(middle, pace), length);
+        time += length;
+    }
+}
+
+/// How often one hidden unit ends at frequency 48, over how often it ends at one of the others, if every
+/// frequency grows by itself from random weights while the softmax is even and the rows stand still.
+///
+/// In random rows of variance `σ²` the coefficients of `cos` and `sin` have variance `2σ²/96` each and that of
+/// the sign wave `σ²/96`; a step of `Up` or `Down` moves a unit's coefficient by the gradient times the same
+/// variances. In units of `√(σ²/96)` and with `A B C / 8` and `A B C / 2` for the clock's amplitude: other
+/// waves start at `(N + iN) √2` and move at `v w / 4`, that of 48 starts at `N` and moves at `v w / 2`. Both have
+/// the same `pace · rms`; the sign wave has no phase to turn and a longer tail.
+pub fn unit_race(units: usize, random: &mut Random) -> f64 {
+    let mut sign = 0;
+    for _ in 0..units {
+        let real = random.normals(4, 1.0);
+        let own = escape([0, 1, 2].map(|role| (f64::from(real[role]), 0.0)), 0.5);
+        let others = (1..FREQUENCIES).map(|_| {
+            let draws = random.normals(6, 2.0_f64.sqrt());
+            escape([0, 1, 2].map(|role| (f64::from(draws[2 * role]), f64::from(draws[2 * role + 1]))), 0.25)
+        });
+        sign += usize::from(own < others.fold(f64::INFINITY, f64::min));
+    }
+    let share = sign as f64 / units as f64;
+    share / ((1.0 - share) / (FREQUENCIES - 1) as f64)
+}
+
 /// The census of the networks in `waves_file` (`waves`) with the curves of `curves_file` (`train`).
 pub fn report(waves_file: &str, curves_file: &str, epoch: usize) -> Result<String> {
     let (runs, curves) = (read_waves(waves_file)?, read_curves(curves_file)?);
@@ -774,6 +827,27 @@ mod tests {
         }
     }
 
+
+    /// Three equal real waves `x' = x² / 2` escape at `2 / x`; a turn of the phases that keeps
+    /// `φ_u − φ_v − φ_w` changes nothing, and opposed waves turn before they grow.
+    #[test]
+    fn the_escape_of_a_unit() {
+        assert!((escape([(1.0, 0.0); 3], 0.5) - 2.0).abs() < 0.05);
+        let wave = |amplitude: f64, phase: f64| (amplitude * phase.cos(), amplitude * phase.sin());
+        let one = escape([wave(2.0, 0.9), wave(1.5, 0.4), wave(1.0, 0.5)], 0.25);
+        let two = escape([wave(2.0, 0.0), wave(1.5, 0.0), wave(1.0, 0.0)], 0.25);
+        let opposed = escape([wave(2.0, 3.0), wave(1.5, 0.0), wave(1.0, 0.0)], 0.25);
+        assert!((one - two).abs() < 1e-6 && opposed > 1.5 * two, "{one} {two} {opposed}");
+    }
+
+    /// `cargo test --release -- --ignored print_unit_race --nocapture`.
+    #[test]
+    #[ignore = "prints the odds of frequency 48 in one unit"]
+    fn print_unit_race() {
+        for seed in [1, 2, 3] {
+            println!("odds of 48 against another frequency: {:.2}", unit_race(20_000, &mut Random(seed)));
+        }
+    }
     #[test]
     fn ranks_and_percentiles_share_their_ties() {
         assert_eq!(ranks(&[3.0, 1.0, 3.0]), vec![2.0, 0.5, 2.0]);

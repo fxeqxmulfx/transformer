@@ -44,3 +44,38 @@ definition, as a check: at least twice the even share, `2/48`, of the power of t
 8. Between epochs 100 and 300 most networks change at least one frequency, about 1.5 changes each. Frequencies that
    enter raise the least gap more than a random newcomer would: median percentile about 60. After 300 epochs networks with a small gap change
    their set more often than those with a large gap.
+
+## After the first 40 networks (seeds 1001 to 1040), before the other 160 were read
+
+The pilot refuted prediction 3 in its strongest part: 48 won in 55% of the networks, 4 times as often as another
+frequency. It also refuted 4 (6.1 winners at epoch 300, not 9). It hinted that triples with `k1 ± k2 ± k3 = 0`
+are avoided (21 against 35.1). One slip of the design: the rows' power holds a large constant, so the second definition of a
+winner is `2/48` of the power that is *not* in the constant. This was changed before the census was run.
+
+What could be behind both, derived now and to be tested on the 160 fresh networks:
+
+- **48.** In one unit with the rows at rest and an even softmax, the waves of `k` grow at a pace times their
+  product. For 48 the pace is `ABC/2` against `ABC/8`, but the sign wave holds half the power in random rows;
+  `pace × rms` comes out equal. What differs is the shape: the sign wave is one real Gaussian (longer tail) with no phase
+  to turn. Integrated from random weights (`unit_race`, 60,000 units) a unit ends at 48 1.5 times (1.38 to 1.59) as often as at another
+  given frequency.
+- **Resonance.** Let the clock's logit at offset `t` be `z_t = Σ_k D_k cos(2πkt/96)`. The cross-entropy is
+  `log Σ_t exp z_t − z_0`. Adding a little of wave `k` lowers it at the rate `1 − Σ_t p_t cos(2πkt/96)`, `p` the softmax: call this
+  the *pressure* on `k`. Expanded in the amplitudes, the loss less `log 96` is
+  `−Σ D + Σ D²/4 + (1/4) Σ D_i D_j D_l` over triples `k_i ± k_j ± k_l = 0 mod 96`, `+ D_k² D_2k / 8` over doublings,
+  `+ D_32³/24`, with `D_48²/2` in place of `D_48²/4`. The pairs do not meet at second order; the first term that couples different waves is the
+  triple that adds to zero, and it is a penalty: three such waves agree at other offsets too. So the loss itself makes
+  winners avoid sums, `k` with `2k` half as strongly, and 32 (`32 + 32 + 32 = 0`) avoids itself; `k` and `48 − k` avoid each other when 48 is there
+  (`k + (48 − k) + 48 = 96`). While the softmax is even (early) there is no coupling.
+
+Predictions for seeds 1041 to 1200:
+
+9. 48 wins in 40% to 70% of the networks, 3 to 5 times as often as a frequency of gcd 1. At epochs 45 to 70, before the rows have
+   chosen, it holds 1.2 to 1.9 times as many units as another frequency.
+10. `k1 + k2 + k3 = 0` is found 0.5 to 0.8 times as often as in the null, z at most −3; `k` and `2k` 0.75 to 0.95 times; `k` and `48 − k` 0.4 to 0.85 times;
+    `k` and `3k`, `k1 + k2 = 2 k3` within 10%.
+11. 32 wins less often than gcd 1: 0.3 to 0.9 times.
+12. Within a network, among the 24 largest frequencies at epoch 100 or 150, the pressure (read from the softmax on the training
+    cells) goes with the growth of the drive up to the next saved epoch at a fixed present drive: mean partial rank
+    correlation at least +0.15; with the pressure of another network in its place, between −0.05 and +0.05. At epoch 45 there is none.
+13. The mean percentile of the least gap among random sets lies between 0.6 and 0.75.
