@@ -344,7 +344,7 @@ more (an interpretation). The number of waves did not change (6.4 and 6.1 at epo
 | `spread=2` | 24.4 | 3.1 (2.2 to 5.0) | 3.5 | 3.9 (3.4 to 5.0) | 3.6 (3.0 to 5.0) | 125 | 5.5 (5.0 to 7.1) | fewer in 16 of 16 (foretold 13) |
 
 The race's number and the network's, over the 64 runs: rank correlation 0.86 (foretold 0.8), most of it between the arms; within an arm 0.74, 0.60, 0.71 and −0.15 for doubled, plain, halved and level.
-That the wave 48 has the largest amplitude at epoch 125 in 16 of 16 levelled networks (5 of 16 plain ones) is read from `spread.csv`; taking it out was decided after that was seen. It is above 5% in 22 of the forty base networks at epoch 300, the next wave in 9. Its values are signs, one real number for each
+That the wave 48 has the largest amplitude at epoch 125 in 16 of 16 levelled networks (6 of 16 plain ones) is read from `spread.csv`; taking it out was decided after that was seen. It is above 5% in 22 of the forty base networks at epoch 300, the next wave in 9. Its values are signs, one real number for each
 frequency where the others hold two, and the mean of `cos²` is 1 for it and 1/2 for the others: that is why equal amplitudes are not equal speeds for it (derived in part, its speed not measured here).
 A gap in this test: the table alone was changed, so in the levelled networks the units still carry the old head starts, hidden behind a table that leans the other way, and A shows that such a lean partly
 wears off. A start level in table and units both was not made.
