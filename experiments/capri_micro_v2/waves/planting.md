@@ -1,0 +1,64 @@
+# Planting: can we choose the waves?
+
+## Question
+
+Does the random start decide which frequencies a network ends with, and which part of the start? If so, a start changed on
+purpose must give the waves we choose. Everything here trains networks; nothing is read off untouched ones but the first fit.
+
+`won` means: 5% of the units' strength at epoch 300 (`main` of `waves`). Frequency 48 is left out of the odds: it is a
+single sign, not a wave with a phase, and wins in 22 of 40 networks where another wins in 5.
+
+## Before any planted run: the natural lottery
+
+40 untouched networks of `runs/race/seeds` (1001..1040), 1880 frequencies `1..47`, 223 of which won (11.9%).
+`advantage = ln(amplitude of k in the rows at the start / the network's root-mean-square amplitude)`; its spread is 0.045.
+
+    P(won) = Φ(-1.57 + 21.4 · advantage)        slope 21.4 [19.3, 24.0], networks drawn again
+
+| advantage | networks' frequencies | won | the fit |
+|---|---|---|---|
+| -0.077 | 133 | 0 | 0.001 |
+| -0.044 | 326 | 0.006 | 0.006 |
+| -0.014 | 491 | 0.039 | 0.030 |
+| +0.014 | 463 | 0.114 | 0.102 |
+| +0.043 | 295 | 0.207 | 0.261 |
+| +0.074 | 135 | 0.570 | 0.505 |
+| +0.118 | 13 | 0.846 | 0.829 |
+
+This is a correlation. The predictions take it for a cause.
+
+## Predictions, written before the first planted network was trained
+
+A gain `g` on a frequency of a random start adds `ln g`, and its own luck stays, so
+`P = Φ((-1.57 + 21.4 ln g) / √(1 + (21.4 · 0.045)²))`.
+
+1. **Dose.** Four frequencies drawn from 1..47 in each of 12 networks (1101..1112, not among the 40), 48 trials a dose:
+
+   | gain | 0.90 | 1.05 | 1.10 | 1.15 | 1.20 | 1.30 |
+   |---|---|---|---|---|---|---|
+   | wins foretold | 0.00 | 0.35 | 0.63 | 0.84 | 0.95 | 1.00 |
+
+   Without a gain 0.12. The probit slope fitted to the planted frequencies alone is within 25% of 21.4. The sham (noise with
+   the norm of the change of gain 1.20, on all frequencies) leaves the four at 0.12 ± 0.10 and keeps at least 60% of the
+   untouched network's winners.
+2. **Removal.** A winner taken out of the rows wins in at most 1 of 12 networks; blinding `Up` and `Down` to it as well
+   changes nothing, since units read nothing of a wave that is not in the rows. Of the other winners at least 70% stay.
+   The newcomers are the runners-up: their median rank by the drive at epoch 100 in the untouched network, among those that lost
+   there, is at most 8 of about 41 (by chance 21). Taking out a loser leaves at least 70% of the winners.
+3. **Flip.** A winner's part of the rows times -1 has the same power and turns the sign of its drive (all three of `u`, `v`, `w`
+   change sign). At the start the drive hardly tells winners (its mean over the size is +0.015 for winners, -0.002 for
+   losers, spread 0.09). So a flipped winner still wins in at least 60% of the networks.
+4. **Swap.** 8 pairs A, B; the share of A's winners and of B's among the winners of the mixed network (by chance 0.13):
+   rows of B: B's 0.45, A's 0.15; units of B: A's 0.45; data of B: A's 0.65; only the power profile of B's rows: B's 0.35 and
+   A's 0.25. The table's amplitudes are half of the lottery: (21.4 · 0.045)² = 0.93 against 1.
+5. **The showpiece.** 3, 5, 9, 14, 15, 26, 35, chosen before any run, rows' power kept. Networks (of 8) that end at epoch 300
+   with exactly these: gain 1.25: 0; 1.5: 4; 2: 7; 3: 8. Sets drawn anew for each network at gain 2: 7 of 8. Chance: a given
+   set of 7 is one of 74 million.
+   In four networks followed to epoch 1500 the seven stay in all four, and latecomers join in two.
+6. **What the task needs.** Seven even frequencies cannot tell `q` from `-q`, seven multiples of 3 cannot tell `q` from
+   `5^32 q`. Planted at gain 2 they win, and in 8 of 8 networks another one, odd (or no multiple of 3), wins beside them.
+
+Plans: `planting/*.plan`, written by `planting/plans.sh`. Commands:
+
+    planting 128 1 128 OUT.csv PLAN 300 0,100,300 4 0.001:0.01:1e-8 --bound 6
+    planting-odds WAVES.csv 300 natural        planting-odds OUT.csv 300 planted ARM...
