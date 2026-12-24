@@ -13,6 +13,7 @@ measurable one, and a theorem on one unit is a hypothesis.
 * `ae_layer_of_one_unit`: suppose that on every table of the form that the residual has, almost
   every start of one unit ends with a single wave. Then almost every choice of the starts of all
   units together ends with a layer that has found the characters and reproduces the labels.
+
 `TrainingRates` does the same when the rate of the rule depends on the start, as it does for
 gradient descent.
 -/
@@ -24,50 +25,9 @@ namespace Transformer.TwoBases.SelfFound
 open Finset Matrix MeasureTheory Filter Topology
 open scoped ComplexConjugate ComplexOrder
 
-section Line
-
-variable {A : Type*} [Fintype A]
-
-/-- Being a nonzero multiple of a given function, as an equation and an inequality. -/
-lemma exists_smul_iff {line function : A → ℂ} (line_ne : line ≠ 0) :
-    (∃ scale : ℂ, scale ≠ 0 ∧ function = scale • line) ↔
-      function ≠ 0 ∧ (star line ⬝ᵥ line) • function = (star line ⬝ᵥ function) • line := by
-  have size_ne := star_dotProduct_self_ne_zero line_ne
-  constructor
-  · rintro ⟨scale, scale_ne, rfl⟩
-    exact ⟨smul_ne_zero scale_ne line_ne, by
-      rw [dotProduct_smul, smul_smul, smul_eq_mul, mul_comm]⟩
-  · rintro ⟨function_ne, h⟩
-    have value : function = ((star line ⬝ᵥ line)⁻¹ * (star line ⬝ᵥ function)) • line := by
-      rw [mul_smul, ← h, smul_smul, inv_mul_cancel₀ size_ne, one_smul]
-    refine ⟨_, fun zero => function_ne ?_, value⟩
-    rw [value, zero, zero_smul]
-
-end Line
-
 variable {A B D I : Type*} [Fintype A] [DecidableEq A] [Fintype B] [Fintype D] [Fintype I]
   [DecidableEq I] {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {features : D → A → ℂ}
-  {mass featureMass : ℝ} {N : ℕ}
-
-omit [DecidableEq A] [Fintype I] in
-/-- A single wave as equations and inequalities. -/
-lemma singleWave_iff (waves : IsOrthogonal wave mass) (i : I) (unit : ProductUnit A B A) :
-    SingleWave wave part i unit ↔ part i *ᵥ unit.1 = unit.1 ∧ unit.1 ≠ 0 ∧
-      (unit.2.1 ≠ 0 ∧ (star (wave i) ⬝ᵥ wave i) • unit.2.1 =
-        (star (wave i) ⬝ᵥ unit.2.1) • wave i) ∧
-      (unit.2.2 ≠ 0 ∧ (star (star unit.1) ⬝ᵥ star unit.1) • unit.2.2 =
-        (star (star unit.1) ⬝ᵥ unit.2.2) • star unit.1) := by
-  have wave_ne : wave i ≠ 0 := fun h => by
-    have := waves.inner i i
-    simp only [h, ite_true] at this
-    exact waves.mass_pos.ne' (by simpa using this.symm)
-  constructor
-  · intro single
-    exact ⟨single.within, single.nonzero, (exists_smul_iff wave_ne).mp single.right,
-      (exists_smul_iff (star_ne_zero.mpr single.nonzero)).mp single.out⟩
-  · rintro ⟨within, nonzero, right, out⟩
-    exact ⟨within, nonzero, (exists_smul_iff wave_ne).mpr right,
-      (exists_smul_iff (star_ne_zero.mpr nonzero)).mpr out⟩
+  {mass featureMass : ℝ} {width : ℕ}
 
 omit [DecidableEq A] in
 /-- Having a single wave of the parts of a table is a measurable condition on the table and the
@@ -153,15 +113,15 @@ of the starts of all units, every unit of the layer has a single character, ever
 found by as many units as its part has dimensions, and the layer reproduces the labels. -/
 theorem ae_layer_of_one_unit (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
-    (dimensions : ∑ i, (part i).trace = N) {rule : Rule A B A}
+    (dimensions : ∑ i, (part i).trace = width) {rule : Rule A B A}
     (measurable : ∀ round, Measurable fun input : (A → B → A → ℂ) × ProductUnit A B A =>
       rule input.1 input.2 round)
     (oneUnit : ∀ part, IsParts part → part ≠ 0 → ∀ᵐ start : ProductUnit A B A, ∃ i unit,
       SingleWave wave part i unit ∧
         Tendsto (rule (seen features (formData features wave part)) start) atTop (𝓝 unit)) :
-    ∀ᵐ start : Fin N → ProductUnit A B A,
+    ∀ᵐ start : Fin width → ProductUnit A B A,
       let layer := trained features (formData features wave part) (findLimit rule start)
-      ∃ character : Fin N → I,
+      ∃ character : Fin width → I,
         (∀ j, SingleWave wave part (character j) (layer j)) ∧
         (∀ i, (#{j | character j = i} : ℂ) = (part i).trace) ∧
         ∑ j, contribution features (layer j) = formData features wave part := by
@@ -193,7 +153,7 @@ lemma one_unit_of_alternation (waves : IsOrthogonal wave mass)
   filter_upwards [ae_ready waves orthogonal.mass_pos nonzero] with start ready
   exact ready.settles parts waves orthogonal.mass_pos
 
-example := ae_layer_of_one_unit (N := 2) (isOrthogonal_diagonal (J := Fin 2))
+example := ae_layer_of_one_unit (width := 2) (isOrthogonal_diagonal (J := Fin 2))
   (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
   (by simpa using sum_trace_diagonal (I := Fin 2)) measurable_alternation
   (one_unit_of_alternation isOrthogonal_diagonal isOrthogonal_diagonal)

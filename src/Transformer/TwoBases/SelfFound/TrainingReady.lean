@@ -33,8 +33,9 @@ def partOf (wave : I → B → ℂ) (table : A → B → A → ℂ) (i : I) : Ma
 
 /-- One character stands ahead of all others at the start. -/
 def Ready (wave : I → B → ℂ) (table : A → B → A → ℂ) (start : ProductUnit A B A) : Prop :=
-  ∃ k, partOf wave table k *ᵥ start.1 ≠ 0 ∧ amount wave start.2.1 k ≠ 0 ∧
-    ∀ i ≠ k, standing wave (partOf wave table) start i < standing wave (partOf wave table) start k
+  ∃ leader, partOf wave table leader *ᵥ start.1 ≠ 0 ∧ amount wave start.2.1 leader ≠ 0 ∧
+    ∀ i ≠ leader, standing wave (partOf wave table) start i <
+      standing wave (partOf wave table) start leader
 
 omit [Fintype A] in
 lemma partOf_form (waves : IsOrthogonal wave mass) (gain : ℝ) (i : I) :
@@ -52,8 +53,8 @@ lemma partOf_form (waves : IsOrthogonal wave mass) (gain : ℝ) (i : I) :
 lemma ready_form_iff (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain)
     (start : ProductUnit A B A) :
     Ready wave ((gain : ℂ) • formTable wave part) start ↔
-      ∃ k, part k *ᵥ start.1 ≠ 0 ∧ amount wave start.2.1 k ≠ 0 ∧
-        ∀ i ≠ k, standing wave part start i < standing wave part start k := by
+      ∃ leader, part leader *ᵥ start.1 ≠ 0 ∧ amount wave start.2.1 leader ≠ 0 ∧
+        ∀ i ≠ leader, standing wave part start i < standing wave part start leader := by
   have scale_pos : 0 < gain * mass := mul_pos gain_pos waves.mass_pos
   have h (i : I) : standing wave (partOf wave ((gain : ℂ) • formTable wave part)) start i =
       gain * mass * standing wave part start i := by
@@ -80,10 +81,10 @@ theorem isOpen_ready (wave : I → B → ℂ) :
     (continuous_size.comp (component i)).mul
       ((share i).norm.rpow_const fun _ => .inr Real.goldenRatio_pos.le)
   simp only [Ready, Set.ofPred_exists, Set.ofPred_and, Set.ofPred_forall]
-  exact isOpen_iUnion fun k => (isOpen_ne_fun (component k) continuous_const).inter
-    ((isOpen_ne_fun (share k) continuous_const).inter
+  exact isOpen_iUnion fun leader => (isOpen_ne_fun (component leader) continuous_const).inter
+    ((isOpen_ne_fun (share leader) continuous_const).inter
       (isOpen_iInter_of_finite fun i => isOpen_iInter_of_finite fun _ =>
-        isOpen_lt (place i) (place k)))
+        isOpen_lt (place i) (place leader)))
 
 /-- **Almost every start is ready.** -/
 theorem ae_ready (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) (nonzero : part ≠ 0) :
@@ -103,18 +104,19 @@ theorem ae_ready (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) (nonzero
 example := ae_ready (isOrthogonal_diagonal (J := Fin 2)) one_pos diagonalPart_ne_zero
 
 /-- In the diagonal table a unit that answers at one place is ready. -/
-lemma ready_diagonal {J : Type*} [Fintype J] [DecidableEq J] (k : J) :
-    Ready diagonalWave (((1 : ℝ) : ℂ) • formTable diagonalWave diagonalPart) (diagonalUnit k) :=
-  (ready_form_iff isOrthogonal_diagonal one_pos _).mpr ⟨k, ahead_diagonal k⟩
+lemma ready_diagonal {J : Type*} [Fintype J] [DecidableEq J] (leader : J) :
+    Ready diagonalWave (((1 : ℝ) : ℂ) • formTable diagonalWave diagonalPart)
+      (diagonalUnit leader) :=
+  (ready_form_iff isOrthogonal_diagonal one_pos _).mpr ⟨leader, ahead_diagonal leader⟩
 
 /-- **From a ready start the run converges to a single character.** -/
 theorem Ready.settles {start : ProductUnit A B A}
     (ready : Ready wave ((gain : ℂ) • formTable wave part) start) (parts : IsParts part)
     (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) :
-    ∃ k unit, SingleWave wave part k unit ∧
+    ∃ leader unit, SingleWave wave part leader unit ∧
       Tendsto (alternation ((gain : ℂ) • formTable wave part) start) atTop (𝓝 unit) := by
-  obtain ⟨k, left_ne, right_ne, ahead⟩ := (ready_form_iff waves gain_pos start).mp ready
-  exact ⟨k, tendsto_alternate parts waves gain_pos left_ne right_ne ahead⟩
+  obtain ⟨leader, left_ne, right_ne, ahead⟩ := (ready_form_iff waves gain_pos start).mp ready
+  exact ⟨leader, tendsto_alternate parts waves gain_pos left_ne right_ne ahead⟩
 
 example := (ready_diagonal (0 : Fin 2)).settles isParts_diagonal isOrthogonal_diagonal one_pos
 

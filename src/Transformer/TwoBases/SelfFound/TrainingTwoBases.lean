@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.SelfFound.TrainingStages
 
 /-!
-# A network that finds the two bases of `a / b + c` by itself
+# Two layers, trained in two stages on plain labels, find the two bases of `a / b + c`
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, Dirichlet characters for the division and additive waves for the sum. In
@@ -27,19 +27,25 @@ in the training or in the starts. They appear in the conclusions only.
   questions (`finite_training_answers_all`). How long is enough depends on the starts, and no bound
   is given.
 
-**What is still chosen by hand.** The units multiply their inputs, and the weights are complex. The
+**The split into two operations is given, not found.** The network is told to compute `a / b` first.
+The first layer is trained alone, on the questions with `c = 0`, whose answers are the quotients
+`a / b`; its `97` channels stand for the remainders because its labels do. It is never trained
+through the second layer. Then it is frozen, and the second layer learns to add `c` to its output.
+So nothing here says that a network would split `a / b + c` in this way by itself. What the training
+finds is the basis inside each of the two operations.
+
+**What else is chosen by hand.** The units multiply their inputs, and the weights are complex. The
 units are trained one after another, each on what the units before it left, and each gets its best
 scale before the next one starts. A round sets the three functions of a unit in turn to the best
-ones of size `1` (`TrainingBest`); it is not a small step of gradient descent. The first layer is
-trained before the second, on the questions with `c = 0`, and frozen; its `97` channels have the
-meaning of the remainders, for their labels are the answers. Every question is in the training data,
-so nothing is said of hidden questions. The widths, `97` and `97`, are the numbers of dimensions of
-the two tables of labels.
+ones of size `1` (`TrainingBest`); it is not a small step of gradient descent. Every question is in
+the training data, so nothing is said of hidden questions. The widths, `97` and `97`, are the
+numbers of dimensions of the two tables of labels.
 
-**Gradient descent.** For one unit on the full table of labels of a group the branch `tb-dynamics`
-proves that gradient descent with small steps ends with one character. If the same holds on every
-residual, a whole layer trained unit after unit finds its characters (`ae_layer_of_small_rates` in
-`TrainingRates`, with the rules of `TrainingDescent`); on residuals it is not proved here.
+**Gradient descent.** For one unit on the full table of labels of a group,
+`almost_every_start_finds_character` of `DynamicsAlmostEvery` proves that gradient descent with
+small steps ends with one character. If the same holds on every table that the units meet, a layer
+trained unit after unit finds its characters (`ae_layer_of_small_rates` in `TrainingRates`, with the
+rules of `TrainingDescent`). That is not proved here, not even for the first unit of a layer.
 
 **All units at once.** Then gradient descent with weight decay converges to a critical point, from
 almost every start to one that is not a strict saddle (`joint_descent_converges` in
@@ -54,25 +60,50 @@ open Finset MeasureTheory Filter Topology
 open scoped ComplexConjugate
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
-/-- The network whose units are found by the rules `first` and `second`: the first layer from the
-questions with `c = 0`, and then, with the first layer frozen, the second from all questions. -/
-noncomputable def trainNetwork
-    (first : Fin 97 → (ZMod 97 → (ZMod 97)ˣ → ZMod 97 → ℂ) →
-      ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97))
-    (second : Fin 97 → (ZMod 97 → ZMod 97 → ZMod 97 → ℂ) →
-      ProductUnit (ZMod 97) (ZMod 97) (ZMod 97)) : ProductNetwork :=
-  let layer := trained numeratorInput quotientLabels first
-  (layer, trained (firstOutput layer) allLabels second)
+/-- For almost every choice of the starts every unit of both layers can stop after a finite time. -/
+lemma ae_canStop : ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
+    (∀ j, CanStop numeratorInput quotientLabels alternation start.1 j) ∧
+      ∀ unit, CanStop (firstOutput (trainToTheEnd start).1) allLabels alternation start.2 unit := by
+  filter_upwards [Measure.quasiMeasurePreserving_fst.ae ae_first_finds_dirichlet,
+    Measure.quasiMeasurePreserving_snd.ae ae_second_finds_waves] with start first second
+  have output : firstOutput (trainToTheEnd start).1 = exactOutput := first.2.2
+  exact ⟨first.1, output ▸ second.1⟩
 
-/-- Both layers trained to the end, unit after unit, from the given starts. -/
-noncomputable def trainToTheEnd (start : ProductNetwork) : ProductNetwork :=
-  trainNetwork (findLimit alternation start.1) (findLimit alternation start.2)
+/-- For almost every choice of the starts the trained network reproduces the labels. -/
+lemma ae_scores : ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
+    ∀ question candidate, (trainToTheEnd start).scores question candidate =
+      if candidate = answer question then 1 else 0 := by
+  filter_upwards [Measure.quasiMeasurePreserving_fst.ae ae_first_finds_dirichlet,
+    Measure.quasiMeasurePreserving_snd.ae ae_second_finds_waves] with start first second question
+    candidate
+  have output : firstOutput (trainToTheEnd start).1 = exactOutput := first.2.2
+  have layer : (trainToTheEnd start).2 =
+      trained exactOutput allLabels (findLimit alternation start.2) := by
+    rw [← output]; rfl
+  have fits := congrFun (congrFun (congrFun second.2.2 question.1) question.2) candidate
+  rw [ProductNetwork.scores, output, layer, ← allLabels, ← fits]
+  simp
 
-/-- Both layers trained for a finite time: unit `j` of the first layer for `stop.1 j` rounds, unit
-`j` of the second for `stop.2 j` rounds. -/
-noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : ProductNetwork) :
-    ProductNetwork :=
-  trainNetwork (findAfter alternation start.1 stop.1) (findAfter alternation start.2 stop.2)
+/-- **A network near one that reproduces the labels answers every question right.** -/
+lemma eventually_rightFirst {network : ProductNetwork}
+    (fits : ∀ question candidate,
+      network.scores question candidate = if candidate = answer question then 1 else 0) :
+    ∀ᶠ other in 𝓝 network, other.RightFirst := by
+  refine eventually_all.mpr fun question => eventually_all.mpr fun candidate => ?_
+  by_cases h : candidate = answer question
+  · exact Eventually.of_forall fun _ wrong => absurd h wrong
+  · have gap : (network.scores question candidate).re <
+        (network.scores question (answer question)).re := by
+      rw [fits, fits, ite_eq_right h, ite_eq_left rfl]
+      norm_num
+    filter_upwards [((Complex.continuous_re.comp (continuous_scores question candidate)).tendsto
+      network).eventually_lt ((Complex.continuous_re.comp
+        (continuous_scores question (answer question))).tendsto network) gap] with other hother _
+      using hother
+
+example : ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
+    ∀ᶠ other in 𝓝 (trainToTheEnd start), other.RightFirst :=
+  ae_scores.mono fun _ fits => eventually_rightFirst fits
 
 /-- **Training of finite length comes as near to the limit as wanted.** -/
 lemma exists_trainFor {start : ProductNetwork}
@@ -87,6 +118,11 @@ lemma exists_trainFor {start : ProductNetwork}
   obtain ⟨firstStop, first_late, good⟩ := exists_stop first both floor
   have h := good.self_of_nhds
   exact ⟨(firstStop, secondStop), first_late, second_late, inside ⟨h.2, h.1⟩⟩
+
+example : ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
+    ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ), (∀ j, 5 ≤ stop.1 j) ∧ (∀ j, 5 ≤ stop.2 j) ∧
+      trainFor stop start ∈ Set.univ :=
+  ae_canStop.mono fun _ canStop => exists_trainFor canStop.1 canStop.2 univ_mem 5
 
 /-- **The two bases are found, not given.** -/
 theorem two_bases_found :
@@ -112,39 +148,20 @@ theorem two_bases_found :
         network.scores question candidate = if candidate = answer question then 1 else 0) ∧
       ∀ floor, ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ), (∀ j, floor ≤ stop.1 j) ∧
         (∀ j, floor ≤ stop.2 j) ∧ (trainFor stop start).RightFirst := by
-  have firstAll := Measure.quasiMeasurePreserving_fst (μ := (volume : Measure FirstLayer))
-    (ν := (volume : Measure SecondLayer)) |>.ae ae_first_finds_dirichlet
-  have secondAll := Measure.quasiMeasurePreserving_snd (μ := (volume : Measure FirstLayer))
-    (ν := (volume : Measure SecondLayer)) |>.ae ae_second_finds_waves
-  filter_upwards [firstAll, secondAll] with start hfirst hsecond
-  obtain ⟨firstStop, ⟨character, single, count⟩, exact⟩ := hfirst
-  have output : firstOutput (trainToTheEnd start).1 = exactOutput := exact
-  have layer : (trainToTheEnd start).2 =
-      trained exactOutput allLabels (findLimit alternation start.2) := by
+  filter_upwards [Measure.quasiMeasurePreserving_fst.ae ae_first_finds_dirichlet,
+    Measure.quasiMeasurePreserving_snd.ae ae_second_finds_waves, ae_canStop, ae_scores] with start
+    first second canStop labels network
+  obtain ⟨-, ⟨character, single, count⟩, output⟩ := first
+  have layer : network.2 = trained exactOutput allLabels (findLimit alternation start.2) := by
     rw [← output]; rfl
-  obtain ⟨secondStop, waves, fits⟩ := hsecond
-  have labels (question : Question) (candidate : ZMod 97) :
-      (trainToTheEnd start).scores question candidate =
-        if candidate = answer question then 1 else 0 := by
-    have h := congrFun (congrFun (congrFun fits question.1) question.2) candidate
-    rw [ProductNetwork.scores, output, layer, ← allLabels, ← h]
-    simp
-  intro network
-  refine ⟨fun j => ⟨_, (firstStop j).tends⟩, fun unit => ?_,
-    ⟨character, fun some => ?_, count, single⟩, ?_, labels, fun floor => ?_⟩
-  · have h := (secondStop unit).tends
-    rw [← output] at h
-    exact ⟨_, h⟩
-  · have h : #{j | character j = some} ≠ 0 := by
-      rw [count]
-      split_ifs <;> norm_num
-    obtain ⟨j, hj⟩ := card_ne_zero.mp h
-    exact ⟨j, by simpa using hj⟩
-  · rw [layer]
-    exact waves
-  · refine exists_trainFor firstStop ?_ (eventually_rightFirst labels) floor
-    rw [output]
-    exact secondStop
+  refine ⟨fun j => ⟨_, (canStop.1 j).tends⟩, fun unit => ⟨_, (canStop.2 unit).tends⟩,
+    ⟨character, fun some => ?_, count, single⟩, by rw [layer]; exact second.2.1, labels,
+    exists_trainFor canStop.1 canStop.2 (eventually_rightFirst labels)⟩
+  have found : #{j | character j = some} ≠ 0 := by
+    rw [count]
+    split_ifs <;> norm_num
+  obtain ⟨j, hj⟩ := card_ne_zero.mp found
+  exact ⟨j, by simpa using hj⟩
 
 /-- **A training of finite length answers all `903264` questions.** For almost every choice of the
 starts there are stopping times, as late as wanted, with which the number of questions whose right
@@ -163,5 +180,12 @@ theorem finite_training_answers_all :
   rw [← card_question, ← Nat.card_eq_fintype_card, ← Set.eq_univ_iff_ncard,
     Set.eq_univ_iff_forall]
   exact right
+
+/-- **Such starts exist**, for the measure on the starts is not zero. -/
+theorem exists_start_rightFirst : ∃ start, ∀ floor, ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ),
+    (∀ j, floor ≤ stop.1 j) ∧ (∀ j, floor ≤ stop.2 j) ∧ (trainFor stop start).RightFirst :=
+  have : (ae ((volume : Measure FirstLayer).prod (volume : Measure SecondLayer))).NeBot :=
+    ae_neBot_of_entries volume_unit_ne_zero volume_unit_ne_zero 97
+  (two_bases_found.mono fun _ found => found.2.2.2.2.2).exists
 
 end Transformer.TwoBases.SelfFound

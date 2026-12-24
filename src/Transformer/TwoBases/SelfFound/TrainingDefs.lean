@@ -21,7 +21,8 @@ channel for each remainder, in the second layer they are the outputs of the froz
 * A round of `alternate` sets the function of the answer, the function of the first input and the
   function of the second input, in this order, each to the function of size `1` with the largest
   correlation while the other two are held; the rule `alternation` repeats it.
-* `scaled` gives a unit its best scale, the one that leaves the least squares.
+* `scaled` gives a unit its best scale, the one that leaves the least squares
+  (`scaled_leaves_least_squares` in `TrainingScale`).
 * `leftover` and `trained` are the residual and the units of a layer whose units are trained one
   after another, unit `j` by the rule `find j` on what the units before it left.
 * `findAfter` stops the training of unit `j` after `stop j` rounds, `findLimit` trains it to the
@@ -90,7 +91,8 @@ noncomputable def alternate (table : A → B → C → ℂ) (unit : ProductUnit 
 noncomputable def alternation : Rule A B C :=
   fun table start round => (alternate table)^[round] start
 
-/-- The scale of a unit that leaves the least squares of the residual. -/
+/-- The scale of a unit that leaves the least squares of the residual
+(`scaled_leaves_least_squares`). -/
 noncomputable def bestScale (features : D → A → ℂ) (residual : D → B → C → ℂ)
     (unit : ProductUnit A B C) : ℂ :=
   (∑ d, ∑ b, ∑ c, conj (contribution features unit d b c) * residual d b c) /
@@ -101,40 +103,40 @@ noncomputable def scaled (features : D → A → ℂ) (residual : D → B → C 
     (unit : ProductUnit A B C) : ProductUnit A B C :=
   (unit.1, unit.2.1, bestScale features residual unit • unit.2.2)
 
-variable {N : ℕ}
+variable {width : ℕ}
 
 /-- What the units before `j` left of the labels, when unit `j` is found by the rule `find j` from
 the table that it sees. -/
 noncomputable def leftover (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) : Fin (N + 1) → D → B → C → ℂ :=
+    (find : Fin width → (A → B → C → ℂ) → ProductUnit A B C) : Fin (width + 1) → D → B → C → ℂ :=
   Fin.induction labels fun j residual =>
     residual - contribution features (scaled features residual (find j (seen features residual)))
 
 /-- The units of a layer that is trained one unit after another. -/
 noncomputable def trained (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) (j : Fin N) : ProductUnit A B C :=
+    (find : Fin width → (A → B → C → ℂ) → ProductUnit A B C) (j : Fin width) : ProductUnit A B C :=
   scaled features (leftover features labels find j.castSucc)
     (find j (seen features (leftover features labels find j.castSucc)))
 
 /-- Unit `j` starts at `start j` and is trained for `stop j` rounds of the rule. -/
-def findAfter (rule : Rule A B C) (start : Fin N → ProductUnit A B C) (stop : Fin N → ℕ)
-    (j : Fin N) (table : A → B → C → ℂ) : ProductUnit A B C :=
+def findAfter (rule : Rule A B C) (start : Fin width → ProductUnit A B C) (stop : Fin width → ℕ)
+    (j : Fin width) (table : A → B → C → ℂ) : ProductUnit A B C :=
   rule table (start j) (stop j)
 
 /-- Unit `j` starts at `start j` and is trained to the end: the limit of its run. -/
-noncomputable def findLimit (rule : Rule A B C) (start : Fin N → ProductUnit A B C)
-    (j : Fin N) (table : A → B → C → ℂ) : ProductUnit A B C :=
+noncomputable def findLimit (rule : Rule A B C) (start : Fin width → ProductUnit A B C)
+    (j : Fin width) (table : A → B → C → ℂ) : ProductUnit A B C :=
   limUnder atTop (rule table (start j))
 
 lemma leftover_succ (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) (j : Fin N) :
+    (find : Fin width → (A → B → C → ℂ) → ProductUnit A B C) (j : Fin width) :
     leftover features labels find j.succ = leftover features labels find j.castSucc -
       contribution features (trained features labels find j) := rfl
 
 /-- What is left before a unit depends on the units before it alone. -/
 lemma leftover_congr {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {find other : Fin N → (A → B → C → ℂ) → ProductUnit A B C} {i : Fin (N + 1)}
-    (same : ∀ l : Fin N, l.castSucc < i → find l = other l) :
+    {find other : Fin width → (A → B → C → ℂ) → ProductUnit A B C} {i : Fin (width + 1)}
+    (same : ∀ l : Fin width, l.castSucc < i → find l = other l) :
     leftover features labels find i = leftover features labels other i := by
   induction i using Fin.induction with
   | zero => rfl
@@ -144,17 +146,17 @@ lemma leftover_congr {features : D → A → ℂ} {labels : D → B → C → �
 
 /-- The labels are what the trained units reproduce and what they leave. -/
 theorem sum_contribution_add_leftover (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) :
+    (find : Fin width → (A → B → C → ℂ) → ProductUnit A B C) :
     ∑ j, contribution features (trained features labels find j) +
-      leftover features labels find (Fin.last N) = labels := by
-  have h (i : Fin (N + 1)) : ∑ j : Fin N with j.castSucc < i,
+      leftover features labels find (Fin.last width) = labels := by
+  have h (i : Fin (width + 1)) : ∑ j : Fin width with j.castSucc < i,
       contribution features (trained features labels find j) + leftover features labels find i =
         labels := by
     induction i using Fin.induction with
     | zero => simp [leftover]
     | succ i ih =>
-      have split : (univ.filter fun j : Fin N => j.castSucc < i.succ) =
-          insert i (univ.filter fun j : Fin N => j.castSucc < i.castSucc) := by
+      have split : (univ.filter fun j : Fin width => j.castSucc < i.succ) =
+          insert i (univ.filter fun j : Fin width => j.castSucc < i.castSucc) := by
         ext j
         simp only [mem_filter, mem_univ, true_and, mem_insert, Fin.lt_def, Fin.ext_iff,
           Fin.val_succ, Fin.val_castSucc]
@@ -162,6 +164,6 @@ theorem sum_contribution_add_leftover (features : D → A → ℂ) (labels : D �
       rw [split, sum_insert (by simp), leftover_succ]
       refine Eq.trans ?_ ih
       abel
-  simpa [Fin.castSucc_lt_last] using h (Fin.last N)
+  simpa [Fin.castSucc_lt_last] using h (Fin.last width)
 
 end Transformer.TwoBases.SelfFound

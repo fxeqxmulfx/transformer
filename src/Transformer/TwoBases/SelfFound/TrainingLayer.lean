@@ -32,7 +32,7 @@ open scoped ComplexConjugate
 
 variable {A B D I : Type*} [Fintype A] [DecidableEq A] [Fintype B] [Fintype D] [Fintype I]
   [DecidableEq I] {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {features : D → A → ℂ}
-  {mass featureMass : ℝ} {N : ℕ}
+  {mass featureMass : ℝ} {width : ℕ}
 
 omit [Fintype I] in
 /-- A unit with a single wave adds something to the scores. -/
@@ -53,12 +53,12 @@ lemma SingleWave.writes {i : I} {unit : ProductUnit A B A} (single : SingleWave 
 /-- **Almost every training of a layer finds the characters and reproduces the labels.** -/
 theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
-    (dimensions : ∑ i, (part i).trace = N) :
-    ∀ᵐ start : Fin N → ProductUnit A B A,
+    (dimensions : ∑ i, (part i).trace = width) :
+    ∀ᵐ start : Fin width → ProductUnit A B A,
       let labels := formData features wave part
       let layer := trained features labels (findLimit alternation start)
       (∀ j, CanStop features labels alternation start j) ∧
-      ∃ character : Fin N → I,
+      ∃ character : Fin width → I,
         (∀ j, SingleWave wave part (character j) (layer j)) ∧
         (∀ i, (#{j | character j = i} : ℂ) = (part i).trace) ∧
         ∑ j, contribution features (layer j) = labels := by
@@ -78,7 +78,7 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     (isOpen_ready wave).measurableSet (fun part _ nonzero => by
       simp only [table]
       exact ae_ready waves orthogonal.mass_pos nonzero) settle] with start allReady
-  have settles (j : Fin N) := settles_of_ready settle (allReady j)
+  have settles (j : Fin width) := settles_of_ready settle (allReady j)
   refine ⟨fun j => ?_, trained_units waves orthogonal parts dimensions settles⟩
   obtain ⟨rest, restParts, rest_ne, form⟩ := exists_unfinished waves orthogonal parts dimensions j
     fun l _ => settles l
@@ -95,7 +95,7 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     exact Ready.continuousAt_alternation isReady restParts waves orthogonal.mass_pos round
 
 /-- A layer of two units on the diagonal table with two places. -/
-example := ae_layer_finds_characters (N := 2) (isOrthogonal_diagonal (J := Fin 2))
+example := ae_layer_finds_characters (width := 2) (isOrthogonal_diagonal (J := Fin 2))
   (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
   (by simpa using sum_trace_diagonal (I := Fin 2))
 

@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.SelfFound.TrainingScale
 public import Transformer.TwoBases.SelfFound.TrainingStarts
 
 /-!
@@ -27,49 +28,14 @@ namespace Transformer.TwoBases.SelfFound
 open Finset Filter Topology
 open scoped ComplexConjugate
 
-variable {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fintype D] {N : ℕ}
+variable {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fintype D] {width : ℕ}
   {rule : Rule A B C}
-
-/-- The unit adds something to the scores. -/
-def Writes (features : D → A → ℂ) (unit : ProductUnit A B C) : Prop :=
-  ∑ d, ∑ b, ∑ c, conj (contribution features unit d b c) * contribution features unit d b c ≠ 0
-
-/-- The unit with its best scale is continuous in the features, the residual and the unit. -/
-lemma continuousAt_scaled {features : D → A → ℂ} {residual : D → B → C → ℂ}
-    {unit : ProductUnit A B C} (writes : Writes features unit) :
-    ContinuousAt (fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      scaled input.1 input.2.1 input.2.2) (features, residual, unit) := by
-  have top : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      ∑ d, ∑ b, ∑ c, conj (contribution input.1 input.2.2 d b c) * input.2.1 d b c := by
-    unfold contribution
-    fun_prop
-  have bottom : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      ∑ d, ∑ b, ∑ c, conj (contribution input.1 input.2.2 d b c) *
-        contribution input.1 input.2.2 d b c := by
-    unfold contribution
-    fun_prop
-  have scale : ContinuousAt (fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      bestScale input.1 input.2.1 input.2.2) (features, residual, unit) :=
-    top.continuousAt.div bottom.continuousAt writes
-  have first : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      input.2.2.1 := by fun_prop
-  have second : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      input.2.2.2.1 := by fun_prop
-  have third : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) × ProductUnit A B C =>
-      input.2.2.2.2 := by fun_prop
-  exact first.continuousAt.prodMk (second.continuousAt.prodMk (scale.smul third.continuousAt))
-
-omit [Fintype B] [Fintype C] [Fintype D] in
-lemma continuous_contribution : Continuous fun input : (D → A → ℂ) × ProductUnit A B C =>
-    contribution input.1 input.2 := by
-  unfold contribution
-  fun_prop
 
 /-- Every unit of the layer can be trained for a finite time instead of for ever: its run
 converges, the limit adds something to the scores, and runs of a fixed length are continuous in the
 table at the table that the unit meets. -/
 structure CanStop (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (rule : Rule A B C) (start : Fin N → ProductUnit A B C) (j : Fin N) : Prop where
+    (rule : Rule A B C) (start : Fin width → ProductUnit A B C) (j : Fin width) : Prop where
   /-- The run converges on the table that the unit meets. -/
   tends : let table := seen features (leftover features labels (findLimit rule start) j.castSucc)
     Tendsto (rule table (start j)) atTop
@@ -103,7 +69,8 @@ private lemma continuousAt_rest {features : D → A → ℂ} {residual : D → B
 
 /-- One unit more: when the units before it can be brought near their limits, so can it. -/
 private lemma exists_round {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} {j : Fin N} (canStop : CanStop features labels rule start j)
+    {start : Fin width → ProductUnit A B C} {j : Fin width}
+    (canStop : CanStop features labels rule start j)
     {near : Set (ProductUnit A B C)} {left : Set (D → B → C → ℂ)}
     (near_mem : near ∈ 𝓝 (trained features labels (findLimit rule start) j))
     (left_mem : left ∈ 𝓝 (leftover features labels (findLimit rule start) j.succ)) (floor : ℕ) :
@@ -139,13 +106,13 @@ private lemma exists_round {features : D → A → ℂ} {labels : D → B → C 
 
 /-- The units before `i` are brought near their limits, and so is what they leave. -/
 private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
-    {near : Fin N → Set (ProductUnit A B C)}
+    {start : Fin width → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
+    {near : Fin width → Set (ProductUnit A B C)}
     (near_mem : ∀ j, near j ∈ 𝓝 (trained features labels (findLimit rule start) j)) (floor : ℕ)
-    (i : Fin (N + 1)) :
+    (i : Fin (width + 1)) :
     ∀ left ∈ 𝓝 (leftover features labels (findLimit rule start) i),
-      ∃ stop : Fin N → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
-        (∀ j : Fin N, j.castSucc < i →
+      ∃ stop : Fin width → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
+        (∀ j : Fin width, j.castSucc < i →
           trained other labels (findAfter rule start stop) j ∈ near j) ∧
           leftover other labels (findAfter rule start stop) i ∈ left := by
   induction i using Fin.induction with
@@ -159,11 +126,11 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
     obtain ⟨round, late, before, before_mem, good⟩ :=
       exists_round (canStop j) (near_mem j) left_mem floor
     obtain ⟨stop, stop_late, all⟩ := ih before before_mem
-    have same (l : Fin N) (hl : l ≠ j) : findAfter rule start (Function.update stop j round) l =
+    have same (l : Fin width) (hl : l ≠ j) : findAfter rule start (Function.update stop j round) l =
         findAfter rule start stop l := by
       funext table
       rw [findAfter, findAfter, Function.update_of_ne hl]
-    have same_left (other : D → A → ℂ) (i : Fin (N + 1)) (hi : i ≤ j.castSucc) :
+    have same_left (other : D → A → ℂ) (i : Fin (width + 1)) (hi : i ≤ j.castSucc) :
         leftover other labels (findAfter rule start (Function.update stop j round)) i =
           leftover other labels (findAfter rule start stop) i :=
       leftover_congr fun l hl => same l fun h => absurd (h ▸ hl) (not_lt.mpr hi)
@@ -194,16 +161,31 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
 `floor`, there are stopping times, none below `floor`, with which the trained layer lies in the
 neighbourhood, for all features near the exact ones. -/
 lemma exists_stop {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
-    {near : Set (Fin N → ProductUnit A B C)}
+    {start : Fin width → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
+    {near : Set (Fin width → ProductUnit A B C)}
     (near_mem : near ∈ 𝓝 (trained features labels (findLimit rule start))) (floor : ℕ) :
-    ∃ stop : Fin N → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
+    ∃ stop : Fin width → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
       trained other labels (findAfter rule start stop) ∈ near := by
   rw [nhds_pi, Filter.mem_pi'] at near_mem
   obtain ⟨some, box, box_mem, inside⟩ := near_mem
-  obtain ⟨stop, late, all⟩ := exists_stop_before canStop box_mem floor (Fin.last N) Set.univ
+  obtain ⟨stop, late, all⟩ := exists_stop_before canStop box_mem floor (Fin.last width) Set.univ
     univ_mem
   refine ⟨stop, late, all.mono fun other h => inside fun j _ => ?_⟩
   exact h.1 j (Fin.castSucc_lt_last j)
+
+/-- A rule that gives the same unit at every round can stop at once. -/
+lemma canStop_const {features : D → A → ℂ} {unit : ProductUnit A B C}
+    (writes : Writes features unit) (labels : D → B → C → ℂ)
+    (start : Fin width → ProductUnit A B C) (j : Fin width) :
+    CanStop features labels (fun _ _ _ => unit) start j := by
+  have limit (table : A → B → C → ℂ) :
+      findLimit (fun _ _ _ => unit) start j table = unit := tendsto_const_nhds.limUnder_eq
+  exact ⟨by simp only [limit]; exact tendsto_const_nhds, by rwa [limit],
+    fun _ => continuousAt_const⟩
+
+/-- Two units of the diagonal table that stay at one place. For the rule `alternation` the
+hypothesis `CanStop` holds after almost every start (`ae_layer_finds_characters`). -/
+example := exists_stop (canStop_const (width := 2) (writes_diagonal (0 : Fin 2)) 0
+  fun _ => diagonalUnit 0) univ_mem 5
 
 end Transformer.TwoBases.SelfFound

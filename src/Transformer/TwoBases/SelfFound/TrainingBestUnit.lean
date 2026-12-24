@@ -110,7 +110,7 @@ example := correlation_le_of_form isParts_diagonal (isOrthogonal_diagonal (J := 
 /-- **The end of a run is a best unit**: its correlation with the table is `gain * √mass`, and no
 unit of size at most `1` has more. -/
 theorem limit_is_best (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain)
-    {start unit : ProductUnit A B A} {k : I} (single : SingleWave wave part k unit)
+    {start unit : ProductUnit A B A} {leader : I} (single : SingleWave wave part leader unit)
     (tends : Tendsto (alternation ((gain : ℂ) • formTable wave part) start) atTop (𝓝 unit)) :
     correlation ((gain : ℂ) • formTable wave part) unit = gain * √mass ∧
       ∀ other : ProductUnit A B A, size other.1 ≤ 1 → size other.2.1 ≤ 1 → size other.2.2 ≤ 1 →
@@ -119,12 +119,12 @@ theorem limit_is_best (parts : IsParts part) (waves : IsOrthogonal wave mass) (g
   set table := (gain : ℂ) • formTable wave part with htable
   obtain ⟨scale, scale_ne, right_eq⟩ := single.right
   have mass_ne : (mass : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr waves.mass_pos.ne'
-  have amounts (i : I) : amount wave unit.2.1 i = if i = k then scale * mass else 0 := by
+  have amounts (i : I) : amount wave unit.2.1 i = if i = leader then scale * mass else 0 := by
     rw [right_eq, amount_smul_wave waves]
   have after : (alternate table unit).1 ≠ 0 ∧
       (alternate table unit).2.1 ≠ 0 ∧ (alternate table unit).2.2 ≠ 0 := by
     obtain ⟨step, first, second, third⟩ := iterate_alternate parts waves gain_pos
-      (start := unit) (k := k) (by rw [single.within]; exact single.nonzero)
+      (start := unit) (leader := leader) (by rw [single.within]; exact single.nonzero)
       (by rw [amounts, ite_eq_left rfl]; exact mul_ne_zero scale_ne mass_ne) 0
     simp only [Function.iterate_succ_apply', Function.iterate_zero_apply, zero_add] at step
     rw [step]
@@ -140,7 +140,7 @@ theorem limit_is_best (parts : IsParts part) (waves : IsOrthogonal wave mass) (g
   have left_size : size unit.1 = 1 := by
     rw [← fixed]; exact size_normalized (ne_zero_of_normalized after.1)
   have right_size : ‖scale‖ * √mass = 1 := by
-    rw [← size_wave waves k, ← size_smul, ← right_eq, ← fixed]
+    rw [← size_wave waves leader, ← size_smul, ← right_eq, ← fixed]
     exact size_normalized (ne_zero_of_normalized after.2.1)
   have value : correlation table unit = gain * √mass := by
     have out_eq : unit.2.2 = normalized (pullAnswer table unit.1 unit.2.1) :=

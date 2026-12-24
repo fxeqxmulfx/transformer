@@ -83,22 +83,25 @@ lemma continuous_firstOutput : Continuous firstOutput := by
   unfold firstOutput
   fun_prop
 
-/-- **A network near one that reproduces the labels answers every question right.** -/
-lemma eventually_rightFirst {network : ProductNetwork}
-    (fits : ∀ question candidate,
-      network.scores question candidate = if candidate = answer question then 1 else 0) :
-    ∀ᶠ other in 𝓝 network, other.RightFirst := by
-  refine eventually_all.mpr fun question => eventually_all.mpr fun candidate => ?_
-  by_cases h : candidate = answer question
-  · exact Eventually.of_forall fun _ wrong => absurd h wrong
-  · have gap : (network.scores question candidate).re <
-        (network.scores question (answer question)).re := by
-      rw [fits, fits, ite_eq_right h, ite_eq_left rfl]
-      norm_num
-    filter_upwards [((Complex.continuous_re.comp (continuous_scores question candidate)).tendsto
-      network).eventually_lt ((Complex.continuous_re.comp
-        (continuous_scores question (answer question))).tendsto network) gap] with other hother _
-      using hother
+/-- The network whose units are found by the rules `first` and `second`: the first layer from the
+questions with `c = 0`, and then, with the first layer frozen, the second from all questions. -/
+noncomputable def trainNetwork
+    (first : Fin 97 → (ZMod 97 → (ZMod 97)ˣ → ZMod 97 → ℂ) →
+      ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97))
+    (second : Fin 97 → (ZMod 97 → ZMod 97 → ZMod 97 → ℂ) →
+      ProductUnit (ZMod 97) (ZMod 97) (ZMod 97)) : ProductNetwork :=
+  let layer := trained numeratorInput quotientLabels first
+  (layer, trained (firstOutput layer) allLabels second)
+
+/-- Both layers trained to the end, unit after unit, from the given starts. -/
+noncomputable def trainToTheEnd (start : ProductNetwork) : ProductNetwork :=
+  trainNetwork (findLimit alternation start.1) (findLimit alternation start.2)
+
+/-- Both layers trained for a finite time: unit `j` of the first layer for `stop.1 j` rounds, unit
+`j` of the second for `stop.2 j` rounds. -/
+noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : ProductNetwork) :
+    ProductNetwork :=
+  trainNetwork (findAfter alternation start.1 stop.1) (findAfter alternation start.2 stop.2)
 
 section Tables
 

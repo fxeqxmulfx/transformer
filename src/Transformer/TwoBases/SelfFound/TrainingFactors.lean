@@ -32,19 +32,19 @@ noncomputable def standing (wave : I → B → ℂ) (part : I → Matrix A A ℂ
   size (part i *ᵥ unit.1) * ‖amount wave unit.2.1 i‖ ^ Real.goldenRatio
 
 /-- In the diagonal table a unit that answers at one place is ahead at this place. -/
-lemma ahead_diagonal {J : Type*} [Fintype J] [DecidableEq J] (k : J) :
-    diagonalPart k *ᵥ (diagonalUnit k).1 ≠ 0 ∧
-      amount diagonalWave (diagonalUnit k).2.1 k ≠ 0 ∧
-      ∀ i ≠ k, standing diagonalWave diagonalPart (diagonalUnit k) i <
-        standing diagonalWave diagonalPart (diagonalUnit k) k := by
-  have part_eq (i : J) : diagonalPart i *ᵥ (diagonalUnit k).1 =
-      if i = k then (diagonalUnit k).1 else 0 := by
-    conv_lhs => rw [← (singleWave_diagonal k).within, mulVec_mulVec, isParts_diagonal.product]
+lemma ahead_diagonal {J : Type*} [Fintype J] [DecidableEq J] (leader : J) :
+    diagonalPart leader *ᵥ (diagonalUnit leader).1 ≠ 0 ∧
+      amount diagonalWave (diagonalUnit leader).2.1 leader ≠ 0 ∧
+      ∀ i ≠ leader, standing diagonalWave diagonalPart (diagonalUnit leader) i <
+        standing diagonalWave diagonalPart (diagonalUnit leader) leader := by
+  have part_eq (i : J) : diagonalPart i *ᵥ (diagonalUnit leader).1 =
+      if i = leader then (diagonalUnit leader).1 else 0 := by
+    conv_lhs => rw [← (singleWave_diagonal leader).within, mulVec_mulVec, isParts_diagonal.product]
     split_ifs with h
-    · rw [h, (singleWave_diagonal k).within]
+    · rw [h, (singleWave_diagonal leader).within]
     · exact zero_mulVec _
-  have nonzero := (singleWave_diagonal k).nonzero
-  have amount_ne : amount diagonalWave (diagonalUnit k).2.1 k ≠ 0 := by
+  have nonzero := (singleWave_diagonal leader).nonzero
+  have amount_ne : amount diagonalWave (diagonalUnit leader).2.1 leader ≠ 0 := by
     simp [amount, diagonalWave, diagonalUnit, Pi.single_apply]
   refine ⟨by rwa [part_eq, ite_eq_left rfl], amount_ne, fun i hi => ?_⟩
   have zero : size (0 : J → ℂ) = 0 := (size_eq_zero_iff _).mpr rfl
@@ -66,36 +66,42 @@ lemma growth_pos {first second : ℝ} (first_pos : 0 < first) (second_pos : 0 < 
     simp only [growth]
     constructor <;> positivity
 
+omit [Fintype I] [DecidableEq I] in
+lemma factors_pos {start : ProductUnit A B A} {leader : I}
+    (left_ne : part leader *ᵥ start.1 ≠ 0)
+    (right_ne : amount wave start.2.1 leader ≠ 0) (time : ℕ) :
+    0 < (factors wave part start time leader).1 ∧ 0 < (factors wave part start time leader).2 :=
+  growth_pos (size_pos left_ne) (norm_pos_iff.mpr right_ne) time
+
 /-- **The run is the recurrence `growth` in every character apart.** -/
 lemma iterate_alternate (parts : IsParts part) (waves : IsOrthogonal wave mass)
-    (gain_pos : 0 < gain) {start : ProductUnit A B A} {k : I} (left_ne : part k *ᵥ start.1 ≠ 0)
-    (right_ne : amount wave start.2.1 k ≠ 0) (round : ℕ) :
-    let run := fun t => (alternate ((gain : ℂ) • formTable wave part))^[t] start
+    (gain_pos : 0 < gain) {start : ProductUnit A B A} {leader : I}
+    (left_ne : part leader *ᵥ start.1 ≠ 0) (right_ne : amount wave start.2.1 leader ≠ 0)
+    (round : ℕ) :
+    let run := fun time => (alternate ((gain : ℂ) • formTable wave part))^[time] start
     let next := nextUnit wave (fun i => part i *ᵥ start.1) (amount wave start.2.1)
       (factors wave part start round)
     run (round + 1) = (normalized next.1, normalized next.2.1, normalized next.2.2) ∧
       next.1 ≠ 0 ∧ next.2.1 ≠ 0 ∧ next.2.2 ≠ 0 := by
   intro run next
-  have directions (i j : I) : part i *ᵥ (part j *ᵥ start.1) =
-      if i = j then part j *ᵥ start.1 else 0 := by
-    rw [mulVec_mulVec, parts.product]
-    split_ifs with h
-    · rw [h]
-    · exact zero_mulVec _
-  have pos (t : ℕ) : 0 < (factors wave part start t k).1 ∧ 0 < (factors wave part start t k).2 :=
-    growth_pos (size_pos left_ne) (norm_pos_iff.mpr right_ne) t
-  have all (t : ℕ) : HasFactors wave part (fun i => part i *ᵥ start.1) (amount wave start.2.1)
-      (factors wave part start t) (run t) := by
-    induction t with
+  have directions := parts.mulVec_component start.1
+  have pos := factors_pos left_ne right_ne
+  have all (time : ℕ) : HasFactors wave part (fun i => part i *ᵥ start.1) (amount wave start.2.1)
+      (factors wave part start time) (run time) := by
+    induction time with
     | zero => exact ⟨⟨1, one_pos, by simp [factors, growth, run]⟩,
         ⟨1, one_pos, by simp [factors, growth, run]⟩⟩
-    | succ t ih =>
-      have h := (alternate_eq parts waves gain_pos directions ih left_ne right_ne (pos t).1.ne'
-        (pos t).2.ne').2.1
+    | succ time ih =>
+      have h := (alternate_eq parts waves gain_pos directions ih left_ne right_ne (pos time).1.ne'
+        (pos time).2.ne').2.1
       rwa [← Function.iterate_succ_apply' (alternate _)] at h
   have h := alternate_eq parts waves gain_pos directions (all round) left_ne right_ne
     (pos round).1.ne' (pos round).2.ne'
   exact ⟨(Function.iterate_succ_apply' _ _ _).trans h.1, h.2.2⟩
+
+/-- Five rounds on a unit of the diagonal table that answers at one place. -/
+example := iterate_alternate isParts_diagonal isOrthogonal_diagonal one_pos
+  (ahead_diagonal (0 : Fin 2)).1 (ahead_diagonal (0 : Fin 2)).2.1 5
 
 omit [Fintype B] [Fintype I] [DecidableEq I] in
 lemma continuous_size : Continuous (size : (A → ℂ) → ℝ) := by
@@ -110,11 +116,12 @@ lemma continuousAt_normalized {function : A → ℂ} (nonzero : function ≠ 0) 
 
 omit [Fintype B] [Fintype I] [DecidableEq I] in
 lemma tendsto_normalized {function relative : ℕ → A → ℂ} {scale : ℕ → ℝ} {limit : A → ℂ}
-    (scale_pos : ∀ t, 0 < scale t) (scales : ∀ t, function t = (scale t : ℂ) • relative t)
+    (scale_pos : ∀ time, 0 < scale time)
+    (scales : ∀ time, function time = (scale time : ℂ) • relative time)
     (relative_tendsto : Tendsto relative atTop (𝓝 limit)) (limit_ne : limit ≠ 0) :
-    Tendsto (fun t => normalized (function t)) atTop (𝓝 (normalized limit)) := by
-  refine ((continuousAt_normalized limit_ne).tendsto.comp relative_tendsto).congr fun t => ?_
-  rw [Function.comp_apply, scales, normalized_smul (scale_pos t)]
+    Tendsto (fun time => normalized (function time)) atTop (𝓝 (normalized limit)) := by
+  refine ((continuousAt_normalized limit_ne).tendsto.comp relative_tendsto).congr fun time => ?_
+  rw [Function.comp_apply, scales, normalized_smul (scale_pos time)]
 
 omit [Fintype B] [Fintype I] [DecidableEq I] in
 lemma normalized_ne_zero {function : A → ℂ} (nonzero : function ≠ 0) : normalized function ≠ 0 :=

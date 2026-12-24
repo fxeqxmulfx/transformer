@@ -19,10 +19,11 @@ so `descend` steps along the gradient in the real and imaginary parts of the wei
 the rules themselves.
 
 **What is not proved here.** The theorem asks further that on every residual that is not zero almost
-every start of one unit ends with a single wave for every small enough rate. For the full table of
-labels of a finite commutative group this is `almost_every_start_finds_character` of the branch
-`tb-dynamics`. For a residual that lacks some characters, and for the quotients with the numerator
-`0`, it is open here, so this file states no result on a layer trained by gradient descent. The
+every start of one unit ends with a single wave for every small enough rate. For the table
+of labels of a finite commutative group this is `almost_every_start_finds_character` of
+`DynamicsAlmostEvery`. For a multiple of this table, for the quotients with the numerator `0`, and
+for a residual that lacks some characters it is open here, and these are the tables that the units
+of the two layers meet. So this file states no result on a layer trained by gradient descent. The
 rule `alternation`, for which all of it is proved, is in `TrainingLayer`.
 -/
 

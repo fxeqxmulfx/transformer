@@ -55,32 +55,12 @@ structure HasFactors (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (dir
 
 variable {direction : I → A → ℂ} {phase : I → ℂ} {factor : I → ℝ × ℝ} {unit : ProductUnit A B A}
 
-lemma mulVec_sum_direction (directions : ∀ i j, part i *ᵥ direction j = if i = j then direction j
-    else 0) (scale : I → ℂ) (i : I) :
-    part i *ᵥ ∑ j, scale j • direction j = scale i • direction i := by
-  simp only [mulVec_sum, mulVec_smul, directions]
-  simp
-
-lemma amount_sum_wave (waves : IsOrthogonal wave mass) (scale : I → ℂ) (i : I) :
-    amount wave (∑ j, scale j • wave j) i = scale i * mass := by
-  have h (j : I) : ∑ b, conj (wave i b) * (scale j * wave j b) =
-      if i = j then scale j * mass else 0 := amount_smul_wave waves (scale j) j i
-  simp only [amount, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mul_sum]
-  rw [sum_comm]
-  simp [h]
-
-omit [Fintype I] in
-lemma star_dotProduct_part (parts : IsParts part) (left right : A → ℂ) (i : I) :
-    star left ⬝ᵥ part i *ᵥ right = star (part i *ᵥ left) ⬝ᵥ (part i *ᵥ right) := by
-  rw [star_mulVec, parts.adjoint, dotProduct_mulVec, dotProduct_mulVec, vecMul_vecMul,
-    parts.mul_self]
-
 /-- **One round multiplies each character apart.** -/
 lemma alternate_eq (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain)
     (directions : ∀ i j, part i *ᵥ direction j = if i = j then direction j else 0)
     (factors : HasFactors wave part direction phase factor unit)
-    {k : I} (direction_ne : direction k ≠ 0) (phase_ne : phase k ≠ 0)
-    (first_ne : (factor k).1 ≠ 0) (second_ne : (factor k).2 ≠ 0) :
+    {leader : I} (direction_ne : direction leader ≠ 0) (phase_ne : phase leader ≠ 0)
+    (first_ne : (factor leader).1 ≠ 0) (second_ne : (factor leader).2 ≠ 0) :
     alternate ((gain : ℂ) • formTable wave part) unit =
         (normalized (nextUnit wave direction phase factor).1,
           normalized (nextUnit wave direction phase factor).2.1,
@@ -107,19 +87,19 @@ lemma alternate_eq (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain
     mulVec_sum_direction directions _ i
   have amount_right (i : I) : amount wave newRight i = _ * (mass : ℂ) :=
     amount_sum_wave waves _ i
-  have phase_pos : 0 < ‖phase k‖ := norm_pos_iff.mpr phase_ne
-  have direction_pos : 0 < size (direction k) := size_pos direction_ne
+  have phase_pos : 0 < ‖phase leader‖ := norm_pos_iff.mpr phase_ne
+  have direction_pos : 0 < size (direction leader) := size_pos direction_ne
   have combined_ne : combined ≠ 0 := fun h => by
-    have := part_combined k
+    have := part_combined leader
     rw [h, mulVec_zero] at this
     exact smul_ne_zero (mul_ne_zero (Complex.ofReal_ne_zero.mpr (mul_ne_zero first_ne second_ne))
       phase_ne) direction_ne this.symm
   have left_ne : newLeft ≠ 0 := fun h => by
-    have := part_left k
+    have := part_left leader
     rw [h, mulVec_zero] at this
     exact smul_ne_zero (Complex.ofReal_ne_zero.mpr (by positivity)) direction_ne this.symm
   have right_ne : newRight ≠ 0 := fun h => by
-    have := amount_right k
+    have := amount_right leader
     rw [h] at this
     refine mul_ne_zero (mul_ne_zero (Complex.ofReal_ne_zero.mpr ?_) phase_ne)
       (Complex.ofReal_ne_zero.mpr waves.mass_pos.ne') (this.symm.trans (by simp [amount]))
@@ -185,5 +165,14 @@ lemma alternate_eq (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain
     rw [h, amount_right]
     push_cast
     ring
+
+/-- One round on a unit of the diagonal table that answers at one place. -/
+example := alternate_eq (unit := diagonalUnit (0 : Fin 2)) (leader := 0) isParts_diagonal
+  isOrthogonal_diagonal one_pos
+  (direction := fun i => diagonalPart i *ᵥ (diagonalUnit (0 : Fin 2)).1)
+  (phase := amount diagonalWave (diagonalUnit (0 : Fin 2)).2.1) (factor := fun _ => (1, 1))
+  (isParts_diagonal.mulVec_component _) ⟨⟨1, one_pos, by simp⟩, ⟨1, one_pos, by simp⟩⟩
+  (by rw [(singleWave_diagonal 0).within]; exact (singleWave_diagonal 0).nonzero)
+  (by simp [amount, diagonalWave, diagonalUnit, Pi.single_apply]) one_ne_zero one_ne_zero
 
 end Transformer.TwoBases.SelfFound

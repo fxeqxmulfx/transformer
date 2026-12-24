@@ -73,6 +73,38 @@ end Size
 
 variable {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {mass gain : ℝ}
 
+omit [Fintype B] [Fintype I] in
+/-- The components of a function in the spaces of the parts belong to one part each. -/
+lemma IsParts.mulVec_component (parts : IsParts part) (function : A → ℂ) (i j : I) :
+    part i *ᵥ (part j *ᵥ function) = if i = j then part j *ᵥ function else 0 := by
+  rw [mulVec_mulVec, parts.product]
+  split_ifs with h
+  · rw [h]
+  · exact zero_mulVec _
+
+omit [Fintype B] in
+/-- A part reads its own direction out of a sum. -/
+lemma mulVec_sum_direction {direction : I → A → ℂ}
+    (directions : ∀ i j, part i *ᵥ direction j = if i = j then direction j else 0)
+    (scale : I → ℂ) (i : I) :
+    part i *ᵥ ∑ j, scale j • direction j = scale i • direction i := by
+  simp only [mulVec_sum, mulVec_smul, directions]
+  simp
+
+lemma amount_sum_wave (waves : IsOrthogonal wave mass) (scale : I → ℂ) (i : I) :
+    amount wave (∑ j, scale j • wave j) i = scale i * mass := by
+  have h (j : I) : ∑ b, conj (wave i b) * (scale j * wave j b) =
+      if i = j then scale j * mass else 0 := amount_smul_wave waves (scale j) j i
+  simp only [amount, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mul_sum]
+  rw [sum_comm]
+  simp [h]
+
+omit [Fintype I] in
+lemma star_dotProduct_part (parts : IsParts part) (left right : A → ℂ) (i : I) :
+    star left ⬝ᵥ part i *ᵥ right = star (part i *ᵥ left) ⬝ᵥ (part i *ᵥ right) := by
+  rw [star_mulVec, parts.adjoint, dotProduct_mulVec, dotProduct_mulVec, vecMul_vecMul,
+    parts.mul_self]
+
 /-- The best function of the answer, in the coordinates of the characters. -/
 lemma pullAnswer_form (parts : IsParts part) (gain : ℝ) (left : A → ℂ) (right : B → ℂ) :
     pullAnswer ((gain : ℂ) • formTable wave part) left right =

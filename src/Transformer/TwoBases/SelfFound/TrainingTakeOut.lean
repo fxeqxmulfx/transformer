@@ -29,11 +29,11 @@ variable {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {i : I} {unit : 
 omit [Fintype D] in
 /-- The pairing of a single wave with the table at one datum. -/
 lemma sum_contribution_mul_formData (waves : IsOrthogonal wave mass)
-    (single : SingleWave wave part i unit) (d : D) {rightScale outScale : ℂ}
+    (single : SingleWave wave part i unit) (datum : D) {rightScale outScale : ℂ}
     (right : unit.2.1 = rightScale • wave i) (out : unit.2.2 = outScale • star unit.1) :
-    ∑ b, ∑ c, conj (contribution features unit d b c) * formData features wave part d b c =
+    ∑ b, ∑ c, conj (contribution features unit datum b c) * formData features wave part datum b c =
       conj (rightScale * outScale) * mass *
-        (conj (∑ a, unit.1 a * features d a) * ∑ a, unit.1 a * features d a) := by
+        (conj (∑ a, unit.1 a * features datum a) * ∑ a, unit.1 a * features datum a) := by
   have within (a : A) : ∑ c, part i a c * unit.1 c = unit.1 a := congrFun single.within a
   have inner (a c : A) : ∑ b, formTable wave part a b c * conj ((rightScale • wave i) b) =
       conj (rightScale * mass) * part i a c := by
@@ -42,8 +42,8 @@ lemma sum_contribution_mul_formData (waves : IsOrthogonal wave mass)
     · intro j _ hj
       rw [amount_smul_wave waves, ite_eq_right hj, map_zero, zero_mul]
     · simp
-  calc ∑ b, ∑ c, conj (contribution features unit d b c) * formData features wave part d b c
-      = conj (∑ a, unit.1 a * features d a) * ∑ a, features d a * ∑ c, conj (unit.2.2 c) *
+  calc ∑ b, ∑ c, conj (contribution features unit datum b c) * formData features wave part datum b c
+      = conj (∑ a, unit.1 a * features datum a) * ∑ a, features datum a * ∑ c, conj (unit.2.2 c) *
           ∑ b, formTable wave part a b c * conj ((rightScale • wave i) b) := by
         simp only [contribution, formData, ← right, mul_sum, map_mul]
         rw [sum_comm]
@@ -67,18 +67,18 @@ lemma sum_contribution_mul_formData (waves : IsOrthogonal wave mass)
 
 omit [Fintype D] [Fintype I] in
 /-- The square size of what a single wave writes at one datum. -/
-lemma sum_contribution_mul_self (waves : IsOrthogonal wave mass) (d : D)
+lemma sum_contribution_mul_self (waves : IsOrthogonal wave mass) (datum : D)
     {rightScale outScale : ℂ} (right : unit.2.1 = rightScale • wave i)
     (out : unit.2.2 = outScale • star unit.1) :
-    ∑ b, ∑ c, conj (contribution features unit d b c) * contribution features unit d b c =
+    ∑ b, ∑ c, conj (contribution features unit datum b c) * contribution features unit datum b c =
       conj (rightScale * outScale) * mass * (rightScale * outScale *
         (star unit.1 ⬝ᵥ unit.1)) *
-        (conj (∑ a, unit.1 a * features d a) * ∑ a, unit.1 a * features d a) := by
+        (conj (∑ a, unit.1 a * features datum a) * ∑ a, unit.1 a * features datum a) := by
   have h := waves.inner i i
   rw [ite_eq_left rfl] at h
-  calc ∑ b, ∑ c, conj (contribution features unit d b c) * contribution features unit d b c
+  calc ∑ b, ∑ c, conj (contribution features unit datum b c) * contribution features unit datum b c
       = conj (rightScale * outScale) * (rightScale * outScale) *
-          (conj (∑ a, unit.1 a * features d a) * ∑ a, unit.1 a * features d a) *
+          (conj (∑ a, unit.1 a * features datum a) * ∑ a, unit.1 a * features datum a) *
           ((∑ b, conj (wave i b) * wave i b) * ∑ c, star unit.1 c * unit.1 c) := by
         rw [sum_mul_sum, mul_sum]
         refine sum_congr rfl fun b _ => ?_
@@ -90,27 +90,6 @@ lemma sum_contribution_mul_self (waves : IsOrthogonal wave mass) (d : D)
         ring
     _ = _ := by
         rw [h, show star unit.1 ⬝ᵥ unit.1 = ∑ c, star unit.1 c * unit.1 c from rfl]
-        ring
-
-omit [Fintype I] [DecidableEq I] [Fintype B] in
-/-- Orthogonal features of one size read a function without loss. -/
-lemma sum_read [DecidableEq A] (orthogonal : IsOrthogonal (fun i d => features d i) featureMass)
-    (left : A → ℂ) :
-    ∑ d, conj (∑ a, left a * features d a) * ∑ a, left a * features d a =
-      featureMass * (star left ⬝ᵥ left) := by
-  calc _ = ∑ a, ∑ a', conj (left a) * left a' * ∑ d, conj (features d a) * features d a' := by
-        simp only [map_sum, map_mul, sum_mul_sum]
-        rw [sum_comm]
-        refine sum_congr rfl fun a _ => ?_
-        rw [sum_comm]
-        refine sum_congr rfl fun a' _ => ?_
-        rw [mul_sum]
-        exact sum_congr rfl fun d _ => by ring
-    _ = _ := by
-        simp only [orthogonal.inner, dotProduct, mul_sum, Pi.star_apply, RCLike.star_def]
-        refine sum_congr rfl fun a _ => ?_
-        rw [sum_eq_single a (fun a' _ h => by rw [ite_eq_right h.symm, mul_zero]) (by simp),
-          ite_eq_left rfl]
         ring
 
 /-- The best scale of a single wave undoes the scales of its functions. -/
@@ -168,6 +147,14 @@ lemma contribution_scaled [DecidableEq A] (waves : IsOrthogonal wave mass)
   simp only [contribution, scaled, scale, right, out, lineOf, Pi.smul_apply,
     Matrix.smul_apply, vecMulVec_apply, smul_eq_mul, sum_mul]
   exact sum_congr rfl fun a _ => by field_simp
+
+/-- In the diagonal table a unit that answers at one place reproduces the label of this place. -/
+example : contribution (fun d i => diagonalWave i d) (scaled (fun d i => diagonalWave i d)
+      (formData (fun d i => diagonalWave i d) diagonalWave diagonalPart)
+        (diagonalUnit (0 : Fin 2))) =
+    formData (fun d i => diagonalWave i d) diagonalWave
+      (Pi.single 0 (lineOf (diagonalUnit 0).1)) :=
+  contribution_scaled isOrthogonal_diagonal isOrthogonal_diagonal (singleWave_diagonal 0)
 
 /-- **The residual keeps its form**: a finished unit takes its line out of one part. -/
 theorem formData_sub_contribution [DecidableEq A] (waves : IsOrthogonal wave mass)

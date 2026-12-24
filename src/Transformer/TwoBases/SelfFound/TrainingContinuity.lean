@@ -145,6 +145,12 @@ lemma continuousAt_alternate {table : A → B → C → ℂ} {unit : ProductUnit
   exact left.prodMk
     (((continuousAt_apply continuous_pullRight rightInput).normalized right_ne).prodMk out)
 
+/-- The table with one place whose label is `1`, and the unit that is `1` there. -/
+example := continuousAt_alternate (table := fun _ _ _ : Fin 1 => 1) (unit := (1, 1, 1))
+  (by simp [funext_iff, alternate, pullAnswer, pullLeft, normalized, size])
+  (by simp [funext_iff, alternate, pullAnswer, pullLeft, pullRight, normalized, size])
+  (by simp [funext_iff, alternate, pullAnswer, normalized, size])
+
 /-- A run of any fixed length is measurable in the table and the start together. -/
 lemma measurable_alternation (round : ℕ) :
     Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
@@ -167,7 +173,7 @@ theorem Ready.continuousAt_alternation {start : ProductUnit A B A}
     (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) (round : ℕ) :
     ContinuousAt (fun table => alternation table start round)
       ((gain : ℂ) • formTable wave part) := by
-  obtain ⟨k, left_ne, right_ne, -⟩ := (ready_form_iff waves gain_pos start).mp ready
+  obtain ⟨leader, left_ne, right_ne, -⟩ := (ready_form_iff waves gain_pos start).mp ready
   induction round with
   | zero => exact continuousAt_const
   | succ round ih =>

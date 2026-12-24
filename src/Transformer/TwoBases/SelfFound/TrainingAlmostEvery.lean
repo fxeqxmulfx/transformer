@@ -68,15 +68,16 @@ lemma ae_ne_of_scaled {first second : ℝ} (second_pos : 0 < second) {exponent :
   rw [ae_iff]
   simp only [ne_eq, not_not]
   rw [Measure.volume_eq_prod, Measure.measure_prod_null closed.measurableSet]
-  refine Filter.Eventually.of_forall fun x => ?_
-  by_cases empty : ∃ y : ℂ, first * ‖x‖ ^ exponent = second * ‖y‖ ^ exponent
-  · obtain ⟨y, hy⟩ := empty
-    refine measure_mono_null (fun z hz => ?_) (Measure.addHaar_sphere volume (0 : ℂ) ‖y‖)
-    have same : ‖z‖ ^ exponent = ‖y‖ ^ exponent :=
-      mul_left_cancel₀ second_pos.ne' (Eq.trans (Eq.symm hz) hy)
+  refine Filter.Eventually.of_forall fun first_value => ?_
+  by_cases empty : ∃ other : ℂ, first * ‖first_value‖ ^ exponent = second * ‖other‖ ^ exponent
+  · obtain ⟨other, tie⟩ := empty
+    refine measure_mono_null (fun value value_tie => ?_)
+      (Measure.addHaar_sphere volume (0 : ℂ) ‖other‖)
+    have same : ‖value‖ ^ exponent = ‖other‖ ^ exponent :=
+      mul_left_cancel₀ second_pos.ne' (Eq.trans (Eq.symm value_tie) tie)
     rw [mem_sphere_zero_iff_norm]
-    exact Real.rpow_left_injOn exponent_pos.ne' (norm_nonneg z) (norm_nonneg y) same
-  · refine measure_mono_null (fun z hz => empty ⟨z, hz⟩) measure_empty
+    exact Real.rpow_left_injOn exponent_pos.ne' (norm_nonneg value) (norm_nonneg other) same
+  · refine measure_mono_null (fun value value_tie => empty ⟨value, value_tie⟩) measure_empty
 
 /-- **A tie between two characters has measure zero.** -/
 lemma ae_standing_ne (waves : IsOrthogonal wave mass) {i j : I} (h : i ≠ j) {first second : ℝ}
@@ -94,6 +95,8 @@ lemma ae_standing_ne (waves : IsOrthogonal wave mass) {i j : I} (h : i ≠ j) {f
     (p := fun pair => first * ‖pair.1‖ ^ Real.goldenRatio ≠ second * ‖pair.2‖ ^ Real.goldenRatio) ?_
   rw [map]
   exact Measure.ae_smul_measure tie scale
+
+example := ae_standing_ne (isOrthogonal_diagonal (J := Fin 2)) zero_ne_one (first := 1) one_pos
 
 omit [Fintype I] in
 /-- Almost every function has an amount of every character. -/
@@ -113,10 +116,10 @@ lemma ae_amount_ne_zero (waves : IsOrthogonal wave mass) (i : I) :
 /-- **Almost every start has one character ahead.** On a table with a part that is not zero, almost
 every start of a unit has one character whose standing is above that of all others. -/
 theorem ae_ahead (waves : IsOrthogonal wave mass) (nonzero : part ≠ 0) :
-    ∀ᵐ left : A → ℂ, ∀ᵐ right : B → ℂ, ∀ out : A → ℂ, ∃ k, part k *ᵥ left ≠ 0 ∧
-      amount wave right k ≠ 0 ∧
-      ∀ i ≠ k, standing wave part (left, right, out) i <
-        standing wave part (left, right, out) k := by
+    ∀ᵐ left : A → ℂ, ∀ᵐ right : B → ℂ, ∀ out : A → ℂ, ∃ leader, part leader *ᵥ left ≠ 0 ∧
+      amount wave right leader ≠ 0 ∧
+      ∀ i ≠ leader, standing wave part (left, right, out) i <
+        standing wave part (left, right, out) leader := by
   have components : ∀ᵐ left : A → ℂ, ∀ i, part i ≠ 0 → part i *ᵥ left ≠ 0 :=
     ae_all_iff.mpr fun i => by
       by_cases h : part i = 0
@@ -133,15 +136,16 @@ theorem ae_ahead (waves : IsOrthogonal wave mass) (nonzero : part ≠ 0) :
       · filter_upwards with right h1 h2 using absurd ⟨h1, h2⟩ h
   filter_upwards [ties, ae_all_iff.mpr (ae_amount_ne_zero waves)] with right hties hright out
   obtain ⟨some, hsome⟩ := Function.ne_iff.mp nonzero
-  obtain ⟨k, hk, top⟩ := exists_max_image (univ.filter fun i => part i ≠ 0)
+  obtain ⟨leader, leader_mem, top⟩ := exists_max_image (univ.filter fun i => part i ≠ 0)
     (standing wave part (left, right, out)) ⟨some, by simpa using hsome⟩
-  simp only [mem_filter, mem_univ, true_and] at hk top
-  refine ⟨k, hleft k hk, hright k, fun i hi => ?_⟩
+  simp only [mem_filter, mem_univ, true_and] at leader_mem top
+  refine ⟨leader, hleft leader leader_mem, hright leader, fun i hi => ?_⟩
   by_cases h : part i = 0
   · have : standing wave part (left, right, out) i = 0 := by simp [standing, h, size]
     rw [this]
-    exact mul_pos (size_pos (hleft k hk)) (Real.rpow_pos_of_pos (norm_pos_iff.mpr (hright k)) _)
-  · exact (top i h).lt_of_ne (hties i k hi hk)
+    exact mul_pos (size_pos (hleft leader leader_mem))
+      (Real.rpow_pos_of_pos (norm_pos_iff.mpr (hright leader)) _)
+  · exact (top i h).lt_of_ne (hties i leader hi leader_mem)
 
 example := ae_ahead (isOrthogonal_diagonal (J := Fin 2)) diagonalPart_ne_zero
 

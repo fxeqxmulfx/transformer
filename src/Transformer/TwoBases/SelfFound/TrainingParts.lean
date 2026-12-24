@@ -147,11 +147,11 @@ lemma IsParts.eq_zero_of_sum_trace [Fintype I] {part : I → Matrix A A ℂ} (pa
     ((sum_eq_zero_iff_of_nonneg fun i _ => trace_nonneg_of_isParts parts i).mp h i (mem_univ i))
 
 omit [Fintype A] in
-lemma card_before_succ {N : ℕ} (character : Fin N → I) (j : Fin N) (i : I) :
-    #{l : Fin N | l.castSucc < j.succ ∧ character l = i} =
-      #{l : Fin N | l.castSucc < j.castSucc ∧ character l = i} +
+lemma card_before_succ {width : ℕ} (character : Fin width → I) (j : Fin width) (i : I) :
+    #{l : Fin width | l.castSucc < j.succ ∧ character l = i} =
+      #{l : Fin width | l.castSucc < j.castSucc ∧ character l = i} +
         if i = character j then 1 else 0 := by
-  have before (l : Fin N) : l.castSucc < j.succ ↔ l = j ∨ l.castSucc < j.castSucc := by
+  have before (l : Fin width) : l.castSucc < j.succ ↔ l = j ∨ l.castSucc < j.castSucc := by
     simp only [Fin.lt_def, Fin.ext_iff, Fin.val_succ, Fin.val_castSucc]
     omega
   split_ifs with h

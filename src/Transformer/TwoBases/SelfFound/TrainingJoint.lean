@@ -17,11 +17,12 @@ character, wave or power is given.
   saddle. The widths are free.
 
 **What is open.** Whether the critical points that are not strict saddles have a single character
-in every unit is not proved here or, as far as this repository goes, anywhere. With the least
-widths and labels reproduced exactly the characters are forced (T8a and T8c, branch `tb-forced`),
-but with weight decay the labels are not reproduced exactly, and nothing rules out other local
-minima. So the run is known to converge, and it is not known whether almost every start finds the
-two bases when all units are trained at once.
+in every unit is not proved here or, as far as this repository goes, anywhere. Two facts come near
+it. With the least widths, labels reproduced exactly force the characters (`two_bases_forced` in
+`ForcedBases`). With small weight decay every global minimum is close to a network with the two
+bases (`two_bases_of_small_decay` in `SizeSmallNetwork`). But nothing rules out that a run ends in
+another local minimum. So the run is known to converge, and it is not known whether almost every
+start finds the two bases when all units are trained at once.
 -/
 
 @[expose] public section
@@ -40,14 +41,14 @@ variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDim
 /-- **Gradient descent with weight decay converges**, for every analytic error that is not
 negative: below any level and for small rates, from every start to a critical point, and from
 almost every start to one that is not a strict saddle. -/
-theorem decayed_descent_converges (μ : Measure E) [μ.IsAddHaarMeasure] {error : E → ℝ}
+theorem decayed_descent_converges (law : Measure E) [law.IsAddHaarMeasure] {error : E → ℝ}
     (analytic : AnalyticOnNhd ℝ error univ) (nonneg : ∀ weights, 0 ≤ error weights) {decay : ℝ}
     (decay_pos : 0 < decay) (level : ℝ) :
     let loss := fun weights => error weights + decay / 2 * ‖weights‖ ^ 2
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest →
       (∀ start, loss start ≤ level → ∃ limit, gradient loss limit = 0 ∧
         Tendsto (fun step => (gradientStep loss rate)^[step] start) atTop (𝓝 limit)) ∧
-      ∀ᵐ start ∂μ, loss start ≤ level → ∃ limit, gradient loss limit = 0 ∧
+      ∀ᵐ start ∂law, loss start ≤ level → ∃ limit, gradient loss limit = 0 ∧
         ¬ IsStrictSaddle loss limit ∧
         Tendsto (fun step => (gradientStep loss rate)^[step] start) atTop (𝓝 limit) := by
   intro loss
@@ -67,7 +68,7 @@ theorem decayed_descent_converges (μ : Measure E) [μ.IsAddHaarMeasure] {error 
     have h' : error weights + decay / 2 * ‖weights‖ ^ 2 ≤ level := h
     linarith [nonneg weights]
   obtain ⟨first, first_pos, avoid⟩ :=
-    exists_pos_measure_sublevel_tendsto_strictSaddle_eq_zero μ lossAnalytic.contDiff compact
+    exists_pos_measure_sublevel_tendsto_strictSaddle_eq_zero law lossAnalytic.contDiff compact
   obtain ⟨second, second_pos, converge⟩ := exists_pos_tendsto_of_mapsTo lossAnalytic.contDiff
     compact fun weights _ _ => exists_isLojasiewiczAt_of_analyticOnNhd lossAnalytic weights
   refine ⟨min first second, lt_min first_pos second_pos, fun rate rate_pos rate_lt => ?_⟩
