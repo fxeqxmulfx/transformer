@@ -127,6 +127,24 @@ Written after `steer` had been read (along the formula 18 of 18 win) and before 
     waves), and of the waves that lost before half win at 3000 updates (chance 0.12).
 27. (After 26 was read: 0.22 and 5 of 15.) The same with the step of the other arms, 0.3: the strength grows by 0.65 and 0.8 of the losers win.
 
+### After the review
+
+Written after the reviewer's files had been read (the answer `a` out of the softmax, the copy alone, the turned starts, the coupling of three waves), before any of the code below was run.
+
+*The even half of the first push (derived).* The activation is `f(h) = 3 tanh(h/6) (1 + tanh(h/2))`: an odd half, about `h/2`, and an even half, about `h²/4`. The first push above follows the odd one alone. With `h = u(a) + v(b)`, the mean over `b` leaves of the
+even half `(u(a)² + const)/4`, so the same first loss `z_a` has a second term, `Σ_i Σ_a u_i(a)² w_i(a) / 4`. On the waves this is `Re Σ_i û_j û_l conj ŵ_k` for `k = j + l` and `k = l − j`, and its descent takes it from `ŵ_k` as it takes `û_k`: a wave whose `ŵ_k` lies
+along `û_j û_l` comes out shorter. `u(a) v(b) w(a)` and `v(b)² w(a)` have no such mean (`Σ_b v(b) = 0`, `Σ_a w(a) = 0`). So of the four couplings `u u w`, `v v w`, `u v w`, `v u w` the slopes must show the first alone, with a minus. The reviewer has seen this for three of them; `v v w` was not read.
+
+28. `first`: the cosine of the derived push with the sign of the true gradient over the whole table rises, when the even half is put in, from 0.73 / 0.81 / 0.63 (`Up`, `Down`, rows, the reviewer's) to 0.90 / 0.92 / 0.80.
+29. `couplings`: `v v w` shows nothing (0.000 ± 0.003 at 100 and 450 updates); `u u w` as the reviewer read it, −0.075 and −0.047.
+
+*What else punishes a copy (derived in part).* With `q = a` out of the softmax the answer goes to the wrong class whose row overlaps most with `r_a + J r_b`. So the gradient still takes `r_a` back, through its overlaps `⟨r_a, r_q⟩`, and it asks less of each weight; but Adam goes
+by the sign, not by the size. If this is all, the copy loses its say when the whole vote of `r_a` leaves the softmax: `z_q − ⟨r_a, r_q⟩` for every `q`, the vote taken as a constant (`vote-a`). The control takes away the vote of the other number, `⟨J r_b, r_q⟩` (`vote-b`).
+
+30. 12 networks with equal powers (1008 to 1019), strengths after 450 updates: minus the self copy correlates by 0.05 under `vote-a` (below 0.15; untouched 0.47, `q = a` out 0.35) and by 0.45 under `vote-b` (above 0.38). The twelve terms fall from 0.65 to 0.35 under `vote-a`.
+31. The cause itself: `Up` and `Down` moved by 0.3 against the copy alone (18 waves of 1001 to 1009, table untouched) raise the strength after 450 updates, less that of the other waves, by 0.52 in the untouched loss (the reviewer's), by 0.35 with `q = a` out and by 0.05 (within 0.12) under `vote-a`,
+    where the way towards the copy does the same as the way against it.
+
 ## Results
 
 Numbers are means over networks ± the standard error. "Pairs": the chance that a winner scores above a loser at 3000 updates (0.5 by chance). 48 is left out everywhere.
