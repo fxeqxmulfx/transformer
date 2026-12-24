@@ -820,8 +820,10 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// `timeline read WIDTH 1 HIDDEN OUT FOLDER...`: every frequency of every checkpoint of each run folder `...-sSEED-...`;
-/// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS`: of runs trained here, after every update
-/// of the first `FINE` epochs and after every epoch then. Both write `OUT-tones.csv` and `OUT-steps.csv`.
+/// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS [GAIN]`: of runs trained here, after every update
+/// of the first `FINE` epochs and after every epoch then; `timeline without` the same with `⟨x₀, r_q⟩` out of the logits, `GAIN` the gain
+/// of the block's write in place of `1/√2`.
+/// All three write `OUT-tones.csv` and `OUT-steps.csv`.
 /// `timeline report OUT` prints the tables of `waves/timeline.md`.
 fn timeline(args: &[String], variant: Variant) -> Result<()> {
     let [mode, rest @ ..] = args else {
@@ -865,17 +867,23 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 }
             }
         }
-        ("watch", [seeds, fine, epochs, trial]) => {
+        ("watch" | "without", [seeds, fine, epochs, trial, gain @ ..]) => {
             let (adamw, cuda) = (adamw(trial)?, Cuda::new()?);
             for seed in seeds.split(',') {
                 let seed = seed.parse()?;
                 let weights = data::initial(seed, shape.width, 1, shape.hidden);
                 let mut engine = Engine::new(&cuda, shape, &weights)?;
+                if mode == "without" {
+                    engine.without_the_path_past_the_blocks(&cuda)?;
+                }
+                if let [gain] = gain {
+                    engine.set_gain(gain.parse()?);
+                }
                 let times = (fine.parse()?, epochs.parse()?);
                 race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
             }
         }
-        _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS".into()),
+        _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS [GAIN]".into()),
     }
     Ok(())
 }

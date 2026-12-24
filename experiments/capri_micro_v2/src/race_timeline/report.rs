@@ -470,6 +470,101 @@ fn events(races: &[Race]) {
     before("winner: gain numerator halfway", "winner: table before the norm halfway");
 }
 
+/// `P_k/S_k` past the block (the tax) and through it, less the mean `Σ_j P_j` over all frequencies.
+fn fitness(reading: &Reading) -> (Vec<f64>, Vec<f64>, f64) {
+    let mean = reading.constant_forces.iter().sum::<f64>()
+        + reading.tones.iter().flat_map(|tone| tone.forces).sum::<f64>();
+    let part = |path: usize| reading.tones.iter().map(|tone| tone.forces[path] / tone.share).collect();
+    (part(0), part(1), mean)
+}
+
+/// What the training loss asks of the table at each checkpoint, and whether the table does it.
+fn fitnesses(races: &[Race]) {
+    let races: Vec<&Race> = races.iter().filter(|race| race.readings[0].tones[0].forces != [0.0; 2]).collect();
+    if races.is_empty() {
+        return;
+    }
+    println!("\nFitness P_k/S_k over the training loss: past the block (the tax), through it, whole; medians over networks of the median winner / the median loser; then the mean over the whole table and the constant's own");
+    println!("epoch | past, share of frequencies below 0 | past, deviation over mean | past, winner / loser | through, winner / loser | whole, winner / loser | mean Σ P | constant | whole fitness, chance that a winner is above a loser | winners above the mean, share | losers above the mean, share");
+    for place in 0..races[0].readings.len() {
+        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 13];
+        for race in &races {
+            let reading = &race.readings[place];
+            let (past, through, mean) = fitness(reading);
+            let unit = reading.loss[0];
+            let whole: Vec<f64> = past.iter().zip(&through).map(|(x, y)| x + y).collect();
+            let average = past.iter().sum::<f64>() / past.len() as f64;
+            let deviation =
+                (past.iter().map(|value| (value - average).powi(2)).sum::<f64>() / past.len() as f64).sqrt();
+            let of = |values: &[f64], wanted: bool| {
+                median(&places(race, wanted).iter().map(|&k| values[k] / unit).collect::<Vec<_>>())
+            };
+            let above = |wanted: bool| {
+                share_of(&places(race, wanted).iter().map(|&k| whole[k]).collect::<Vec<_>>(), |value| value > mean)
+            };
+            let entries = [
+                share_of(&past, |value| value < 0.0),
+                deviation / average.abs(),
+                of(&past, true),
+                of(&past, false),
+                of(&through, true),
+                of(&through, false),
+                of(&whole, true),
+                of(&whole, false),
+                mean / unit,
+                reading.constant_forces.iter().sum::<f64>() / reading.constant / unit,
+                separation(&whole, &race.winners),
+                above(true),
+                above(false),
+            ];
+            columns.iter_mut().zip(entries).for_each(|(column, entry)| column.push(entry));
+        }
+        let m: Vec<String> = columns.iter().map(|column| figure(median(column))).collect();
+        println!(
+            "{} | {} | {} | {} / {} | {} / {} | {} / {} | {} | {} | {} | {} | {}",
+            races[0].readings[place].update as f64 / EPOCH,
+            m[0],
+            spread(&columns[1]),
+            m[2],
+            m[3],
+            m[4],
+            m[5],
+            m[6],
+            m[7],
+            m[8],
+            m[9],
+            spread(&columns[10]),
+            spread(&columns[11]),
+            spread(&columns[12]),
+        );
+    }
+    println!("\nRank correlation over the 48 frequencies of Δ ln share in an interval with what was there at its start");
+    println!("epochs | whole fitness | through the block | past it | drive over share | drive | share | alignment");
+    for place in 0..races[0].readings.len() - 1 {
+        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
+        for race in &races {
+            let (before, after) = (&race.readings[place], &race.readings[place + 1]);
+            let change: Vec<f64> =
+                before.tones.iter().zip(&after.tones).map(|(x, y)| (y.share / x.share).ln()).collect();
+            let (past, through, _) = fitness(before);
+            let whole: Vec<f64> = past.iter().zip(&through).map(|(x, y)| x + y).collect();
+            let entries = [
+                whole,
+                through,
+                past,
+                history_at(before, |tone| tone.drive / tone.share),
+                history_at(before, |tone| tone.drive),
+                history_at(before, |tone| tone.share),
+                history_at(before, alignment),
+            ];
+            columns.iter_mut().zip(entries).for_each(|(column, entry)| column.push(rank_correlation(&entry, &change)));
+        }
+        let cells: Vec<String> = columns.iter().map(|column| spread(column)).collect();
+        let time = |place: usize| races[0].readings[place].update as f64 / EPOCH;
+        println!("{} → {} | {}", time(place), time(place + 1), cells.join(" | "));
+    }
+}
+
 pub fn print(races: &[Race]) {
     println!("{} networks", races.len());
     over_time(races);
@@ -478,6 +573,7 @@ pub fn print(races: &[Race]) {
     doublings(races);
     losers(races);
     arrivals(races);
+    fitnesses(races);
 }
 
 #[cfg(test)]
@@ -492,7 +588,7 @@ mod tests {
         let mut readings = Vec::new();
         for update in 0..=1500 {
             if update % 10 == 0 {
-                let tones = values.iter().map(|&x| Tone { raw: x, share: x, gains: [x; 3], size: x, drive: x, pull: 1.0 });
+                let tones = values.iter().map(|&x| Tone { raw: x, share: x, gains: [x; 3], size: x, drive: x, ..Tone::default() });
                 readings.push(Reading { update, tones: tones.collect(), row_norm: 1.0, ..Reading::default() });
             }
             for (value, _) in values.iter_mut().zip(&winners).filter(|(_, winner)| **winner) {

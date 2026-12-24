@@ -84,3 +84,11 @@ past the block is the tax, the rest is what the block earns.
 12. **Without the tax.** A network trained with the path past the block taken out of the logits (`z = ⟨g·RMSNorm(Down f), r_q⟩`)
     has no reason to put half of its table into a constant: at epoch 300 the constant holds under 10%, and the median loser
     keeps at least half of its table amplitude, where it now keeps 0.40.
+
+13. **How much of the table the constant takes.** Derived after the first tables, in which the loss crossed
+    `ln 97` at the median epoch 30.0 with the constant at a median share of 0.498; so the value 1/2 is no test, the other gains are.
+    A constant part `c` of the rows' power votes for no candidate, so the vote for `q = a` is `128 (1 − c)`. The block writes a vector
+    of length `g √128`, and over the rows' other part, of length `√(128 (1 − c))`, it can take away at most
+    `128 g √(1 − c)`. It cancels the vote only if `√(1 − c) ≤ g`, that is `c ≥ 1 − g²`: 1/2 at `g = 1/√2`. So with the
+    gain `g` set by hand, the constant's share at the epoch at which the loss crosses `ln 97` is 0.75 ± 0.05 at
+    `g = 1/2`, 0.25 ± 0.08 at `g = √3/2`, and under 0.15 at `g = 1`.

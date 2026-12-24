@@ -35,6 +35,8 @@ pub struct Tone {
     pub size: f64,
     pub drive: f64,
     pub pull: f64,
+    /// `forces` past the block and through it, on the training half; 0 when they were not asked for.
+    pub forces: [f64; 2],
 }
 
 /// A network at one moment.
@@ -46,6 +48,8 @@ pub struct Reading {
     pub row_norm: f64,
     /// The constant's share of the power of the normalized rows.
     pub constant: f64,
+    /// The constant's `forces`.
+    pub constant_forces: [f64; 2],
     /// The mean loss and the count of right answers on the training half and on the held-out half.
     pub loss: [f64; 2],
     pub right: [usize; 2],
@@ -158,6 +162,84 @@ fn answers(logits: &[f32], cells: &[Row], log: &[usize]) -> (f64, usize, Vec<f64
     (loss / cells.len() as f64, right, places)
 }
 
+/// Minus the derivative of the mean loss of `cells` by the logarithm of the amplitude of each frequency
+/// `0..=48` in the normalized rows, in all three roles: through `⟨r_a + J r_b, r_q⟩`, and through the block.
+/// The pull of the normalization, the same for all frequencies, is not in it.
+pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
+    let Shape { width, hidden, .. } = shape;
+    let rows = normalized(&params[..P * width], width);
+    let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
+    let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
+    let by_unit = |matrix: &[f32], columns: usize| -> Vec<f32> {
+        (0..columns).flat_map(|column| matrix[column..].iter().step_by(columns).copied()).collect()
+    };
+    let (up_by_unit, down_by_channel) = (by_unit(up, hidden), by_unit(down, width));
+    let read: Vec<[Vec<f32>; 4]> = rows
+        .chunks(width)
+        .map(|row| {
+            let quarter = turned(row);
+            [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
+        })
+        .collect();
+    let gain = shape.gain() as f32;
+    // What each row should move by, past the block and through it.
+    let mut wanted = [vec![0.0f32; P * width], vec![0.0f32; P * width]];
+    for &[numerator, divisor, label] in cells {
+        let (numerator, divisor, label) = (numerator as usize, divisor as usize, label as usize);
+        let raised: Vec<f32> =
+            read[numerator][1].iter().zip(&read[divisor][2]).map(|(first, second)| first + second).collect();
+        let (mut active, mut slopes) = (Vec::with_capacity(hidden), Vec::with_capacity(hidden));
+        for &value in &raised {
+            let sigmoid = 1.0 / (1.0 + (-value).exp());
+            let (odd, slope) = shape.bound.map_or((value, 1.0), |bound| {
+                let curve = (value / bound as f32).tanh();
+                (bound as f32 * curve, 1.0 - curve * curve)
+            });
+            active.push(odd * sigmoid);
+            slopes.push(slope * sigmoid + odd * sigmoid * (1.0 - sigmoid));
+        }
+        let write = times(&active, down, width);
+        let mean = write.iter().map(|value| value * value).sum::<f32>() / width as f32;
+        let scale = (mean + RMS_EPS as f32).sqrt();
+        let block: Vec<f32> = write.iter().map(|value| gain * value / scale).collect();
+        let direct: Vec<f32> = read[numerator][0].iter().zip(&read[divisor][3]).map(|(x, y)| x + y).collect();
+        let state: Vec<f32> = direct.iter().zip(&block).map(|(x, y)| x + y).collect();
+        let logits = times(&state, &by_candidate, P);
+        let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let mut residual: Vec<f32> = logits.iter().map(|value| (value - top).exp()).collect();
+        let sum: f32 = residual.iter().sum();
+        residual.iter_mut().for_each(|value| *value /= -sum);
+        // `1 − p` at the label, from the other classes, keeps its digits.
+        residual[label] = -residual.iter().enumerate().filter(|&(class, _)| class != label).map(|(_, value)| value).sum::<f32>();
+        let back = times(&residual, &rows, width);
+        let along = back.iter().zip(&write).map(|(x, y)| x * y).sum::<f32>() / width as f32 / (scale * scale);
+        let before_norm: Vec<f32> = back.iter().zip(&write).map(|(x, y)| gain * (x - y * along) / scale).collect();
+        let mut units = times(&before_norm, &down_by_channel, hidden);
+        units.iter_mut().zip(&slopes).for_each(|(value, slope)| *value *= slope);
+        let through = times(&units, &up_by_unit, width);
+        for (wanted, (state, back)) in wanted.iter_mut().zip([(&direct, &back), (&block, &through)]) {
+            for (row, value) in wanted.chunks_mut(width).zip(&residual) {
+                row.iter_mut().zip(state).for_each(|(sum, entry)| *sum += value * entry);
+            }
+            wanted[numerator * width..][..width].iter_mut().zip(back).for_each(|(sum, value)| *sum += value);
+            // The transpose of `J` is `−J`.
+            wanted[divisor * width..][..width].iter_mut().zip(turned(back)).for_each(|(sum, value)| *sum -= value);
+        }
+    }
+    let (_, log) = discrete_log();
+    (0..=FREQUENCIES)
+        .map(|frequency| {
+            let wave = coefficients(&rows, width, &log, frequency);
+            let weight = if frequency == 0 || frequency == FREQUENCIES { 1.0 } else { 2.0 } / ORDER as f64;
+            [0, 1].map(|path| {
+                let other = coefficients(&wanted[path], width, &log, frequency);
+                let sum: f64 = wave.iter().flatten().zip(other.iter().flatten()).map(|(x, y)| x * y).sum();
+                sum / weight / cells.len() as f64
+            })
+        })
+        .collect()
+}
+
 /// Reads the weights after `update` updates, with the logits of the training and of the held-out half.
 pub fn read(update: usize, params: &[f32], shape: Shape, split: &Split, logits: [&[f32]; 2]) -> Reading {
     let Shape { width, hidden, .. } = shape;
@@ -216,6 +298,7 @@ pub fn read(update: usize, params: &[f32], shape: Shape, split: &Split, logits: 
             / (ORDER * width) as f64)
             .sqrt(),
         constant: power(&coefficients(&rows, width, &log, 0)) / total,
+        constant_forces: [0.0; 2],
         loss: [train_loss, held_loss],
         right: [train_right, held_right],
     }
@@ -245,7 +328,11 @@ pub fn checkpoints(folder: &Path, seed: u32, shape: Shape) -> Result<Race> {
     for file in &files {
         let state = State::load(file)?;
         let halves = [logits(&state.params, shape, &split.train), logits(&state.params, shape, &split.heldout)];
-        race.readings.push(read(state.step as usize, &state.params, shape, &split, [&halves[0], &halves[1]]));
+        let mut reading = read(state.step as usize, &state.params, shape, &split, [&halves[0], &halves[1]]);
+        let forces = forces(&state.params, shape, &split.train);
+        reading.constant_forces = forces[0];
+        reading.tones.iter_mut().zip(&forces[1..]).for_each(|(tone, forces)| tone.forces = *forces);
+        race.readings.push(reading);
         race.winners = winners(&state.params, shape);
     }
     Ok(race)
@@ -302,25 +389,31 @@ pub fn watch(
     Ok(Race { run: seed.to_string(), readings, winners: winners(&engine.weights()?, shape) })
 }
 
-pub const TONES: &str = "run,update,frequency,raw,share,gain_numerator,gain_divisor,gain_candidate,size,drive,pull,winner";
-pub const STEPS: &str = "run,update,row_norm,constant,train_loss,held_loss,train_right,held_right";
+pub const TONES: &str = "run,update,frequency,raw,share,gain_numerator,gain_divisor,gain_candidate,size,drive,pull,winner,force_past,force_through";
+pub const STEPS: &str = "run,update,row_norm,constant,train_loss,held_loss,train_right,held_right,constant_force_past,constant_force_through";
 
 /// Appends a race to the two files of `write_header`.
 pub fn write(race: &Race, tones: &mut impl Write, steps: &mut impl Write) -> Result<()> {
     let run = &race.run;
     for reading in &race.readings {
-        let Reading { update, row_norm, constant, loss, right, .. } = reading;
-        writeln!(steps, "{run},{update},{row_norm:.6e},{constant:.6e},{:.6e},{:.6e},{},{}", loss[0], loss[1], right[0], right[1])?;
+        let Reading { update, row_norm, constant, constant_forces, loss, right, .. } = reading;
+        writeln!(
+            steps,
+            "{run},{update},{row_norm:.6e},{constant:.6e},{:.6e},{:.6e},{},{},{:.6e},{:.6e}",
+            loss[0], loss[1], right[0], right[1], constant_forces[0], constant_forces[1]
+        )?;
         for (place, (tone, &winner)) in reading.tones.iter().zip(&race.winners).enumerate() {
-            let Tone { raw, share, gains, size, drive, pull } = tone;
+            let Tone { raw, share, gains, size, drive, pull, forces } = tone;
             writeln!(
                 tones,
-                "{run},{update},{},{raw:.5e},{share:.5e},{:.5e},{:.5e},{:.5e},{size:.5e},{drive:.5e},{pull:.5e},{}",
+                "{run},{update},{},{raw:.5e},{share:.5e},{:.5e},{:.5e},{:.5e},{size:.5e},{drive:.5e},{pull:.5e},{},{:.5e},{:.5e}",
                 place + 1,
                 gains[0],
                 gains[1],
                 gains[2],
-                u8::from(winner)
+                u8::from(winner),
+                forces[0],
+                forces[1]
             )?;
         }
     }
@@ -343,6 +436,7 @@ pub fn load(tones: &Path, steps: &Path) -> Result<Vec<Race>> {
             constant: fields[3].parse()?,
             loss: [fields[4].parse()?, fields[5].parse()?],
             right: [fields[6].parse()?, fields[7].parse()?],
+            constant_forces: [8, 9].map(|place| fields.get(place).and_then(|field| field.parse().ok()).unwrap_or(0.0)),
         });
     }
     let text = std::fs::read_to_string(tones)?;
@@ -356,7 +450,8 @@ pub fn load(tones: &Path, steps: &Path) -> Result<Vec<Race>> {
                 if fields[0] != race.run || fields[1].parse::<usize>()? != reading.update {
                     return Err(format!("{line}: expected {} {}", race.run, reading.update).into());
                 }
-                let number = |place: usize| fields[place].parse::<f64>();
+                // Readings made while training have no forces.
+                let number = |place: usize| fields.get(place).map_or(Ok(0.0), |field| field.parse::<f64>());
                 reading.tones.push(Tone {
                     raw: number(3)?,
                     share: number(4)?,
@@ -364,6 +459,7 @@ pub fn load(tones: &Path, steps: &Path) -> Result<Vec<Race>> {
                     size: number(8)?,
                     drive: number(9)?,
                     pull: number(10)?,
+                    forces: [number(12)?, number(13)?],
                 });
                 race.winners.push(fields[11] == "1");
             }
@@ -437,6 +533,120 @@ mod tests {
         let counted = split.train.iter().filter(|cell| cell[0] != 0).count() as f64 / split.train.len() as f64;
         let pull = reading(&params, shape, &split).tones[frequency - 1].pull * counted;
         assert!((slope - pull).abs() < 2e-3 * (1.0 + pull.abs()), "{slope} {pull}");
+    }
+
+    /// The two forces of each frequency add up to the derivative of the loss of a network whose normalized
+    /// rows are scaled at that frequency: the rows are given so that the normalization of `logits` leaves
+    /// them as they are but for a factor each, which `forces` leaves out, so all frequencies are compared
+    /// less their common part `S_k Σ P_j`.
+    #[test]
+    fn forces_are_derivatives() {
+        let (params, shape, split) = small();
+        let (_, log) = discrete_log();
+        let cells = &split.train[..400];
+        let all = forces(&params, shape, cells);
+        let width = shape.width;
+        let rows = normalized(&params[..P * width], width);
+        let loss = |params: &[f32]| answers(&logits(params, shape, cells), cells, &log).0;
+        for frequency in [0, 3, 48] {
+            let wave = coefficients(&rows, width, &log, frequency);
+            let part = |number: usize, channel: usize| {
+                let angle = TAU * ((frequency * log[number]) % ORDER) as f64 / ORDER as f64;
+                wave[0][channel] * angle.cos() - wave[1][channel] * angle.sin()
+            };
+            let scaled = |amount: f64| {
+                let mut params = params.clone();
+                params[..P * width].copy_from_slice(&rows);
+                for number in 1..P {
+                    for channel in 0..width {
+                        params[number * width + channel] += (amount * part(number, channel)) as f32;
+                    }
+                }
+                loss(&params)
+            };
+            // The normalization takes from each row the part of the change along the row itself.
+            let step = 0.02;
+            let slope = (scaled(-step) - scaled(step)) / (2.0 * step);
+            let mut along = params.clone();
+            along[..P * width].copy_from_slice(&rows);
+            let mut correction = 0.0;
+            for number in 1..P {
+                let row = &rows[number * width..][..width];
+                let length: f64 =
+                    (0..width).map(|channel| part(number, channel) * f64::from(row[channel])).sum::<f64>() / width as f64;
+                correction += length * row_force(&params, shape, cells, number);
+            }
+            let found = all[frequency][0] + all[frequency][1] - correction;
+            assert!((slope - found).abs() < 0.02 * (1.0 + slope.abs()), "{frequency}: {slope} {found}");
+        }
+    }
+
+    /// Minus the derivative of the loss by the logarithm of the length of one normalized row.
+    fn row_force(params: &[f32], shape: Shape, cells: &[Row], number: usize) -> f64 {
+        let weights: Vec<f64> = params.iter().map(|&value| f64::from(value)).collect();
+        let loss = |factor: f64| -> f64 {
+            let width = shape.width;
+            let row = |x: usize| -> Vec<f64> {
+                let factor = if x == number { factor } else { 1.0 };
+                model::rms_norm(&weights[x * width..][..width]).iter().map(|value| value * factor).collect()
+            };
+            let rows: Vec<Vec<f64>> = (0..P).map(row).collect();
+            let (up, down) = (&weights[shape.up(0)..], &weights[shape.down(0)..]);
+            let mut total = 0.0;
+            for &[a, b, label] in cells {
+                let quarter = turned(&rows[b as usize]);
+                let state: Vec<f64> = rows[a as usize].iter().zip(&quarter).map(|(x, y)| x + y).collect();
+                let active: Vec<f64> = (0..shape.hidden)
+                    .map(|unit| shape.activate((0..width).map(|c| state[c] * up[c * shape.hidden + unit]).sum()))
+                    .collect();
+                let write: Vec<f64> =
+                    (0..width).map(|c| (0..shape.hidden).map(|unit| active[unit] * down[unit * width + c]).sum()).collect();
+                let write = model::rms_norm(&write);
+                let logits: Vec<f64> = rows
+                    .iter()
+                    .map(|row| (0..width).map(|c| row[c] * (state[c] + shape.gain() * write[c])).sum())
+                    .collect();
+                let top = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                total += top - logits[label as usize] + logits.iter().map(|value| (value - top).exp()).sum::<f64>().ln();
+            }
+            total / cells.len() as f64
+        };
+        (loss(1.0 - 1e-4) - loss(1.0 + 1e-4)) / 2e-4
+    }
+
+    /// Without the path past the block the logits lose `⟨x₀, r_q⟩`, and a step along the gradient lowers the
+    /// loss by the gradient's square.
+    #[test]
+    fn the_path_past_the_block_is_taken_out() -> Result<()> {
+        let (params, shape, split) = small();
+        let cuda = kernite_cuda::Cuda::new()?;
+        let mut engine = Engine::new(&cuda, shape, &params)?;
+        engine.without_the_path_past_the_blocks(&cuda)?;
+        let cells = &split.train[..512];
+        engine.forward(cells)?;
+        let weights: Vec<f64> = params.iter().map(|&value| f64::from(value)).collect();
+        for (&[numerator, divisor, _], logits) in cells.iter().zip(engine.read_logits(8)?.chunks(P)) {
+            let (state, _) = model::blocks(&weights, shape, numerator, divisor);
+            let whole = model::logits(&weights, shape, numerator, divisor);
+            for candidate in 0..P {
+                let row = model::rms_norm(&weights[candidate * shape.width..][..shape.width]);
+                let past: f64 = row.iter().zip(&state).map(|(x, y)| x * y).sum();
+                assert!((whole[candidate] - past - f64::from(logits[candidate])).abs() < 1e-3);
+            }
+        }
+        engine.backward(cells.len())?;
+        let gradient = engine.gradient()?;
+        let square: f64 = gradient.iter().map(|&value| f64::from(value).powi(2)).sum();
+        let step = 0.02 / square.sqrt();
+        let mut loss = |sign: f64| -> Result<f64> {
+            let moved: Vec<f32> =
+                params.iter().zip(&gradient).map(|(&x, &y)| x + (sign * step * f64::from(y)) as f32).collect();
+            engine.set_weights(&moved)?;
+            Ok(engine.score(cells)?.1)
+        };
+        let slope = (loss(1.0)? - loss(-1.0)?) / (2.0 * step);
+        assert!((slope / square - 1.0).abs() < 0.03, "{slope} {square}");
+        Ok(())
     }
 
     #[test]
