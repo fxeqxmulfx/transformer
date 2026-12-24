@@ -1,6 +1,7 @@
-//! The second round of S16, foretelling the winners (`waves/prediction.md`): what the units add to the
-//! length of a wave (`compare`, `lengths`), how the shares really move (`course`), whether a half's first gradient
-//! says what that half will change (`halves`), and until when a new half or a new order changes the winners (`fork`).
+//! The second round of S16, foretelling the winners (`waves/prediction.md`): what the units add to the length of a wave
+//! (`compare`, `single`, `lengths`), which renamings of the rows are symmetries (`rename`), how the shares really move (`course`),
+//! whether the first gradient on a half says what that half will change (`halves`), and until when a new half or a new order
+//! changes the winners (`fork`).
 
 use super::*;
 use crate::data::{BATCH, Sampler};
@@ -134,8 +135,13 @@ fn course(file: &str, seeds: &str, wanted: &str, epochs: &str) -> Result<()> {
             found[4].push(constant_share(&names, whole)?);
         }
         println!("epoch 0 to {epoch}");
-        let labels =
-            ["with the change", "with the relative change", "shares that grow", "mean relative change", "constant's share"];
+        let labels = [
+            "with the change",
+            "with the relative change",
+            "shares that grow",
+            "mean relative change",
+            "constant's share",
+        ];
         for (label, values) in labels.into_iter().zip(found) {
             println!("  {label:26} {}", Spread::of(values));
         }
@@ -273,7 +279,10 @@ fn rename(shape: Shape, [root, seeds]: [&String; 2]) -> Result<()> {
         let answered = |weights: &[f64]| {
             let right = rows.iter().filter(|&&[a, b, answer]| {
                 let logits = model::logits(weights, shape, a, b);
-                logits.iter().enumerate().all(|(place, value)| place == answer as usize || *value < logits[answer as usize])
+                logits
+                    .iter()
+                    .enumerate()
+                    .all(|(place, value)| place == answer as usize || *value < logits[answer as usize])
             });
             [right.count() as f64 / rows.len() as f64, model::loss(weights, shape, &rows)]
         };

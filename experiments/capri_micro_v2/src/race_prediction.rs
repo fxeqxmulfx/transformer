@@ -248,7 +248,9 @@ impl Waves {
                 })
                 .sum();
             all[2].push(overlap / (4 * (self.rows.len() - 1)) as f64);
-            all[3].push(row.iter().map(|&value| length(value)).sum::<f64>().powi(2) / (row.len() as f64 * squares[place]));
+            all[3].push(
+                row.iter().map(|&value| length(value)).sum::<f64>().powi(2) / (row.len() as f64 * squares[place]),
+            );
         }
         all
     }
@@ -401,7 +403,8 @@ fn scores_of_gradient(weights: &[f64], shape: Shape, gradient: &[f64], cells: &s
 /// `χ_j(a) χ_l(b)` there, 0 over the whole table: the first term is the drive.
 fn scores_of_split(weights: &[f64], shape: Shape, rows: &[Row]) -> Scores {
     let (_, log) = discrete_log();
-    let cells: Vec<_> = rows.iter().filter(|row| row[0] != 0).map(|row| (log[row[0] as usize], log[row[1] as usize])).collect();
+    let cells: Vec<_> =
+        rows.iter().filter(|row| row[0] != 0).map(|row| (log[row[0] as usize], log[row[1] as usize])).collect();
     let mean = |by_numerator: usize, by_divisor: usize| -> C {
         let sum = cells.iter().fold((0.0, 0.0), |sum: C, &(a, b)| {
             let angle = TAU * ((by_numerator * a + by_divisor * b) % ORDER) as f64 / ORDER as f64;
@@ -657,8 +660,12 @@ fn report_scores(name: &str, all: &[Network], scores: &[Vec<f64>]) {
 fn judge([file, seeds, epoch]: [&String; 3]) -> Result<()> {
     let (names, all) = networks(file, &range(seeds)?, epoch.parse()?)?;
     let winners: Vec<f64> = all.iter().map(|network| network.won.iter().filter(|&&won| won).count() as f64).collect();
-    println!("{} networks, winners {}, chance among {PICKED}: {:.3}", all.len(), Spread::of(winners.clone()),
-        winners.iter().sum::<f64>() / winners.len() as f64 / FREQUENCIES as f64);
+    println!(
+        "{} networks, winners {}, chance among {PICKED}: {:.3}",
+        all.len(),
+        Spread::of(winners.clone()),
+        winners.iter().sum::<f64>() / winners.len() as f64 / FREQUENCIES as f64
+    );
     for (place, name) in names.iter().enumerate() {
         report(name, &all, |network| network.columns[place].clone());
     }
@@ -717,8 +724,12 @@ fn judge_twins(shape: Shape, [root, twins, seeds, epoch, pattern]: [&String; 5])
         all.iter().map(|network| network.won.iter().map(|&won| f64::from(u8::from(won))).collect()).collect();
     let twin: Vec<Vec<f64>> = all.iter().map(|network| network.columns[2].clone()).collect();
     println!("{pattern} correlation of the winners of the two {}", shared_variance(&own, &twin, false));
-    let strengths = |place: usize| -> Vec<Vec<f64>> { all.iter().map(|network| network.columns[place].clone()).collect() };
-    println!("{pattern} correlation of the units' strengths of the two {}", shared_variance(&strengths(3), &strengths(0), false));
+    let strengths =
+        |place: usize| -> Vec<Vec<f64>> { all.iter().map(|network| network.columns[place].clone()).collect() };
+    println!(
+        "{pattern} correlation of the units' strengths of the two {}",
+        shared_variance(&strengths(3), &strengths(0), false)
+    );
     println!("{pattern} share of the winners that the twin has too {common} | by chance {:.3}", chance.mean);
     Ok(())
 }
@@ -743,7 +754,9 @@ fn standardized(network: &Network, places: &[usize]) -> Vec<Vec<f64>> {
 
 fn combined(network: &Network, places: &[usize], weights: &[f64]) -> Vec<f64> {
     let columns = standardized(network, places);
-    (0..network.won.len()).map(|k| columns.iter().zip(weights).map(|(column, weight)| weight * column[k]).sum()).collect()
+    (0..network.won.len())
+        .map(|k| columns.iter().zip(weights).map(|(column, weight)| weight * column[k]).sum())
+        .collect()
 }
 
 /// The solution of a small linear system, by elimination with the largest pivot.
@@ -840,14 +853,8 @@ type Frozen = (&'static str, &'static [(&'static str, f64)]);
 /// the trained half in place of the whole table, and by the character sums of the trained cells.
 const FROZEN: [Frozen; 5] = [
     ("length of the wave", &[("wave_share", 1.0)]),
-    (
-        "weights alone",
-        &[("wave_share", 1.037), ("unit_gain", 0.876), ("sign_wave", 1.294), ("self_copy", -0.773)],
-    ),
-    (
-        "main",
-        &[("wave_share", 1.083), ("unit_gain", 0.889), ("sign_wave", 1.235), ("flow_share_whole", 0.835)],
-    ),
+    ("weights alone", &[("wave_share", 1.037), ("unit_gain", 0.876), ("sign_wave", 1.294), ("self_copy", -0.773)]),
+    ("main", &[("wave_share", 1.083), ("unit_gain", 0.889), ("sign_wave", 1.235), ("flow_share_whole", 0.835)]),
     (
         "gradient on the half",
         &[("wave_share", 1.080), ("unit_gain", 0.906), ("sign_wave", 1.218), ("flow_share_half", 0.874)],
@@ -923,7 +930,10 @@ fn test_frozen(file: &str, seeds: &str, epochs: &str) -> Result<()> {
         );
         println!("of as many picks as there are winners, right: {}", Spread::of(own_count));
         let shares: Vec<String> = wins.iter().map(|wins| format!("{:.2}", wins / all.len() as f64)).collect();
-        println!("share of networks in which the frequency ranked 1, 2, ... by the main score wins: {}", shares.join(" "));
+        println!(
+            "share of networks in which the frequency ranked 1, 2, ... by the main score wins: {}",
+            shares.join(" ")
+        );
         for network in &mut all {
             network.won.truncate(FREQUENCIES - 1);
         }
@@ -1024,7 +1034,11 @@ mod tests {
                 model::loss(&moved, shape, &rows)
             };
             let slope = (shifted(1e-6) - shifted(-1e-6)) / 2e-6;
-            assert!((slope - gradient[place]).abs() < 1e-6 * (1.0 + slope.abs()), "{place}: {slope} {}", gradient[place]);
+            assert!(
+                (slope - gradient[place]).abs() < 1e-6 * (1.0 + slope.abs()),
+                "{place}: {slope} {}",
+                gradient[place]
+            );
         }
     }
 
