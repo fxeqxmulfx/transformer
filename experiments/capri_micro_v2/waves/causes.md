@@ -54,3 +54,14 @@ My own guess is lower, because the half enters every gradient with a noise that 
 - Recipes, overlap with the plain run of the same start, half and batches: rate x 1.001, 0.9; decay 0, 0.9;
   whole half in every update, 0.65; SiLU, 0.6; rate x 1/2, 0.55; rate x 2, 0.5; whole table, 0.35; gradient
   descent, 0.3. Every one above the plain runs of other starts.
+
+Added before any result was read, when the first runs were still training (the engines are equal enough to mix: seed 1001 trained on the
+processor and on the card differs by 2e-7 of the rows' shares after 450 updates, 1.5e-6 after 1500, 2e-2 after 3000,
+and has the same winners):
+
+4. `orders`: the whole table with a second batch order, 8 more networks. If the choice of a half is the noise that the
+   start has to beat, then without it the start decides: two batch orders on the whole table agree by 0.75 or more,
+   more than two orders on one half (0.65).
+5. `switch`: the same start, trained on half 101 for the first 450, 900 or 1500 updates and on half 102 after that, 24 networks. Which half's
+   winners does it end with? Foretold: switched at 450, 0.45 with the first half's run and 0.45 with the second's; at 900,
+   0.65 and 0.35; at 1500, 0.85 and 0.35.
