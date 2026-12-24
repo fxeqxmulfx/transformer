@@ -666,7 +666,8 @@ fn learning(
 
 /// What enters and leaves the sets between two saved epochs, and what it does to the gap.
 fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Random, text: &mut String) -> Result<()> {
-    let (mut entered, mut joined, mut left, mut gap, mut moved) = (vec![], vec![], vec![], vec![], vec![]);
+    let (mut entered, mut joined, mut signs, mut left, mut gap, mut moved) =
+        (vec![], vec![], vec![], vec![], vec![], vec![]);
     let (mut kept, mut networks, mut changed) = (vec![], 0, 0);
     for run in runs.values() {
         let (Some(before), Some(after)) = (run.get(&from), run.get(&to)) else { continue };
@@ -686,7 +687,12 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
                 entered.push(percentile(even_gap(old.turned(frequency)), &rivals(false)));
                 let others = new.turned(frequency);
                 let instead = (1..=FREQUENCIES).filter(|&k| !new.holds(k)).map(|k| even_gap(others.turned(k)));
-                joined.push(percentile(even_gap(new), &instead.collect::<Vec<_>>()));
+                let place = percentile(even_gap(new), &instead.collect::<Vec<_>>());
+                if frequency == FREQUENCIES {
+                    signs.push(place)
+                } else {
+                    joined.push(place)
+                }
                 events += 1;
             }
             if old.holds(frequency) && !new.holds(frequency) && share(after, frequency) < FAINT && old.count() > 1 {
@@ -709,14 +715,15 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
         left.len()
     )?;
     for (name, values) in [
-        ("enters, among all that could, with the set before", &entered),
-        ("enters, among all that could, with the other winners after", &joined),
-        ("leaves, among the winners", &left),
+        ("a frequency enters, among all that could, with the set before", &entered),
+        ("a frequency other than 48 enters, among all that could, with the other winners after", &joined),
+        ("48 enters, the same", &signs),
+        ("a frequency leaves, among the winners", &left),
     ] {
         if values.len() > 1 {
             writeln!(
                 text,
-                "percentile of the gap that is left when a frequency {name}: mean {:.3} (chance 0.5, z {:+.2})",
+                "percentile of the gap that is left when {name}: mean {:.3} (chance 0.5, z {:+.2})",
                 mean(values),
                 (mean(values) - 0.5) * (12.0 * values.len() as f64).sqrt()
             )?;

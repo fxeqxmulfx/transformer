@@ -1049,7 +1049,7 @@ fn main() -> Result<()> {
     {
         return measure(cmd, &args[1..], variant);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin (SEED in its name stands for the seed)] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
     let when = match (take_count(&mut args, "--save")?, take_text(&mut args, "--save-at")?) {
         (Some(count), None) => Some(When::Every(count)),
         (None, Some(list)) => {
@@ -1058,7 +1058,7 @@ fn main() -> Result<()> {
         (None, None) => None,
         _ => return Err("--save and --save-at exclude each other".into()),
     };
-    let weights = take_text(&mut args, "--start")?.map(|file| State::load(Path::new(&file))).transpose()?;
+    let first = take_text(&mut args, "--start")?;
     let table = match take_text(&mut args, "--table")? {
         Some(file) => {
             let text = std::fs::read_to_string(file)?;
@@ -1070,7 +1070,6 @@ fn main() -> Result<()> {
         }
         None => None,
     };
-    let start = Start { weights: weights.map(|state| state.params), table };
     let hold = take_count(&mut args, "--hold")?;
     let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
@@ -1082,9 +1081,14 @@ fn main() -> Result<()> {
     let shape = Shape::parse(width, depth, hidden, variant)?;
     let epochs: usize = epochs.parse()?;
     let seeds: Vec<Seeds> = seeds.split(',').map(str::parse).collect::<Result<_>>()?;
-    if start.weights.as_ref().is_some_and(|weights| weights.len() != shape.parameters()) {
-        return Err("--start holds the weights of another shape".into());
-    }
+    let start = |seed: &Seeds| -> Result<Start> {
+        let load = |file: &String| State::load(Path::new(&file.replace("SEED", &seed.to_string())));
+        let weights = first.as_ref().map(load).transpose()?.map(|state| state.params);
+        if weights.as_ref().is_some_and(|weights| weights.len() != shape.parameters()) {
+            return Err("--start holds the weights of another shape".into());
+        }
+        Ok(Start { weights, table: table.clone() })
+    };
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
     // Runs of mask 643 keep the names they had before mask 647.
@@ -1116,7 +1120,7 @@ fn main() -> Result<()> {
             let s = run(
                 &cuda,
                 shape,
-                (seed, &start),
+                (seed, &start(seed)?),
                 (adamw, recipe::Recipe::parse(trial)?),
                 epochs,
                 &mut curve,
