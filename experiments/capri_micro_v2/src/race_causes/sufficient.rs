@@ -3,7 +3,8 @@
 //! trained on the start's own half and batches, and its winners are compared with those of the whole start.
 //!
 //! `causes sufficient train|host OUT.csv FRAME ARMS SEEDS [REFERENCE.csv]` trains, `causes sufficient shared OUT.csv
-//! SEEDS` reads the shared runs in the same format, `causes sufficient compare FILE.csv...` prints the tables.
+//! SEEDS` reads the shared runs in the same format, `causes sufficient compare FILE.csv...` prints the tables, `causes sufficient
+//! differ FRAME FIRST SECOND FILE.csv...` compares two arms start by start.
 //! In the frame `natural` a start is what its seed draws; in the frame `equal` the 47 row powers are first made equal
 //! and the 48th half of that, its expected share. `equal-all` and `natural-all` train on the whole table.
 
@@ -24,8 +25,7 @@ const FRESH: u32 = 1_000_000;
 /// At the end of a frame's name: the networks are trained on the whole table, and no half can meddle.
 const WHOLE_TABLE: &str = "-all";
 
-const SHAPE: Shape =
-    Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
+const SHAPE: Shape = Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
 const ARMS: [&str; 40] = [
@@ -475,7 +475,8 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
         "half" => half += 10_000,
         "channels" => {
             let turn = turn(&mut random, WIDTH, true);
-            start = Start { rows: times(&start.rows, &turn), up: times(&start.up, &turn), down: times(&start.down, &turn) };
+            start =
+                Start { rows: times(&start.rows, &turn), up: times(&start.up, &turn), down: times(&start.down, &turn) };
         }
         "rows-turned" => start.rows = times(&start.rows, &turn(&mut random, WIDTH, false)),
         "table" => (start.up, start.down) = (fresh.up, fresh.down),
@@ -521,7 +522,8 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             let turn = turn(&mut random, HIDDEN, false);
             (start.up, start.down) = (times(&turn, &start.up), times(&turn, &start.down));
             // What the units read of the constant of every input, `m + J m`.
-            let mean: Vec<f64> = waves.cosine[0].iter().zip(quarter(&waves.cosine[0])).map(|(one, turned)| one + turned).collect();
+            let mean: Vec<f64> =
+                waves.cosine[0].iter().zip(quarter(&waves.cosine[0])).map(|(one, turned)| one + turned).collect();
             kept = moments::mix_until_mean(&mut start, &whole, &both, &mean);
         }
         "other-mean" => {
@@ -536,7 +538,8 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             // The control of `other-mean`: the plane of one wave drawn anew, twice the power of the constant.
             let frequency = 1 + place_of(&mut random, FREQUENCIES - 1);
             let mut moved = waves.clone();
-            (moved.cosine[frequency], moved.sine[frequency]) = (gaussian(&mut random, WIDTH), gaussian(&mut random, WIDTH));
+            (moved.cosine[frequency], moved.sine[frequency]) =
+                (gaussian(&mut random, WIDTH), gaussian(&mut random, WIDTH));
             for wave in [&mut moved.cosine[frequency], &mut moved.sine[frequency]] {
                 *wave = scaled(wave, (powers[frequency] / WIDTH as f64).sqrt());
             }
@@ -731,7 +734,14 @@ fn appended(path: &Path) -> Result<std::fs::File> {
 }
 
 /// Train one arm of one start and add its rows to `out`.
-fn one(trainer: &mut impl Trainer, frame: &str, arm: &str, seed: u32, built: &Built, mut out: &std::fs::File) -> Result<()> {
+fn one(
+    trainer: &mut impl Trainer,
+    frame: &str,
+    arm: &str,
+    seed: u32,
+    built: &Built,
+    mut out: &std::fs::File,
+) -> Result<()> {
     let clock = std::time::Instant::now();
     let mut split = Split::new(built.half);
     if frame.ends_with(WHOLE_TABLE) {
@@ -765,15 +775,14 @@ fn networks(files: &[&str]) -> Result<Networks> {
     for file in files {
         for line in std::fs::read_to_string(file)?.lines().skip(1) {
             let fields: Vec<&str> = line.split(',').collect();
-            let network = all
-                .entry((fields[0].into(), fields[1].into()))
-                .or_default()
-                .entry(fields[2].parse()?)
-                .or_insert_with(|| Network {
-                    outcome: Outcome { wins: vec![0.0; FREQUENCIES], shares: vec![0.0; FREQUENCIES] },
-                    sizes: vec![0.0; FREQUENCIES],
-                    marks: vec![0; FREQUENCIES],
-                });
+            let network =
+                all.entry((fields[0].into(), fields[1].into())).or_default().entry(fields[2].parse()?).or_insert_with(
+                    || Network {
+                        outcome: Outcome { wins: vec![0.0; FREQUENCIES], shares: vec![0.0; FREQUENCIES] },
+                        sizes: vec![0.0; FREQUENCIES],
+                        marks: vec![0; FREQUENCIES],
+                    },
+                );
             let place = fields[4].parse::<usize>()? - 1;
             network.marks[place] = fields[5].parse()?;
             network.outcome.shares[place] = fields[6].parse()?;
@@ -806,12 +815,43 @@ fn estimate(values: &[f64]) -> (f64, f64) {
     (center, (variance / values.len() as f64).sqrt())
 }
 
+/// The correlation of the logarithms of the final strengths over the waves 1 to 47: no threshold, and without the
+/// 48th, which wins in half of the networks whatever the start.
+fn logarithms(first: &Network, second: &Network) -> f64 {
+    let of = |network: &Network| network.sizes[..FREQUENCIES - 1].iter().map(|size| size.ln()).collect::<Vec<f64>>();
+    correlation(&of(first), &of(second))
+}
+
+/// `causes sufficient differ FRAME FIRST SECOND FILE.csv...`: how much better the first arm agrees with the whole start
+/// than the second, start by start.
+fn differ(frame: &str, first: &str, second: &str, files: &[&str]) -> Result<()> {
+    let all = networks(files)?;
+    let runs =
+        |arm: &str| all.get(&(frame.to_string(), arm.to_string())).ok_or_else(|| format!("no networks of {arm}"));
+    let (whole, first_runs, second_runs) = (runs("whole")?, runs(first)?, runs(second)?);
+    for (name, measure) in [
+        ("winners", (|one, other| overlap(&one.outcome, &other.outcome)) as fn(&Network, &Network) -> f64),
+        ("logarithms", logarithms),
+    ] {
+        let differences: Vec<f64> = whole
+            .iter()
+            .filter_map(|(seed, whole)| {
+                Some(measure(first_runs.get(seed)?, whole) - measure(second_runs.get(seed)?, whole))
+            })
+            .collect();
+        let (value, error) = estimate(&differences);
+        let higher = differences.iter().filter(|&&difference| difference > 0.0).count();
+        println!("{frame},{first},{second},{name},{value:.3},{error:.3},higher in {higher} of {}", differences.len());
+    }
+    Ok(())
+}
+
 /// `causes sufficient compare FILE.csv...`: every arm against the whole starts of its frame.
 fn compare(files: &[&str]) -> Result<()> {
     let all = networks(files)?;
     println!(
         "frame,arm,networks,winners,overlap,error,least,most,other starts,without 48,agreement of shares,error,\
-         other starts,agreement of sizes,its winners won,partners won"
+         other starts,agreement of sizes,agreement of logarithms,error,other starts,its winners won,partners won"
     );
     for ((frame, arm), runs) in &all {
         let Some(whole) = all.get(&(frame.clone(), "whole".to_string())) else { continue };
@@ -840,6 +880,7 @@ fn compare(files: &[&str]) -> Result<()> {
             let root = |sizes: &[f64]| sizes.iter().map(|size| size.cbrt()).collect::<Vec<f64>>();
             correlation(&root(&first.sizes), &root(&second.sizes))
         };
+        let (logs, logs_error) = estimate(&matched(&logarithms));
         let count = mean(&pairs.iter().map(|(run, _)| run.outcome.wins.iter().sum()).collect::<Vec<f64>>());
         let (value, error) = estimate(&matched(&wins));
         let (low, high) = range(&matched(&wins));
@@ -847,17 +888,20 @@ fn compare(files: &[&str]) -> Result<()> {
         let marked = |mark: u8| {
             let won: Vec<f64> = pairs
                 .iter()
-                .flat_map(|(run, _)| (0..FREQUENCIES).filter(|&place| run.marks[place] == mark).map(|place| run.outcome.wins[place]))
+                .flat_map(|(run, _)| {
+                    (0..FREQUENCIES).filter(|&place| run.marks[place] == mark).map(|place| run.outcome.wins[place])
+                })
                 .collect();
             if won.is_empty() { String::new() } else { format!("{} of {}", won.iter().sum::<f64>(), won.len()) }
         };
         println!(
-            "{frame},{arm},{},{count:.1},{value:.3},{error:.3},{low:.2},{high:.2},{:.3},{:.3},{agreed:.3},{agreed_error:.3},{:.3},{:.3},{},{}",
+            "{frame},{arm},{},{count:.1},{value:.3},{error:.3},{low:.2},{high:.2},{:.3},{:.3},{agreed:.3},{agreed_error:.3},{:.3},{:.3},{logs:.3},{logs_error:.3},{:.3},{},{}",
             pairs.len(),
             others(&wins),
             mean(&matched(&without)),
             others(&shares),
             mean(&matched(&roots)),
+            others(&logarithms),
             marked(1),
             marked(2)
         );
@@ -890,7 +934,9 @@ pub fn command(words: &[&str]) -> Result<()> {
                     for _ in 0..2 {
                         let send = send.clone();
                         scope.spawn(move || {
-                            while let Some((arm, seed)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            while let Some((arm, seed)) =
+                                jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                            {
                                 let built = build(frame, arm, *seed, own(seed)).map_err(|error| error.to_string());
                                 if send.send((*arm, *seed, built)).is_err() {
                                     return;
@@ -899,7 +945,9 @@ pub fn command(words: &[&str]) -> Result<()> {
                         });
                     }
                     drop(send);
-                    receive.into_iter().try_for_each(|(arm, seed, built)| one(&mut engine, frame, arm, seed, &built?, &file))
+                    receive
+                        .into_iter()
+                        .try_for_each(|(arm, seed, built)| one(&mut engine, frame, arm, seed, &built?, &file))
                 });
             }
             let next = std::sync::atomic::AtomicUsize::new(0);
@@ -937,7 +985,8 @@ pub fn command(words: &[&str]) -> Result<()> {
             Ok(())
         }
         ["compare", files @ ..] => compare(files),
-        _ => Err("usage: causes sufficient train|host|check|shared|compare ...".into()),
+        ["differ", frame, first, second, files @ ..] => differ(frame, first, second, files),
+        _ => Err("usage: causes sufficient train|host|check|shared|compare|differ ...".into()),
     }
 }
 
@@ -994,7 +1043,9 @@ mod tests {
             crate::model::logits(&weights, SHAPE, 12, 7)
         };
         close(&logits(&build("equal", "channels", 9, None)?.start), &logits(&whole), 1e-2);
-        for (arm, same_copies) in [("mixed-together", true), ("mixed-apart", false), ("both-signs", true), ("up-signs", false)] {
+        for (arm, same_copies) in
+            [("mixed-together", true), ("mixed-apart", false), ("both-signs", true), ("up-signs", false)]
+        {
             let numbers = numbers_of(&build("equal", arm, 9, None)?.start);
             close(&numbers.0, &powers, 1e-3);
             close(&numbers.1, &up, 1e-3);
@@ -1004,6 +1055,30 @@ mod tests {
         let built = build("equal", "totals-and-copies", 9, None)?;
         let numbers = numbers_of(&built.start);
         assert!(correlation(&numbers.3, &own_copies) > 0.99 && built.kept > 0.99, "{}", built.kept);
+        Ok(())
+    }
+
+    /// Signs drawn apart keep the amplitudes alone; another constant leaves the waves, another plane all waves but one.
+    #[test]
+    fn what_is_drawn_anew_is_only_that() -> Result<()> {
+        let whole = framed("equal", 13)?;
+        let (powers, up, down, own_copies) = numbers_of(&whole);
+        let numbers = numbers_of(&build("equal", "each-signs", 13, None)?.start);
+        close(&numbers.1, &up, 1e-3);
+        close(&numbers.2, &down, 1e-3);
+        assert!(correlation(&numbers.3, &own_copies) < 0.5);
+        let waves = Waves::of(&whole.rows);
+        let kept = |arm: &str| -> Result<(f64, usize)> {
+            let built = build("equal", arm, 13, None)?;
+            let now = Waves::of(&built.start.rows);
+            close(&now.powers(), &powers, 1e-3);
+            let same = |frequency: &usize| correlation(&now.cosine[*frequency], &waves.cosine[*frequency]) > 0.99;
+            Ok((correlation(&now.cosine[0], &waves.cosine[0]), (1..=FREQUENCIES).filter(same).count()))
+        };
+        let (constant, same) = kept("other-mean")?;
+        assert!(constant.abs() < 0.4 && same == FREQUENCIES, "{constant} {same}");
+        let (constant, same) = kept("other-wave")?;
+        assert!(constant > 0.95 && same == FREQUENCIES - 1, "{constant} {same}");
         Ok(())
     }
 

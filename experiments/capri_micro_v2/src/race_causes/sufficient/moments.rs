@@ -105,7 +105,11 @@ fn square_of(matrix: &Vectors) -> f64 {
 
 /// Go down `slope_at` (the value and its slope in the point) with momentum; `moved` makes the point that a step leads to. A step that
 /// goes up is taken back and halved. The last value over the first.
-fn descend(point: &mut Vectors, slope_at: impl Fn(&Vectors) -> (f64, Vectors), moved: impl Fn(&Vectors, &Vectors) -> Vectors) -> f64 {
+fn descend(
+    point: &mut Vectors,
+    slope_at: impl Fn(&Vectors) -> (f64, Vectors),
+    moved: impl Fn(&Vectors, &Vectors) -> Vectors,
+) -> f64 {
     let (first, mut slope) = slope_at(point);
     let mut value = first;
     let mut pace = 0.02 * first / square_of(&slope);
@@ -117,7 +121,9 @@ fn descend(point: &mut Vectors, slope_at: impl Fn(&Vectors) -> (f64, Vectors), m
         let next: Vectors = velocity
             .iter()
             .zip(&slope)
-            .map(|(velocity, slope)| velocity.iter().zip(slope).map(|(velocity, slope)| 0.9 * velocity - pace * slope).collect())
+            .map(|(velocity, slope)| {
+                velocity.iter().zip(slope).map(|(velocity, slope)| 0.9 * velocity - pace * slope).collect()
+            })
             .collect();
         let candidate = moved(point, &next);
         let (found, after) = slope_at(&candidate);
@@ -148,7 +154,8 @@ fn all_readings(start: &Start, both: &Vectors) -> Vectors {
 /// of what the units read, `present` before the mixing. The share of its first value that is gone.
 fn mix(start: &mut Start, present: &Vectors, slope_in: impl Fn(&Vectors) -> (f64, Vectors)) -> f64 {
     // The point is the matrix; its slope is taken along turns, `A Q` with `A` skew.
-    let mut mixing: Vectors = (0..HIDDEN).map(|row| (0..HIDDEN).map(|column| f64::from(u8::from(row == column))).collect()).collect();
+    let mut mixing: Vectors =
+        (0..HIDDEN).map(|row| (0..HIDDEN).map(|column| f64::from(u8::from(row == column))).collect()).collect();
     let slope_at = |mixing: &Vectors| {
         let readings = times(mixing, present);
         let (value, slope) = slope_in(&readings);
@@ -251,7 +258,8 @@ pub(super) fn move_until(start: &mut Start, whole: &Start, both: &Vectors, wante
     let groups = groups(true);
     let target = sums(&all_readings(whole, both), &groups);
     let turned = transposed(both);
-    let split = |point: &Vectors| Start { rows: Vec::new(), up: point[..HIDDEN].to_vec(), down: point[HIDDEN..].to_vec() };
+    let split =
+        |point: &Vectors| Start { rows: Vec::new(), up: point[..HIDDEN].to_vec(), down: point[HIDDEN..].to_vec() };
     let mut point: Vectors = start.up.iter().chain(&start.down).cloned().collect();
     let slope_at = |point: &Vectors| {
         let (value, slope) = distance(&all_readings(&split(point), both), &groups, &target, wanted);
@@ -294,7 +302,11 @@ mod tests {
                         value
                     };
                     let difference = (at(1e-4) - at(-1e-4)) / 2e-4;
-                    assert!((difference / slope[unit][column] - 1.0).abs() < 1e-4, "{difference} {}", slope[unit][column]);
+                    assert!(
+                        (difference / slope[unit][column] - 1.0).abs() < 1e-4,
+                        "{difference} {}",
+                        slope[unit][column]
+                    );
                 }
             }
         }
