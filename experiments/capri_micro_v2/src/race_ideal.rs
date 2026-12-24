@@ -180,6 +180,15 @@ pub enum FirstTable {
     Negated,
 }
 
+/// Which part of the first `Up` and `Down` is kept while the other is that of another seed. `u` and `w` read the
+/// same rows, so `(Up_i ∓ Down_i)/√2` hold `û ∓ ŵ`; both are Gaussian matrices of one size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Matrices {
+    Drawn,
+    KeptDifference,
+    KeptSum,
+}
+
 /// What the network is made of; `REAL` is the one of `task.md`, the ideal has every switch off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Recipe {
@@ -206,6 +215,7 @@ pub struct Recipe {
     pub other_table: u32,
     pub other_units: u32,
     pub first_table: FirstTable,
+    pub matrices: Matrices,
 }
 
 pub const REAL: Recipe = Recipe {
@@ -225,6 +235,7 @@ pub const REAL: Recipe = Recipe {
     other_table: 0,
     other_units: 0,
     first_table: FirstTable::Drawn,
+    matrices: Matrices::Drawn,
 };
 
 impl Recipe {
@@ -281,6 +292,10 @@ impl Network {
             first[..TABLE].copy_from_slice(&other[..TABLE]);
         }
         change_table(&mut first[..TABLE], recipe.first_table, seed);
+        if recipe.matrices != Matrices::Drawn {
+            let other = data::initial(seed + 5000, WIDTH, 1, HIDDEN);
+            mix_matrices(&mut first[TABLE..], &other[TABLE..], recipe.matrices);
+        }
         let (table, rest) = first.split_at(TABLE);
         let mut weights = if recipe.free {
             let (rows, _) = rows_of(table, true);
@@ -513,6 +528,25 @@ fn change_table(table: &mut [f32], kind: FirstTable, seed: u32) {
                 settle(table, Some(&powers));
                 factor *= size / distance(&unit, table);
             }
+        }
+    }
+}
+
+/// Draws the sum or the difference of `Up` and `Down`, unit by unit, from `other`.
+fn mix_matrices(units: &mut [f32], other: &[f32], kind: Matrices) {
+    let half = 0.5_f32.sqrt();
+    let parts =
+        |units: &[f32], up: usize, down: usize| (half * (units[up] + units[down]), half * (units[up] - units[down]));
+    for unit in 0..HIDDEN {
+        for channel in 0..WIDTH {
+            let (up, down) = (channel * HIDDEN + unit, SQUARE + unit * WIDTH + channel);
+            let (own, new) = (parts(units, up, down), parts(other, up, down));
+            let (sum, difference) = match kind {
+                Matrices::Drawn => own,
+                Matrices::KeptDifference => (new.0, own.1),
+                Matrices::KeptSum => (own.0, new.1),
+            };
+            (units[up], units[down]) = (half * (sum + difference), half * (sum - difference));
         }
     }
 }
@@ -1017,6 +1051,10 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
         ("equal powers", Recipe { first_table: FirstTable::EqualPowers, ..REAL }),
         ("kept powers", Recipe { first_table: FirstTable::KeptPowers, ..REAL }),
         ("even half of silu", even),
+        ("kept difference real", Recipe { matrices: Matrices::KeptDifference, ..REAL }),
+        ("kept difference no path past", Recipe { matrices: Matrices::KeptDifference, ..without }),
+        ("kept sum real", Recipe { matrices: Matrices::KeptSum, ..REAL }),
+        ("kept sum no path past", Recipe { matrices: Matrices::KeptSum, ..without }),
         ("negated real", negated(REAL)),
         ("negated product for silu", negated(product)),
         ("negated no path past", negated(without)),
@@ -1104,7 +1142,7 @@ fn trained(files: &[&str]) -> crate::Result<Vec<judge::Trained>> {
 }
 
 /// `ideal check SEEDS SCALE STEPS STRIDE`, `ideal ladder NAME,... SEEDS STEPS`, `ideal shared FOLDER SEEDS EPOCH`,
-/// `ideal judge REFERENCE FILE...` with `--plain` for no scores, `ideal slope SEEDS`,
+/// `ideal judge REFERENCE FILE...` with `--plain` for no scores or `--races` for the slow ones too, `ideal slope SEEDS`,
 /// `ideal early NAME,... SEEDS UPDATE,... FILE...`, `ideal later FOLDER SEEDS EPOCH,... FILE`; the files hold lines
 /// of `ladder` or `shared` and name the winners.
 pub fn command(args: &[String]) -> crate::Result<()> {
@@ -1130,10 +1168,10 @@ pub fn command(args: &[String]) -> crate::Result<()> {
         }
         ["judge", reference, ref files @ ..] => {
             let mut text = String::new();
-            for file in files.iter().filter(|file| **file != "--plain") {
+            for file in files.iter().filter(|file| !file.starts_with("--")) {
                 text += &std::fs::read_to_string(file)?;
             }
-            println!("{}", judge::judge(&text, reference, !files.contains(&"--plain")));
+            println!("{}", judge::judge(&text, reference, !files.contains(&"--plain"), files.contains(&"--races")));
         }
         _ => return Err("usage: ideal check|ladder|shared|judge|slope|early|later, see race_ideal.rs".into()),
     }
@@ -1242,6 +1280,19 @@ mod tests {
         assert!(cosine > 0.99, "{cosine}");
     }
 
+    /// One of `û ∓ ŵ` stays and the other is that of the other seed.
+    #[test]
+    fn the_sum_or_the_difference_of_the_matrices_stays() {
+        let waves = |matrices| unit_waves(&Network::new(4, Recipe { matrices, ..REAL }).functions());
+        let own = waves(Matrices::Drawn);
+        for (kind, sign) in [(Matrices::KeptDifference, -1.0), (Matrices::KeptSum, 1.0)] {
+            let mixed = waves(kind);
+            let (one, two) = (own[6][9], mixed[6][9]);
+            let part = |waves: [Complex; 3], sign: f64| waves[0].0 + sign * waves[2].0;
+            assert!((part(one, sign) - part(two, sign)).abs() < 1e-5);
+            assert!((part(one, -sign) - part(two, -sign)).abs() > 1e-3);
+        }
+    }
     #[test]
     fn ranking_counts_pairs() {
         assert_eq!(ranking(&[3.0, 1.0, 2.0], &[true, false, false]), 1.0);

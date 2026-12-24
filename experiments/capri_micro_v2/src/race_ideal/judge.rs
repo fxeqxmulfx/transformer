@@ -2,8 +2,8 @@
 //! with means and errors, against the row power, against the matrices of other seeds, against a reference.
 
 use super::{
-    Complex, FREQUENCIES, HIDDEN, MAIN_SHARE, Network, REAL, Recipe, TABLE, WIDTH, blow_ups, conjugate, data, drives,
-    hits, least, main_waves, median, order, power, powers_of, ranking, recipes, rows_of, small_race, spread, times,
+    Complex, FREQUENCIES, HIDDEN, MAIN_SHARE, Network, REAL, Recipe, TABLE, ThreeWaves, WIDTH, conjugate, data, hits,
+    least, main_waves, median, order, power, powers_of, ranking, recipes, rows_of, small_race, spread, times,
     unit_waves,
 };
 use std::fmt::Write;
@@ -50,45 +50,71 @@ fn counts(times: &[Vec<f64>]) -> Vec<f64> {
     counts
 }
 
+/// The waves of the units once the answer `a` is cancelled (`waves/ideal.md`, equation 5): the odd half of the
+/// activation lets `û − ŵ` grow and `û + ŵ` die, so `û* = −ŵ* = (û − ŵ)/√2`, and `v̂` stays.
+fn cancelled(&[read, divide, write]: &[Complex; 3]) -> [Complex; 3] {
+    let half = 0.5_f64.sqrt();
+    let mode = (half * (read.0 - write.0), half * (read.1 - write.1));
+    [mode, divide, (-mode.0, -mode.1)]
+}
+
 /// What tied weights say of each frequency by formulas alone. `û`, `v̂` and `ŵ` carry the length of `R_k`, a blow-up
-/// time one over it, so the readings "without row power" have it divided out.
+/// time one over it, so the readings "without row power" have it divided out. "Cancelled" ones start from equation (5).
 pub fn readings(weights: &[f32]) -> Vec<Reading> {
     let network = Network { recipe: REAL, weights: weights.to_vec(), write_scale: 1.0 };
-    let functions = network.functions();
     let powers = powers_of(&rows_of(&weights[..TABLE], true).0);
-    let times_of_units = blow_ups(&functions, 1.0);
-    let scaled = |factor: fn(f64) -> f64| -> Vec<f64> {
-        let unit = |unit: &Vec<f64>| unit.iter().zip(&powers).map(|(time, power)| time * factor(*power)).collect();
-        counts(&times_of_units.iter().map(unit).collect::<Vec<_>>())
+    let waves = unit_waves(&network.functions());
+    let after: Vec<Vec<[Complex; 3]>> = waves.iter().map(|units| units.iter().map(cancelled).collect()).collect();
+    let by_power = |values: Vec<f64>, factor: fn(f64) -> f64| -> Vec<f64> {
+        values.iter().zip(&powers).map(|(value, power)| value * factor(*power)).collect()
     };
-    let waves = unit_waves(&functions);
-    let sum = |of_unit: fn(&[Complex; 3]) -> f64| -> Vec<f64> {
+    let sum = |waves: &[Vec<[Complex; 3]>], of_unit: fn(&[Complex; 3]) -> f64| -> Vec<f64> {
         waves.iter().map(|units| units.iter().map(of_unit).sum()).collect()
     };
-    let pairs = sum(|waves| {
-        let [read, divide, write] = waves.map(power);
-        divide * write + read * write + read * divide
-    });
-    let copies = sum(|&[read, _, write]| times(read, conjugate(write)).0);
-    let by_power = |values: &[f64], factor: fn(f64) -> f64| -> Vec<f64> {
-        values.iter().zip(&powers).map(|(value, power)| value * factor(*power)).collect()
+    let drive = |waves: &[Vec<[Complex; 3]>]| {
+        sum(waves, |&[read, divide, write]| times(read, conjugate(times(divide, write))).0)
+    };
+    let pairs = |waves: &[Vec<[Complex; 3]>]| {
+        sum(waves, |waves| {
+            let [read, divide, write] = waves.map(power);
+            divide * write + read * write + read * divide
+        })
+    };
+    let blow_ups = |waves: &[Vec<[Complex; 3]>], factor: fn(f64) -> f64| {
+        let time = |unit: usize, place: usize| {
+            let [read, divide, write] = waves[place][unit];
+            ThreeWaves::new(read, divide, write).time(f64::INFINITY, 1.0) * factor(powers[place])
+        };
+        let of_unit = |unit: usize| (0..FREQUENCIES).map(|place| time(unit, place)).collect();
+        counts(&(0..HIDDEN).map(of_unit).collect::<Vec<Vec<f64>>>())
     };
     vec![
         ("row power", powers.clone()),
-        ("drive", drives(&functions)),
-        ("drive's speed S", by_power(&pairs, |power| power)),
-        ("S without row power", by_power(&pairs, |power| power.powi(-2))),
-        ("units by T", scaled(|_| 1.0)),
-        ("units by T, tied rate", scaled(|power| power.recip())),
-        ("units by T, tied rate and rows' motion", scaled(|power| (power + 4.0 / 3.0).recip())),
-        ("units by T without row power", scaled(f64::sqrt)),
-        ("minus self copy, without row power", by_power(&copies, |power| -power.recip())),
+        ("drive", drive(&waves)),
+        ("S", by_power(pairs(&waves), |power| power)),
+        ("S without row power", by_power(pairs(&waves), |power| power.powi(-2))),
+        ("units by T", blow_ups(&waves, |_| 1.0)),
+        ("units by T, tied rate", blow_ups(&waves, f64::recip)),
+        ("units by T, tied rate and rows' motion", blow_ups(&waves, |power| (power + 4.0 / 3.0).recip())),
+        ("units by T without row power", blow_ups(&waves, f64::sqrt)),
+        (
+            "minus self copy, without row power",
+            by_power(sum(&waves, |&[read, _, write]| -times(read, conjugate(write)).0), f64::recip),
+        ),
+        ("cancelled drive", drive(&after)),
+        ("cancelled S", by_power(pairs(&after), |power| power)),
+        ("cancelled S without row power", by_power(pairs(&after), |power| power.powi(-2))),
+        ("units by cancelled T, tied rate", blow_ups(&after, f64::recip)),
+        ("units by cancelled T without row power", blow_ups(&after, f64::sqrt)),
     ]
 }
 
-/// The readings of the first weights of `start` and the three races of small logits from them.
-fn scores(seed: u32, start: Recipe) -> Vec<Reading> {
+/// The readings of the first weights of `start` and, if asked for, the three slow races of small logits from them.
+fn scores(seed: u32, start: Recipe, races: bool) -> Vec<Reading> {
     let weights = Network::new(seed, start).weights;
+    if !races {
+        return readings(&weights);
+    }
     let race = |normalized: bool, adam: bool| small_race(&weights, normalized, adam, RACE_STEPS);
     let mut all = readings(&weights);
     all.push(("race", race(false, false)));
@@ -122,7 +148,7 @@ pub fn parse(text: &str) -> Vec<Trained> {
 
 /// Reads lines of `ladder`: for each recipe, how well each score of the first weights ranks its own winners,
 /// how many waves it keeps, and how many of the winners of `reference` from the same first weights are its own.
-pub fn judge(text: &str, reference: &str, scored: bool) -> String {
+pub fn judge(text: &str, reference: &str, scored: bool, races: bool) -> String {
     let mut networks: Vec<Trained> = Vec::new();
     for network in parse(text) {
         if !networks.iter().any(|known| known.0 == network.0 && known.1 == network.1) {
@@ -132,8 +158,8 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
     // The recipes that do not change the first weights are scored from the real ones.
     let start = |name: &str| {
         let recipe = recipes().into_iter().find(|(known, _)| *known == name).map_or(REAL, |(_, recipe)| recipe);
-        let Recipe { other_table, other_units, first_table, .. } = recipe;
-        Recipe { other_table, other_units, first_table, ..REAL }
+        let Recipe { other_table, other_units, first_table, matrices, .. } = recipe;
+        Recipe { other_table, other_units, first_table, matrices, ..REAL }
     };
     let mut starts: Vec<(u32, Recipe)> = Vec::new();
     for (name, seed, _) in &networks {
@@ -141,8 +167,11 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
             starts.push((*seed, start(name)));
         }
     }
-    let known =
-        if scored { spread(&starts, |&(seed, start)| (scores(seed, start), foreign(seed, start))) } else { Vec::new() };
+    let known = if scored {
+        spread(&starts, |&(seed, start)| (scores(seed, start, races), foreign(seed, start)))
+    } else {
+        Vec::new()
+    };
     let readings_of =
         |name: &str, seed: u32| &known[starts.iter().position(|other| *other == (seed, start(name))).unwrap()];
     let mut names: Vec<&String> = Vec::new();
@@ -225,6 +254,13 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
                 };
                 write!(more, "; other seeds' matrices {}", mean(&own.iter().map(others).collect::<Vec<_>>())).unwrap();
             }
+            // A cancelled reading against the plain one.
+            let twin = known[0].0.iter().position(|(other, _)| *other == label.replace("cancelled ", ""));
+            if let Some(twin) = twin.filter(|&twin| twin != score) {
+                let plain = |network: &Trained| &readings_of(&network.0, network.1).0[twin].1;
+                let gain = |network: &&Trained| area(network) - ranking(plain(network), &main_waves(&network.2));
+                write!(more, "; less the plain one's {}", mean(&own.iter().map(gain).collect::<Vec<_>>())).unwrap();
+            }
             let pairs: Vec<f64> =
                 own.iter().filter_map(|n| find(reference, n.1).map(|real| area(n) - area(&real))).collect();
             write!(more, "; less `{reference}`'s {}", mean(&pairs)).unwrap();
@@ -254,7 +290,7 @@ mod tests {
     fn a_negated_table_turns_the_drives_and_nothing_else() {
         let plain = readings(&Network::new(5, REAL).weights);
         let turned = readings(&Network::new(5, Recipe { first_table: FirstTable::Negated, ..REAL }).weights);
-        for name in ["row power", "drive's speed S", "minus self copy, without row power"] {
+        for name in ["row power", "S", "minus self copy, without row power"] {
             let (one, two) = (reading(&plain, name), reading(&turned, name));
             assert!(one.iter().zip(&two).all(|(one, two)| (one - two).abs() < 1e-9 * one.abs().max(1e-3)), "{name}");
         }
@@ -275,6 +311,16 @@ mod tests {
         let size = |weights: &[f32]| distance(&rows(&own), &rows(weights));
         assert!((size(&kept) / size(&even) - 1.0).abs() < 0.02, "{} {}", size(&kept), size(&even));
         assert_eq!(own[TABLE..], kept[TABLE..]);
+    }
+
+    /// The square of the mode that is left holds the self copy.
+    #[test]
+    fn the_cancelled_waves_hold_the_copy() {
+        let waves = [(0.3, -0.2), (0.5, 0.1), (-0.4, 0.7)];
+        let [read, divide, write] = cancelled(&waves);
+        let copy = times(waves[0], conjugate(waves[2])).0;
+        assert!((power(read) - (power(waves[0]) + power(waves[2])) / 2.0 + copy).abs() < 1e-12);
+        assert_eq!((divide, write), (waves[1], (-read.0, -read.1)));
     }
 
     #[test]
