@@ -462,7 +462,7 @@ lemma condEntropy_prod_eq_sum {X : Ω → S} {Y : Ω → T} {Z : Ω → T'} [Mea
   have A : (fun a ↦ (Y a, Z a)) ⁻¹' {(x, y)} = Z ⁻¹' {y} ∩ Y ⁻¹' {x} := by
     ext p; simp [and_comm]
   congr 2
-  · rw [cond_real_apply (hZ (.singleton y)), A]
+  · rw [measureReal_cond_apply (hZ (.singleton y)), A]
     obtain hy | hy := eq_or_ne (μ.real (Z ⁻¹' {y})) 0
     · have : μ.real (Z ⁻¹' {y} ∩ Y ⁻¹' {x}) = 0 :=
         measureReal_mono_null Set.inter_subset_left hy (by finiteness)

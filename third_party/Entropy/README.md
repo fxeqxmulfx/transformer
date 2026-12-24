@@ -32,5 +32,8 @@ Local compatibility changes:
   calls whose negation pushing no longer changes anything become `contrapose`,
   and one `try` whose tactic always succeeds is dropped; Mathlib's linters now
   warn about both.
+- For Mathlib 4.37.1, rename `ProbabilityTheory.cond_real_apply` to
+  `measureReal_cond_apply`: Tau Ceti declares the same name, and the two could
+  not be loaded together.
 
 The remaining proof bodies and mathematical content are unchanged.
