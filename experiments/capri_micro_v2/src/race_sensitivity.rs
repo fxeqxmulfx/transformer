@@ -16,6 +16,7 @@ use std::f64::consts::TAU;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+mod controls;
 mod degree;
 mod forms;
 mod graph;
@@ -556,8 +557,18 @@ pub fn command(args: &[String]) -> Result<()> {
         ["pushes", starts, ..] => push::pushes(starts, &words[2..]),
         ["valley", starts, recipe] => push::valley(starts, recipe),
         ["steered", base, recipe, file] => push::steered(Path::new(base), recipe, Path::new(file)),
+        ["first", starts, recipe] => controls::first(starts, recipe),
+        ["couplings", directory, updates, starts, recipe] => {
+            controls::couplings(Path::new(directory), updates.parse()?, starts, recipe)
+        }
+        ["losses", out, updates, starts, recipe, losses, kinds, step] => {
+            controls::losses(Path::new(out), updates, starts, recipe, [losses, kinds, step])
+        }
+        ["dose", starts, recipe, kinds, step, formula] => controls::dose(starts, recipe, kinds, step.parse()?, formula),
+        ["lost", file, scores, formula] => controls::lost(Path::new(file), Path::new(scores), formula),
+        ["raw", out, update, name, starts, file] => controls::raw(Path::new(out), update.parse()?, name, starts, file),
         ["judge", scores, outcomes, ..] => forms::judge(Path::new(scores), Path::new(outcomes), &words[3..]),
-        _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge|degree|classes|relations|steer|steered ...".into()),
+        _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge|degree|classes|relations|steer|steered|first|couplings|losses|dose|lost|raw ...".into()),
     }
 }
 

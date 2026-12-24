@@ -20,22 +20,59 @@ const STRIDE: f64 = 0.1;
 /// Its gradient is `G Downᵀ` in `Up`, `Upᵀ G` in `Down` and `r (M + Mᵀ)` in the row `r`. This follows the descent for a way of
 /// `length` first deviations, each weight a stride down the sign of its gradient, as Adam does.
 pub fn pushed(weights: &Weights, length: f64) -> Weights {
+    pushed_by(weights, length, ODD)
+}
+
+/// The odd half of the activation alone, `h/2` up to a factor that no sign sees.
+pub const ODD: [f64; 2] = [1.0, 0.0];
+
+/// Both halves to second order: the means of `f′` and `f″` over `h` of variance 2, that of `u(a) + v(b)` at the first weights. With
+/// `v` averaged out, `f(u + v)` is `mean f′ · u + mean f″ · (u² − 1) / 2` and a constant (Hermite).
+pub fn both_halves() -> [f64; 2] {
+    let activation = |value: f64| 6.0 * (value / 6.0).tanh() / (1.0 + (-value).exp());
+    let (mut whole, mut first, mut second) = (0.0, 0.0, 0.0);
+    for step in -4000..=4000 {
+        let value = f64::from(step) * 2e-3;
+        // `E f′ = E h f / 2` and `E f″ = E (h² − 2) f / 4`.
+        let density = (-value * value / 4.0).exp();
+        whole += density;
+        first += density * value * activation(value) / 2.0;
+        second += density * (value * value - 2.0) * activation(value) / 4.0;
+    }
+    [first / whole, second / whole]
+}
+
+/// The gradient of the mean of `Σ_i w_i(a) (first · u_i(a) + second · (u_i(a)² − 1) / 2)` over the numbers `a`, times their count, in `Up`, `Down` and the rows.
+fn descent(rows: &Matrix, up: &Matrix, down: &Matrix, [first, second]: [f64; 2]) -> [Matrix; 3] {
+    let (count, width, hidden) = (rows.rows, rows.columns, up.columns);
+    let (mut read, mut write) = (Matrix::zeros(count, hidden), Matrix::zeros(count, hidden));
+    read.add_product(rows, up);
+    write.add_product_back(rows, down);
+    // What asks of `u`, and what asks of `w`.
+    for (read, write) in read.values.iter_mut().zip(&mut write.values) {
+        let (own, asked) = (*read, *write);
+        *write = asked * (first + second * own);
+        *read = first * own + second * (own * own - 1.0) / 2.0;
+    }
+    let mut slopes = [Matrix::zeros(width, hidden), Matrix::zeros(hidden, width), Matrix::zeros(count, width)];
+    slopes[0].add_front_product(rows, &write);
+    slopes[1].add_front_product(&read, rows);
+    slopes[2].add_product(&read, down);
+    slopes[2].add_product_back(&write, up);
+    slopes
+}
+
+/// `pushed` with the two halves of the activation in these amounts.
+pub fn pushed_by(weights: &Weights, length: f64, halves: [f64; 2]) -> Weights {
     let deviation = 1.0 / (weights.up.rows as f64).sqrt();
-    let (width, hidden) = (weights.up.rows, weights.up.columns);
+    let width = weights.up.rows;
     let count = weights.rows.len() / width;
     let (mut up, mut down) = (weights.up.clone(), weights.down.clone());
     let mut rows = Matrix::new(count, width, weights.rows.clone());
     let strides = (length / STRIDE).ceil() as usize;
     for _ in 0..strides {
         let stride = length / strides as f64;
-        let (mut read, mut write) = (Matrix::zeros(count, hidden), Matrix::zeros(count, hidden));
-        read.add_product(&rows, &up);
-        write.add_product_back(&rows, &down);
-        let mut slopes = [Matrix::zeros(width, hidden), Matrix::zeros(hidden, width), Matrix::zeros(count, width)];
-        slopes[0].add_front_product(&rows, &write);
-        slopes[1].add_front_product(&read, &rows);
-        slopes[2].add_product(&read, &down);
-        slopes[2].add_product_back(&write, &up);
+        let slopes = descent(&rows, &up, &down, halves);
         let step = |own: &mut Matrix, slope: &Matrix, size: f64| {
             own.values.iter_mut().zip(&slope.values).for_each(|(own, slope)| *own -= size * slope.signum());
         };
@@ -51,14 +88,14 @@ pub fn pushed(weights: &Weights, length: f64) -> Weights {
 }
 
 /// Which waves of a network are steered: `count` of the 47, drawn by the seed.
-fn wanted(seed: u32, count: usize) -> Vec<usize> {
+pub fn wanted(seed: u32, count: usize) -> Vec<usize> {
     let mut all: Vec<usize> = (1..FREQUENCIES).collect();
     data::Random(0x7374656572000000 + u64::from(seed)).shuffle(&mut all);
     all.truncate(count);
     all
 }
 
-fn unit(mut values: Vec<f32>) -> Vec<f32> {
+pub fn unit(mut values: Vec<f32>) -> Vec<f32> {
     let size = values.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt() as f32;
     values.iter_mut().for_each(|value| *value /= size);
     values

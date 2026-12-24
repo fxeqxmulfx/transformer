@@ -446,7 +446,7 @@ pub fn score(out: &Path, starts: &str, recipe: &str, push: f64) -> Result<()> {
 }
 
 /// The scores of `score`: by run, a row of formulas for each of the frequencies 1 to 47.
-fn scores(file: &Path) -> Result<std::collections::BTreeMap<String, Vec<Vec<f64>>>> {
+pub fn scores(file: &Path) -> Result<std::collections::BTreeMap<String, Vec<Vec<f64>>>> {
     let mut all = std::collections::BTreeMap::<String, Vec<Vec<f64>>>::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let fields: Vec<&str> = line.split(',').collect();
@@ -564,26 +564,28 @@ pub fn operator(directory: &Path, updates: usize, starts: &str, recipe: &str) ->
     Ok(())
 }
 
+/// The weighted sum of the formulas for each of the frequencies 1 to 47.
+pub fn values(weights: &Weights, fourier: &Fourier, weighted: &[f64]) -> Result<Vec<f64>> {
+    (1..FREQUENCIES)
+        .map(|frequency| {
+            let mut units = Units::new(weights, fourier, frequency);
+            let mut sum = 0.0;
+            for (name, weight) in FORMS.iter().zip(weighted).filter(|(_, weight)| **weight != 0.0) {
+                let place = form(&mut units, name)?;
+                sum += weight * units.graph.value(place);
+            }
+            Ok(sum)
+        })
+        .collect()
+}
+
 /// `sensitivity reach DIR UPDATES SEEDS RECIPE NAME=WEIGHT,...`: every start is turned by an angle towards another one, `cos · start + sin · other`,
 /// and trained again: does the slope at the start foretell the change of the 47 strengths, and does the formula?
 pub fn reach(directory: &Path, updates: usize, starts: &str, recipe: &str, formula: &str) -> Result<()> {
     const ANGLES: [f64; 7] = [0.03, 0.1, 0.2, 0.4, 0.8, 1.2, std::f64::consts::FRAC_PI_2];
     let (shape, fourier, weighted) = (shape(), Fourier::new(), weighted(formula)?);
     let count = FREQUENCIES - 1;
-    let score = |params: &[f32]| -> Result<Vec<f64>> {
-        let weights = Weights::new(params, shape);
-        (1..=count)
-            .map(|frequency| {
-                let mut units = Units::new(&weights, &fourier, frequency);
-                let mut sum = 0.0;
-                for (name, weight) in FORMS.iter().zip(&weighted).filter(|(_, weight)| **weight != 0.0) {
-                    let place = form(&mut units, name)?;
-                    sum += weight * units.graph.value(place);
-                }
-                Ok(sum)
-            })
-            .collect()
-    };
+    let score = |params: &[f32]| values(&Weights::new(params, shape), &fourier, &weighted);
     let one = |seed: u32| -> Result<Vec<[f64; 4]>> {
         let start = Start::new(seed, recipe, shape, &fourier)?;
         let other = crate::data::initial(seed + 700, shape.width, shape.depth, shape.hidden);

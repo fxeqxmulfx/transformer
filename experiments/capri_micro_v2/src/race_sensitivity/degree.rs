@@ -79,7 +79,7 @@ pub fn sign_classes(file: &Path, base: &str, flips: [&str; 3]) -> Result<()> {
 }
 
 /// The frequency of the product of two waves, one of them conjugated or not: `j − k` or `j + k`, folded into `0..=48`.
-fn folded(frequency: usize) -> usize {
+pub fn folded(frequency: usize) -> usize {
     let turns = frequency % (2 * FREQUENCIES);
     turns.min(2 * FREQUENCIES - turns)
 }

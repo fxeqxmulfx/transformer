@@ -145,6 +145,14 @@ by the sign, not by the size. If this is all, the copy loses its say when the wh
 31. The cause itself: `Up` and `Down` moved by 0.3 against the copy alone (18 waves of 1001 to 1009, table untouched) raise the strength after 450 updates, less that of the other waves, by 0.52 in the untouched loss (the reviewer's), by 0.35 with `q = a` out and by 0.05 (within 0.12) under `vote-a`,
     where the way towards the copy does the same as the way against it.
 
+Written after 28 to 31 had been read (30 and 31 failed: without the whole vote of `a` minus the copy still correlates by 0.37, and the way against the copy still gives +0.45, the way towards it −0.43), before the two below:
+
+*One sum of two votes (a guess, to be tested).* On the wave `k` the table itself votes for `q = a` through `⟨r_a, r_q⟩` with `|e_k|² cos k(q − a)`, and the block's self copy adds `c_k cos k(q − a)`, `c_k` in proportion to `Re Σ û conj ŵ`. The errors of the softmax act on the sum. `vote-a` took the table's vote away as a constant, but
+its gradient still reached the rows: where the block copies a wave, the classes near `a` on this wave get too much, and the rows answer by giving up `|e_k|²`; where the block writes the wave with a minus, the rows are asked for more of it. This has a sign. What is left without this path is the square of the copy, which has none.
+
+32. `cut-a`: `vote-a` with the gradient through `⟨r_a, r_q⟩` cut as well (the block and `J r_b` alone vote). The half difference between the way against the copy and the way towards it falls from 0.44 to below 0.10 (9 networks, 18 waves), and minus the copy correlates below 0.12 with the strengths of 12 networks.
+33. In the runs of `vote-a` that are there already, the logarithm of the wave's share of the table changes by at least +0.15 along the way against the copy and by −0.15 along the way towards it (`F` holds the wave three times, so the table then makes half of the change or more).
+
 ## Results
 
 Numbers are means over networks ± the standard error. "Pairs": the chance that a winner scores above a loser at 3000 updates (0.5 by chance). 48 is left out everywhere.
