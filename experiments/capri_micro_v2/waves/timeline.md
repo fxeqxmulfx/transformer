@@ -207,3 +207,26 @@ At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-ou
 
 14. **A delay, not a wall.** Seeds 1001, 1002 and 1003 without the path past the block, to epoch 1500: they pass half of the
     held-out half, but not before epoch 500 (with the path: about 205), and the losers' share of the table at that moment is under 0.5 (0.66 at epoch 300).
+
+15. **More tax, earlier answers.** Written after the run at gain 1/2 (held-out right at epoch 300: 99.9%, against 91% at `1/√2`) and before the runs at `√3/2`
+    and 1 were looked at: held-out at epoch 300 falls with the gain, to between 40% and 85% at `√3/2` and lower still, under 60%, at 1; the losers'
+    amplitude left in the table rises with it, 0.21 at 1/2, 0.40 at `1/√2`, above 0.45 at `√3/2`, above 0.55 at 1.
+
+12. **Without the tax: held, with a surprise.** Nine networks (seeds 1001 to 1009, the same starts, halves and batches), trained on the processor by `timeline switches`,
+    whose plain runs match the shared ones to six digits at epoch 30.
+
+    | at epoch 300 | with `⟨x₀, r_q⟩` | without |
+    |---|---|---|
+    | the constant's share % | 60.0 [59.4, 61.3] | 2.9 [2.7, 3.1] |
+    | the median loser's own amplitude in the table over its first | 0.40 [0.37, 0.43] | 0.90 [0.85, 0.91] |
+    | winners | 6 [5, 7] | 5 [4, 8] |
+    | drive of the median winner | 4.25 | 4.36 |
+    | tax per epoch, highest over the intervals | 0.033 (120 networks) | 0.005 |
+    | interest per epoch, 30 to 50 | 0.0014 | 0.0011 to 0.0016 |
+    | training cells right % | 100 | 100 |
+    | held-out cells right % | 91 [83, 98.5] | 9.5 [7.4, 21] |
+
+    So waves are found without the vote for `a`, at the same interest and to the same strength; what the vote does is to collect the tax, and the
+    tax clears the table of the losers. Without it they stay (66% of the table), the network answers its training cells all the same,
+    and the held-out half waits. I had not foreseen that. From the same start the two trainings choose partly the same
+    frequencies: 26 winners in common over the nine networks, 6.8 expected by chance, more than chance in each of the nine.
