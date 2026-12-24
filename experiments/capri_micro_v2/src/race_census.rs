@@ -504,6 +504,75 @@ fn company(name: &str, sets: &[Set], null: &[Vec<Set>], text: &mut String) -> Re
     Ok(())
 }
 
+/// Every triple of the members of `set`, and whether it adds to zero with some signs.
+fn triples(set: Set) -> Vec<([usize; 3], bool)> {
+    let members = set.members();
+    let mut all = Vec::new();
+    for (place, &one) in members.iter().enumerate() {
+        for (next, &two) in members.iter().enumerate().skip(place + 1) {
+            for &three in &members[next + 1..] {
+                all.push(([one, two, three], [fold(one + two), fold(one + ORDER - two)].contains(&three)));
+            }
+        }
+    }
+    all
+}
+
+/// When the triples that add to zero go: their count at every epoch against exchanged sets, and how often
+/// a triple of winners at `from` is whole at `to`, against the other triples of the same networks.
+fn sums(runs: &BTreeMap<u32, Run>, epochs: &[usize], random: &mut Random, text: &mut String) -> Result<()> {
+    writeln!(text, "\n== k1 + k2 + k3 = 0 and k with 2k through training\nepoch  seen  expected  ratio  z  k and 2k: seen  expected  ratio  z")?;
+    for &epoch in epochs {
+        let sets: Vec<Set> = runs.values().filter_map(|run| run.get(&epoch)).map(|readings| winners(readings)).collect();
+        if sets.iter().map(|set| set.count()).sum::<usize>() < 3 * sets.len() {
+            continue;
+        }
+        let seen = relations(&sets);
+        let null: Vec<Vec<f64>> = exchanged(&sets, random).iter().map(|sets| relations(sets)).collect();
+        write!(text, "{epoch:>5}")?;
+        for place in [5, 0] {
+            let column: Vec<f64> = null.iter().map(|counts| counts[place]).collect();
+            let (center, width) = (mean(&column), deviation(&column));
+            write!(text, "  {}  {center:.1}  {:.2}  {:+.2}", seen[place], seen[place] / center, (seen[place] - center) / width)?;
+        }
+        writeln!(text)?;
+    }
+    writeln!(text, "triples of winners still whole: from  to  those that add to zero  the others  ratio  p by exchange within networks")?;
+    for (from, to) in [(70, 100), (100, 150), (100, 300), (150, 300)] {
+        let networks: Vec<Vec<(bool, bool)>> = runs
+            .values()
+            .filter_map(|run| Some((winners(run.get(&from)?), winners(run.get(&to)?))))
+            .map(|(old, new)| triples(old).into_iter().map(|(three, zero)| (zero, three.iter().all(|&k| new.holds(k)))).collect())
+            .collect();
+        let count = |zero: bool, whole: bool| -> f64 {
+            networks.iter().flatten().filter(|triple| triple.0 == zero && (triple.1 || !whole)).count() as f64
+        };
+        let seen = count(true, true);
+        // The marks of a network's triples are dealt anew among them.
+        let beyond = (0..DRAWS)
+            .filter(|_| {
+                let mut sum = 0;
+                for triples in &networks {
+                    let mut whole: Vec<bool> = triples.iter().map(|triple| triple.1).collect();
+                    random.shuffle(&mut whole);
+                    sum += triples.iter().zip(&whole).filter(|(triple, whole)| triple.0 && **whole).count();
+                }
+                sum as f64 <= seen
+            })
+            .count();
+        let (zero, other) = (seen / count(true, false), count(false, true) / count(false, false));
+        writeln!(
+            text,
+            "{from:>5}  {to}  {zero:.3} of {}  {other:.3} of {}  {:.2}  {:.4}",
+            count(true, false),
+            count(false, false),
+            zero / other,
+            (beyond + 1) as f64 / (DRAWS + 1) as f64
+        )?;
+    }
+    Ok(())
+}
+
 /// The gaps of the networks' sets against the null's sets of the same network.
 fn gaps(name: &str, checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random, text: &mut String) -> Result<()> {
     let (mut even, mut weighed, mut gaps) = (Vec::new(), Vec::new(), Vec::new());
@@ -639,45 +708,83 @@ fn changes(from: usize, to: usize, runs: &BTreeMap<u32, Run>, random: &mut Rando
 /// One cell in so many of the training half is read for the pressure.
 const SKIP: usize = 4;
 
-/// The pressure on every frequency and the units that hold it, of one checkpoint: `1 − Σ_t p_t cos(2πkt/96)`,
-/// the rate at which a little more of the wave `cos(k(α − β − γ))` in the logits lowers the cross-entropy, a
-/// mean over training cells with `a ≠ 0`; and the units whose `u`, `v` and `w` all peak at `k`.
-pub fn pressures(params: &[f32], shape: Shape, seed: u32) -> (Vec<f64>, Vec<usize>) {
+/// What the loss asks of the frequency at one place of `pressures`.
+#[derive(Clone, Copy, Debug)]
+pub struct Pull {
+    /// `1 − Σ_t p_t cos(2πkt/96)`, the rate at which a little more of the wave `cos(k(α − β − γ))` in the logits
+    /// lowers the cross-entropy.
+    pub pressure: f64,
+    /// The same with the wave itself taken out of the logits: the pull of the others alone.
+    pub cross: f64,
+    /// The wave's amplitude `D_k` in the mean logits.
+    pub height: f64,
+    /// The units whose `u`, `v` and `w` all peak at the frequency.
+    pub units: usize,
+}
+
+/// The pull of the loss on the frequencies `1..=48` of one checkpoint, over training cells with `a ≠ 0`.
+pub fn pressures(params: &[f32], shape: Shape, seed: u32) -> Vec<Pull> {
     let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
     let rows = (0..P).map(|number| model::rms_norm(&weights[number * shape.width..][..shape.width])).collect();
     let network = Network::new(&weights, shape, [&rows; 3]);
     let whole = Change { activation: Activation::Whole, past: true, block: true, scale: Scale::Own };
     let (_, log) = discrete_log();
-    // The softmax by the offset of the candidate from the answer, 0 the answer itself.
-    let mut offsets = vec![0.0; ORDER];
-    let mut cells = 0.0;
-    for &[a, b, quotient] in Split::new(seed).train.iter().filter(|row| row[0] != 0).step_by(SKIP) {
-        let logits = network.logits(a as usize, b as usize, whole);
-        let largest = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let weights: Vec<f64> = logits.iter().map(|value| (value - largest).exp()).collect();
-        let total: f64 = weights.iter().sum();
-        for candidate in 1..P {
-            offsets[(log[candidate] + ORDER - log[quotient as usize]) % ORDER] += weights[candidate] / total;
-        }
-        cells += 1.0;
-    }
-    let pressure = (1..=FREQUENCIES).map(|frequency| pull(&offsets, frequency, cells)).collect();
+    // The logits of each cell by the offset of the candidate from the answer, 0 the answer itself, and at
+    // the end the candidate 0, which no wave reaches.
+    let cells: Vec<Vec<f64>> = Split::new(seed)
+        .train
+        .iter()
+        .filter(|row| row[0] != 0)
+        .step_by(SKIP)
+        .map(|&[a, b, quotient]| {
+            let logits = network.logits(a as usize, b as usize, whole);
+            let mut offsets = vec![logits[0]; P];
+            for candidate in 1..P {
+                offsets[(log[candidate] + ORDER - log[quotient as usize]) % ORDER] = logits[candidate];
+            }
+            offsets
+        })
+        .collect();
     let mut units = vec![0; FREQUENCIES];
     for unit in neurons::units(params, shape) {
         if unit.k[0] == unit.k[1] && unit.k[1] == unit.k[2] {
             units[unit.k[0] - 1] += 1;
         }
     }
-    (pressure, units)
+    let middle: Vec<f64> =
+        (0..ORDER).map(|offset| cells.iter().map(|cell| cell[offset]).sum::<f64>() / cells.len() as f64).collect();
+    (1..=FREQUENCIES)
+        .map(|frequency| {
+            let wave: Vec<f64> = (0..ORDER).map(|offset| cosine(frequency * offset)).collect();
+            let folded = if frequency == FREQUENCIES { 1.0 } else { 2.0 };
+            let height = folded / ORDER as f64 * middle.iter().zip(&wave).map(|(z, c)| z * c).sum::<f64>();
+            let without = |height: f64| {
+                cells.iter().map(|cell| pull(cell, &wave, height)).sum::<f64>() / cells.len() as f64
+            };
+            Pull { pressure: without(0.0), cross: without(height), height, units: units[frequency - 1] }
+        })
+        .collect()
 }
 
-/// `1 − Σ_t p_t cos(2πkt/96)`, `p` the `offsets` over `cells`.
-fn pull(offsets: &[f64], frequency: usize, cells: f64) -> f64 {
-    let wave = |place: usize| (TAU * (frequency * place % ORDER) as f64 / ORDER as f64).cos();
-    1.0 - offsets.iter().enumerate().map(|(place, share)| share * wave(place)).sum::<f64>() / cells
+/// `cos(2π turn / 96)`.
+fn cosine(turn: usize) -> f64 {
+    (TAU * (turn % ORDER) as f64 / ORDER as f64).cos()
 }
 
-pub const PRESSURE_HEADER: &str = "run,epoch,frequency,pressure,units";
+/// `1 − Σ_t p_t wave_t`, `p` the softmax of `logits` less `height` times the wave.
+fn pull(logits: &[f64], wave: &[f64], height: f64) -> f64 {
+    let lowered = |offset: usize| logits[offset] - height * wave.get(offset).copied().unwrap_or(0.0);
+    let largest = (0..logits.len()).map(lowered).fold(f64::NEG_INFINITY, f64::max);
+    let (mut total, mut sum) = (0.0, 0.0);
+    for offset in 0..logits.len() {
+        let weight = (lowered(offset) - largest).exp();
+        total += weight;
+        sum += weight * wave.get(offset).copied().unwrap_or(0.0);
+    }
+    1.0 - sum / total
+}
+
+pub const PRESSURE_HEADER: &str = "run,epoch,frequency,pressure,units,cross,height";
 
 /// The rows of `pressures` for the checkpoint file `path`, its run named by its folder as in `waves`.
 pub fn pressure_rows(path: &std::path::Path, shape: Shape) -> Result<Vec<String>> {
@@ -685,25 +792,31 @@ pub fn pressure_rows(path: &std::path::Path, shape: Shape) -> Result<Vec<String>
     let run = name(path.parent().and_then(|folder| folder.file_name()));
     let epoch: usize = name(path.file_stem()).trim_start_matches('e').parse()?;
     let seed = seed_of(&run).ok_or("a run's name ends in -sSEED-TRIAL")?;
-    let (pressure, units) = pressures(&State::load(path)?.params, shape, seed);
-    let row = |(place, (pressure, units)): (usize, (&f64, &usize))| {
-        format!("{run},{epoch},{},{pressure:.6},{units}", place + 1)
+    let pulls = pressures(&State::load(path)?.params, shape, seed);
+    let row = |(place, pull): (usize, &Pull)| {
+        let Pull { pressure, cross, height, units } = pull;
+        format!("{run},{epoch},{},{pressure:.6},{units},{cross:.6},{height:.6}", place + 1)
     };
-    Ok(pressure.iter().zip(&units).enumerate().map(row).collect())
+    Ok(pulls.iter().enumerate().map(row).collect())
 }
 
 /// The largest frequencies among which the growth is compared.
 const RACERS: usize = 24;
 
-/// Does the pressure say which waves grow? And how many units does each class of frequencies hold?
-/// `file` is what `census pressure` wrote for the same networks.
+/// Does the pull of the loss say which waves grow, how high do the winners stand in the logits, and how many
+/// units does each class of frequencies hold? `file` is what `census pressure` wrote for the same networks.
 pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
     let runs = read_waves(waves_file)?;
-    let mut readings: BTreeMap<(u32, usize), Vec<(f64, f64)>> = BTreeMap::new();
+    let mut readings: BTreeMap<(u32, usize), Vec<Pull>> = BTreeMap::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let fields: Vec<&str> = line.split(',').collect();
         let seed = seed_of(fields[0]).ok_or("a run's name ends in -sSEED-TRIAL")?;
-        readings.entry((seed, fields[1].parse()?)).or_default().push((fields[3].parse()?, fields[4].parse()?));
+        readings.entry((seed, fields[1].parse()?)).or_default().push(Pull {
+            pressure: fields[3].parse()?,
+            units: fields[4].parse()?,
+            cross: fields[5].parse()?,
+            height: fields[6].parse()?,
+        });
     }
     let mut text = String::new();
     let mut epochs: Vec<usize> = readings.keys().map(|key| key.1).collect();
@@ -712,64 +825,74 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
     writeln!(text, "units whose three waves peak at one frequency: all, and a frequency of each class over one of gcd 1")?;
     writeln!(text, "epoch  networks  units  gcd 2  3  4  6  8  12  16  24  32  48  (standard error of 48)")?;
     for &epoch in &epochs {
-        let networks: Vec<&Vec<(f64, f64)>> =
+        let networks: Vec<&Vec<Pull>> =
             readings.iter().filter(|(key, _)| key.1 == epoch).map(|(_, readings)| readings).collect();
         let rate = |divisor: usize| -> Vec<f64> {
             let members: Vec<usize> =
                 (1..=FREQUENCIES).filter(|&k| greatest_common_divisor(k, ORDER) == divisor).collect();
-            let one = |readings: &&Vec<(f64, f64)>| mean(&members.iter().map(|&k| readings[k - 1].1).collect::<Vec<_>>());
+            let one = |pulls: &&Vec<Pull>| mean(&members.iter().map(|&k| pulls[k - 1].units as f64).collect::<Vec<_>>());
             networks.iter().map(one).collect()
         };
         let base = mean(&rate(1));
-        let all: Vec<f64> = networks.iter().map(|readings| readings.iter().map(|reading| reading.1).sum()).collect();
+        let all: Vec<f64> = networks.iter().map(|pulls| pulls.iter().map(|pull| pull.units as f64).sum()).collect();
         write!(text, "{epoch:>5}  {:>4}  {:.1}", networks.len(), mean(&all))?;
         for divisor in [2, 3, 4, 6, 8, 12, 16, 24, 32, 48] {
             write!(text, "  {:.2}", mean(&rate(divisor)) / base)?;
         }
         writeln!(text, "  ({:.2})", deviation(&rate(48)) / (networks.len() as f64).sqrt() / base)?;
     }
+    writeln!(text, "\nheight of the winners in the mean logits, median (10% to 90%): 48, the others")?;
+    for &epoch in &epochs {
+        let heights = |sign: bool| -> Vec<f64> {
+            let networks = readings.iter().filter(|(key, _)| key.1 == epoch);
+            let known = networks.filter_map(|((seed, _), pulls)| Some((winners(runs.get(seed)?.get(&epoch)?), pulls)));
+            known
+                .flat_map(|(set, pulls)| set.members().into_iter().map(|k| (k, pulls[k - 1].height)).collect::<Vec<_>>())
+                .filter(|&(k, _)| (k == FREQUENCIES) == sign)
+                .map(|(_, height)| height)
+                .collect()
+        };
+        writeln!(text, "{epoch:>5}  {}  {}", spread(&heights(true)), spread(&heights(false)))?;
+    }
     writeln!(
         text,
-        "\npressure and the growth of the drive to the next saved epoch, over the {RACERS} largest frequencies of a network: \
-         mean over networks of the rank correlation at a fixed present drive\nfrom  to  networks  deviation of the \
-         pressure  own pressure (standard error)  the next network's pressure (standard error)  own, without 48 (standard error)"
+        "\npull and the growth of the size to the next saved epoch, over the {RACERS} largest frequencies of a network: \
+         mean over networks of the rank correlation at a fixed present size (standard error)\nfrom  to  networks  pressure  \
+         cross pressure  the next network's cross pressure  cross pressure without 48  deviation of the cross pressure"
     )?;
     for &from in &epochs {
-        let (mut own, mut other, mut without, mut wide, mut next) = (vec![], vec![], vec![], vec![], 0);
+        let (mut columns, mut wide, mut next) = ([const { Vec::new() }; 4], vec![], 0);
         let seeds: Vec<u32> = runs.keys().copied().filter(|&seed| readings.contains_key(&(seed, from))).collect();
         for (place, seed) in seeds.iter().enumerate() {
             let run = &runs[seed];
             let Some((&to, after)) = run.range(from + 1..).next() else { continue };
             next = to;
             let before = &run[&from];
-            let measure = |pressure: &[(f64, f64)], skipped: usize| {
+            let measure = |pulls: &[Pull], read: &dyn Fn(&Pull) -> f64, skipped: usize| {
                 let mut order: Vec<usize> = (1..=FREQUENCIES).filter(|&k| k != skipped).collect();
                 order.sort_by(|&left, &right| before[right - 1].size.total_cmp(&before[left - 1].size));
                 order.truncate(RACERS);
                 let column = |read: &dyn Fn(usize) -> f64| order.iter().map(|&k| read(k)).collect::<Vec<f64>>();
                 let growth = column(&|k| after[k - 1].size.ln() - before[k - 1].size.ln());
-                partial(&column(&|k| pressure[k - 1].0), &growth, &column(&|k| before[k - 1].size))
+                partial(&column(&|k| read(&pulls[k - 1])), &growth, &column(&|k| before[k - 1].size))
             };
             let mine = &readings[&(*seed, from)];
-            own.push(measure(mine, 0));
-            without.push(measure(mine, 48));
-            other.push(measure(&readings[&(seeds[(place + 1) % seeds.len()], from)], 0));
-            wide.push(deviation(&mine.iter().map(|reading| reading.0).collect::<Vec<_>>()));
+            let other = &readings[&(seeds[(place + 1) % seeds.len()], from)];
+            let values = [
+                measure(mine, &|pull| pull.pressure, 0),
+                measure(mine, &|pull| pull.cross, 0),
+                measure(other, &|pull| pull.cross, 0),
+                measure(mine, &|pull| pull.cross, 48),
+            ];
+            columns.iter_mut().zip(values).for_each(|(column, value)| column.push(value));
+            wide.push(deviation(&mine.iter().map(|pull| pull.cross).collect::<Vec<_>>()));
         }
-        if own.len() > 1 {
-            let error = |values: &[f64]| deviation(values) / (values.len() as f64).sqrt();
-            writeln!(
-                text,
-                "{from:>4}  {next}  {}  {:.4}  {:+.3} ({:.3})  {:+.3} ({:.3})  {:+.3} ({:.3})",
-                own.len(),
-                mean(&wide),
-                mean(&own),
-                error(&own),
-                mean(&other),
-                error(&other),
-                mean(&without),
-                error(&without)
-            )?;
+        if columns[0].len() > 1 {
+            write!(text, "{from:>4}  {next}  {}", columns[0].len())?;
+            for column in &columns {
+                write!(text, "  {:+.3} ({:.3})", mean(column), deviation(column) / (column.len() as f64).sqrt())?;
+            }
+            writeln!(text, "  {:.4}", mean(&wide))?;
         }
     }
     Ok(text)
@@ -915,6 +1038,8 @@ pub fn report(waves_file: &str, curves_file: &str, epoch: usize) -> Result<Strin
     rates(&format!("winners at {epoch}, by the table"), &by_table, &mut random, &mut text)?;
     let null = exchanged(&last, &mut random);
     company(&format!("winners at {epoch}"), &last, &null, &mut text)?;
+    let late: Vec<usize> = epochs.iter().copied().filter(|&time| time >= 30).collect();
+    sums(&runs, &late, &mut random, &mut text)?;
     gaps(&format!("winners at {epoch}"), &at(epoch), &null, &mut random, &mut text)?;
     for time in [100, epoch] {
         learning(time, &runs, &curves, &mut random, &mut text)?;
@@ -1045,26 +1170,28 @@ mod tests {
     /// changes `ln Σ exp z − z_0` by `−e` times it. With an even softmax it is 1 for every frequency.
     #[test]
     fn the_pressure_is_the_slope_of_the_loss() {
+        let wave = |k: usize| -> Vec<f64> { (0..ORDER).map(|offset| cosine(k * offset)).collect() };
+        let clock = |heights: &[(usize, f64)]| -> Vec<f64> {
+            (0..ORDER).map(|offset| heights.iter().map(|&(k, height)| height * cosine(k * offset)).sum()).collect()
+        };
+        let loss = |heights: &[(usize, f64)]| {
+            let logits = clock(heights);
+            logits.iter().map(|value| value.exp()).sum::<f64>().ln() - logits[0]
+        };
         let waves = [(5, 1.2), (13, 0.7), (18, 0.9)];
-        let logit = |offset: usize, extra: (usize, f64)| -> f64 {
-            let wave = |(k, height): (usize, f64)| height * (TAU * (k * offset) as f64 / 96.0).cos();
-            waves.iter().copied().chain([extra]).map(wave).sum()
-        };
-        let loss = |extra: (usize, f64)| {
-            (0..96).map(|offset| logit(offset, extra).exp()).sum::<f64>().ln() - logit(0, extra)
-        };
-        let total: f64 = (0..96).map(|offset| logit(offset, (1, 0.0)).exp()).sum();
-        let offsets: Vec<f64> = (0..96).map(|offset| logit(offset, (1, 0.0)).exp() / total).collect();
         for frequency in [5, 7, 8, 48] {
-            let slope = (loss((frequency, 1e-5)) - loss((frequency, -1e-5))) / 2e-5;
-            assert!((slope + pull(&offsets, frequency, 1.0)).abs() < 1e-8, "{frequency}");
-            assert!((pull(&[1.0 / 96.0; 96], frequency, 1.0) - 1.0).abs() < 1e-12);
+            let moved = |step: f64| loss(&[waves[0], waves[1], waves[2], (frequency, step)]);
+            let slope = (moved(1e-5) - moved(-1e-5)) / 2e-5;
+            assert!((slope + pull(&clock(&waves), &wave(frequency), 0.0)).abs() < 1e-8, "{frequency}");
+            assert!((pull(&[0.0; ORDER], &wave(frequency), 0.0) - 1.0).abs() < 1e-12);
         }
-        // 5 + 13 = 18 adds to zero: without the third wave the pressure on 18 is lower than on 7.
-        let pair = |offset: usize| -> f64 { (0.8 * (TAU * (5 * offset) as f64 / 96.0).cos() + 0.8 * (TAU * (13 * offset) as f64 / 96.0).cos()).exp() };
-        let total: f64 = (0..96).map(pair).sum();
-        let offsets: Vec<f64> = (0..96).map(|offset| pair(offset) / total).collect();
-        assert!(pull(&offsets, 18, 1.0) < pull(&offsets, 7, 1.0) - 0.05);
+        // Taking a wave out leaves the pull of the others.
+        let without = pull(&clock(&waves[..2]), &wave(18), 0.0);
+        assert!((pull(&clock(&waves), &wave(18), 0.9) - without).abs() < 1e-12);
+        // 5 + 13 = 18 adds to zero: the pull on 18 is less than on 7, to first order by D₅ D₁₃ / 2 over 2.
+        let small = clock(&[(5, 0.1), (13, 0.1)]);
+        let less = pull(&small, &wave(7), 0.0) - pull(&small, &wave(18), 0.0);
+        assert!((less - 0.01 / 4.0).abs() < 1e-4, "{less}");
     }
 
     /// With all candidates' rows alike the softmax is even over the candidates, and every pressure is 1.
@@ -1076,8 +1203,15 @@ mod tests {
         for row in params[..P * 12].chunks_mut(12) {
             row.copy_from_slice(&first);
         }
-        let (pressure, _) = pressures(&params, shape, 11);
-        assert!(pressure.iter().all(|value| (value - 1.0).abs() < 1e-9), "{pressure:?}");
+        let pulls = pressures(&params, shape, 11);
+        assert!(pulls.iter().all(|pull| (pull.pressure - 1.0).abs() < 1e-9 && pull.height.abs() < 1e-9), "{pulls:?}");
+    }
+
+    #[test]
+    fn triples_know_their_sum() {
+        let zero = triples(Set::of([5, 7, 12, 30])).into_iter().filter(|triple| triple.1).collect::<Vec<_>>();
+        assert_eq!(zero, vec![([5, 7, 12], true)]);
+        assert_eq!(triples(Set::of([26, 30, 40]))[0].1, true);
     }
 
     /// The table is a group's division: every row and column holds each answer once, `(a / b) = q` gives
