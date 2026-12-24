@@ -16,8 +16,26 @@ fn tested(start: u32) -> bool {
 }
 /// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
 pub const LOGARITHMIC: [&str; 21] = [
-    "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
-    "uw_square", "vw_square", "pace", "uvw_square", "participation", "gram_u", "gram_v", "gram_w", "aligned", "aligned_square", "triad_u",
+    "row_power",
+    "size",
+    "u_square",
+    "v_square",
+    "w_square",
+    "u_fourth",
+    "v_fourth",
+    "w_fourth",
+    "uv_square",
+    "uw_square",
+    "vw_square",
+    "pace",
+    "uvw_square",
+    "participation",
+    "gram_u",
+    "gram_v",
+    "gram_w",
+    "aligned",
+    "aligned_square",
+    "triad_u",
     "triad_w",
 ];
 
@@ -115,7 +133,8 @@ impl Data {
 
     /// The outcome of the arm named, at epoch 100, or at the epoch after an `@`.
     fn outcome(&self, target: &str, start: u32) -> Option<&Vec<f64>> {
-        let (arm, epoch) = target.split_once('@').map_or((target, END), |(arm, epoch)| (arm, epoch.parse().expect("an epoch")));
+        let (arm, epoch) =
+            target.split_once('@').map_or((target, END), |(arm, epoch)| (arm, epoch.parse().expect("an epoch")));
         self.column(arm, epoch, start, self.place("size").ok()?)
     }
 
@@ -139,7 +158,9 @@ const END: usize = 100;
 fn ceiling(data: &Data, part: bool) -> Result<()> {
     let size = data.place("size")?;
     let starts = data.starts();
-    println!("first network,second network,starts,correlation of ln size,standard error,AUC of the largest six,standard error,of another start");
+    println!(
+        "first network,second network,starts,correlation of ln size,standard error,AUC of the largest six,standard error,of another start"
+    );
     let mut pairs = vec![("first", END, "second", END), ("first", END, "whole", END), ("second", END, "whole", END)];
     pairs.extend([("natural", END, "twin", END), ("natural", 300, "twin", 300), ("natural", END, "natural", 300)]);
     pairs.extend([("first", END, "first", 300), ("whole", END, "whole", 300), ("whole", 8, "first", 8)]);
@@ -314,21 +335,63 @@ fn average(columns: &[&Vec<f64>]) -> Vec<f64> {
 /// The quantities that change when a wave is turned as a whole, `e_k → e^{iθ} e_k`, the others standing. The rest stay, but for the pulls, which
 /// are the loss's own mixture; four of the rest (`JOINED`) change when other waves are turned.
 pub const PHASED: [&str; 29] = [
-    "drive", "cosine_excess", "constant_along", "constant_turned", "zero_along", "twist_uw", "twist_vw", "twist_uv",
-    "doubling_u", "doubling_v", "doubling_uv", "fair_drive", "real_u", "real_v", "real_w", "real_drive_u",
-    "real_drive_w", "real_drive_uw", "triple_u", "triple_w", "gram_drive_u", "gram_drive_v", "gram_drive_w", "aligned",
-    "aligned_square", "drive_bent", "drive_pace", "triad_drive_w", "triad_drive_u",
+    "drive",
+    "cosine_excess",
+    "constant_along",
+    "constant_turned",
+    "zero_along",
+    "twist_uw",
+    "twist_vw",
+    "twist_uv",
+    "doubling_u",
+    "doubling_v",
+    "doubling_uv",
+    "fair_drive",
+    "real_u",
+    "real_v",
+    "real_w",
+    "real_drive_u",
+    "real_drive_w",
+    "real_drive_uw",
+    "triple_u",
+    "triple_w",
+    "gram_drive_u",
+    "gram_drive_v",
+    "gram_drive_w",
+    "aligned",
+    "aligned_square",
+    "drive_bent",
+    "drive_pace",
+    "triad_drive_w",
+    "triad_drive_u",
 ];
 
 /// The quantities beside the pulls that see the phases of other waves, through products of three.
 const JOINED: [&str; 11] = [
-    "doubling_u", "doubling_v", "doubling_uv", "triple_u", "triple_w", "triad_drive_w", "triad_drive_u", "triad_w", "triad_u",
-    "triad_gram_w", "triad_gram_u",
+    "doubling_u",
+    "doubling_v",
+    "doubling_uv",
+    "triple_u",
+    "triple_w",
+    "triad_drive_w",
+    "triad_drive_u",
+    "triad_w",
+    "triad_u",
+    "triad_gram_w",
+    "triad_gram_u",
 ];
 
 /// Those of them that a shift of the logarithm keeps, for their three waves have `j + l = k`.
 pub const RELATED: [&str; 9] = [
-    "doubling_u", "doubling_v", "doubling_uv", "triple_u", "triple_w", "triad_w", "triad_u", "triad_gram_w", "triad_gram_u",
+    "doubling_u",
+    "doubling_v",
+    "doubling_uv",
+    "triple_u",
+    "triple_w",
+    "triad_w",
+    "triad_u",
+    "triad_gram_w",
+    "triad_gram_u",
 ];
 
 /// The places of the columns named in `names`, joined by `+`: `all` for the listed quantities, `phased`, `pulls` and `steady`
@@ -387,8 +450,7 @@ fn inputs(data: &Data, table: &Table, names: &str) -> Result<Vec<Vec<f64>>> {
 fn joint(data: &Data, arm: &str, epoch: usize, names: &str, targets: &str, test: bool) -> Result<()> {
     let mut cases = Vec::new();
     for start in data.starts() {
-        let outcomes: Vec<&Vec<f64>> =
-            targets.split('+').filter_map(|target| data.outcome(target, start)).collect();
+        let outcomes: Vec<&Vec<f64>> = targets.split('+').filter_map(|target| data.outcome(target, start)).collect();
         let Some(table) = data.table(arm, epoch, start).filter(|_| !outcomes.is_empty()) else { continue };
         cases.push(Case { start, inputs: inputs(data, table, names)?, outcome: average(&outcomes) });
     }
@@ -447,7 +509,11 @@ fn chain(data: &Data, arm: &str, target: &str, names: &str) -> Result<()> {
                 };
                 cases.push(Case { start, inputs: inputs(data, table, names)?, outcome: outcome.clone() });
             }
-            cells.push(if cases.len() < 10 { "-".into() } else { format!("{:.2}", choose(&cases.iter().collect::<Vec<_>>()).1) });
+            cells.push(if cases.len() < 10 {
+                "-".into()
+            } else {
+                format!("{:.2}", choose(&cases.iter().collect::<Vec<_>>()).1)
+            });
         }
         println!("{late},{}", cells.join(","));
     }
@@ -462,7 +528,8 @@ fn trace(data: &Data, arm: &str, target: &str) -> Result<()> {
     for &late in &epochs[1..] {
         let mut lates = Vec::new();
         for start in data.starts().into_iter().filter(|&start| !tested(start)) {
-            if let (Some(table), Some(outcome)) = (data.table(arm, late, start), data.column(target, END, start, size)) {
+            if let (Some(table), Some(outcome)) = (data.table(arm, late, start), data.column(target, END, start, size))
+            {
                 lates.push(Case { start, inputs: inputs(data, table, "all")?, outcome: outcome.clone() });
             }
         }
@@ -492,7 +559,8 @@ const UNTOUCHED: u32 = 3061;
 fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns: &str) -> Result<()> {
     let mut cases = Vec::new();
     for start in data.starts().into_iter().filter(|&start| start >= UNTOUCHED && !tested(start)) {
-        let outcomes: Vec<&Vec<f64>> = ["first", "whole"].iter().filter_map(|target| data.outcome(target, start)).collect();
+        let outcomes: Vec<&Vec<f64>> =
+            ["first", "whole"].iter().filter_map(|target| data.outcome(target, start)).collect();
         if let Some(table) = data.table("first", 0, start).filter(|_| !outcomes.is_empty()) {
             cases.push(Case { start, inputs: inputs(data, table, columns)?, outcome: average(&outcomes) });
         }
@@ -518,19 +586,28 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns:
         for arm in [Arm::First, Arm::Second] {
             let (mut values, mut areas) = (Vec::new(), Vec::new());
             for seed in seeds.clone() {
-                let Some(result) = outcome_at(arm, seed, 300).and_then(|_| outcome_at(arm, seed, epoch)) else { continue };
+                let Some(result) = outcome_at(arm, seed, 300).and_then(|_| outcome_at(arm, seed, epoch)) else {
+                    continue;
+                };
                 let score = score(&even_start(seed));
                 values.push(product(&score, &result));
                 areas.push(area(&score, &result));
             }
             if values.len() > 1 {
                 let ((value, error), (area, area_error)) = (estimate(&values), estimate(&areas));
-                println!("{} at epoch {epoch},{},{value:.3}±{error:.3},AUC {area:.3}±{area_error:.3}", arm.name(), values.len());
+                println!(
+                    "{} at epoch {epoch},{},{value:.3}±{error:.3},AUC {area:.3}±{area_error:.3}",
+                    arm.name(),
+                    values.len()
+                );
             }
         }
         let both = seeds.clone().filter(|&seed| outcome_at(Arm::Second, seed, 300).is_some());
-        let twins: Vec<f64> =
-            both.filter_map(|seed| Some(product(&outcome_at(Arm::First, seed, epoch)?, &outcome_at(Arm::Second, seed, epoch)?))).collect();
+        let twins: Vec<f64> = both
+            .filter_map(|seed| {
+                Some(product(&outcome_at(Arm::First, seed, epoch)?, &outcome_at(Arm::Second, seed, epoch)?))
+            })
+            .collect();
         if twins.len() > 1 {
             let (value, error) = estimate(&twins);
             println!("first with second at epoch {epoch},{},{value:.3}±{error:.3}", twins.len());
@@ -540,7 +617,16 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns:
         "arm,waves,networks,score of its own start,score of the untouched start,change of the score with the change of the outcome,\
          change of the copies alone with it"
     );
-    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::PartlyWhole, Arm::ShiftedWhole, Arm::AllTurnedWhole, Arm::NegatedWhole];
+    let arms = [
+        Arm::Copies,
+        Arm::Turned,
+        Arm::Partly,
+        Arm::Shifted,
+        Arm::PartlyWhole,
+        Arm::ShiftedWhole,
+        Arm::AllTurnedWhole,
+        Arm::NegatedWhole,
+    ];
     for arm in arms {
         let mut found = [const { Vec::new() }; 4];
         let untouched = if arm.is_whole() { Arm::Whole } else { Arm::First };
@@ -549,7 +635,8 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns:
             let (Some(plain), Some(changed)) = (outcome(untouched, seed), outcome(arm, seed)) else { continue };
             let starts = [even_start(seed), plant::start(arm, seed)];
             let [mut old, mut new] = [&starts[0], &starts[1]].map(|start| score(start));
-            let [mut old_copies, mut new_copies] = [&starts[0], &starts[1]].map(|start| standardized(&plant::column(start, "copy_uw")));
+            let [mut old_copies, mut new_copies] =
+                [&starts[0], &starts[1]].map(|start| standardized(&plant::column(start, "copy_uw")));
             let (mut plain, mut changed) = (plain, changed);
             let alone = plant::changed(arm, seed).1;
             if arm.is_whole() && !alone.is_empty() {
@@ -569,17 +656,28 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns:
         if found[0].is_empty() {
             continue;
         }
-        let cells: Vec<String> = found.iter().map(|values| {
-            let (value, error) = estimate(values);
-            format!("{value:.3}±{error:.3}")
-        }).collect();
-        println!("{},{},{},{}", arm.name(), if alone_only { "left alone" } else { "all" }, found[0].len(), cells.join(","));
+        let cells: Vec<String> = found
+            .iter()
+            .map(|values| {
+                let (value, error) = estimate(values);
+                format!("{value:.3}±{error:.3}")
+            })
+            .collect();
+        println!(
+            "{},{},{},{}",
+            arm.name(),
+            if alone_only { "left alone" } else { "all" },
+            found[0].len(),
+            cells.join(",")
+        );
     }
     Ok(())
 }
 
 pub fn command(words: &[&str]) -> Result<()> {
-    let epochs = |list: &str| -> Result<Vec<usize>> { Ok(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?) };
+    let epochs = |list: &str| -> Result<Vec<usize>> {
+        Ok(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)
+    };
     match *words {
         ["ceiling", files, ref test @ ..] => ceiling(&Data::load(files)?, test == ["test"]),
         ["single", files, arm, target, list] => single(&Data::load(files)?, arm, target, &epochs(list)?),
@@ -616,9 +714,8 @@ mod tests {
         let mut random = data::Random(17);
         let cases: Vec<Case> = (0..60)
             .map(|start| {
-                let mut column = || {
-                    standardized(&random.normals(COUNT, 1.0).into_iter().map(f64::from).collect::<Vec<_>>())
-                };
+                let mut column =
+                    || standardized(&random.normals(COUNT, 1.0).into_iter().map(f64::from).collect::<Vec<_>>());
                 let inputs: Vec<Vec<f64>> = (0..5).map(|_| column()).collect();
                 let noise = column();
                 let outcome: Vec<f64> =

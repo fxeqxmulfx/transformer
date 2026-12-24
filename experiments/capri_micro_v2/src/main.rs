@@ -18,20 +18,20 @@ mod model;
 mod neurons;
 mod probe;
 mod race_causes;
-mod race_sensitivity;
-mod race_fit;
-mod race_symmetry;
-mod race_equations;
-mod race_prediction;
-mod race_planting;
-mod race_groups;
-mod race_ideal;
-mod race_memory;
-mod race_timeline;
+mod race_census;
 mod race_continue;
 mod race_count;
+mod race_equations;
+mod race_fit;
+mod race_groups;
+mod race_ideal;
 mod race_lead;
-mod race_census;
+mod race_memory;
+mod race_planting;
+mod race_prediction;
+mod race_sensitivity;
+mod race_symmetry;
+mod race_timeline;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -1039,7 +1039,11 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                         .map(|folder| {
                             scope.spawn(move || {
                                 let seed = folder.rsplit("-s").next().and_then(|text| text.split('-').next());
-                                race_timeline::checkpoints(Path::new(folder), seed.ok_or("...-sSEED-...")?.parse()?, shape)
+                                race_timeline::checkpoints(
+                                    Path::new(folder),
+                                    seed.ok_or("...-sSEED-...")?.parse()?,
+                                    shape,
+                                )
                             })
                         })
                         .collect();
@@ -1057,7 +1061,11 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 let weights = data::initial(seed, shape.width, 1, shape.hidden);
                 let mut engine = Engine::new(&cuda, shape, &weights)?;
                 let times = (fine.parse()?, epochs.parse()?);
-                race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
+                race_timeline::write(
+                    &race_timeline::watch(&mut engine, shape, seed, adamw, times)?,
+                    &mut tones,
+                    &mut steps,
+                )?;
             }
         }
         ("switches", [seeds, epochs, trial, numerator, divisor, gain, meddling @ ..]) => {
@@ -1565,7 +1573,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "equations") {
         return race_equations::command(&args[1..], variant);
     }
-    if let Some(cmd @ ("planting" | "planting-odds" | "planting-causes" | "planting-sets")) = args.first().map(String::as_str) {
+    if let Some(cmd @ ("planting" | "planting-odds" | "planting-causes" | "planting-sets")) =
+        args.first().map(String::as_str)
+    {
         return race_planting::command(cmd, &args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "groups") {

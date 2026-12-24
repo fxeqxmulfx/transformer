@@ -40,9 +40,12 @@ fn sharp_residual(logits: &[f32], rows: &[Row], sharpness: f32) -> Vec<f32> {
         let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let weights: Vec<f32> = row.iter().map(|logit| (sharpness * (logit - top)).exp()).collect();
         let total: f32 = weights.iter().sum();
-        residual.extend(weights.iter().zip(0..).map(|(weight, candidate)| {
-            scale * (weight / total - if candidate == label { 1.0 } else { 0.0 })
-        }));
+        residual.extend(
+            weights
+                .iter()
+                .zip(0..)
+                .map(|(weight, candidate)| scale * (weight / total - if candidate == label { 1.0 } else { 0.0 })),
+        );
     }
     residual
 }

@@ -7,51 +7,129 @@ use std::io::Write;
 /// The columns of `read` after the arm, the start, the epoch and the frequency.
 pub const NAMES: [&str; 98] = [
     // What the network holds of the wave: its share of the rows' power, `Σ A B C / 8` and the drive.
-    "row_power", "size", "drive",
+    "row_power",
+    "size",
+    "drive",
     // Of the rows alone: `e·e` (more cosine than sine), its square (circle or line), `e* J e` squared, how few channels
     // hold the wave, the constant along the wave and along its quarter turn, the row of 0 along it, and the planes of
     // the doubled and of the mirrored wave.
-    "cosine_excess", "ellipticity", "turn_square", "channel_peak", "constant_along", "constant_turned",
-    "constant_along_square", "constant_turned_square", "zero_along", "doubled_plane", "mirrored_plane",
+    "cosine_excess",
+    "ellipticity",
+    "turn_square",
+    "channel_peak",
+    "constant_along",
+    "constant_turned",
+    "constant_along_square",
+    "constant_turned_square",
+    "zero_along",
+    "doubled_plane",
+    "mirrored_plane",
     // Sums over the units of powers of the amplitudes of `u`, `v`, `w`.
-    "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square", "uw_square", "vw_square",
-    "pace", "uvw_square", "participation",
+    "u_square",
+    "v_square",
+    "w_square",
+    "u_fourth",
+    "v_fourth",
+    "w_fourth",
+    "uv_square",
+    "uw_square",
+    "vw_square",
+    "pace",
+    "uvw_square",
+    "participation",
     // Copies: `Re Σ u w̄` and so on, of two waves at a time, with and without conjugation.
-    "copy_uw", "copy_vw", "copy_uv", "twist_uw", "twist_vw", "twist_uv", "copy_uw_side", "copy_vw_side",
+    "copy_uw",
+    "copy_vw",
+    "copy_uv",
+    "twist_uw",
+    "twist_vw",
+    "twist_uv",
+    "copy_uw_side",
+    "copy_vw_side",
     "copy_uv_side",
     // Copies weighted by the unit's constant input, which the square of the activation turns into copies.
-    "bent_copy_uw", "bent_copy_vw", "bent_copy_uv",
+    "bent_copy_uw",
+    "bent_copy_vw",
+    "bent_copy_uv",
     // The square of the activation sends the wave to its double: `Re Σ u² w̄₂`, `Re Σ v² w̄₂`, `Re Σ u v w̄₂`.
-    "doubling_u", "doubling_v", "doubling_uv",
+    "doubling_u",
+    "doubling_v",
+    "doubling_uv",
     // The drive of units weighted by one over the power of all that they read and write.
     "fair_drive",
     // Crowding: the power of the overlaps of the wave, or of its quarter turn, with the 46 others, over its own; the same
     // for what the units read and write of it (`crowd_uw`: the copies of this wave that come out in the others).
-    "crowd_rows", "crowd_turned", "crowd_uu", "crowd_uv", "crowd_uw", "crowd_vu", "crowd_vv", "crowd_vw", "crowd_wu",
-    "crowd_wv", "crowd_ww",
+    "crowd_rows",
+    "crowd_turned",
+    "crowd_uu",
+    "crowd_uv",
+    "crowd_uw",
+    "crowd_vu",
+    "crowd_vv",
+    "crowd_vw",
+    "crowd_wu",
+    "crowd_wv",
+    "crowd_ww",
     // `Σ |u|²` over the units, weighted by the power of all that they read as `a`, as `b` and write, and so on.
-    "u_in_u", "u_in_v", "u_in_w", "v_in_u", "v_in_v", "v_in_w", "w_in_u", "w_in_v", "w_in_w",
+    "u_in_u",
+    "u_in_v",
+    "u_in_w",
+    "v_in_u",
+    "v_in_v",
+    "v_in_w",
+    "w_in_u",
+    "w_in_v",
+    "w_in_w",
     // The real parts, which mean something because one table serves `a`, `b` and `q`: `Re Σ u²` over `Σ |u|²`, and so on;
     // and the three sums that become the drive once a unit writes against what it reads, `w = −κ u`: then
     // `Re u v̄ w̄ = −κ |u|² Re v`.
-    "real_u", "real_v", "real_w", "real_drive_u", "real_drive_w", "real_drive_uw",
+    "real_u",
+    "real_v",
+    "real_w",
+    "real_drive_u",
+    "real_drive_w",
+    "real_drive_uw",
     // The square of the activation mixes three waves of the numerator: `Σ_i mean_a u_k u w` and `Σ_i mean_a u² w_k`.
-    "triple_u", "triple_w",
+    "triple_u",
+    "triple_w",
     // At the start alone (0 later): the pull of the loss of the whole table on the wave, `−Re ⟨e_k, ∂L⟩` through the rows,
     // through `Up` as `a`, as `b`, and through `Down`; then the same for the first update of AdamW, `−sign ∂L`.
-    "pull_rows", "pull_u", "pull_v", "pull_w", "step_rows", "step_u", "step_v", "step_w",
+    "pull_rows",
+    "pull_u",
+    "pull_v",
+    "pull_w",
+    "step_rows",
+    "step_u",
+    "step_v",
+    "step_w",
     // Through the Gram matrix `G` of the rows without their mean, by which the first pushes on `Up` and `Down` go,
     // `−G Downᵀ` and `−Upᵀ G`: `Re ⟨u, Down G e⟩`, `Re ⟨w, Upᵀ G e⟩`, `Re ⟨v, Down G J e⟩`, the powers of these three
     // changes of `u`, `w` and `v`, and what they add to the drive.
-    "gram_copy_uw", "gram_copy_wu", "gram_copy_vw", "gram_u", "gram_w", "gram_v", "gram_drive_u", "gram_drive_v",
+    "gram_copy_uw",
+    "gram_copy_wu",
+    "gram_copy_vw",
+    "gram_u",
+    "gram_w",
+    "gram_v",
+    "gram_drive_u",
+    "gram_drive_v",
     "gram_drive_w",
     // The units one by one: with `d_i = u v̄ w̄`, `|Σ d_i|²`, the sum of the positive `Re d_i`, that of their squares, of
     // `Re d_i |Re d_i|`, and of `Re d_i` times the unit's own pace.
-    "drive_square", "aligned", "aligned_square", "drive_bent", "drive_pace",
+    "drive_square",
+    "aligned",
+    "aligned_square",
+    "drive_bent",
+    "drive_pace",
     // Three waves at a time: the square of the activation writes `u_i(a)²` and pushes `w` along `−(u²)_k` and `u` along
     // `−(u w)_k`, products of the other waves with `j + l = k`; what this adds to the drive, `−Re Σ u v̄ (u²)_k*` and
     // `−Re Σ (u w)_k v̄ w̄`; the powers of the two pushes; how far they go along those through `G`.
-    "triad_drive_w", "triad_drive_u", "triad_w", "triad_u", "triad_gram_w", "triad_gram_u",
+    "triad_drive_w",
+    "triad_drive_u",
+    "triad_w",
+    "triad_u",
+    "triad_gram_w",
+    "triad_gram_u",
 ];
 
 /// The exponents of `Re u, Im u, Re v, Im v, Re w, Im w` in every monomial of degree 1 to 4 that `x → 1/x` leaves alone:
@@ -176,7 +254,10 @@ impl Waves {
             for line in values.chunks_exact(columns) {
                 mean.iter_mut().zip(line).for_each(|(mean, value)| *mean += value / ORDER as f64);
             }
-            values.chunks_exact(columns).flat_map(|line| line.iter().zip(&mean).map(|(value, mean)| value - mean)).collect()
+            values
+                .chunks_exact(columns)
+                .flat_map(|line| line.iter().zip(&mean).map(|(value, mean)| value - mean))
+                .collect()
         };
         let flat = centred(&ordered, WIDTH);
         let through_gram = |wave: &[Complex], signal: &[f64]| {
@@ -270,9 +351,10 @@ impl Waves {
                 })
                 .collect()
         };
-        let pulls = by_change(&slope).into_iter().zip(by_change(&sign)).map(|(pull, step)| {
-            std::array::from_fn(|place| if place < 4 { pull[place] } else { step[place - 4] })
-        });
+        let pulls = by_change(&slope)
+            .into_iter()
+            .zip(by_change(&sign))
+            .map(|(pull, step)| std::array::from_fn(|place| if place < 4 { pull[place] } else { step[place - 4] }));
         self.pulls = Some(pulls.collect());
         self
     }
@@ -298,7 +380,8 @@ impl Waves {
         let mut out = vec![0.0; monomials.len()];
         for unit in 0..HIDDEN {
             let [u, v, w] = [0, 1, 2].map(|role| self.roles[role][frequency][unit]);
-            let powers = [u.0, u.1, v.0, v.1, w.0, w.1].map(|value| [1.0, value, value.powi(2), value.powi(3), value.powi(4)]);
+            let powers =
+                [u.0, u.1, v.0, v.1, w.0, w.1].map(|value| [1.0, value, value.powi(2), value.powi(3), value.powi(4)]);
             for (sum, exponents) in out.iter_mut().zip(monomials) {
                 *sum += powers.iter().zip(exponents).map(|(powers, &exponent)| powers[exponent]).product::<f64>();
             }
@@ -334,9 +417,8 @@ impl Waves {
             total(first.iter().zip(second).map(|(&first, &second)| times(first, second)))
         };
         let bent = |unit: usize| u_rest[unit].0 + v_rest[unit].0;
-        let content = |role: usize, unit: usize| {
-            self.roles[role][1..].iter().map(|wave| square(wave[unit])).sum::<f64>()
-        };
+        let content =
+            |role: usize, unit: usize| self.roles[role][1..].iter().map(|wave| square(wave[unit])).sum::<f64>();
         let pairs = [
             sum(&|unit| square(u[unit]) * square(v[unit])),
             sum(&|unit| square(u[unit]) * square(w[unit])),
@@ -540,7 +622,10 @@ mod tests {
                 let [plus, minus] = [&plus, &minus].map(|waves| waves.quantities(frequency)[place(power)]);
                 let (growth, expected) =
                     ((plus - minus) / (4.0 * f64::from(rate)), before.quantities(frequency)[place(pull)]);
-                assert!((growth - expected).abs() < 0.02 * expected.abs().max(1.0), "{pull} {frequency}: {growth} {expected}");
+                assert!(
+                    (growth - expected).abs() < 0.02 * expected.abs().max(1.0),
+                    "{pull} {frequency}: {growth} {expected}"
+                );
             }
         }
     }
@@ -553,20 +638,31 @@ mod tests {
         let rows: Vec<Vec<f64>> = numbers_by_logarithm()
             .iter()
             .map(|&number| {
-                crate::model::rms_norm(&weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect::<Vec<_>>())
+                crate::model::rms_norm(
+                    &weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect::<Vec<_>>(),
+                )
             })
             .collect();
-        let mean: Vec<f64> = (0..WIDTH).map(|place| rows.iter().map(|row| row[place]).sum::<f64>() / ORDER as f64).collect();
+        let mean: Vec<f64> =
+            (0..WIDTH).map(|place| rows.iter().map(|row| row[place]).sum::<f64>() / ORDER as f64).collect();
         let gram = |first: usize, second: usize| {
             rows.iter().map(|row| (row[first] - mean[first]) * (row[second] - mean[second])).sum::<f64>() / ORDER as f64
         };
         let (wave, unit) = (&waves.rows[11], 3);
         let image: Vec<Complex> = (0..WIDTH)
-            .map(|first| total((0..WIDTH).map(|second| (gram(first, second) * wave[second].0, gram(first, second) * wave[second].1))))
+            .map(|first| {
+                total(
+                    (0..WIDTH)
+                        .map(|second| (gram(first, second) * wave[second].0, gram(first, second) * wave[second].1)),
+                )
+            })
             .collect();
-        let through = |weight: &dyn Fn(usize) -> f32| {
-            total((0..WIDTH).map(|place| (f64::from(weight(place)) * image[place].0, f64::from(weight(place)) * image[place].1)))
-        };
+        let through =
+            |weight: &dyn Fn(usize) -> f32| {
+                total((0..WIDTH).map(|place| {
+                    (f64::from(weight(place)) * image[place].0, f64::from(weight(place)) * image[place].1)
+                }))
+            };
         let write = through(&|place| weights[shape.down(0) + unit * WIDTH + place]);
         let read = through(&|place| weights[shape.up(0) + place * HIDDEN + unit]);
         for (found, expected) in [(waves.pushed[0][11][unit], write), (waves.pushed[2][11][unit], read)] {
@@ -599,7 +695,8 @@ mod tests {
                     let monomials = monomials();
                     let (first, second) = (before.sums(frequency, &monomials), after.sums(target, &monomials));
                     assert!(first.iter().zip(&second).all(|(first, second)| close(*first, *second)));
-                    let square = monomials.iter().map(monomial_name).position(|name| name == "sum_ur2").expect("a square");
+                    let square =
+                        monomials.iter().map(monomial_name).position(|name| name == "sum_ur2").expect("a square");
                     let expected = before.roles[0][frequency].iter().map(|value| value.0 * value.0).sum::<f64>();
                     assert!(close(first[square], expected));
                 }

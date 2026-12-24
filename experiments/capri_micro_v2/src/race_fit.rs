@@ -163,8 +163,23 @@ enum Arm {
 }
 
 const ARMS: [Arm; 18] = [
-    Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::Again,
-    Arm::PartlyWhole, Arm::ShiftedWhole, Arm::AllTurnedWhole, Arm::SignsWhole, Arm::ReversedWhole, Arm::NegatedWhole, Arm::Twin,
+    Arm::First,
+    Arm::Second,
+    Arm::Whole,
+    Arm::Copies,
+    Arm::Turned,
+    Arm::Planted,
+    Arm::Partly,
+    Arm::Shifted,
+    Arm::Shaken,
+    Arm::Again,
+    Arm::PartlyWhole,
+    Arm::ShiftedWhole,
+    Arm::AllTurnedWhole,
+    Arm::SignsWhole,
+    Arm::ReversedWhole,
+    Arm::NegatedWhole,
+    Arm::Twin,
     Arm::Natural,
 ];
 
@@ -193,7 +208,8 @@ impl Arm {
     }
 
     fn saved(self) -> &'static [usize] {
-        let on_the_way = matches!(self, Arm::First | Arm::Whole | Arm::Partly | Arm::Shifted) || (self.is_whole() && self != Arm::Again);
+        let on_the_way = matches!(self, Arm::First | Arm::Whole | Arm::Partly | Arm::Shifted)
+            || (self.is_whole() && self != Arm::Again);
         if on_the_way { &SAVED } else { &SAVED[SAVED.len() - 1..] }
     }
 
@@ -380,8 +396,7 @@ mod tests {
         let rows: Vec<f64> = numbers_by_logarithm()
             .iter()
             .flat_map(|&number| {
-                let row: Vec<f64> =
-                    weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect();
+                let row: Vec<f64> = weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect();
                 crate::model::rms_norm(&row)
             })
             .collect();
@@ -399,7 +414,11 @@ mod tests {
         }
         let powers = powers(&even);
         for frequency in 1..FREQUENCIES {
-            assert!((powers[frequency] / powers[1] - 1.0).abs() < 1e-4, "{frequency}: {}", powers[frequency] / powers[1]);
+            assert!(
+                (powers[frequency] / powers[1] - 1.0).abs() < 1e-4,
+                "{frequency}: {}",
+                powers[frequency] / powers[1]
+            );
         }
         assert!((powers[FREQUENCIES] / powers[1] - 0.25).abs() < 1e-4, "{}", powers[FREQUENCIES] / powers[1]);
     }

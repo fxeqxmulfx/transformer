@@ -138,7 +138,11 @@ impl Host {
     pub fn new(shape: Shape, params: Vec<f32>) -> Self {
         assert!(shape.depth == 1 && !shape.input_norm && params.len() == shape.parameters());
         let zeros = vec![0.0; params.len()];
-        Self { shape, state: State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 }, rule: PLAIN }
+        Self {
+            shape,
+            state: State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 },
+            rule: PLAIN,
+        }
     }
 
     pub fn with_rule(self, rule: Rule) -> Self {
@@ -267,7 +271,8 @@ impl Host {
         let root = (1.0 - adamw.beta2.powi(*step as i32)).sqrt() as f32;
         let (kept, epsilon) = ((1.0 - adamw.rate * adamw.decay) as f32, adamw.epsilon as f32);
         let slopes = gradient.iter().zip(squares);
-        for (((weight, moment), variance), (slope, square)) in params.iter_mut().zip(moments).zip(variances).zip(slopes) {
+        for (((weight, moment), variance), (slope, square)) in params.iter_mut().zip(moments).zip(variances).zip(slopes)
+        {
             *moment = first * *moment + (1.0 - first) * slope;
             *variance = second * *variance + (1.0 - second) * square;
             *weight = *weight * kept - rate * *moment / (variance.sqrt() / root + epsilon);
@@ -347,7 +352,11 @@ mod tests {
         let expected = gradient.iter().map(|slope| f64::from(*slope).powi(2)).sum::<f64>();
         let numerical = (loss(1.0) - loss(-1.0)) / 2e-3;
         assert!((numerical / expected - 1.0).abs() < 0.02, "{numerical} {expected}");
-        let mirrored = start.iter().enumerate().map(|(place, &weight)| if place < shape.up(0) { -weight } else { weight }).collect();
+        let mirrored = start
+            .iter()
+            .enumerate()
+            .map(|(place, &weight)| if place < shape.up(0) { -weight } else { weight })
+            .collect();
         let mut one = Host::new(shape, mirrored);
         let mut other = Host::new(shape, start).with_rule(Rule { even: -1.0, one_variance: false });
         let adamw = AdamW { rate: 1e-3, decay: 0.01, beta1: 0.9, beta2: 0.98, epsilon: 1e-8 };

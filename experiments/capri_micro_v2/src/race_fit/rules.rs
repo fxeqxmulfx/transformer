@@ -41,7 +41,11 @@ const IMITATED: [(&str, Rule); 2] = [("imitated", WHOLE_RULE), ("imitated-odd", 
 /// with the arm `Whole` nothing but the start; the quantities of the waves there, in the columns of `fit read`.
 pub fn imitate(out: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
     let monomials = quantities::monomials();
-    let names: Vec<String> = quantities::NAMES.iter().map(|name| name.to_string()).chain(monomials.iter().map(quantities::monomial_name)).collect();
+    let names: Vec<String> = quantities::NAMES
+        .iter()
+        .map(|name| name.to_string())
+        .chain(monomials.iter().map(quantities::monomial_name))
+        .collect();
     let next = std::sync::atomic::AtomicU32::new(seeds.start);
     let text = std::sync::Mutex::new(format!("arm,start,epoch,frequency,{}\n", names.join(",")));
     let work = || {
@@ -63,7 +67,8 @@ pub fn imitate(out: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
                     }
                     let waves = quantities::Waves::of(&host.state().params);
                     for frequency in 1..=FREQUENCIES {
-                        let mut values: Vec<String> = waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
+                        let mut values: Vec<String> =
+                            waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
                         values.resize(names.len(), "0".into());
                         let line = format!("{name},{seed},{epoch},{frequency},{}\n", values.join(","));
                         text.lock().expect("no worker fails").push_str(&line);
@@ -78,8 +83,12 @@ pub fn imitate(out: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
 
 /// `fit rules FROM COUNT`: under each rule, the agreement of the two networks among the waves whose sign stays and among the others.
 pub fn compare(seeds: std::ops::Range<u32>) {
-    let jobs: Vec<(usize, u32)> = (0..RULES.len()).flat_map(|rule| seeds.clone().map(move |seed| (rule, seed))).collect();
-    let (next, found) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(vec![vec![Vec::new(); 2 * MARKS.len()]; RULES.len()]));
+    let jobs: Vec<(usize, u32)> =
+        (0..RULES.len()).flat_map(|rule| seeds.clone().map(move |seed| (rule, seed))).collect();
+    let (next, found) = (
+        std::sync::atomic::AtomicUsize::new(0),
+        std::sync::Mutex::new(vec![vec![Vec::new(); 2 * MARKS.len()]; RULES.len()]),
+    );
     std::thread::scope(|scope| {
         for _ in 0..3 {
             scope.spawn(|| {
@@ -88,8 +97,11 @@ pub fn compare(seeds: std::ops::Range<u32>) {
                     let (turned, alone) = changed(Arm::SignsWhole, seed);
                     for (mark, (plain, signs)) in plain.iter().zip(&signs).enumerate() {
                         for (part, places) in [&alone, &turned].into_iter().enumerate() {
-                            let of = |sizes: &[f64]| standardized(&places.iter().map(|&place| sizes[place]).collect::<Vec<_>>());
-                            found.lock().expect("no worker fails")[rule][part * MARKS.len() + mark].push(product(&of(plain), &of(signs)));
+                            let of = |sizes: &[f64]| {
+                                standardized(&places.iter().map(|&place| sizes[place]).collect::<Vec<_>>())
+                            };
+                            found.lock().expect("no worker fails")[rule][part * MARKS.len() + mark]
+                                .push(product(&of(plain), &of(signs)));
                         }
                     }
                 }
@@ -99,10 +111,13 @@ pub fn compare(seeds: std::ops::Range<u32>) {
     println!("rule,waves,networks,{}", MARKS.map(|epoch| format!("epoch {epoch}")).join(","));
     for ((name, _), lines) in RULES.iter().zip(found.into_inner().expect("no worker fails")) {
         for (part, lines) in ["sign as before", "sign changed"].iter().zip(lines.chunks(MARKS.len())) {
-            let cells: Vec<String> = lines.iter().map(|values| {
-                let (value, error) = estimate(values);
-                format!("{value:.3}±{error:.3}")
-            }).collect();
+            let cells: Vec<String> = lines
+                .iter()
+                .map(|values| {
+                    let (value, error) = estimate(values);
+                    format!("{value:.3}±{error:.3}")
+                })
+                .collect();
             println!("{name},{part},{},{}", lines[0].len(), cells.join(","));
         }
     }

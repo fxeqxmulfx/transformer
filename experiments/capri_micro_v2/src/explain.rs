@@ -125,7 +125,8 @@ impl Spectrum {
 
     /// The share of the power of each frequency.
     pub fn shares(&self) -> Vec<f64> {
-        let power: Vec<f64> = self.parts.iter().map(|part| part.iter().flatten().map(|value| value * value).sum()).collect();
+        let power: Vec<f64> =
+            self.parts.iter().map(|part| part.iter().flatten().map(|value| value * value).sum()).collect();
         let total: f64 = power.iter().sum();
         power.into_iter().map(|value| value / total).collect()
     }
@@ -210,8 +211,7 @@ impl Network {
         let up: Table = (0..hidden)
             .map(|unit| (0..width).map(|channel| weights[shape.up(0) + channel * hidden + unit]).collect())
             .collect();
-        let down: Table =
-            (0..hidden).map(|unit| weights[shape.down(0) + unit * width..][..width].to_vec()).collect();
+        let down: Table = (0..hidden).map(|unit| weights[shape.down(0) + unit * width..][..width].to_vec()).collect();
         let turned: Table = divisor
             .iter()
             .map(|row| {
@@ -387,9 +387,7 @@ fn over_cells<T: Send>(read: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
         let workers: Vec<_> = numerators
             .chunks(ORDER.div_ceil(threads))
             .map(|rows| {
-                scope.spawn(move || -> Vec<T> {
-                    rows.iter().flat_map(|&a| (1..P).map(move |b| read(a, b))).collect()
-                })
+                scope.spawn(move || -> Vec<T> { rows.iter().flat_map(|&a| (1..P).map(move |b| read(a, b))).collect() })
             })
             .collect();
         workers.into_iter().flat_map(|worker| worker.join().expect("a worker reads its rows")).collect()
@@ -532,12 +530,20 @@ pub fn checkpoint(
         let same_scale = Change { activation, scale: Scale::Whole, ..NONE };
         report.add("activation at the whole one's scale", format!("{activation:?}"), &whole, same_scale, 0);
         let alone = Change { past: false, ..same_scale };
-        report.add("activation at the whole one's scale", format!("{activation:?} in the block alone"), &whole, alone, 0);
+        report.add(
+            "activation at the whole one's scale",
+            format!("{activation:?} in the block alone"),
+            &whole,
+            alone,
+            0,
+        );
     }
     parts_of_the_logits(&whole, &mut report);
     let mut sizes: Vec<f64> = (1..P)
         .flat_map(|a| (1..P).map(move |b| (a, b)))
-        .flat_map(|(a, b)| whole.numerator[a].iter().zip(&whole.divisor[b]).map(|(x, y)| (x + y).abs()).collect::<Vec<_>>())
+        .flat_map(|(a, b)| {
+            whole.numerator[a].iter().zip(&whole.divisor[b]).map(|(x, y)| (x + y).abs()).collect::<Vec<_>>()
+        })
         .collect();
     sizes.sort_by(f64::total_cmp);
     for percent in [50, 90, 99] {
@@ -604,7 +610,11 @@ pub fn checkpoint(
         let half: Vec<f64> = lifts.iter().filter(|(held, _)| *held == half).map(|&(_, lift)| lift).collect();
         report.note("lift by the candidate's other frequencies", name, half.iter().sum::<f64>() / half.len() as f64);
         let helped = half.iter().filter(|&&lift| lift > 0.0).count();
-        report.note("cells helped by the candidate's other frequencies", name, 100.0 * helped as f64 / half.len() as f64);
+        report.note(
+            "cells helped by the candidate's other frequencies",
+            name,
+            100.0 * helped as f64 / half.len() as f64,
+        );
     }
     report.add("main alone in the candidate", "past the block", &past_clean, NONE, 0);
     report.add("main alone in the candidate", "read by the units", &units_clean, NONE, 0);
@@ -636,14 +646,17 @@ pub fn checkpoint(
     for (unit, [first, second, third]) in neurons::signals(&weights, shape).iter().enumerate() {
         let frequency = own[unit];
         let waves = [first, second, third].map(|signal| Wave::of(signal, frequency));
-        let help = (waves[0].phase - waves[1].phase - waves[2].phase).cos() * waves[2].amplitude * whole.gain / mean_scale;
+        let help =
+            (waves[0].phase - waves[1].phase - waves[2].phase).cos() * waves[2].amplitude * whole.gain / mean_scale;
         closed[frequency] += waves[0].amplitude * waves[1].amplitude / 8.0 * help;
         exact[frequency] += difference_wave(shape, waves[0], waves[1]) / 2.0 * help;
     }
     let margin = |amplitudes: &[f64]| -> f64 {
         let value = |offset: usize| -> f64 {
             (1..FREQUENCIES)
-                .map(|frequency| amplitudes[frequency] * (TAU * ((frequency * offset) % ORDER) as f64 / ORDER as f64).cos())
+                .map(|frequency| {
+                    amplitudes[frequency] * (TAU * ((frequency * offset) % ORDER) as f64 / ORDER as f64).cos()
+                })
                 .sum()
         };
         value(0) - (1..ORDER).map(value).fold(f64::NEG_INFINITY, f64::max)
@@ -714,16 +727,13 @@ fn difference_wave(shape: Shape, first: Wave, second: Wave) -> f64 {
     let mut sum = 0.0;
     for x in 0..STEPS {
         for y in 0..STEPS {
-            let input = first.constant
-                + second.constant
-                + first.amplitude * angle(x).cos()
-                + second.amplitude * angle(y).cos();
+            let input =
+                first.constant + second.constant + first.amplitude * angle(x).cos() + second.amplitude * angle(y).cos();
             sum += shape.activate(input) * (angle(x) - angle(y)).cos();
         }
     }
     2.0 * sum / (STEPS * STEPS) as f64
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -790,10 +800,16 @@ mod tests {
         let block = Change { past: false, scale: Scale::Fixed(1.0), ..NONE };
         let held = vec![false; P * ORDER];
         let right = |network: &Network, activation: Activation| {
-            count(|a, b| network.logits(a, b, Change { activation, ..block })[1..].iter().fold(vec![-1e9], |mut all, &x| {
-                all.push(x);
-                all
-            }), &held, 0)[0]
+            count(
+                |a, b| {
+                    network.logits(a, b, Change { activation, ..block })[1..].iter().fold(vec![-1e9], |mut all, &x| {
+                        all.push(x);
+                        all
+                    })
+                },
+                &held,
+                0,
+            )[0]
         };
         let whole = right(&network, Activation::Whole);
         assert_eq!((whole.right, whole.cells), (ORDER * ORDER, ORDER * ORDER));
@@ -804,7 +820,10 @@ mod tests {
         // To second order each unit adds `A B C / 8`.
         let quadratic = right(&network, Activation::Quadratic);
         let clock = |offset: usize| -> f64 {
-            frequencies.iter().map(|k| 16.0 * 0.125 / 8.0 * (TAU * ((k * offset) % ORDER) as f64 / ORDER as f64).cos()).sum()
+            frequencies
+                .iter()
+                .map(|k| 16.0 * 0.125 / 8.0 * (TAU * ((k * offset) % ORDER) as f64 / ORDER as f64).cos())
+                .sum()
         };
         let expected = shape.gain() * (clock(0) - (1..ORDER).map(clock).fold(f64::NEG_INFINITY, f64::max));
         assert!((quadratic.least_margin - expected).abs() < 1e-12, "{} {expected}", quadratic.least_margin);
@@ -825,8 +844,9 @@ mod tests {
                 assert!((even - Activation::Even.apply(shape.bound, -value)).abs() < 1e-14);
             }
             let network = Network::new(&weights, shape, [&rows; 3]);
-            let block =
-                |activation| network.logits(68, 52, Change { activation, past: false, scale: Scale::Whole, block: true });
+            let block = |activation| {
+                network.logits(68, 52, Change { activation, past: false, scale: Scale::Whole, block: true })
+            };
             let (whole, odd, even) = (block(Activation::Whole), block(Activation::Odd), block(Activation::Even));
             assert!((0..P).all(|class| (whole[class] - odd[class] - even[class]).abs() < 1e-12));
             let expected = model::logits(&weights, shape, 68, 52);

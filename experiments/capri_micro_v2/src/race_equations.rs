@@ -993,7 +993,8 @@ fn early(file: &str) -> crate::Result<Vec<String>> {
     let mut shares: Real = Real::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let words: Vec<&str> = line.split(',').collect();
-        let entry = shares.entry((start::seed_in(words[0])?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
+        let entry =
+            shares.entry((start::seed_in(words[0])?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
         entry.0[words[2].parse::<usize>()? - 1] = words[3].parse()?;
     }
     let mut seeds: Vec<u32> =
@@ -1016,7 +1017,8 @@ fn early(file: &str) -> crate::Result<Vec<String>> {
                 let mean = drives[..known].iter().sum::<f64>() / known as f64;
                 let first: Vec<f64> = real[&(seed, 0)].0[..known].iter().map(|drive| drive / mean).collect();
                 let power = relative(&shares[&(seed, 0)].0);
-                let gain: Vec<f64> = drives[..known].iter().zip(&real[&(seed, 0)].0).map(|(now, then)| now - then).collect();
+                let gain: Vec<f64> =
+                    drives[..known].iter().zip(&real[&(seed, 0)].0).map(|(now, then)| now - then).collect();
                 explained.push(correlation(&power, &gain).powi(2));
                 two_slopes(&power, &first, &relative(drives))
             })

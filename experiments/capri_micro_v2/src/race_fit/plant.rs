@@ -266,8 +266,9 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
             }
         }
         if let Some(result) = outcome(Arm::Turned, seed) {
-            let cosine: Vec<f64> =
-                (0..COUNT).map(|place| f64::from(u8::from(order.iter().position(|&own| own == place).unwrap() % 2 == 0))).collect();
+            let cosine: Vec<f64> = (0..COUNT)
+                .map(|place| f64::from(u8::from(order.iter().position(|&own| own == place).unwrap() % 2 == 0)))
+                .collect();
             let group = standardized(&cosine);
             note("turned: correlation with being a cosine", product(&result, &group));
             note("turned: AUC of being a cosine", area(&group, &result) + ties(&group, &result) / 2.0);
@@ -295,11 +296,20 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
         }
         if let Some(whole) = outcome(Arm::Whole, seed) {
             if let Some(result) = outcome(Arm::ShiftedWhole, seed) {
-                note("logarithm shifted, whole table: agreement with the untouched network there", product(&result, &whole));
+                note(
+                    "logarithm shifted, whole table: agreement with the untouched network there",
+                    product(&result, &whole),
+                );
             }
             if let Some(result) = outcome(Arm::PartlyWhole, seed) {
-                note("partly turned, whole table: agreement among the turned waves", among(&order[..COUNT / 2], &result, &whole));
-                note("partly turned, whole table: agreement among the waves left alone", among(&order[COUNT / 2..], &result, &whole));
+                note(
+                    "partly turned, whole table: agreement among the turned waves",
+                    among(&order[..COUNT / 2], &result, &whole),
+                );
+                note(
+                    "partly turned, whole table: agreement among the waves left alone",
+                    among(&order[COUNT / 2..], &result, &whole),
+                );
             }
             for (arm, name) in [
                 (Arm::AllTurnedWhole, "all turned, whole table: agreement with the untouched network there"),
@@ -348,23 +358,31 @@ pub fn parting(directory: &Path, arm: Arm, seeds: std::ops::Range<u32>) -> Resul
         for (when, epoch) in SAVED.into_iter().enumerate() {
             let [plain, changed] = [untouched, arm].map(|arm| load(&arm.file(directory, seed, epoch)));
             let (plain, changed) = (Waves::of(&plain?), Waves::of(&changed?));
-            let table = |waves: &Waves| -> Vec<Vec<f64>> { (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect() };
+            let table =
+                |waves: &Waves| -> Vec<Vec<f64>> { (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect() };
             let (plain, changed) = (table(&plain), table(&changed));
             for (which, name) in names.iter().enumerate() {
                 let place = NAMES.iter().position(|known| known == name).expect("a known quantity");
                 let read = |value: f64| if LOGARITHMIC.contains(name) { value.ln() } else { value };
-                for (part, places) in [&alone, &turned, &every].into_iter().enumerate().filter(|(_, places)| !places.is_empty()) {
-                    let of = |table: &[Vec<f64>]| standardized(&places.iter().map(|&wave| read(table[wave][place])).collect::<Vec<_>>());
+                for (part, places) in
+                    [&alone, &turned, &every].into_iter().enumerate().filter(|(_, places)| !places.is_empty())
+                {
+                    let of = |table: &[Vec<f64>]| {
+                        standardized(&places.iter().map(|&wave| read(table[wave][place])).collect::<Vec<_>>())
+                    };
                     lines[parts.len() * which + part][when].push(product(&of(&plain), &of(&changed)));
                 }
             }
         }
     }
     for (place, line) in lines.iter().enumerate().filter(|(_, line)| !line[0].is_empty()) {
-        let cells: Vec<String> = line.iter().map(|values| {
-            let (value, error) = estimate(values);
-            format!("{value:.3}±{error:.3}")
-        }).collect();
+        let cells: Vec<String> = line
+            .iter()
+            .map(|values| {
+                let (value, error) = estimate(values);
+                format!("{value:.3}±{error:.3}")
+            })
+            .collect();
         println!("{},{},{}", names[place / parts.len()], parts[place % parts.len()], cells.join(","));
     }
     Ok(())
@@ -373,7 +391,8 @@ pub fn parting(directory: &Path, arm: Arm, seeds: std::ops::Range<u32>) -> Resul
 /// `fit kept FROM COUNT`: how much of every quantity of a start an intervention leaves, as a correlation over the waves; the last two
 /// columns only over the waves that `Partly` leaves alone.
 pub fn kept(seeds: std::ops::Range<u32>) {
-    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::NegatedWhole, Arm::Partly, Arm::Shaken];
+    let arms =
+        [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::NegatedWhole, Arm::Partly, Arm::Shaken];
     let mut sums = vec![[0.0; 8]; NAMES.len()];
     let count = f64::from(seeds.end - seeds.start);
     for seed in seeds {
@@ -386,7 +405,9 @@ pub fn kept(seeds: std::ops::Range<u32>) {
         for (which, arm) in arms.into_iter().enumerate() {
             let changed = table(&start(arm, seed));
             let waves = if which < 6 { &every } else { &alone };
-            let of = |table: &[Vec<f64>], place: usize| standardized(&waves.iter().map(|&wave| table[wave][place]).collect::<Vec<_>>());
+            let of = |table: &[Vec<f64>], place: usize| {
+                standardized(&waves.iter().map(|&wave| table[wave][place]).collect::<Vec<_>>())
+            };
             for (place, sums) in sums.iter_mut().enumerate() {
                 sums[which] += product(&of(&plain, place), &of(&changed, place)) / count;
             }
@@ -479,23 +500,32 @@ mod tests {
             assert_eq!(turned.len() + alone.len(), COUNT);
             for (places, sign) in [(turned, -1.0), (alone, 1.0)] {
                 for place in places {
-                    let along: f64 = new[place].iter().zip(&old[place]).map(|(new, old)| new.0 * old.0 + new.1 * old.1).sum();
+                    let along: f64 =
+                        new[place].iter().zip(&old[place]).map(|(new, old)| new.0 * old.0 + new.1 * old.1).sum();
                     assert!((sign * along / power(&old[place]) - 1.0).abs() < 0.02, "{} {place}", arm.name());
                 }
             }
         }
         let shifted = start(Arm::Shifted, 14);
         for name in NAMES {
-            let kept = !super::super::learn::PHASED.contains(&name) && !name.starts_with("pull_") && !name.starts_with("step_");
+            let kept = !super::super::learn::PHASED.contains(&name)
+                && !name.starts_with("pull_")
+                && !name.starts_with("step_");
             if kept || super::super::learn::RELATED.contains(&name) {
                 let (old, new) = (column(&plain, name), column(&shifted, name));
-                assert!(largest(&old, &new) < 1e-4 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max), "{name}");
+                assert!(
+                    largest(&old, &new) < 1e-4 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max),
+                    "{name}"
+                );
             }
         }
         for name in ["drive", "triple_u", "doubling_u"] {
             let (old, new) = (column(&plain, name), column(&start(Arm::NegatedWhole, 14), name));
             let mirrored: Vec<f64> = new.iter().map(|value| -value).collect();
-            assert!(largest(&old, &mirrored) < 1e-6 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max), "{name}");
+            assert!(
+                largest(&old, &mirrored) < 1e-6 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max),
+                "{name}"
+            );
         }
     }
 
