@@ -215,3 +215,19 @@ So the claim to test is wider than the first one: *a unit ends where its couplin
 - R2. `twisted`, all cells: every free unit turns at one frequency (share ≥ 0.99 in one block); the largest gain is between 4.5 and 6.5, below the 6.93 of a wave.
 - R3. On a training half the best unit of each split keeps a gain of at least 4 on the hidden cells of `squares` and at least 3 on those of `twisted`.
 - R4. Scrambled shares of 45, 50 and 55% on my own tables, after the reviewer's 78, 58 and 21 of 90 were known: 70–95%, 45–80% and 10–40% of the free units end in a wave.
+
+### Results for single units (3 splits × 32 starts a table), and predictions for networks, written before any network was trained on these tables
+
+R1: every end on `squares` is a unit of `F` alone, of `G` alone or a product, as said, but only 40 of 96 (42%) see one part alone, not half. The largest gains: 7.39 and 6.42 for one part, 4.84
+for both. R2: every unit on `twisted` turns at one frequency (share above 0.99 in 96 of 96), but the largest gain is 7.46, above my range: at half a turn a step the phases are signs, and a unit that ignores
+the cycle has 7.30; the other seven frequencies have 5.6 to 6.0. R3: 6.64 to 6.70 on `squares`, 6.81 to 6.86 on `twisted`. R4: 84, 53 and 31 of 96 at 45, 50 and 55%.
+
+The hidden gain after the growth on a half is 1.58 on `cycles`, 0.64 on `twisted` and 0.17 on `squares`; by the table of round one the last two should learn slowly. So they get 1500 epochs.
+3 networks a table.
+
+- W1. Held-out: `cycles` ≥ 95% at 500 epochs; `twisted` 10–60% at 500 and ≥ 80% at 1500; `squares` 2–40% at 500 and ≥ 70% at 1500.
+- W2. What the units are, at the last epoch. `cycles`: share ≥ 0.80 in one wave of the group. `twisted`: ≥ 0.75 at one turning frequency, against about 0.2 under random namings. `squares`: ≥ 0.60 of the
+  power in functions of one part alone, against ≤ 0.35 on `cycles` and 0.19 by chance, and ≥ 0.50 of the power on one of the 24 best units of `F` and `G`, against ≤ 0.35 when their points are renamed.
+- W3. If "a rule" were enough for waves, `squares` would be learned with functions of both parts as `cycles` is; if "symmetry" were needed to learn, it would not be learned. I expect neither.
+- W4. Which ones: on `squares` the ends are few and not tied, so two networks share more of them than sets drawn anew do, by at least 0.1; on `cycles` they share what chance gives.
+- W5. `scrambled-50`, 3 networks at 500 epochs: units with one block in all roles hold 0.10–0.25 of the strength (the reviewer's three have 0.15 to 0.20), against ≤ 0.02 under random namings.
