@@ -112,3 +112,11 @@ Written after the pushed formulas had been fitted to the slopes of equal starts 
 
 23. Weights fitted to slopes at the pushed start (`self-copy=-0.1586,power=1.5901,drive=0.0392`, three terms) order as well as the twelve terms at the raw start: 0.62 at 450 updates on the 40 new networks.
 24. Plain starts: weights fitted to the slopes of 1001 to 1003 at 450 updates and tested on 1101 to 1200: correlation 0.78 with the strengths after 450 updates (power alone 0.54), 0.70 after 1000, and 0.89 of the pairs winner above loser at 3000.
+
+Written after the formulas had been judged (plain: correlation 0.845 at 450 updates on 1101 to 1200) and before any whole start had been turned:
+
+*Two kinds of dependence.* On plain starts the slopes add up to a mean degree of 5.36 and the formula catches 0.354 of their square, 1.90, and `0.845² = 0.71` of the variance. If what it catches of the slopes belongs to
+what it catches of the outcome, the caught part has the mean degree `1.90/0.71 = 2.7` and the rest, 0.29 of the variance, `3.46/0.29 = 12`: no formula of low degree can hold it.
+
+25. So the plain start turned by an angle towards another one keeps `0.71 c^2.7 + 0.29 c^12` of the outcome after 450 updates, `c` the cosine: 0.97 at 0.1, 0.90 at 0.2, 0.68 at 0.4, 0.28 at 0.8, 0.05 at 1.2
+    (one component of degree 5.36: 0.97, 0.90, 0.64, 0.14, 0.004). Nothing is fitted to turned starts. Each value within 0.06.
