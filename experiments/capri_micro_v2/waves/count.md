@@ -93,3 +93,27 @@ Added at 13:24, still before any of these networks was trained: the race run on 
 other sharpnesses gives, at a sharpened loss of 0.1 and 0.01, `T = 0.25`: 2.6 and 3.3 (8 and 5 races of 12 get
 there), `0.5`: 2.9 and 3.0, `2`: 12.6 and 10.3, `4`: 25.8 and 21.1, `10`: 38.9 and 36.2. So the entries of the table for
 `T = 3` and `T = 10`, which were guesses, become 17 and 36.
+
+## What the race says at one size (13:45, on the shared seeds, before the other networks)
+
+Forty networks, seeds 1001 to 1040. The first number of each triple is the 10% point, then the median, then 90%.
+
+| | N at a loss of 0.1 | N at 0.01 |
+|---|---|---|
+| race, exponent 2/3, from the clocks of epoch 45 | 2.4 / 4.6 / 7.6 | 2.7 / 4.4 / 7.6 |
+| race, 1/3 | 14.9 / 22.9 / 28.0 | 14.9 / 21.7 / 26.7 |
+| race, 1 | 1.4 in the 27 that get there | 1.3 |
+| race, 2/3, the same push on every wave | 17 of 40 get there, with 1 or 2 waves | |
+| trained networks, epoch 150 (median loss of the clock 0.05) | 3.6 / 5.5 / 8.1 | |
+| trained networks, epoch 200, 300 | | 4.6 / 5.8 / 6.8 and 5.3 / 6.2 / 7.6 |
+
+Network by network the foretold count at 0.1 and the count at epoch 150 correlate at 0.55 (40 networks; the first twelve alone
+gave less).
+
+The exponent, measured apart from any count: over the frequencies of one network, the growth of `ln(drive)` from
+epoch 70 to 100 fitted as `c · drive^θ`, forty other networks (1013 to 1052): median θ = 0.70, quartiles 0.70 and 0.85. With
+the growths dealt at random among the waves: 0.00 (10% −0.20, 90% 0.25). From epoch 45 to 70 it is 0.20 (−0.05, 0.40):
+the race proper begins at about epoch 70.
+
+`count-standing`, the model's waves that can stand side by side for ever at a fixed `Σ S`, exponent 2/3, medians of 15
+draws: 1.0 at Σ S = 2, 2.0 at 4, 3.0 at 6, 3.7 at 8, 3.8 at 10, 4.0 at 14, 4.8 at 20, 5.5 at 30.

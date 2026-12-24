@@ -98,6 +98,8 @@ pub struct Race {
     pub spread: f64,
     /// The exponent of the head start, 2/3 for six factors.
     pub exponent: f64,
+    /// Every wave gets the same push: the loss says when the race stops and nothing else.
+    pub level: bool,
 }
 
 /// The state of a race when its loss has fallen to a target.
@@ -134,6 +136,7 @@ impl Race {
             start: FREQUENCIES as f64 * gain / write * (width * hidden).sqrt() * product / 8.0,
             spread: (2.25 / width + ((4.0 / std::f64::consts::PI).powi(3) - 1.0) / hidden).sqrt(),
             exponent: 2.0 / 3.0,
+            level: false,
         }
     }
 
@@ -153,6 +156,34 @@ impl Race {
         self.follow(&scales, 1.0, targets)
     }
 
+    /// The waves that live side by side when the sum of the amplitudes stays at `total`: the race from the
+    /// draw `seed`, run until it stands still. Two equal waves of `m` part when a small lead grows. A lead
+    /// `δ` in `ln y` speeds its wave up by `exponent · δ`, and slows it down through the loss, by
+    /// `S_k Var(c_k) / E(c_k) · δ`, `c_k = 1 − cos(2πkΔ/96)` over the wrong answers. Were these all equally
+    /// likely, the variance would be 1/2 and the mean 1, and `m` waves would stay level as long as
+    /// `total / m > 2 · exponent`.
+    pub fn standing(self, seed: u64, total: f64) -> Vec<f64> {
+        let mut logs: Vec<f64> =
+            Random(seed ^ 0x7261_6365).normals(FREQUENCIES, self.spread).into_iter().map(f64::from).collect();
+        let mut scales = Vec::new();
+        for _ in 0..60_000 {
+            let sum: f64 = logs.iter().map(|log| log.exp()).sum();
+            scales = logs.iter().map(|log| total * log.exp() / sum).collect();
+            let push = clock_loss(&scales).1;
+            let speeds: Vec<f64> =
+                scales.iter().zip(&push).map(|(scale, push)| scale.powf(self.exponent) * push).collect();
+            let mean: f64 = speeds.iter().zip(&scales).map(|(speed, scale)| speed * scale / total).sum();
+            let fastest = speeds.iter().map(|speed| (speed - mean).abs()).fold(0.0, f64::max);
+            // A wave that has all but gone moves by itself; the field stands when the living ones do.
+            let living = speeds.iter().zip(&scales).filter(|(_, scale)| **scale > 1e-3 * total);
+            if living.map(|(speed, _)| (speed / mean - 1.0).abs()).fold(0.0, f64::max) < 1e-4 {
+                break;
+            }
+            logs.iter_mut().zip(speeds).for_each(|(log, speed)| *log = (*log + 0.05 * (speed - mean) / fastest).max(-60.0));
+        }
+        scales
+    }
+
     /// Runs the race from these amplitudes, on the cross-entropy of `sharpness` times the logits, until
     /// that loss falls to each of `targets`. A wave with no positive amplitude does not start.
     pub fn follow(self, scales: &[f64], sharpness: f64, targets: &[f64]) -> Vec<Finish> {
@@ -165,7 +196,10 @@ impl Race {
             let sizes: Vec<f64> = logs.iter().map(|log| log.exp()).collect();
             let sum: f64 = sizes.iter().sum();
             let scales: Vec<f64> = sizes.iter().map(|size| self.bound * size / (beside + sum)).collect();
-            let (loss, push) = clock_loss(&scales.iter().map(|scale| sharpness * scale).collect::<Vec<_>>());
+            let (loss, mut push) = clock_loss(&scales.iter().map(|scale| sharpness * scale).collect::<Vec<_>>());
+            if self.level {
+                push.fill(1.0);
+            }
             while finishes.len() < targets.len() && loss <= targets[finishes.len()] {
                 finishes.push(Finish { scales: scales.clone() });
             }
