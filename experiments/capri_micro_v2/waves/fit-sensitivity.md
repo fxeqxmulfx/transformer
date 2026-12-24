@@ -126,3 +126,189 @@ Written after `steer` had been read (along the formula 18 of 18 win) and before 
 26. Steering in `Up` and `Down` alone, the table untouched to the last bit, by a way of length 0.1 (0.5% of the start's length, 1/3 of the step above): the strength after 450 updates grows by 0.35 (1.6 deviations of a network's
     waves), and of the waves that lost before half win at 3000 updates (chance 0.12).
 27. (After 26 was read: 0.22 and 5 of 15.) The same with the step of the other arms, 0.3: the strength grows by 0.65 and 0.8 of the losers win.
+
+## Results
+
+Numbers are means over networks ± the standard error. "Pairs": the chance that a winner scores above a loser at 3000 updates (0.5 by chance). 48 is left out everywhere.
+
+### In short
+
+1. **Before any wave is learned every network makes the same move, and a wave is as good as it stands after that move.** The first loss (125) says that every cell answers `a`. Its gradient can be written down from the first weights:
+   `G Downᵀ` in `Up`, `Upᵀ G` in `Down`, `r (M + Mᵀ)` in the rows. Real networks go along it with a cosine of 0.75 for 30 updates and stop at about 0.3 of a first deviation. The bare power of a wave, read after this move, puts winners above losers in 0.880 of the
+   pairs of 100 new networks (0.847 before it), and with equal powers in 0.73 (0.49 before it, by construction).
+2. **The slopes of the training name the formula without seeing an outcome.** Six terms, their weights fitted to the slopes of three networks: correlation 0.845 ± 0.004 with the log strengths after 450 updates on 100 new networks, 0.890 ± 0.007
+   of the pairs (the best score fitted to outcomes: 0.895). Twelve terms from two networks of equal powers: 0.660 ± 0.012 and 0.785 ± 0.013 on 40 new ones (best known there: 0.66 of the pairs).
+3. **It is a cause.** A start moved by 1.6% of its length along the formula of a wave drawn at random makes this wave win in 18 of 18 networks; a random move of the same length changes nothing. In `Up` and `Down` alone, by 0.5%: 5 of the 15 that had lost.
+4. **What is left has no simple formula.** The slopes give the mean degree of the outcome in the Gaussian start: 5.4 after 450 updates. The part that the formula holds has degree 2.7, the rest degree 12.
+5. **Waves do not meet by arithmetic.** The slope of `F_k` in another wave `j` points to the plane of `k` (5 to 6 times chance), and to `j ± k` no more than to any wave (1.0 times).
+
+### The first push
+
+*How far real networks go* (`pushes`, 10 plain networks, errors below 0.005): way along the push in first deviations, and the cosine between the whole way and the push.
+
+| updates | `Up` | `Down` | rows |
+|---|---|---|---|
+| 10 | 0.06, 0.75 | 0.06, 0.79 | 0.03, 0.58 |
+| 30 | 0.15, 0.73 | 0.16, 0.75 | 0.09, 0.60 |
+| 50 | 0.20, 0.69 | 0.22, 0.71 | 0.13, 0.56 |
+| 120 | 0.25, 0.55 | 0.31, 0.60 | 0.18, 0.41 |
+| 450 | 0.28, 0.46 | 0.33, 0.51 | 0.17, 0.19 |
+| 1000 | 0.27, 0.40 | 0.32, 0.45 | 0.15, 0.16 |
+
+*Scores read at the pushed start*, nothing fitted but the length: 40 networks with equal powers (1008 to 1047), 100 plain ones (1101 to 1200).
+
+| length | equal: power, 450 | equal: `pace`, 450 | equal: power, pairs | plain: power, 450 | plain: power, pairs |
+|---|---|---|---|---|---|
+| 0 | 0.04 ± 0.02 | 0.23 ± 0.02 | 0.489 ± 0.022 | 0.726 ± 0.007 | 0.847 ± 0.008 |
+| 0.25 | 0.54 ± 0.02 | 0.54 ± 0.01 | 0.732 ± 0.015 | 0.802 ± 0.005 | 0.880 ± 0.007 |
+| 0.5 | 0.54 ± 0.02 | 0.50 ± 0.02 | 0.726 ± 0.017 | | |
+| 0.75 | 0.49 ± 0.02 | 0.41 ± 0.02 | 0.695 ± 0.017 | | |
+| 1 | 0.44 ± 0.02 | 0.34 ± 0.02 | 0.669 ± 0.017 | | |
+
+The length 0.25 was picked on the outcomes of 1001 to 1007 with equal powers and then kept. That real networks stop at 0.27 to 0.32 was read later and from no outcome. Why they stop there is **not** derived: the loss still falls along the
+push at 1.5 (`valley`: 125, 90, 66, 62 at 0, 0.25, 1, 1.5), so it is not the least loss that ends the push.
+
+*Why the copy counts, and with a minus.* The push takes `ŵ` to `ŵ − τ û'` and `û` to `û − τ ŵ'`: a wave whose `Up` and `Down` happen to write it with the wrong sign comes out of it longer, one that copies itself comes out shorter. And the
+rows, `r − τ r (M + Mᵀ)`, do the same to the wave's power. So with equal powers the first push itself makes the powers unequal.
+
+### The slopes
+
+*Against real runs* (450 updates, 1001 with equal powers, central differences): along the slope of a wave 1 to 2% off at steps of 0.003 and 0.03, 9% at 0.3; along random directions correlation over the waves 0.996 to 0.997 and size 2 to 5% off at 0.3,
+but 0.82 to 0.97 and 3 to 10% off at smaller steps. There the signs of the first updates jump, which the reverse run leaves out; rounding may have a part too, this was not taken apart.
+
+*Shares of the square of the slopes*, equal powers (plain starts at 450 agree within 0.02):
+
+| | after 100 (9 networks) | after 450 (9) |
+|---|---|---|
+| table, own wave along itself | 0.315 | 0.193 |
+| table, own wave, the rest | 0.219 | 0.171 |
+| table, other waves | 0.150 | 0.268 |
+| `Up`, planes of the own wave (chance 3% of `Up`) / the rest | 0.112 / 0.069 | 0.076 / 0.126 |
+| `Down`, plane of the own wave (chance 2%) / the rest | 0.077 / 0.055 | 0.058 / 0.098 |
+
+*Relations* (`relations`, 4 networks, share of the square in the 4 dimensions of a wave's plane, chance 0.031): the slope of `F_k` in the wave `j` lies in the plane of `k` with 0.181 (100 updates) and 0.147 (450), of `j` 0.080 and 0.054, of each of `j ± k` 0.035 and
+0.033, of every other wave 0.034 and 0.033. In `Up` and `Down`: `k` 0.60 and 0.37, `2k` 0.038 and 0.040, others 0.038 and 0.041.
+
+*One operator for all waves* (3 networks, best ridge): 0.25 of the part at right angles to the wave after 100 updates, 0.16 after 450; control −0.14.
+
+*Formulas* (weights common to all networks and waves, share of the square in a network left out of the fit): after 100 updates 0.594 ± 0.007 all together; `pace` alone 0.353 at the start and **0.506 at the pushed start**, which says the same as
+the scores. After 450 updates 0.354 ± 0.004, at the pushed start 0.350 ± 0.009. The weights are the same from plain and from equal starts: `gram` 0.112 and 0.113, `self-copy` −0.209 and −0.209.
+
+    F_k ≈ 0.085 gram − 0.210 self-copy + 0.574 ln|ŵ|² + 0.466 ln|û|² + 0.043 drive − 0.055 gram-turned        (plain, 1001 to 1003)
+
+`self-copy = Re Σ û conj ŵ / 32`, `drive = Re Σ û conj v̂ conj ŵ / 32`, `gram = e G e* / 4096`, `gram-turned` the same with `J e`.
+
+| score, frozen before the networks were read | 450 | 1000 | 3000 | pairs |
+|---|---|---|---|---|
+| plain, 100 networks: power | 0.726 | 0.649 | 0.551 | 0.847 ± 0.008 |
+| the six terms | **0.845 ± 0.004** | 0.749 ± 0.007 | 0.631 ± 0.009 | **0.890 ± 0.007** |
+| three terms at the pushed start | 0.820 | 0.723 | 0.607 | 0.883 ± 0.006 |
+| equal powers, 40 networks: best single quantity (−`self-copy`) | 0.484 | 0.407 | 0.347 | 0.715 ± 0.015 |
+| twelve terms from the slopes of 1001 and 1002 | **0.660 ± 0.012** | 0.543 ± 0.015 | 0.445 ± 0.015 | **0.785 ± 0.013** |
+| three terms at the pushed start | 0.602 | 0.493 | 0.404 | 0.753 ± 0.015 |
+| the six terms from plain starts | 0.642 | 0.527 | 0.426 | 0.774 ± 0.013 |
+
+*Of what the start decides.* Runs that share the start alone agree in the table's shares by 0.94 (450) and 0.65 (3000) (`causes`, 8 plain starts). With the correlations of the six terms with these shares, 0.888 and 0.629, they hold `0.888²/0.94 = 0.84` and `0.629²/0.65 = 0.61`;
+the power alone 0.62 and 0.46. With equal powers two halves agree by 0.80 at 450 and 0.65 at 1000 (7 networks), and the twelve terms hold `0.660²/0.797 = 0.55` and `0.543²/0.652 = 0.45`. (Ratios of means from different networks: about.)
+
+### Flips and turns: which degrees there are
+
+Correlation of the strengths with those of the unchanged start, equal powers, same cells, 7 networks (6 for the whole table):
+
+| change | 450 | 1000 |
+|---|---|---|
+| sign of `Up` / of `Down` | 0.07 ± 0.05 / 0.06 ± 0.07 | 0.06 ± 0.06 / 0.12 ± 0.04 |
+| sign of both | 0.48 ± 0.05 | 0.37 ± 0.06 |
+| `Up` turned, cosine 0.8 / 0.4 | 0.71 ± 0.04 / 0.47 ± 0.04 | 0.63 / 0.37 |
+| `Down` turned, 0.8 / 0.4 | 0.73 ± 0.03 / 0.43 ± 0.06 | 0.65 / 0.34 |
+| table turned, 0.8 / 0.4 | 0.49 ± 0.02 / 0.08 ± 0.05 | 0.35 / 0.08 |
+| another half and order | 0.80 ± 0.02 | 0.65 ± 0.03 |
+| the whole table for the half | 0.85 ± 0.01 | 0.73 ± 0.02 |
+| another start | −0.02 ± 0.07 | −0.03 ± 0.05 |
+
+*Classes* (450, then 1000): even in both `Up` and `Down` 0.40 ± 0.03, 0.39; **odd in both, the class of the copy, 0.34 ± 0.03, 0.30**; odd in `Up` alone 0.13, 0.17; odd in `Down` alone, the class of the drive, 0.13, 0.14. So turning the sign of one matrix alone loses all.
+
+*Mean degree* `|∇F|²/(128 Var F)`: equal powers after 100 updates 3.3 in the table (at right angles to the powers), 1.63 ± 0.05 in `Up`, 1.19 ± 0.02 in `Down`; after 450: 5.0, 2.25 ± 0.06, 1.73 ± 0.04. Plain starts after 450: 3.44 + 1.07 + 0.84 = 5.36 (3 networks; with the
+variance of 200 networks, 0.103 for 0.097, it is 5.0).
+
+*A whole plain start turned towards another one* (3 networks, 450 updates):
+
+| angle | outcome kept: foretold `0.71 c^2.7 + 0.29 c^12` | one degree `c^5.36` | seen | the change foretold by the slope | by the six terms |
+|---|---|---|---|---|---|
+| 0.03 | 1.00 | 1.00 | 0.997 | 0.991 ± 0.002 | 0.66 ± 0.04 |
+| 0.1 | 0.97 | 0.97 | 0.972 ± 0.003 | 0.953 ± 0.009 | 0.66 ± 0.04 |
+| 0.2 | 0.90 | 0.90 | 0.907 ± 0.008 | 0.833 ± 0.039 | 0.66 ± 0.05 |
+| 0.4 | 0.68 | 0.64 | 0.739 ± 0.017 | 0.587 ± 0.078 | 0.71 ± 0.03 |
+| 0.8 | 0.28 | 0.14 | 0.41 ± 0.09 | 0.31 ± 0.07 | 0.77 ± 0.03 |
+| 1.2 | 0.05 | 0.00 | 0.20 ± 0.13 | 0.11 ± 0.09 | 0.85 ± 0.03 |
+| π/2, another start | 0 | 0 | 0.06 ± 0.13 | −0.10 ± 0.06 | **0.84 ± 0.01** |
+
+So the slope says everything up to an angle of 0.1, half at 0.5, nothing between two networks; the formula says less nearby and five sixths of the difference of two networks. The two meet near 0.3. For nearby starts the part of degree 12 changes first, which is why the formula is worse there.
+
+### Steering
+
+One of the 47 waves is drawn at random (2 a network, 9 networks with equal powers, 18 pushes; 3 of the 18 waves win anyway). The start has length 19.
+
+| moved along | by | change of `F` at 450 | wins at 3000 | of those that lost before | the other 46 strengths at 3000 |
+|---|---|---|---|---|---|
+| the slope of the wave | 0.3 | +2.59 ± 0.07 | 18 of 18 | 15 of 15 | 0.79 ± 0.02 |
+| the slope of the twelve terms | 0.3 | +1.77 ± 0.06 | 18 of 18 | 15 of 15 | 0.85 ± 0.01 |
+| a random direction | 0.3 | 0.00 ± 0.00 | 3 of 18 | 0 of 15 | 0.994 ± 0.001 |
+| the twelve terms in `Up` and `Down` alone | 0.1 | +0.22 ± 0.01 | 8 of 18 | 5 of 15 | 0.994 ± 0.002 |
+
+The second row lengthens the wave in the table too, which was known to work. The last leaves the table as it is: the fit of `Up` and `Down` to a wave is a cause by itself. The two waves of a network share its start, so the 18 are not fully independent.
+
+### Predictions
+
+| | foretold | seen | held |
+|---|---|---|---|
+| 1 | slopes within 10%, random directions above 0.95 | 1 to 9%; 0.996 at step 0.3, down to 0.82 at small steps | partly |
+| 2 | table along 0.25, own rest 0.15, others 0.15, `Up` 0.25, `Down` 0.20; half of the matrices' in own planes | 0.19, 0.18, 0.26, 0.20, 0.16; 0.38 | partly |
+| 3 | formula catches 0.60 with equal powers | 0.35 | no |
+| 4 | pairs 0.72 with equal powers, 0.90 plain | 0.785 and 0.774, 0.890 | yes |
+| 5 | flips at 1000: 0.35, 0.35, 0.7 | 0.06, 0.12, 0.37 | no |
+| 6 | turned at 1000: table 0.2 at 0.5, `Up` 0.35, `Down` 0.4 | at 0.4: 0.08, 0.37, 0.34 (other cosines were run) | partly |
+| 7 | slope foretells the change by 0.9 at 0.1, 0.5 at 0.5 | 0.95; 0.59 at 0.4, 0.31 at 0.8 | yes |
+| 8 | formulas with `G` add 0.05 | 0.318 to 0.348: 0.03 | no |
+| 9, 10 | the whole table's slopes; exchanged waves | not run | untested |
+| 11 | one operator 0.35 | 0.16 (0.25 after 100 updates), control −0.14 | no |
+| 12 | mean degrees 2.4, 1.7, 5 (from 3 networks) | 2.25, 1.73, 5.0 (9) | yes |
+| 13 | all weights: 4 to 5 at 100, 9 to 12 at 450, 20 at 1000 | 6.2, 9.0, not run | partly |
+| 14 | turned: 0.95, 0.80, 0.40, 0 at 0.1, 0.2, 0.4, 0.8 (equal powers) | plain only: 0.97, 0.91, 0.74, 0.41 | no, every start reaches further |
+| 15 | twelve terms on 7 networks 0.6, 0.45, pairs 0.70 | 0.65, 0.53; pairs 0.785 on 40 | yes, too low |
+| 16 | plane of `k` 3 times chance, `j ± k` 1.5 times | 5 to 6 times, 1.0 | the sums no |
+| 17 | steering 0.8, formula 0.4, random 0.13 | 1.0, 1.0, 0.17 (as before) | yes, too low |
+| 18 | best length 1, flat from 0.7 to 1.5; pushed drive 0.25 | best at 0.25 to 0.5; drive 0.18 at most | no |
+| 19 | 40 new networks: 0.62, 0.50, pairs 0.70 | 0.66, 0.54, 0.785 | yes, too low |
+| 20 | way 0.2 to 0.35 by update 30, under 0.4 at 120 | 0.15; 0.25 to 0.31 | partly |
+| 21 | least loss at 0.3 to 0.4 | none up to 1.5 | no |
+| 22 | pushed formulas catch 0.45 | 0.35 | no |
+| 23 | three pushed terms 0.62 at 450 | 0.60 | yes |
+| 24 | plain 0.78, 0.70, pairs 0.89 | 0.845, 0.749, 0.890 | yes |
+| 25 | turned plain start within 0.06 of 0.97, 0.90, 0.68, 0.28, 0.05 | 0.97, 0.91, 0.74, 0.41 ± 0.09, 0.20 ± 0.13 | the first three |
+| 26 | `Up` and `Down` alone, 0.1: +0.35, half of the losers | +0.22, 5 of 15 | partly |
+
+## Limits
+
+- One recipe, one shape. Slopes after 1000 updates were not finished (a run of 1000 updates in reverse takes some four minutes for one network), so what is read of late training is read from outcomes only.
+- 34 formulas were written down by hand before the fit; another list could catch more. The self copy had been named by the track `prediction`. The formulas' *weights* have seen no outcome; the length 0.25 has seen those of 7 networks.
+- The two degrees in point 4 assume that what the formula catches of the slopes belongs to what it catches of the outcome. That is exact when both are cut at a degree, and here a guess; the test (25) favours it over one degree at 0.4 and 0.8 but has 3 networks.
+- With equal powers the table is not Gaussian, so its mean degree is only about right; `Up` and `Down` are.
+- "Best known 0.66 of the pairs" is from 12 networks read at 2000 updates (`ideal`). The track `fit-learned` fitted many quantities to outcomes at the same time as this; its numbers are not compared here.
+- Everything concerns who wins. How many win, and why the half acts as it does, is not touched.
+
+## Commands
+
+`B` the binary, `O` = `runs/race/fit-sensitivity`, `F` a formula `NAME=WEIGHT,...` (the twelve terms are in `O/formula-two.txt`).
+
+    B sensitivity gradient O/slopes 450 1001..1009 equal          # a minute or two a network; also 100, and plain 1001..1003
+    B sensitivity check O/slopes 450 1001 equal 0.003,0.03,0.3
+    B sensitivity shares|relations|operator|degree O/slopes 450 1001..1009 equal
+    B sensitivity forms O/slopes 450 1001..1003 plain NAME,... [0.25]
+    B sensitivity score O/scores-plain.csv 1101..1200 plain [0.25];  B sensitivity judge O/scores-plain.csv O/shared.csv F
+    B sensitivity host O/ends-equal.csv 450,1000,3000 1008..1047 equal;  B sensitivity judge O/pushed-0.csv O/ends-equal.csv F
+    B sensitivity pushes 1001..1010 'CHECKPOINT-OF-{S}' ...;  B sensitivity valley 1001..1010 plain
+    B sensitivity compare O/turns.csv equal;  B sensitivity classes O/turns.csv equal equal+flip-up equal+flip-down equal+flip-units
+    B sensitivity reach O/slopes 450 1001..1003 plain F
+    B sensitivity steer O/steered.csv O/slopes 450 1001..1009 equal 0.3 2 F slope,formula,random      # and 0.1 with units
+    B sensitivity train O/bases.csv 450,3000 1001..1009 equal;  B sensitivity steered O/bases.csv equal O/steered.csv
