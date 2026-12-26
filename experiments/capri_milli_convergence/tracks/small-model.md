@@ -118,3 +118,6 @@ half of the triples at 0.98 to 0.99, and near the threshold the time at which th
 - **D8**: half of the triples, start 0.05 and 0.1, decay 0: exit over foretold 0.96 to 1.0 at 0.05, 0.93 to 1.0 at 0.1, all 12 each.
 - **D9**: units of start 0.13, 0.14, 0.15 put in at the table's rest (decay 5e-4). Of the runs with `S` from 0.75 to 0.97: the median wait until the first unit is 1.5 times as long is
   0.95 to 1.25 times the foretold, and the unit foretold is the one that comes first in at least 60% (chance: 1 of 78).
+- **D10**, before its run: the three stages at `p` = 11 as in the exploration, all triples of the seen pairs, 5 pairs hidden, starts 0.05 and 0.2, rate 2, decay 2e-4, seeds 100 to 111, 40,000 updates.
+  The exit at 0.93 to 1.0 of the foretold; all seen triples right before half of the hidden pairs in 12 of 12; all hidden pairs right at the end in at least 8. And with decay 0, otherwise
+  the same: in at most 3.
