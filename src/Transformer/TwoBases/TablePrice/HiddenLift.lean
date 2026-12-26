@@ -21,8 +21,9 @@ answers by `0`, and the tables of the experiment sink them.
 * `Layer.Leads.hidden_lift_ge`: and one that is no dearer than the clock must lift the answers of
   the hidden pairs.
 * `Layer.IsReal.sum_lift_le`: with real weights all lifts together are at most `√(|G| / 2)` times
-  the price. For weights of both signs there is no better factor here for real units than the one
-  for complex ones, `√(1 + limit)`, and that is what leaves the comparison open for real weights.
+  the price. With the weight `-1` at the hidden pairs this file has no better factor for real units
+  than the one for complex ones, `√(1 + limit)`, which does not order the two for real weights.
+  `RecordedReal.lean` orders them, with other weights and a bound for real units.
 
 The layers have any number of units of any kind, with complex weights if real ones are not named.
 `Recorded.lean` has the numbers for the splits of the experiment.
