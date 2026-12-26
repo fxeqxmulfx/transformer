@@ -16,6 +16,9 @@
 //! as the recorded run did, or as `SETTINGS` say, see [`Settings`]. `sizes OUT.jsonl DIR:UPDATE,...` reads the size of every matrix.
 //!
 //! `why standstill push OUT.jsonl DIR:UPDATE,UPDATE...`...: how fast the loss makes the lift grow; see `pushing.rs`.
+//!
+//! `why standstill blur OUT.jsonl UPDATES DRAWS SHIFTS DIR:UPDATE...`: what is left of the lift when every weight of the table and the matrices
+//! walks `UPDATES` independent steps of the rate, read over so many shifts on the processor.
 
 mod editing;
 mod pushing;
@@ -24,11 +27,12 @@ mod training;
 
 use crate::Result;
 use crate::analysis::{hidden_of, shape_of};
-use crate::data::Divide;
+use crate::data::{Divide, Random};
 use crate::drift::saved;
 use crate::model::{P, Shape};
 use editing::Bench;
 use kernite_cuda::Cuda;
+use reading::Survey;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -89,8 +93,8 @@ fn read(out: &str, models: &[String], what: Read) -> Result<()> {
                 (None, Read::Sizes) => sizes(shape, &weights),
                 (None, Read::State(shift)) => reading::state(&weights, shape, shift, threads()),
                 (None, Read::Slowly(count)) => {
-                    let shifts: Vec<usize> = (0..count).map(|at| (2 * at + 1) * P / (2 * count)).collect();
-                    reading::Survey::slowly(&weights, shape, &shifts, &kinds, threads()).value()
+                    let shifts = shifts(count);
+                    Survey::slowly(&weights, shape, &shifts, &kinds, threads()).value()
                 }
                 (None, Read::Lift) => return Err("why standstill read needs the GPU".into()),
             };
@@ -226,6 +230,44 @@ fn sizes(shape: Shape, weights: &[f32]) -> Value {
     json!({"table": table, "blocks": blocks, "gains": weights[shape.gains()..shape.offsets()], "offsets": weights[shape.offsets()..]})
 }
 
+/// `blur`: the lifts of a model, and their mean over `draws` walks of `updates` independent steps of the rate, each way.
+fn blur(out: &str, [updates, draws, count]: [usize; 3], models: &[String]) -> Result<()> {
+    let mut file = appended(out)?;
+    let size = 1e-2 * (updates as f64).sqrt();
+    for model in models {
+        let (dir, update) = parted(model)?;
+        let (shape, seed) = shape_of(dir)?;
+        let kinds = reading::kinds(&Divide::hiding(seed, hidden_of(dir)?));
+        let weights = saved(dir, shape, update.parse()?)?;
+        let read = |weights: &[f32]| Survey::slowly(weights, shape, &shifts(count), &kinds, threads()).value();
+        let mut walked = Vec::new();
+        for draw in 0..draws {
+            let step: Vec<f64> = Random(0x77616c6b + draw as u64)
+                .normals(shape.gains(), size)
+                .iter()
+                .map(|&one| f64::from(one))
+                .collect();
+            for side in [1.0, -1.0] {
+                walked.push(read(&walk(&weights, &step, side)));
+            }
+        }
+        let line = json!({"model": model, "seed": seed, "updates": updates, "start": read(&weights), "walked": walked});
+        writeln!(file, "{line}")?;
+    }
+    Ok(())
+}
+
+/// So many of the shifts `c`, evenly spaced.
+fn shifts(count: usize) -> Vec<usize> {
+    (0..count).map(|at| (2 * at + 1) * P / (2 * count)).collect()
+}
+
+/// `weights` with `side` times `step` added to the first of them.
+fn walk(weights: &[f32], step: &[f64], side: f64) -> Vec<f32> {
+    let steps = step.iter().copied().chain(std::iter::repeat(0.0));
+    weights.iter().zip(steps).map(|(&weight, step)| (f64::from(weight) + side * step) as f32).collect()
+}
+
 fn push(out: &str, models: &[String]) -> Result<()> {
     let cuda = Cuda::new()?;
     let mut file = appended(out)?;
@@ -242,6 +284,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["edit", model, out, what, _, ..] => edit(model, out, what, &args[4..]),
         ["exits", out, until, every, after, which, _, ..] => {
             exits(out, [until.parse()?, every.parse()?, after.parse()?], which, &args[6..])
+        }
+        ["blur", out, updates, draws, shifts, _, ..] => {
+            blur(out, [updates.parse()?, draws.parse()?, shifts.parse()?], &args[5..])
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(
