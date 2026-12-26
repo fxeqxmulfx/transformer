@@ -171,13 +171,13 @@ cargo run --release -- products RUN/weights-160000.f32 ...
 
 | Units in the second layer | Waves | Blur | Rest at most, by the excess | Rest that is there | Least service of a large unit |
 | --- | --- | --- | --- | --- | --- |
-| 97 | 94, 92, 96, 94 | 0.021, 0.042, 0, 0.021 | 0.028, 0.016, 0.001, 0.037 | 0.005, 0.003, 0.000, 0.002 | 0.49, 0.57, 1.00, 0.11 |
-| 20 | 20 each | 0.40, 0.40, 0.45, 0.43 | 0.074, 0.050, 0.013, 0.001 | 0.011, 0.006, 0.002, 0.000 | 0.51, 0.44, 0.62, 1.00 |
-| 8 | 8, 7, 8, 8 | 0.59, 0.86, 0.88, 0.75 | 0.356, 1.487, 0.013, 1.543 | 0.022, 0.004, 0.000, 0.056 | 0.45, 0.03, 1.00, 0.15 |
+| 97 | 94, 92, 96, 94 | 0.021, 0.042, 0, 0.021 | 0.027, 0.014, 0.000, 0.036 | 0.005, 0.003, 0.000, 0.002 | 0.49, 0.57, 1.00, 0.11 |
+| 20 | 20 each | 0.40, 0.40, 0.45, 0.43 | 0.071, 0.049, 0.012, 0.000 | 0.010, 0.006, 0.002, 0.000 | 0.51, 0.44, 0.62, 1.00 |
+| 8 | 8, 7, 8, 8 | 0.59, 0.86, 0.88, 0.75 | 0.345, 1.482, 0.005, 1.535 | 0.022, 0.004, 0.000, 0.057 | 0.45, 0.03, 1.00, 0.15 |
 
 Predictions 9 and 10 hold. Of 11 the group and the blur hold for all but one blur, 0.59, and the last part fails: with 8 units the bound says something for two seeds of four. So for these networks `characters_of_layer`
-is no empty statement: it leaves at most 4% of the denominators outside of one character for each unit with 97 units in the second layer and at most 8% with 20, each unit with its path size. The rest that is there is at least
-five times smaller. In nine of the 12 networks a few units serve their waves badly and mix characters, and the mean over the units allows for them.
+is no empty statement: it leaves at most 4% of the denominators outside of one character for each unit with 97 units in the second layer and at most 8% with 20, each unit with its path size. The rest that is there is about
+five times smaller or less than that. The numbers of the table are those of the excess by the scores (see the fifth reading). With one reader for each wave, as this reading was first made, the bounds are larger by up to 0.011. In nine of the 12 networks a few units serve their waves badly and mix characters, and the mean over the units allows for them.
 
 **The units at `b` of the recorded networks.** The last column is the part of the weight on units of which one product has 90% or more.
 
@@ -210,7 +210,7 @@ The theorem promises no more than there is, for all units and both sets of waves
 | All 48 waves, least, median and largest of 29 | 0.01, 0.28, 0.73 | 1 | 0.00, 0.20, 0.75 | 0.15, 0.67, 0.88 |
 | The waves of the clock | 0.03, 0.27, 0.74 | 0.00, 0.04, 0.81 | 0.00, 0.01, 0.60 | the same three |
 
-15 holds by the least margin: the promised share is 0.2 or more in 15 of 29 networks, in one of them 0.200. 16 fails by one network: the service is above the blur of the clock for 0.2 of the weight or more in the seeds 3, 6, 8 and 9 of the
+15 holds by the least margin: the promised share is 0.2 or more in 15 of 29 networks, in one of them 0.200 to three digits. 16 fails by one network: the service is above the blur of the clock for 0.2 of the weight or more in the seeds 3, 6, 8 and 9 of the
 ten and in seed 123, so in 5 and not in at most 4.
 
 So the theorem can be used on the products in the recorded units, with a loss: in the median it promises 0.20 of the 0.67 that are there, and at the waves of the clock next to nothing in most networks, because so few waves blur the characters too much.
@@ -219,7 +219,7 @@ So the theorem can be used on the products in the recorded units, with a loss: i
 
 The numbers of the third reading for the networks that multiply their inputs were made with one reader for each wave, the largest unit of the second layer that has it. So the excess depended on this choice, and for real weights, where three units of the second
 layer share a wave and its mirror image, it could not be small. Now the theorems compare the path sizes with what the *scores* have of the waves (`delivered`), whatever the units of the second layer are. The waves are those of which the scores have at least half of
-what the labels have. The table of the third reading is made anew with this, for the same networks.
+what the labels have. The table of the third reading is made anew with this, for the same networks, and no prediction changes its outcome.
 
 New: real weights, which stay real. In trials modulo 13, with weight decay 0.01, 6,000 steps and the seeds 1 to 4, I saw all answers right, a bound of `real_pairs_of_layer` above 1 with 24 and 12 units, where not all waves came, and between 0.42 and 0.82 with 39 and
 24 units, where all came. The rest that was there was 0.01 to 0.08. Predictions for the prime 97, 160 units in each layer, the seeds 40 to 43:
@@ -230,6 +230,31 @@ cargo run --release -- served-real 97 160 160 0.01 0.8 6000 40 41 42 43
 
 17. All answers are right in at least 3 of 4, and the blur is at most 0.05.
 18. The bound of `real_pairs_of_layer` is below 1 in at least 3 of 4, and the rest that is there below 0.1 in 4 of 4.
+
+## The outcome of the fifth reading
+
+One line for each seed with real weights modulo 97. All 903,264 answers are right in 4 of 4. The columns with `rest` and `service` are means over the units with at most ¼ of characters that agree with their conjugates, each with its path size. These have
+0.99 of the paths.
+
+| Seed | Error, of the empty network | Blur | Excess over the paths | Rest at most, by the excess | Rest that is there | Service, of at most |
+| --- | --- | --- | --- | --- | --- | --- |
+| 40 | 0.086 | 0.043 | 0.314 | 2.66 | 0.003 | 0.495 of 0.522 |
+| 41 | 0.150 | 0 | 0.318 | 2.57 | 0.002 | 0.498 of 0.500 |
+| 42 | 0.077 | 0 | 0.347 | 2.80 | 0.001 | 0.499 of 0.500 |
+| 43 | 0.285 | 0 | 0.248 | 2.01 | 0.003 | 0.497 of 0.500 |
+
+*Prediction 17* holds. *Prediction 18* fails in its first half: the bound is above 2 in all four, so `real_pairs_of_layer` says nothing about these networks. Its second half holds. So each unit serves the waves nearly as well as a real unit can, and
+holds one character with its conjugate, but the layer wastes much of its path sizes: with units of these services about 0.71 of them could arrive in the scores, and 0.25 to 0.35 does not. The service of the units cannot be the reason. What is left are units that work against each other or are taken unevenly for what they have.
+
+*Looked at afterwards, without a prediction:* these runs are not at an end, their errors are 8% to 28% of that of the empty network. Modulo 13, with 39 and 24 units and the seeds 1 to 4, training can go on for longer:
+
+| Steps | Error, of the empty network | Excess over the paths | Rest at most, by the excess | Rest that is there |
+| --- | --- | --- | --- | --- |
+| 6,000 | 0.000, 0.041, 0.077, 0.000 | 0.090, 0.084, 0.045, 0.063 | 0.82, 0.79, 0.42, 0.58 | 0.044, 0.080, 0.034, 0.027 |
+| 60,000 | 0.000, 0.000, 0.077, 0.000 | 0.007, 0.025, 0.000, 0.010 | 0.065, 0.229, 0.000, 0.096 | 0.000, 0.018, 0.000, 0.000 |
+| 200,000 | 0.000, 0.000, 0.077, 0.000 | 0.007, 0.010, 0.000, 0.010 | 0.061, 0.094, 0.000, 0.095 | 0.000 in all |
+
+There the excess falls to about a hundredth or less, and the theorem leaves at most a tenth of the denominators outside of a character and its conjugate. Whether it falls so far modulo 97 was not seen.
 
 ## What is proved
 
@@ -254,7 +279,7 @@ All in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/
 | `products_are_needed` | A function of `a` and `b` that is no product can have the mean service 1 over all waves and hold all characters evenly |
 
 `characters_of_layer` is empty for real weights if the waves tell the characters of the units from their conjugates: the excess is too large there. The excess depends on the weights by the path sizes only: `delivered` is computed from the scores.
-It is 0 only if each unit is taken alike for all waves.
+If it is 0, the second layer takes each unit with one modulus for all waves (`takes_alike_of_no_excess`).
 
 The question that this track was given asked about a unit that serves its waves *equally* well. That is not enough, as `equal_service_is_not_enough` shows: it has to serve them *well*.
 
@@ -277,7 +302,7 @@ The program goes down to the critical point next to this network, looks for the 
 | 7 | 0.1 and 1 | 65.671 and 89.487 | 0.0005 of 135, 0.00001 of 131 | 32 of 32 |
 | 13 | 0.3 and 3 | 485.857 and 645.038 | 0.002 of 402, 0.0001 of 391 | 32 of 32 |
 | 17 | 5 | 1506.777 | 0.00004 of 620 | 16 of 16 |
-| 97 | 50 | 265,561.920 | 0.00007 of 11,945, after 4,000 steps | 4 of 4 |
+| 97 | 50 | 265,561.920 | 0.00007 of 11,945, after 4,000 steps | 4 of 4, their answers were not counted |
 
 No negative second derivative was found and no run ended lower. At the small primes the program counts the right answers at the end of each run, and all are right. All second derivatives of the
 symmetries are 0, so a smallest one near 0 is what a minimum has here. The power iteration comes from above and proves nothing, and the widths have no room beside the network.
@@ -297,6 +322,6 @@ the errors that tie the constant unit to the others. A proof would have to carry
 
 - Is the end with the squares and the constant wave a local minimum, and are there others with units of more than one character below it?
 - Why do the characters at `b` go with the waves of the own clock before the answers are right? A test would set the waves: train on from one network with the readout of another clock, and see whether the characters follow.
-- Do real networks of units that multiply end with a small `realExcess`? The runs above have complex weights.
+- Do networks with real weights end with a small `realExcess` modulo 97, as they do modulo 13? And why does the service of the units come long before the excess is gone?
 - The theorems are about products `f(a) g(b)`. For units that write a real function of `a / b` the service formula stays, but the moduli of the holdings no longer add up to at most 1, and
   no bound of this kind can hold (`products_are_needed`). What a unit with `SiLU` can hold needs another idea.
