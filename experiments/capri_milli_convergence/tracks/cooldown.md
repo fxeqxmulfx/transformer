@@ -44,19 +44,29 @@ of the cooldown, `peak` the rate before it.
 
 | Theorem | In words |
 | --- | --- |
-| `IsBowlRun.rest_le_mean_sq` | the mean square is never below `lowKick² · rate / (2 · highPull)`, for the rate of the last update |
-| `IsBowlRun.mean_sq_le_rest` | it is at most `highKick² · rate / (lowPull · (1 − lowPull · peak))` until `left` updates before the end, for any `left` in the last quarter with `length² ≤ lowPull · peak · left³` |
-| `IsBowlRun.mean_sq_end_le`, `IsBowlRun.le_mean_sq_end` | after the last update it is between a quarter of and five times `kick² · peak · (stall / length)² / pull`, where `stall³ · pull · peak = length²` |
+| `IsBowlRun.rest_le_mean_sq` | if the mean square begins at `lowKick² · rate / (2 · highPull)` for the first rate or above, it never falls below this number for the rate of the last update |
+| `IsBowlRun.mean_sq_le_rest` | if it begins at most at `highKick² · rate / (lowPull · (1 − lowPull · peak))` for the first rate, it stays at most at this number for the next rate until `left` updates before the end, for any `left` in the last quarter with `length² ≤ lowPull · peak · left³` |
+| `IsBowlRun.mean_sq_end_le`, `IsBowlRun.le_mean_sq_end` | whatever the start, after the last update it is at least a fifth of `kick² · peak · (stall / length)² / pull`, where `stall³ · pull · peak = length²`, and at most five times that and the share `exp(−pull · peak · (length − 1))` of the start; for `100 ≤ stall ≤ length / 5`, and from above for `pull · peak ≤ 0.3` |
 | `half_le_meanSquare_end` | if `pull · peak · length ≤ 0.3`, at least half of the mean square is still there at the end |
-| `IsBowlRun.far_le` | the chance to be `margin` away is at most `2 · exp(−margin² / (2 · square))`, for noise with a normal tail; `square` is the recursion with the smallest pull and with the largest kick times the size of this tail |
+| `IsBowlRun.far_le` | the chance to be `margin` away is at most `2 · exp(−margin² / (2 · square))`, for noise with a normal tail; `square` is the recursion with the smallest pull and with the largest kick times the size of this tail, from the square of the farthest start on |
 | `IsNormalRun.wrong_eq` | for normal draws a triple is wrong with the probability `tail(margin / √square)`, exactly |
 | `card_wrong_mem` | if every mean square falls by at most the factor `scale²`, a mean number of `wrong` among `N` falls to at least `N / 2 · (2 · wrong / N)^(scale²)` and at most `wrong` |
-| `count_alone_does_not_tell` | two sets of margins have the same mean number of wrong answers before; after the spreads have fallen one has all but one of them still, and the other has as many as margins that are all alike give |
-| `recipe_fall` | with the numbers of the recipe and a pull between 3/4 and 30 the mean square falls from the weights after 400,000 updates to the last ones by a factor between 4.6 and 3,200 |
-| `recipe_wrong_file`, `recipe_wrong_end`, `constant_wrong` | if every margin is 3.5 spreads, between 100 and 1,000 of 451,632 triples are wrong on the mean after 400,000 updates, and with a probability of at most 10⁻⁶ any is wrong after the last; at the constant rate the number stays |
+| `count_alone_does_not_tell` | for every whole number of wrong answers that is less than half of the triples, two sets of margins have this mean number before; when the spreads fall far enough the one, with margins that are all alike, has as few as one likes, and the other always has all but a half of them still |
+| `recipe_fall` | with the numbers of the recipe and a pull between 3/4 and 30 the mean square falls from the weights after 400,000 updates to the last ones by a factor between 4.6 and 3,200, if it begins near the rest of the first rate |
+| `cooldown_against_constant` | every margin is chosen to be 3.5 times the spread that its triple has after 400,000 updates, and the start is the rest of the peak rate: then between 100 and 120 of 451,632 triples are wrong on the mean after 400,000 updates, and with a probability of at most 10⁻⁶ any is wrong after the last; with the same margins and the constant rate between 100 and 140 are wrong on the mean after every update |
 
-The first three are for a loss that need not be a parabola, a root that may swing, and any fresh and bounded noise. The
-distance between their two sides is that of the pulls and kicks.
+The first three rows are for a loss that need not be a parabola, a root that may swing, and any fresh and bounded noise. They
+ask that no update takes more than the whole distance, `highPull · peak ≤ 1`.
+
+**The two sides do not meet.** With one pull and one kick they are a factor `2 / (1 − pull · peak)` apart until `left` updates
+before the end, and a factor of 25 at the end. There the recursion itself gives 0.79 to 0.80 times `kick² · peak · (stall /
+length)² / pull` for pulls from 3/4 to 30. If the kicks swing, the factor grows by the square of their ratio; if the pulls
+swing, by their ratio during the cooldown and by its power 5/3 at the end.
+
+**The start matters.** From a start at 0 the first update gives `(rate · kick)²`, which is less than the rest `kick² · rate / (2 ·
+pull)` of its rate if `rate · pull < 1/2`. So the first row needs its condition. The last mean square grows with that of the
+start, by a share that is at most `exp(−441)` for the pull 1 and the recipe's cooldown. A first version of these notes named
+neither.
 
 ### How long the weights can follow
 
@@ -69,9 +79,9 @@ distance from the rest falls by the factor `e` in `1 / (2 · rate · pull)` upda
 ### The end of the cooldown
 
 `left` updates before the end the rate is about `peak · (π/2 · left / length)²`. An update lowers it by the share `2 / left`,
-and a place can follow at the share `rate · pull`. The two are equal at `left³ ≈ length² / (peak · pull)`, up to a number near
-1. From there on the place stays where it is. So the rates of the last updates, which go to 0, do not count: the spread that
-   is left is that of the rate `stall` updates before the end.
+and a place can follow at the share `rate · pull`. The two are equal at `left³ ≈ length² / (peak · pull)`, up to a factor near
+one. From there on the place stays where it is. So the rates of the last updates, which go to 0, do not count: the spread that
+is left is that of the rate `stall` updates before the end.
 
 | Pull | Updates before the end at which it stops to follow (`stall`) | Mean square at the end over that after 400,000 updates | The same for the distance |
 | ---: | ---: | ---: | ---: |
@@ -95,18 +105,23 @@ there is a bound from above of the same kind (`far_le`).
 ### The number of wrong answers
 
 If all margins are alike in units of their spreads, the number after 400,000 updates gives this one height, and with it the
-number at any later update. The lower bound of `card_wrong_mem` is close to that. But the bound from above is the number
-itself, and `count_alone_does_not_tell` shows that nothing better holds: a triple whose margin at the minimum is 0 stays wrong
-half of the time at every spread. **So the number after 400,000 updates alone does not tell the last number.** What it tells
-is how small the last number can be.
+number at any later update. The lower bound of `card_wrong_mem` is not far from that: for the numbers of this study both are
+below 10⁻⁹⁰ at the end. The bound from above is the number itself, and `count_alone_does_not_tell` shows that both ends occur:
+a triple whose margin at the minimum is 0 stays wrong half of the time at every spread. **So the number after 400,000 updates
+alone says no more of the last number than that it is somewhere between 0 and itself**, and even this only if no margin at the
+minimum is negative.
 
 ### With the numbers of the recipe
 
 Peak 0.01, 44,105 updates of cooldown, of which the weights after 400,000 updates have had 3,058, and a pull anywhere between
 3/4 and 30: the last mean square is at most `1 / 4.6` of that after 400,000 updates. So if every triple has a margin of 3.5
-spreads at 400,000, it has one of at least `3.5 · √4.6 = 7.5` at the end. From 100 to 1,000 wrong triples on the mean it goes
-to a chance of at most 10⁻⁶ that there is one. **The model can do what the ten runs do, with margins that I chose.** Whether
-the runs do it for this reason is the question of the next sections.
+spreads at 400,000, it has one of at least `3.5 · √4.6 = 7.5` at the end. From 105 wrong triples on the mean, which is
+`451,632 · tail(3.5)`, it goes to a chance of at most 10⁻⁶ that there is one. With the same margins and the constant rate the
+mean number is 113 to 115 for ever, by the recursion; the theorem has 100 to 140. So in this model the falling rate alone makes
+the difference. **The model can do what the ten runs do, with margins that I chose.** Whether the runs do it for this reason is
+the question of the next sections.
+
+The factor 4.6 is loose: from the rest of the first rate the recursion gives 30 for the pull 3/4 and 406 for the pull 30.
 
 ## What the weights after 400,000 updates say
 
@@ -142,6 +157,20 @@ the rest). So each margin gets a pull and, at rest, a spread. Middle values of 6
 The last column is the mean number of wrong triples if the margins of the file were those at the minimum and each had the
 spread of the theory. **So the theory is refuted at 400,000 updates already**: it foretells far more wrong triples than there
 are, and spreads larger than the scatter of all margins of one file. What I keep of it below are the pulls.
+
+The pulls differ from triple to triple. The middle values are between 3/4 and 30 in every seed, but not all pulls are: at the
+10% and 90% points of the 64 they are 0.75 and 2.08 in seed 0, and 8.06 and 32.56 in seed 7. So the interval of `recipe_fall`
+is one for the middle triples. `cooldown_against_constant` asks it of all.
+
+**Two versions of the model** (written after the outcome, on the word of a second reader; the forecast below stands as it was).
+They differ in the margins at the minimum, and they must not be mixed:
+
+- *The margins of the file are those at the minimum*, with the spread of the theory. This gives the last column of the table,
+  and it is refuted there. For the last update it would foretell at least half of the wrong triples of the file, since a triple
+  with a margin of 0 or less at the minimum is wrong at least half of the time at every spread.
+- *All margins at the minimum are alike*, in units of their spreads, and their height is read from the number of wrong triples
+  in the file. So this version has the number after 400,000 updates as an input and foretells nothing about it. All of A, B
+  and D below are of this version.
 
 **The function sees little of the noise that the decay alone would allow.** A weight that only the decay holds has at rest the
 mean square 0.5 for steps of the size of the rate. A hundredth of that, added to every decayed weight, makes 70 to 7,704 of
@@ -208,9 +237,10 @@ scatter of the other seeds is, within a factor of 1.5:
 `cooldown compare THREADS RUN...` sets the two files side by side; the reports are the lines of `train.log`.
 
 **A holds: none of the 451,632 seen triples is wrong after the last update in any of the ten.** It is no test of the model by
-itself, as I knew it. But the last files say how safely it holds: the smallest last margin of the triples that were wrong
-after 400,000 updates is 9.1 (seed 7) to 12.8 (seeds 3 and 9), and their last margins are those of the others, 13.8 beside
-13.7 for seed 0.
+itself. I knew it, and it hangs on the assumption that all margins at the minimum are alike: with other margins of at least 0
+the model allows nearly as many wrong triples at the end as in the file. The same assumption gives the wrong times in B. But the last
+files say how safely A holds: the smallest last margin of the triples that were wrong after 400,000 updates is 9.1 (seed 7) to
+12.8 (seeds 3 and 9), and their last margins are those of the others, 13.8 beside 13.7 for seed 0.
 
 **B fails: the wrong answers stay longer than margins that are all alike say.** The first ten reports in a row with fewer than
 one wrong answer on the mean begin at:

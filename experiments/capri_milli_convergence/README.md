@@ -22,7 +22,10 @@ The tracks are under way.
 
 - [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
   ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
-- [`cooldown`](tracks/cooldown.md): from the weights after 400,000 updates, 1,000 updates at a tenth of the rate leave 2.0 of
-  41,058 seen triples wrong on the mean, summed over the ten seeds, and 1,281 at the unchanged one. A model of the noise near a
-  minimum, with proofs, has this, and that a hundredth of the rate is slower. It foretells no wrong answer at the end, as is
-  the case, but far too many after 400,000 updates and an end of the wrong answers that comes 5,000 to 22,500 updates too soon.
+- [`cooldown`](tracks/cooldown.md): from the weights after 400,000 updates, 1,000 updates at a tenth of the rate leave 2.0 wrong
+  answers on the mean, summed over the ten seeds with 41,058 seen triples each, and 1,281 at the unchanged one. A model of the
+  noise near a minimum, with proofs, has this, and that a hundredth of the rate is slower, if all margins at the minimum are
+  taken to be alike. The model then also has no wrong answer at the end, as is the case and was known before, but ends the wrong
+  answers 5,000 to 22,500 updates too soon. Without this assumption the last number may be anything from 0 to nearly the one
+  after 400,000 updates. With the margins of the file and the spreads of a linear theory the model has far too many wrong after
+  400,000 updates.
