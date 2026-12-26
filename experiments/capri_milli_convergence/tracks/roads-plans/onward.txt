@@ -1,0 +1,3 @@
+# divisions.txt on the way to the clock: a seed that leaves by a rule, and the seed by rote with the earliest switch.
+onward-120 start=runs/why/cohort/s120@12500 split=120 order=120 data=without/500 stop=never limit=42500 save=30000,end
+onward-122 start=runs/why/cohort/s122@22500 split=122 order=122 data=without/500 stop=never limit=62500 save=end

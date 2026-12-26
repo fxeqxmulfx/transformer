@@ -188,3 +188,13 @@ weights saved some 2,250 updates before the exit (`lent`), and from there `erase
 25. With 500 divisions left out, these are right at most a quarter as often as the other held-out triples in each run that leaves by a rule.
 
 The limits of `parts` are cut to 40,000 and 30,000 before any of its runs, for the budget.
+
+**Outcomes of the second turn** (`lent`, `again-on-four`, `when`, four of the six of `twins`). 24 held: 4 of 4 and 0 of 4 (three by rote, `l109` on its way there by rote at the limit). 25 held in all four. 19 held at 20,000 (4 of 4) and failed at
+10,000 (2 of 4, both `s122`); from 15,000 it is 4 of 4 already.
+
+## Stage 3f, do the two roads meet? Design and prediction
+
+Written after those. Both roads end with a clock. One of them gets there with the divisions in a table, the other with them done by characters. `onward` leaves 500 divisions out, as `divisions` does, and goes on: `s122`, by a rule, from
+22,500 to 62,500; `s120`, by rote, whose hidden pairs come right as early as 27,000, from 12,500 to 42,500, through its switch to the clock.
+
+26. In `s122` the left-out divisions are still right at most a quarter as often as the others at 62,500. In `s120` they are right at least three quarters as often, also when 90% of the hidden pairs are right.
