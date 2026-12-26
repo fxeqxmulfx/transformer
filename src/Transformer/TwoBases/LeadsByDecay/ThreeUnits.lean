@@ -12,8 +12,8 @@ runs have real weights. A real unit holds a wave together with its conjugate, so
 `q - x - c` it writes three others, those of `q - x + c`, `q + x - c` and `q + x + c`. In a clock the units
 have to cancel these three among themselves.
 
-`three_units_le` of `ThreeUnitsSum` is about the parts `first j`, `second j`, `third j` of the units at one wave, complex numbers.
-If the three sums that have to vanish do, then
+`three_units_le` of `ThreeUnitsSum` is about the parts `first j`, `second j`, `third j` of the units at one wave,
+complex numbers. If the three sums that have to vanish do, then
 
 `3 ^ (1/3) · |∑ first · second · third| ^ (2/3) ≤ ∑ |first · second · third| ^ (2/3)`.
 

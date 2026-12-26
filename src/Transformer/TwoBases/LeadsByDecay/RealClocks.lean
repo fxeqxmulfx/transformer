@@ -96,7 +96,8 @@ theorem exists_real_clock_decay (odd : Odd (Fintype.card G)) {volumes : AddChar 
   obtain ⟨clock, same, -, real, decay⟩ := start.exists_balanced
   refine ⟨clock, ⟨fun distance => ((∑ character with character ≠ 0,
     (volumes character * character distance).re : ℝ) : ℂ), fun x c q => (same x c q).trans (value x c q)⟩,
-    real fun j x => ⟨Complex.ofReal_im _, Complex.ofReal_im _, Complex.ofReal_im _⟩, fun x c q => by rw [same, value, Complex.ofReal_re],
+    real fun j x => ⟨Complex.ofReal_im _, Complex.ofReal_im _, Complex.ofReal_im _⟩,
+    fun x c q => by rw [same, value, Complex.ofReal_re],
     decay.trans ?_⟩
   have unit (unit : half × Fin 3) :
       (size (fun x => ((1 * (thirdRoot unit.2 * (-unit.1.1) x).re : ℝ) : ℂ)) *

@@ -114,6 +114,10 @@ distance `d` from the answer, and the rest that it leaves:
 That the best layer of product units for the seen pairs answers the hidden ones, how many may be hidden,
 and where it fails, is in `HiddenPairs`.
 
+Which layer has the least weight decay when it only has to lead, as the cross-entropy asks, is in
+`LeadsByDecay`: with every pair seen and complex weights a clock. With real weights and one pair hidden modulo 7
+a layer is cheaper than every real clock and wrong at that pair.
+
 Whether the clock is the cheaper of the two roads, by the size of the weights:
 
 * `TablePrice`: the least size at which a layer leads by `1` at the seen pairs. On the recorded

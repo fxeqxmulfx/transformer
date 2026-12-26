@@ -95,9 +95,11 @@ With very few seen pairs on a line:
 
 **What it does not say.** It speaks of the best layers and of those near them, not of where training
 ends. The loss for the weight decay is the squared error against the labels. For a cross-entropy, which asks
-for leads, the layer of least weight decay is not known, even with every pair seen. The hypothesis on the
-size does the work: the runs of the recorded seeds without weight decay hide the same pairs and answer them
-as by guessing (`RecordedRuns`). It is about one operation with `a / b` given and about complex weights. With
+for leads, `LeadsByDecay` has the layer of least weight decay when every pair is seen: with complex weights it is
+a clock. With pairs hidden it is not known, and with real weights it need not be a clock: modulo 7 with one pair
+hidden a layer is cheaper than all real clocks and wrong at that pair. The hypothesis on the size does the
+work: the runs of the recorded seeds without weight decay hide the same pairs and answer them as by guessing
+(`RecordedRuns`). It is about one operation with `a / b` given and about complex weights. With
 real weights and hidden pairs nothing here says that a clock is the cheapest layer. With every pair seen
 `TablePrice.isLeast_real_of_all_seen` says it for the cost, among the layers that lead by `1`. For two layers
 that have to find `a / b` themselves nothing is proved about hidden pairs. The network with attention and

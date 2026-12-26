@@ -208,9 +208,11 @@ reasons are an exact fit with the fewest units and the least weight decay, from 
 * **Hidden questions.** The best layer for the sums answers hidden pairs as well, and `HiddenPairs` says
   how many may be hidden, for three measures of the best: the least cost, the least weight decay and the
   largest margin at a given cost. The `500` pairs of each of the ten recorded seeds are covered for all three.
-  All this is for complex weights. The largest margin at a given weight decay is not covered. That is what a
-  cross-entropy with a penalty on the squares of the weights asks for as the coefficient of the penalty goes to
-  zero. That training ends at a best layer when pairs are hidden is not proved.
+  All this is for complex weights. The largest margin at a given weight decay is what a cross-entropy with a
+  penalty on the squares of the weights asks for as the coefficient of the penalty goes to zero. With every pair
+  seen a clock has it (`LeadsByDecay`), and with hidden pairs that is open for complex weights. For real weights
+  and one hidden pair modulo 7 no clock has it. That training ends at a best layer when pairs are hidden is not
+  proved.
 * **Real weights, and the trained architecture** with its attention and feed-forward blocks.
 
 ## What was measured in real networks

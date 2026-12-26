@@ -165,10 +165,13 @@ known (`DecayReal`).
 This is for scores that are the labels, `1` and `0`, and not for the largest margin at a given weight decay. A lead
 of 1 costs much less than the labels. At `p` = 97 a clock of eight waves gives every pair this lead with 689.6 or
 less, where the clock of the labels has 1337. A clock that gives it needs at least 288.9
-(`TablePrice.le_decay_of_isClock`). Which network has the largest margin at a given weight decay is not known, with
-or without hidden pairs. With less weight decay than the clock of the labels has, a network can lead by 1 at all
-the pairs that one of the seeds 0 to 9 sees and be wrong at 100 of the 500 hidden ones (`DecayLeadsRecorded`). It
-does not have the least, for the eight waves alone need less.
+(`TablePrice.le_decay_of_isClock`). With every pair seen and complex weights some clock has the largest margin at a
+given weight decay (`LeadsByDecay.exists_least_clock`). With hidden pairs this is open. With real weights it is
+false in a small case: at `p` = 7 with the one pair (0, 0) hidden a network of six units leads by 1 at the other 48
+pairs with the weight decay 49.55, where every clock with real weights needs at least 49.66, and it is wrong at
+(0, 0) (`LeadsByDecay.real_clock_beaten`). At `p` = 97, with less weight decay than the clock of the labels has, a
+network can lead by 1 at all the pairs that one of the seeds 0 to 9 sees and be wrong at 100 of the 500 hidden ones
+(`DecayLeadsRecorded`). It does not have the least, for the eight waves alone need less.
 
 These are statements about networks of small norm, and none says that training reaches one. The ten seeds of
 `capri_milli_mixed` were also trained at the rate 0.01 without any weight decay, on the same seen pairs, and
