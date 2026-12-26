@@ -5,6 +5,7 @@ use crate::Result;
 use crate::analysis::shape_of;
 use crate::drift::{groups, saved};
 use crate::model::Shape;
+use std::path::Path;
 
 fn cosine(one: impl Iterator<Item = (f32, f32)>) -> f64 {
     let (mut with, mut first, mut second) = (0.0, 0.0, 0.0);
@@ -51,6 +52,22 @@ pub(super) fn weights(names: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `why table-ripening graft`.
+pub(super) fn graft(out: &Path, stock: &str, scion: &str, names: &str) -> Result<()> {
+    let ((dir, update), (from, at)) = (model_named(stock)?, model_named(scion)?);
+    let shape = shape_of(dir)?.0;
+    let (mut weights, other) = (saved(dir, shape, update)?, saved(from, shape, at)?);
+    let groups = groups(shape);
+    for name in names.split(',') {
+        let (_, range) = groups.iter().find(|group| group.0 == name).ok_or(format!("table-ripening: no group {name}"))?;
+        weights[range.clone()].copy_from_slice(&other[range.clone()]);
+    }
+    std::fs::create_dir_all(out)?;
+    std::fs::copy(dir.join("shape.txt"), out.join("shape.txt"))?;
+    let bytes: Vec<u8> = weights.iter().flat_map(|weight| weight.to_le_bytes()).collect();
+    Ok(std::fs::write(out.join(format!("weights-{update}.f32")), bytes)?)
 }
 
 #[cfg(test)]

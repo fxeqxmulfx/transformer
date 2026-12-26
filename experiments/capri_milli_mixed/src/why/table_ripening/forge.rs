@@ -12,6 +12,7 @@ use crate::drift::{CHUNK, Readings, WINDOWS, saved};
 use crate::model::P;
 use crate::recipe::NONE;
 use crate::spectral::{TRIPLES, scored};
+use std::f64::consts::TAU;
 use std::path::Path;
 
 /// The names of the blocks: bit 0 is `x`, bit 1 `c`, bit 2 `q`.
@@ -57,9 +58,20 @@ pub(super) enum Work {
     Powers(Vec<usize>, Vec<f32>),
     /// These blocks times a number.
     Times(Vec<usize>, f64),
+    /// The clock's shape of the second scores is added and that of the first taken away.
+    Clock(Vec<f64>, Vec<f64>),
+    /// `cos (2π (w x − v q) / 97)` is added for each pair `(w, v)`, a function of `x` and `q` alone, all of them together of this root mean square.
+    Quotient(Vec<(usize, usize)>, f64),
     /// The power of each character of `x` to the power `1 − strength`: with 1 all characters are alike, below 0 the strong ones gain.
     /// With a seed the characters change their gains by a draw, the control. The table keeps its size.
     Even { strength: f64, drawn: Option<u64> },
+}
+
+/// `waves` and those of `function` of `x`, `c` and `q`.
+fn with(waves: &Waves, function: &dyn Fn(usize, usize, usize) -> f64) -> Waves {
+    let mut field = waves.field();
+    field.iter_mut().enumerate().for_each(|(at, value)| *value += function(at / (P * P), at / P % P, at % P) as f32);
+    Waves::of(&field)
 }
 
 /// [`Work::Even`]. What the characters mix into the other terms of the scores is taken out.
@@ -100,6 +112,15 @@ pub(super) fn worked(table: &[f32], keys: &[usize], work: &[Work]) -> Vec<f32> {
             }
             Work::Times(chosen, factor) => {
                 waves.scaled(|j, k, l| if chosen.contains(&block(keys, j, k, l)) { *factor } else { 1.0 })
+            }
+            Work::Clock(first, second) => with(&waves, &|x, c, q| {
+                let distance = (q + 2 * P - x - c) % P;
+                second[distance] - first[distance]
+            }),
+            Work::Quotient(pairs, size) => {
+                let each = size * (2.0 / pairs.len() as f64).sqrt();
+                let wave = |x: usize, q: usize, &(w, v): &(usize, usize)| (TAU * ((w * x + (P - v) * q) % P) as f64 / P as f64).cos();
+                with(&waves, &|x, _, q| each * pairs.iter().map(|pair| wave(x, q, pair)).sum::<f64>())
             }
             Work::Even { strength, drawn } => evened(&waves, *strength, *drawn),
         };
@@ -219,6 +240,11 @@ mod tests {
             assert!(close(scaled[block], if own { second[block] } else { first[block] }));
             assert!(close(times[block], first[block] * if own { 0.25 } else { 1.0 }));
         }
+        // The functions of `x` and `q` alone have the size asked for and are none of the table's.
+        let added = worked(&own, &keys, &[Work::Quotient(vec![(3, 3), (10, 20)], 0.5)]);
+        let change: Vec<f32> = added.iter().zip(&own).map(|(a, b)| a - b).collect();
+        assert!((root_mean_square(&change) - 0.5).abs() < 1e-3);
+        assert!((0..P).all(|c| (change[(4 * P + c) * P + 7] - change[4 * P * P + 7]).abs() < 1e-4));
         // Evened, the characters are alike but for what goes into the other terms; drawn anew they are not.
         let log = logs();
         let peaked = with_characters(&own, &(0..49).map(|at| if at < 10 { 5.0 } else { 1.0 }).collect::<Vec<_>>(), &log);

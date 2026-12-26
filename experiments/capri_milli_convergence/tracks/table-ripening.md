@@ -72,3 +72,39 @@ the table, so that part is a random tenth of it and the control. Waits foretold:
 | at the five along `x` | 11% | 25,400 | 25,400 |
 
 I expect the first row between the two, near 18,000.
+
+**What came of the third part: the guess is wrong.** Seed 107, order 107, waits to 10%:
+
+| Table | Wait | Foretold by the guess |
+| --- | ---: | ---: |
+| its own | 27,500 | |
+| `even 1`, all characters alike | 28,000 | below 15,000 |
+| `even -0.7`, the strong ones stronger | 26,500 | above 35,000 |
+
+**What came of the fourth part: no axis has it.**
+
+| Late waves in the early table | Share of the power | If spread evenly | Came |
+| --- | ---: | ---: | ---: |
+| at the five along `q` | 28% | 22,200 | 24,750 |
+| all others along `q` | 72% | 13,800 | 11,000 |
+| at the five along `c` | 15% | 24,700 | 25,250 |
+| at the five along `x` | 11% | 25,400 | 27,250 |
+
+So the waves of the clock's own frequencies carry less of the age than their share, and most of the table carries most of it.
+
+## Design, fifth part: the table, or what the same weights hold beside it?
+
+Read inside, the eight refitted models differ in one thing that goes with their waits: how well a line on the stream at `c` before the last attention and the last FFN tells the
+waves of `x` at the clock's five frequencies. It tells 22 to 23% of their variance in the six models that wait 24,750 or more, 26 to 27% with the other waves of the late table (11,000) and 28 to 29% with
+the whole late table (8,500). (Chosen after seeing the waits, out of some 60 readings.) So another guess: the table is only the label of the state of the FFNs, and what ripens
+beside it in the same weights is the waves of `x`, which the FFNs before the last make of characters. Four tests:
+
+1. **What lasts.** A slow thing stays apart when training goes on. The models `same`, `late` and `q-others` are trained on for 8,000 updates and read after 1,000, 2,000, 4,000 and 8,000.
+   If the guess holds, more than half of the lead of `late` over `same` in these waves is there after 4,000, and the readings that lose theirs are out.
+2. **The late clock's shape** in the early model, table as it was. `s4` and `s3` waited nearly as long as with nothing. If it brings the waves of `x` to 28% and they are what ripens, it waits less than 15,000. I expect 24,000 or more.
+3. **Waves of `x` by hand.** The early model is asked for its own scores and `cos (2π w (x − q) / 97)` at the five frequencies of the clock beside them, a function of
+   `x` and `q` alone of root mean square 1; the control has five other frequencies of `x` (3, 17, 22, 35, 44) with the same ones of `q`. If the guess holds, the first waits less than 20,000 and the control 23,500 or more.
+   I give it one chance in four.
+4. **Where in the weights.** The early model with one group of weights of the late one put in, without a refit, and with the same group of the model of 90,000, which stands as far from it by the cosine (0.88 to
+   0.92 against 0.87 to 0.90 in the FFNs) and is younger: the control of the shock. Foretold: the FFNs of layers 1 to 3 together wait less than 15,000 from the late model and more than 27,500 from the young one, no single
+   group less than 17,000.

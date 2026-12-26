@@ -3,6 +3,7 @@
 
 use super::decode::Decoded;
 use super::forward::{Means, Network};
+use super::holders::held;
 use super::waves::{CELLS, Waves, along, by_characters, cosine, folded, of_pairs, of_table, participation, rank, root_mean_square};
 use crate::Result;
 use crate::analysis::{hidden_of, logs, shape_of};
@@ -166,7 +167,8 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
     let mut before: Option<Vec<f32>> = None;
     let shape = shape_of(dir)?.0;
     for &update in updates {
-        let means = means_of(dir, update, step)?.0;
+        let weights = saved(dir, shape, update)?;
+        let means = Network::new(&weights, shape).means(step);
         let parts = Parts::new(&means.scores);
         let table = &parts.table;
         let powers = Waves::of(table).powers();
@@ -220,6 +222,7 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
             "units": units,
             "streams": streams,
             "decoded": decoded,
+            "held": held(&weights, shape, &means, &parts),
         });
         println!("{update:6}  table {table_size:.3}  shape {shape_size:.3}  keys {keys:?} {:.2}  of table {}", own(&clock), line["keysOf"]);
         writeln!(file, "{line}")?;
