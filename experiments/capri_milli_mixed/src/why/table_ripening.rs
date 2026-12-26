@@ -15,12 +15,15 @@
 //!
 //! `why table-ripening refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]`: the model at `UPDATE` trained as `cause refit` does to give its own scores
 //! with the table of the second file in the place of that of the first, its own; without files, the control.
+//!
+//! `why table-ripening weights DIR:UPDATE...`: the cosines of the weights of these models, group by group, and of the units of the first two.
 
 mod decode;
 mod forge;
 mod forward;
 mod readings;
 mod waves;
+mod weights;
 
 use crate::Result;
 use crate::drift::opened;
@@ -59,7 +62,7 @@ fn compare(keys: &[usize], names: &[String]) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let usage = "usage: why table-ripening read DIR OUT.jsonl STEP UPDATE... | compare KEYS TABLE... | \
                  forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR | even STRENGTH SEED]... | \
-                 refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]";
+                 refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -89,6 +92,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let on = opened(&cuda, Path::new(dir), 0.0, 0.0)?.0;
             refit(&on, update.parse()?, Path::new(out), tables)
         }
+        ("weights", names) if names.len() > 1 => weights::weights(names),
         _ => Err(usage.into()),
     }
 }
