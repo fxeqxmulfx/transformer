@@ -11,24 +11,31 @@ use kernite_cuda::Cuda;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-/// The names that a task gives the values of `x`, or of `c`: the answer is the name of `a / b` plus `c`, or `a / b` plus the name of `c`.
+/// The names that a task gives: with `renamed` the answer is the name of `a / b` plus `c`, with `renamed-shift` `a / b` plus the name of `c`, with
+/// `renamed-answer` the name of `a / b + c`.
 pub fn names(target: &str, seed: u64) -> Result<Vec<usize>> {
     let mut names: Vec<usize> = (0..P).collect();
     match target {
         "task" => {}
         "multiplied" => names.iter_mut().for_each(|x| *x = 5 * *x % P),
-        "renamed" | "renamed-shift" => Random(seed ^ 0x72656e616d6564).shuffle(&mut names),
-        other => return Err(format!("no target {other}: task, multiplied, renamed or renamed-shift").into()),
+        "renamed" | "renamed-shift" | "renamed-answer" => Random(seed ^ 0x72656e616d6564).shuffle(&mut names),
+        other => {
+            return Err(format!("no target {other}: task, multiplied, renamed, renamed-shift or renamed-answer").into());
+        }
     }
     Ok(names)
 }
 
-/// The rows with the answers by `names`, of `c` if `of_shift`.
-pub fn renamed(rows: &[Row], names: &[usize], of_shift: bool) -> Vec<Row> {
+/// The rows with the answers of the target by its `names`.
+pub fn renamed(rows: &[Row], names: &[usize], target: &str) -> Vec<Row> {
     let answer = |c: u32, q: u32| {
         let (x, c) = ((q as usize + P - c as usize) % P, c as usize);
-        let sum = if of_shift { x + names[c] } else { names[x] + c };
-        (sum % P) as u32
+        let answer = match target {
+            "renamed-shift" => (x + names[c]) % P,
+            "renamed-answer" => names[(x + c) % P],
+            _ => (names[x] + c) % P,
+        };
+        answer as u32
     };
     rows.iter().map(|&[a, b, c, q]| [a, b, c, answer(c, q)]).collect()
 }
@@ -82,7 +89,7 @@ fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f
 }
 
 /// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|under-N|block-N|rows|nothing]
-/// [--target task|multiplied|renamed|renamed-shift] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
+/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
 /// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
 /// `--report` updates, 250 at most, with every hidden pair right.
 pub fn relearn(args: &[String]) -> Result<()> {
@@ -102,8 +109,7 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let (range, scalars) = held(shape, &hold)?;
     let names = names(&target, draw)?;
     let whole = Divide::hiding(seed, hidden_of(dir)?);
-    let [seen, held_out, hidden] =
-        [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names, target == "renamed-shift"));
+    let [seen, held_out, hidden] = [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names, &target));
     let others = held_out.len() - hidden.len();
     let cuda = Cuda::new()?;
     let batch = 2048;
@@ -180,16 +186,21 @@ mod tests {
             let mut sorted = names.clone();
             sorted.sort_unstable();
             assert!(sorted.into_iter().eq(0..P));
-            let rows = renamed(&whole.seen[..500], &names, false);
+            let rows = renamed(&whole.seen[..500], &names, target);
             for ([a, b, c, q], plain) in rows.into_iter().zip(&whole.seen) {
                 let x = super::super::network::quotient(a as usize, b as usize);
                 assert_eq!((names[x] + c as usize) % P, q as usize);
                 assert_eq!(target == "task" || names[x] == x, q == plain[3]);
             }
-            for ([a, b, c, q], plain) in renamed(&whole.seen[..500], &names, true).into_iter().zip(&whole.seen) {
+            for ([a, b, c, q], plain) in
+                renamed(&whole.seen[..500], &names, "renamed-shift").into_iter().zip(&whole.seen)
+            {
                 let x = super::super::network::quotient(a as usize, b as usize);
                 assert_eq!((x + names[c as usize]) % P, q as usize);
                 assert_eq!([a, b, c], plain[..3]);
+            }
+            for (row, plain) in renamed(&whole.seen[..500], &names, "renamed-answer").iter().zip(&whole.seen) {
+                assert_eq!(row[3] as usize, names[plain[3] as usize]);
             }
         }
         Ok(())

@@ -114,3 +114,8 @@ What it lacks may be a code of `x`, or the waves of `c` and of the candidates in
 21. **What must change for the switch.** Six networks of the table stage 9,000 to 25,000 updates before the hidden pairs pass 10%: seeds 0 (50,000), 8 (100,000) and
     100 (50,000), 106 (70,000), 107 (120,000), 108 (60,000) of the cohort. Trained on for 35,000 updates with a part held: nothing, the table's rows, blocks 1 to 3, block 4. Passing half of the
     hidden pairs: nothing held, at least 5 of 6; the rows held, at most 1; block 4 held, at most 2; blocks 1 to 3 held, at least 4, in at most twice the time.
+
+**Prediction 20 failed too**: with `c` renamed the new block 4 passes half of the hidden pairs after 750 to 3,650 updates in all ten. `c` is looked up by value as well, although its rows hold it in few
+waves. Left are the candidates, whose rows stand behind block 4, where the scores are linear in them.
+
+22. **The answer renamed**, `σ(a / b + c)`, the rest as in 20: at most 10% of the hidden pairs in at least 8 of 10.
