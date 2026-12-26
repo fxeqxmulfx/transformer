@@ -82,3 +82,10 @@ In 7 of the 11 cohort runs 48 leads first, the one real character, and the next 
   Counted is who has the larger share at `c` in the first reading with a leader, and at 10,000. The loss is linear in no character more than in another at first: `χ(q − c)`, what the score of `q` has to be, is of one size for every `k`, as all Gauss sums
   are of one size. What differs is that 48 is real, one product `χ(a) χ(b)` in place of four of cosines and sines. *Foretold:* 48 beats the other in at least 5 of 6; 32 and 24 win 2 to 4 of 6, so the order is
   not what counts, only being real.
+
+## Foretold for cohort runs 117 to 131 from runs 100 to 116, before the former were read
+
+In 100 to 116 character 48 leads first at `c` in 11 of 16 runs, and one run, 115, has no leader at all: there `x` is in waves at `b` from the first good answers on.
+
+- **R9.** 48 leads first in at least 8 of the 15. In at least 80% of the runs that it leads, the first reading at `c` with two other winners or more, or with 24 beside it, has two whose sum is 48 (24 counts as a pair with itself). For
+  two others drawn evenly that happens in 1 of 46.
