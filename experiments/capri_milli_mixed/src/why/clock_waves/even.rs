@@ -46,7 +46,8 @@ fn even_share(states: &[f32], width: usize) -> [f64; 4] {
         // The variance of a mean over the denominators read.
         noise += within / (quotients * P as f64 * (DENOMINATORS - 1) as f64) / each;
         let by_square: f64 =
-            (1..P).map(|number| if is_square[number] { means[number] } else { -means[number] }).sum::<f64>() / quotients;
+            (1..P).map(|number| if is_square[number] { means[number] } else { -means[number] }).sum::<f64>()
+                / quotients;
         squares_part += by_square * by_square * quotients;
         for number in 1..P {
             let (own, other) = (means[number] - level, means[inverse[number] as usize] - level);
@@ -69,7 +70,9 @@ fn median(values: &mut [f64]) -> f64 {
 /// `even DIR[:UPDATE,...]...`: of each model, all that a run saved or those of the updates given, the shares of [`even_share`] after every block. Then over the runs the same in
 /// the first model at or after the report with 10% of the other held-out triples right.
 pub fn even(args: &[String]) -> Result<()> {
-    println!("run, update, held-out and hidden pairs right; after each block at c the share of the mean state of x that is even under x -> 1/x (0.505 by chance), in brackets its share of the state's variance; then the share of the character of the squares, and the even share of the rest (0.5 by chance)");
+    println!(
+        "run, update, held-out and hidden pairs right; after each block at c the share of the mean state of x that is even under x -> 1/x (0.505 by chance), in brackets its share of the state's variance; then the share of the character of the squares, and the even share of the rest (0.5 by chance)"
+    );
     let mut exits: Vec<Vec<[f64; 4]>> = Vec::new();
     for source in args {
         let (dir, updates) = match source.split_once(':') {
@@ -104,13 +107,21 @@ pub fn even(args: &[String]) -> Result<()> {
             }
         }
     }
-    println!("\n{} runs at their exit from the standstill, after each block: median, least and greatest, mean", exits.len());
+    println!(
+        "\n{} runs at their exit from the standstill, after each block: median, least and greatest, mean",
+        exits.len()
+    );
     for layer in 0..exits.first().map_or(0, Vec::len) {
         for (name, which) in [("even share", 0), ("squares", 2), ("even share of the rest", 3)] {
             let mut shares: Vec<f64> = exits.iter().map(|shares| shares[layer][which]).collect();
             let (mean, error) = mean_error(&shares);
             let middle = median(&mut shares);
-            println!("  {} {name}: {middle:.3}, {:.3} to {:.3}, {mean:.3} ± {error:.3}", layer + 1, shares[0], shares[shares.len() - 1]);
+            println!(
+                "  {} {name}: {middle:.3}, {:.3} to {:.3}, {mean:.3} ± {error:.3}",
+                layer + 1,
+                shares[0],
+                shares[shares.len() - 1]
+            );
         }
     }
     Ok(())
@@ -130,7 +141,8 @@ mod tests {
         quotients.iter_mut().chain(&mut shifts).for_each(|value| *value = random.unit() - 0.5);
         // Three quarters of the way from any function to its even part.
         let at = |number: usize, channel: usize| {
-            let (own, other) = (quotients[number * width + channel], quotients[inverse[number] as usize * width + channel]);
+            let (own, other) =
+                (quotients[number * width + channel], quotients[inverse[number] as usize * width + channel]);
             0.5 * (own + other) + 0.25 * (own - other)
         };
         let mut states = Vec::with_capacity(P * P * DENOMINATORS * width);

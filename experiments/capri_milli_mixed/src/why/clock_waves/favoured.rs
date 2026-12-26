@@ -5,7 +5,7 @@
 //! or for `a`, or with a random name between the quotient and the sum, there is one for every `κ`, and none can be.
 
 use super::census::{Readings, area, mean_error, multiple, rank_correlation, readings, reports, winners};
-use super::read::{FREQUENCIES, row_powers};
+use super::read::{FREQUENCIES, row_powers, updates_of};
 use crate::Result;
 use crate::data::Random;
 use crate::model::{P, Shape};
@@ -60,10 +60,27 @@ fn kloosterman(sign: usize) -> Vec<f64> {
         .collect()
 }
 
-/// The first weights of the state that the track `symmetry` left of a run, its rows alone.
+/// The rank correlation of `first` and `second` with that of either with `third` taken out.
+fn partial(first: &[f64], second: &[f64], third: &[f64]) -> f64 {
+    let (both, one, other) =
+        (rank_correlation(first, second), rank_correlation(first, third), rank_correlation(second, third));
+    (both - one * other) / ((1.0 - one * one) * (1.0 - other * other)).sqrt()
+}
+
+/// The seed at the end of the name of a run.
+fn seed_of(run: &str) -> &str {
+    run.rsplit('s').next().unwrap_or(run)
+}
+
+/// The rows in the state that the track `symmetry` left of a run, or else in the last weights that a run saved: their powers.
 fn left_rows(dir: &Path) -> Result<Vec<f64>> {
     let shape = Shape::new(128, 4, 128, 4);
-    let bytes = std::fs::read(dir.join("state.f32")).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut file = dir.join("state.f32");
+    if !file.try_exists()? {
+        let last = updates_of(dir)?.pop().ok_or_else(|| format!("{}: no weights", dir.display()))?;
+        file = dir.join(format!("weights-{last}.f32"));
+    }
+    let bytes = std::fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
     let rows: Vec<f32> =
         bytes.as_chunks::<4>().0[..P * shape.width].iter().map(|&word| f32::from_le_bytes(word)).collect();
     Ok(row_powers(&rows, shape))
@@ -76,7 +93,7 @@ fn show(values: &[f64]) -> String {
 
 /// `favoured UPDATE READINGS.jsonl... [-- DIR...]`: over all runs of the readings, switched or not, how uneven the mean standings of the 48 waves are at each
 /// update, and whether two halves of the seeds agree; of `UPDATE`, which waves stand high, whether they tell the winners of a run left out, and how they go
-/// with sums of the arithmetic of 97. Of the runs `DIR` of the track `symmetry`, whose rules treat all waves alike, the rows of the last state against those of `UPDATE`.
+/// with sums of the arithmetic of 97. Of other runs `DIR`, as those of the track `symmetry` whose rules treat all waves alike, the rows of the last state against those of `UPDATE`.
 pub fn favoured(args: &[String]) -> Result<()> {
     let split = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
     let (files, others) = (&args[..split], args.get(split + 1..).unwrap_or(&[]));
@@ -95,7 +112,9 @@ pub fn favoured(args: &[String]) -> Result<()> {
     let only = |picked: &[(&String, Vec<f64>)]| -> Vec<Vec<f64>> { picked.iter().map(|one| one.1.clone()).collect() };
     let mut updates = BTreeMap::<usize, usize>::new();
     runs.values().flat_map(|readings| readings.keys()).for_each(|&update| *updates.entry(update).or_default() += 1);
-    println!("update, runs, unevenness of the mean standings of the 48 waves (48 by chance), random multiples reach it with p; the two halves of the runs by the rank correlation; that of each run with the sum of cos(2 pi k (m - 1/m) / 97), on the mean, and of their mean standings");
+    println!(
+        "update, runs, unevenness of the mean standings of the 48 waves (48 by chance), random multiples reach it with p; the two halves of the runs by the rank correlation; that of each run with the sum of cos(2 pi k (m - 1/m) / 97), on the mean, and of their mean standings"
+    );
     let even = kloosterman(P - 1);
     for (&now, _) in updates.iter().filter(|(_, count)| 4 * **count >= 3 * runs.len()) {
         for (name, rows) in [("rows", true), ("clock", false)] {
@@ -123,7 +142,8 @@ pub fn favoured(args: &[String]) -> Result<()> {
         let mut cases = Vec::new();
         for (left, (run, _)) in picked.iter().enumerate() {
             let (last, end) = runs[*run].last_key_value().ok_or("a run without readings")?;
-            let right = reports(Path::new(run))?.iter().rfind(|report| report.0 <= *last).map_or(0.0, |report| report.2);
+            let right =
+                reports(Path::new(run))?.iter().rfind(|report| report.0 <= *last).map_or(0.0, |report| report.2);
             if right >= 0.9 {
                 let rest: Vec<Vec<f64>> =
                     picked.iter().enumerate().filter(|(at, _)| *at != left).map(|(_, one)| one.1.clone()).collect();
@@ -143,7 +163,9 @@ pub fn favoured(args: &[String]) -> Result<()> {
                     rank_correlation(&mean, &turned).abs() >= seen.abs()
                 })
                 .count();
-            println!("  against the sum of cos(2 pi k ({name}) / 97): {seen:+.2}, {beyond} of the 48 multiples of k reach its size");
+            println!(
+                "  against the sum of cos(2 pi k ({name}) / 97): {seen:+.2}, {beyond} of the 48 multiples of k reach its size"
+            );
         }
     }
     // How far so few runs tell: the mean over the runs of the correlation with the sum, in random subsets.
@@ -157,28 +179,62 @@ pub fn favoured(args: &[String]) -> Result<()> {
                 })
                 .collect();
             means.sort_by(f64::total_cmp);
-            println!("{name}: over 7 of these runs the mean correlation with the sum lies within {:+.2} and {:+.2} in 95%", means[DRAWS / 40], means[DRAWS - 1 - DRAWS / 40]);
+            println!(
+                "{name}: over 7 of these runs the mean correlation with the sum lies within {:+.2} and {:+.2} in 95%",
+                means[DRAWS / 40],
+                means[DRAWS - 1 - DRAWS / 40]
+            );
         }
     }
     if others.is_empty() {
         return Ok(());
     }
-    let plain = only(&at(update, true));
+    // Plain runs of other seeds alone: a seed's first weights and batches are the same under every rule.
+    let mut plain = at(update, true);
+    plain.retain(|(run, _)| others.iter().all(|other| seed_of(other) != seed_of(run)));
+    let plain = only(&plain);
     let favourites = mean_of(&plain);
     let mut groups = BTreeMap::<String, Vec<Vec<f64>>>::new();
     for dir in others {
         let dir = Path::new(dir);
-        let rule = dir.parent().and_then(Path::file_name).ok_or("favoured: RULE/SEED")?.to_string_lossy().into_owned();
+        // `RULE/sSEED` of the track `symmetry`, `ARM-sSEED` of this one.
+        let of = |path: Option<&Path>| path.and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+        let name = of(Some(dir)).ok_or("favoured: a run without a name")?;
+        let rule = match name.rsplit_once('-') {
+            Some((arm, _)) => arm.to_string(),
+            None => of(dir.parent()).ok_or("favoured: RULE/SEED")?,
+        };
         groups.entry(rule).or_default().push(standing(&left_rows(dir)?));
     }
-    println!("\nrows of runs whose rule treats all waves alike, against the {} plain runs at {update}", plain.len());
+    println!("\nrows of the other runs, against the {} plain runs of other seeds at {update}", plain.len());
     let all: Vec<Vec<f64>> = groups.values().flatten().cloned().collect();
     let tell = |name: &str, runs: &[Vec<f64>], random: &mut Random| {
         let (seen, chance) = tested(runs, random);
+        let mean = mean_of(runs);
+        // Each run multiplied by a number of its own.
+        let drawn: Vec<Vec<f64>> = (0..DRAWS)
+            .map(|_| {
+                let turned: Vec<Vec<f64>> = runs
+                    .iter()
+                    .map(|run| {
+                        let factor = 1 + random.below(P - 1);
+                        (0..FREQUENCIES).map(|at| run[multiple(at, factor)]).collect()
+                    })
+                    .collect();
+                mean_of(&turned)
+            })
+            .collect();
+        let reached = |value: &dyn Fn(&[f64]) -> f64| {
+            let seen = value(&mean);
+            let beyond = drawn.iter().filter(|one| value(one).abs() >= seen.abs()).count();
+            format!("{seen:+.2} (p {:.4})", (beyond + 1) as f64 / (DRAWS + 1) as f64)
+        };
         println!(
-            "{name:>16} {:>3} runs: unevenness {seen:.1}, p {chance:.4}; mean standings with those of the plain runs {:+.2}",
+            "{name:>16} {:>3} runs: unevenness {seen:.1}, p {chance:.4}; mean standings with the sum {}, with those of the plain runs {}, the sum taken out {}",
             runs.len(),
-            rank_correlation(&mean_of(runs), &favourites)
+            reached(&|one| rank_correlation(one, &even)),
+            reached(&|one| rank_correlation(one, &favourites)),
+            reached(&|one| partial(one, &favourites, &even))
         );
     };
     groups.iter().for_each(|(name, runs)| tell(name, runs, &mut random));
@@ -251,12 +307,24 @@ mod tests {
         }
     }
 
+    /// Two lists that share nothing but a third have no correlation left without it.
+    #[test]
+    fn what_a_third_brings_is_taken_out() {
+        let mut random = Random(3);
+        let mut draw = || -> Vec<f64> { (0..400).map(|_| random.unit()).collect() };
+        let (one, two, third) = (draw(), draw(), draw());
+        let with = |own: &[f64]| -> Vec<f64> { own.iter().zip(&third).map(|(own, third)| own + third).collect() };
+        assert!(rank_correlation(&with(&one), &with(&two)) > 0.35);
+        assert!(partial(&with(&one), &with(&two), &third).abs() < 0.12);
+    }
+
     /// Runs that all lift the same few waves are uneven, and runs that lift random ones are not.
     #[test]
     fn a_favourite_is_found_and_chance_is_not() {
         let mut random = Random(11);
         let mut draw = |lifted: Option<usize>| -> Vec<f64> {
-            let values: Vec<f64> = (0..FREQUENCIES).map(|at| random.unit() + if lifted == Some(at) { 1.0 } else { 0.0 }).collect();
+            let values: Vec<f64> =
+                (0..FREQUENCIES).map(|at| random.unit() + if lifted == Some(at) { 1.0 } else { 0.0 }).collect();
             standing(&values)
         };
         let favoured: Vec<Vec<f64>> = (0..30).map(|_| draw(Some(6))).collect();

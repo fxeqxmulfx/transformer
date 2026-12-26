@@ -213,7 +213,10 @@ pub fn company(args: &[String]) -> Result<()> {
     println!("of these with a table stage:");
     relations_of(&last_sets.iter().filter(|one| one.0).map(|one| one.1.clone()).collect::<Vec<_>>(), &mut random);
     for ((from, to), sets) in WINDOWS.iter().zip(&by_time).filter(|(_, sets)| !sets.is_empty()) {
-        println!("the {EIGHT} leading waves {from} to {to} updates from the switch, {} runs with a table stage:", sets.len());
+        println!(
+            "the {EIGHT} leading waves {from} to {to} updates from the switch, {} runs with a table stage:",
+            sets.len()
+        );
         relations_of(sets, &mut random);
     }
     // The pull at the amplitudes as they are, and at those that the switch leads to, some 12 in all.
@@ -249,11 +252,13 @@ pub fn company(args: &[String]) -> Result<()> {
 /// cumulant says, `A³ / 4` for a sum and `A³ / 8` for a doubling.
 pub fn price() -> Result<()> {
     let mut random = Random(0x7072696365);
-    println!("waves, amplitude: the loss of sets without a sum or a doubling; what one sum adds, and one doubling; what the third cumulant says of each");
-    for (count, size) in [(3, 0.2), (3, 1.0), (3, 2.0), (8, 0.5), (8, 1.0), (8, 1.5), (8, 2.0)] {
+    println!(
+        "waves, amplitude: the loss of sets without a sum or a doubling; what one sum adds, and one doubling; what the third cumulant says of each"
+    );
+    for (count, size) in [(3, 0.2), (3, 1.0), (3, 2.0), (8, 0.5), (8, 1.0), (8, 1.5), (8, 2.0), (6, 2.0), (6, 3.0)] {
         let sizes = vec![size; count];
         let mut kinds = [const { Vec::new() }; 3];
-        for _ in 0..DRAWS {
+        for _ in 0..20 * DRAWS {
             let mut set = drawn_waves(&mut random, count);
             set.sort_unstable();
             let kind = match relations(&set, 2) {
@@ -264,11 +269,13 @@ pub fn price() -> Result<()> {
             };
             kinds[kind].push(loss(&set, &sizes));
         }
-        let [free, sum, doubling] = kinds.map(|losses| mean_error(&losses).0);
+        let [(free, error), (sum, of_sum), (doubling, of_doubling)] = kinds.map(|losses| mean_error(&losses));
         println!(
-            "{count} {size}: {free:.5}  {:+.5} {:+.5}  {:+.5} {:+.5}",
+            "{count} {size}: {free:.6}  {:+.6} ± {:.6} {:+.6} ± {:.6}  {:+.5} {:+.5}",
             sum - free,
+            of_sum.hypot(error),
             doubling - free,
+            of_doubling.hypot(error),
             f64::powi(size, 3) / 4.0,
             f64::powi(size, 3) / 8.0
         );
