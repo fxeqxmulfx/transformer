@@ -52,7 +52,9 @@ fn count(log: &str, after: &str) -> Option<usize> {
 fn left(log: &str) -> f64 {
     let hidden = count(log, " pairs (x, c) held out whole").unwrap_or(0);
     let pairs = count(log, " pairs trained on").unwrap_or(P * P - hidden);
-    let shifts = log.split("shifts: ").nth(1).and_then(|rest| rest.split(',').next()?.parse().ok()).unwrap_or(P);
+    let option = |name: &str| log.split(name).nth(1).and_then(|rest| rest.split([',', ' ']).next()?.parse().ok());
+    // With a tilt the few values are not of `c`, which takes all of them.
+    let shifts = if option(", tilt: ").unwrap_or(0) == 0 { option("shifts: ").unwrap_or(P) } else { P };
     4.0 * shifts as f64 / pairs as f64 + 1.0 / P as f64
 }
 
@@ -130,6 +132,10 @@ mod tests {
         near(
             "# data-size: Choice { hide: 121, shifts: 24, quotients: 97 }\n# 9 triples of 2207 pairs trained on, 48",
             0.0538,
+        );
+        near(
+            "# data-size: Choice { hide: 121, shifts: 24, quotients: 97, tilt: 96, step: 0 }\n# 9 triples of 2207 pairs trained on, 45",
+            0.1861,
         );
         near(
             "# data-size: Choice { hide: 0, shifts: 97, quotients: 97 }\n# 9 triples of 9409 pairs trained on, 48",
