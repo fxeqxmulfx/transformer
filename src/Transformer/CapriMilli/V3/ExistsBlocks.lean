@@ -48,8 +48,8 @@ theorem stage_settled (fits : plan.Fits) (block : ℕ)
   · simp only [start, even, ite_false] at past ⊢
     by_cases early : block < 2
     · rw [plan.quotient_eq_zero _ (by omega), plan.quotient_eq_zero _ (by omega)]
-      have last : 127 ≤ 127 + (count - 1) := Nat.le_add_right _ _
-      have place : 127 ≤ plan.read question block := (Nat.le_add_right _ _).trans past
+      have last : 126 ≤ 126 + (count - 1) := Nat.le_add_right _ _
+      have place : 126 ≤ plan.read question block := (Nat.le_add_right _ _).trans past
       simp only [iff_false, not_lt, last, place, early, ite_true]
     · simp only [read, early, ite_false] at past
       omega

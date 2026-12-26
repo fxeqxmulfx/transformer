@@ -6,6 +6,7 @@ public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
 public import Transformer.CapriMilli.V3.ConvergenceDecayed
+public import Transformer.CapriMilli.V3.ExistsSilu
 public import Transformer.CapriMilli.V3.ExistsWitness
 public import Transformer.CapriMilli.V3.OffsetFacesExchange
 public import Transformer.CapriMilli.V3.RightAnswers
@@ -52,6 +53,7 @@ is in real arithmetic.
   `a / b` and `c` when the rows that the readout sees are near enough.
 * `V3.Exists`, `V3.Exists*`: hand-written weights that answer all triples right at the recorded
   shape, and starts with right answers that have positive probability.
+  `V3.ExistsSilu`, with `V3.ExistsHinge*`: such weights for SiLU, the activation of the ten seeds.
 * `V3.RightConditions`, `V3.RightClock`, `V3.RightRegion`, `V3.RightTable`, `V3.RightAnswers`: when
   training ends at right answers, what is known of the conditions and what is not.
   `V3.RightSchedule`, `V3.RightProgram`: the same for any schedule and for the program's.

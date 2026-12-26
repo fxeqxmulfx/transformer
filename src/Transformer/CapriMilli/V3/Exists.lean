@@ -90,6 +90,38 @@ theorem exists_plan (heads : 4 ≤ (shape.heads : ℕ)) (headWidth : 25 ≤ shap
   · exact fit (by linarith)
   · exact fit push_lt
 
+/-- With a small enough factor and a large enough scale the logits are near their limits, for all
+questions and classes at once. -/
+theorem Plan.exists_scale_near {plan : Plan shape} (small_pos : 0 < plan.small) {tolerance : ℝ}
+    (small_lt : plan.small < min 1 (tolerance / 100000)) {logit : ℝ → Question → ZMod 97 → ℝ}
+    (tends : ∀ question candidate, Tendsto (fun scale => logit scale question candidate) atTop
+      (𝓝 (plan.letter * plan.push *
+          ∑ index, code (answer question) index * code candidate index + 1 +
+        plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
+          question.2.val * candidate.val)))) :
+    ∃ scale, ∀ question candidate, |logit scale question candidate - (plan.letter * plan.push *
+      ∑ index, code (answer question) index * code candidate index + 1)| < tolerance := by
+  have near (question : Question) (candidate : ZMod 97) : ∀ᶠ scale in atTop,
+      |logit scale question candidate - (plan.letter * plan.push *
+        ∑ index, code (answer question) index * code candidate index + 1)| < tolerance := by
+    refine ((tends question candidate).sub_const _).abs.eventually_lt_const ?_
+    rw [add_sub_cancel_left]
+    have first : (plan.logarithm question.2 * plan.logarithm candidate : ℝ) ≤ 200 * 200 := by
+      exact_mod_cast Nat.mul_le_mul (plan.logarithm_le _) (plan.logarithm_le _)
+    have second : (question.2.val * candidate.val : ℝ) ≤ 96 * 96 := by
+      exact_mod_cast Nat.mul_le_mul (Nat.le_of_lt_succ (ZMod.val_lt _))
+        (Nat.le_of_lt_succ (ZMod.val_lt _))
+    rw [abs_of_nonneg (by positivity)]
+    have small_lt_one := small_lt.trans_le (min_le_left _ _)
+    have small_lt_tolerance := small_lt.trans_le (min_le_right _ _)
+    calc plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
+          question.2.val * candidate.val : ℝ)
+        ≤ plan.small * (200 * 200 + 96 * 96) := by
+          gcongr
+          nlinarith
+      _ < tolerance := by linarith
+  exact (eventually_all.2 fun question => eventually_all.2 (near question)).exists
+
 /-- **Weights with prescribed logits.** For every shape with at least 4 blocks, 4 heads of 25
 channels, 128 units and one pass, and all positive `letter` and `push` within the three bounds
 below, some weights with offsets `0` and gains `1` give, on every question `(a, b, c)`, each class
@@ -111,30 +143,8 @@ theorem exists_weights_logits_code (one_pass : shape.passes = 1)
   obtain ⟨plan, fits, rfl, rfl, small_lt⟩ := exists_plan heads headWidth units letter_lt
     (by rw [one_pass]; simpa using erased_lt) (by rw [one_pass]; simpa using push_lt)
     (limit := min 1 (tolerance / 100000)) (by positivity)
-  have small_pos := fits.small_pos
-  have near (question : Question) (candidate : ZMod 97) : ∀ᶠ scale in atTop,
-      |questionLogits activationBound (plan.weights activationBound scale) question
-          (residueToken candidate) - (plan.letter * plan.push *
-            ∑ index, code (answer question) index * code candidate index + 1)| < tolerance := by
-    refine ((plan.tendsto_questionLogits question one_pass blocks fits bound_pos
-      candidate).sub_const _).abs.eventually_lt_const ?_
-    rw [add_sub_cancel_left]
-    have first : (plan.logarithm question.2 * plan.logarithm candidate : ℝ) ≤ 200 * 200 := by
-      exact_mod_cast Nat.mul_le_mul (plan.logarithm_le _) (plan.logarithm_le _)
-    have second : (question.2.val * candidate.val : ℝ) ≤ 96 * 96 := by
-      exact_mod_cast Nat.mul_le_mul (Nat.le_of_lt_succ (ZMod.val_lt _))
-        (Nat.le_of_lt_succ (ZMod.val_lt _))
-    rw [abs_of_nonneg (by positivity)]
-    have small_lt_one := small_lt.trans_le (min_le_left _ _)
-    have small_lt_tolerance := small_lt.trans_le (min_le_right _ _)
-    calc plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
-          question.2.val * candidate.val : ℝ)
-        ≤ plan.small * (200 * 200 + 96 * 96) := by
-          gcongr
-          nlinarith
-      _ < tolerance := by linarith
-  obtain ⟨scale, close⟩ :=
-    (eventually_all.2 fun question => eventually_all.2 (near question)).exists
+  obtain ⟨scale, close⟩ := plan.exists_scale_near fits.small_pos small_lt fun question candidate =>
+    plan.tendsto_questionLogits question one_pass blocks fits bound_pos candidate
   exact ⟨plan.weights activationBound scale, fun _ => rfl, fun _ _ => rfl, close⟩
 
 /-- **Weights with a gap between the answer and the rest.** At the shapes and sizes of

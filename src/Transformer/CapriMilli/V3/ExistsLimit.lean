@@ -115,7 +115,7 @@ theorem limitRow_quotient (block : ℕ) : plan.limitRow question (block + 2) (.i
   induction block with
   | zero =>
     simp only [limitRow, Pi.add_apply, silent]
-    by_cases low : plan.read question 0 < 127 <;>
+    by_cases low : plan.read question 0 < 126 <;>
       simp [stage, same, low, line, rowValues, mul_div_cancel₀ _ scale_ne]
   | succ block step =>
     rw [show block + 1 + 2 = (block + 2) + 1 from rfl, limitRow, Pi.add_apply, Pi.add_apply, step,
@@ -166,7 +166,7 @@ theorem limitRow_letter (block : ℕ) (index : Fin 49) :
   | zero =>
     rw [show 0 + 4 = 3 + 1 from rfl, limitRow, Pi.add_apply, Pi.add_apply, quiet 3 le_rfl,
       limitRow_succ, Pi.add_apply, (limitRow_erased question index).2.2]
-    by_cases low : plan.read question 2 < 127 <;>
+    by_cases low : plan.read question 2 < 126 <;>
       simp [stage, same, low, reduced, whole]
   | succ block step =>
     rw [show block + 1 + 4 = (block + 4) + 1 from rfl, limitRow, Pi.add_apply, Pi.add_apply, step,

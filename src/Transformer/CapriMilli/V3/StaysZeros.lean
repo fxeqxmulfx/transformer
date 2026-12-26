@@ -14,8 +14,8 @@ is real, every update sees all seen triples, and those are here the `9312` with 
 This is a case in which the condition of `activationRun_keeps_right` holds for SiLU at the recorded
 `ε` and decay, for more than one triple and with no random number `0`, so with every matrix in use
 (`exists_starts_zeros_right`). It is a case and not the task: the answer is `c` there, and the
-starts already give it. For SiLU no weights are known here that answer all `903264` triples; those
-of `Exists*` have the bounded SiLU.
+starts already give it. The weights of `ExistsSilu` answer all `903264` triples
+with SiLU, but no bound of their size is known, so they are no start for the decay `0.01`.
 -/
 
 @[expose] public section

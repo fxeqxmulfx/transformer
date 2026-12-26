@@ -84,6 +84,28 @@ theorem tendsto_hidden (one_pass : shape.passes = 1) (fits : plan.Fits)
   rw [hidden, passes, Function.iterate_one]
   rfl
 
+/-- The product of the third row after the whole pass and the row of a class. -/
+theorem sum_limitRow_mul (blocks : 4 ≤ (shape.layers : ℕ)) (candidate : ZMod 97) :
+    ∑ channel, spread plan.channels (plan.limitRow question (shape.layers : ℕ)) channel *
+      spread plan.channels (plan.rowValues candidate) channel =
+      plan.letter * plan.push * ∑ index, code (answer question) index * code candidate index + 1 +
+        plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
+          question.2.val * candidate.val) := by
+  obtain ⟨rest, layers⟩ := Nat.exists_eq_add_of_le' blocks
+  have slot {name : Slot} (first : name ≠ .difference) (second : name ≠ .quotient) :=
+    limitRow_slot (plan := plan) question first second (rest + 4)
+  have spelled : ∑ index, plan.push * code (answer question) index *
+      (plan.letter * code candidate index) = plan.letter * plan.push *
+        ∑ index, code (answer question) index * code candidate index := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun index _ => by ring
+  rw [sum_spread_mul, layers]
+  simp only [spread_apply, sum_place, limitRow_letter,
+    slot (by decide : Slot.constant ≠ .difference) (by decide),
+    slot (by decide : Slot.exponent ≠ .difference) (by decide),
+    slot (by decide : Slot.summand ≠ .difference) (by decide), rowValues, spelled]
+  ring
+
 /-- **The limits of the logits.** -/
 theorem tendsto_questionLogits (one_pass : shape.passes = 1) (blocks : 4 ≤ (shape.layers : ℕ))
     (fits : plan.Fits) (bound_pos : 0 < activationBound) (candidate : ZMod 97) :
@@ -93,30 +115,11 @@ theorem tendsto_questionLogits (one_pass : shape.passes = 1) (blocks : 4 ≤ (sh
           ∑ index, code (answer question) index * code candidate index + 1 +
         plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
           question.2.val * candidate.val))) := by
-  obtain ⟨rest, layers⟩ := Nat.exists_eq_add_of_le' blocks
   have stream := tendsto_hidden question one_pass fits bound_pos
   have product := tendsto_finsetSum (Finset.univ (α := Capri.Channel (divisionShape shape).toShape))
     fun channel _ => (tendsto_pi_nhds.1 stream channel).mul_const
       (spread plan.channels (plan.rowValues candidate) channel)
-  have value : ∑ channel, spread plan.channels (plan.limitRow question (shape.layers : ℕ)) channel *
-      spread plan.channels (plan.rowValues candidate) channel =
-      plan.letter * plan.push * ∑ index, code (answer question) index * code candidate index + 1 +
-        plan.small ^ 2 * (plan.logarithm question.2 * plan.logarithm candidate +
-          question.2.val * candidate.val) := by
-    have slot {name : Slot} (first : name ≠ .difference) (second : name ≠ .quotient) :=
-      limitRow_slot (plan := plan) question first second (rest + 4)
-    have spelled : ∑ index, plan.push * code (answer question) index *
-        (plan.letter * code candidate index) = plan.letter * plan.push *
-          ∑ index, code (answer question) index * code candidate index := by
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun index _ => by ring
-    rw [sum_spread_mul, layers]
-    simp only [spread_apply, sum_place, limitRow_letter,
-      slot (by decide : Slot.constant ≠ .difference) (by decide),
-      slot (by decide : Slot.exponent ≠ .difference) (by decide),
-      slot (by decide : Slot.summand ≠ .difference) (by decide), rowValues, spelled]
-    ring
-  rw [← value]
+  rw [← sum_limitRow_mul question blocks]
   refine product.congr fun scale => ?_
   rw [questionLogits, logits, tiedReadout,
     tableRow_weights plan activationBound scale candidate (fits.rowValues_below candidate)]

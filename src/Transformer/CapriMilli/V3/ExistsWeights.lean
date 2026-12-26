@@ -18,11 +18,11 @@ The table's row of a residue `x` holds its letter, the constant `1`, its logarit
 
 * the attention of block `0` writes `log a - log b`, with the logarithms of `QuotientLine`;
 * the units of blocks `0` and `1` turn this difference into the residue `a / b`, block `0` below
-  the place `127` of the line and block `1` from there on;
+  the place `126` of the line and block `1` from there on;
 * the attention of blocks `1` and `2` takes the letter of `c` out of the stream, half of it each,
   since the readout would count it for the class `c`;
 * the units of blocks `2` and `3` turn the sum `a / b + c`, a number between `0` and `192`, into
-  the letter of the answer, again below `127` and from there on.
+  the letter of the answer, again below `126` and from there on.
 
 All other writes are zero. The matrices `Up` carry a common factor `scale`, which will be large.
 The offsets are `0` and the gains `1`, as before training.
@@ -57,8 +57,8 @@ noncomputable def queryOf (shape : Shape) : Option ℝ → HeadChannel shape.toS
   | none => 0
   | some gaze => aim shape (gaze - 2)
 
-/-- The first place that a block serves: `0` for the blocks `0` and `2`, `127` for `1` and `3`. -/
-def start (block : ℕ) : ℕ := if block % 2 = 0 then 0 else 127
+/-- The first place that a block serves: `0` for the blocks `0` and `2`, `126` for `1` and `3`. -/
+def start (block : ℕ) : ℕ := if block % 2 = 0 then 0 else 126
 
 namespace Plan
 
@@ -76,7 +76,7 @@ def rowValues (residue : ZMod 97) : Place → ℝ
 the blocks `2` and `3` the letter of the answer, and the later blocks nothing. The division by `γ`
 cancels the factor of the stream. -/
 noncomputable def stage (block place : ℕ) : Place → ℝ :=
-  if place < 127 ↔ block % 2 = 0 then
+  if place < 126 ↔ block % 2 = 0 then
     if block < 2 then
       Pi.single (.inr .quotient)
         (plan.small * (plan.quotient place).val / writeScale (divisionShape shape))
@@ -97,12 +97,17 @@ noncomputable def level (block : ℕ) (place : ℝ) : ℝ :=
       (plan.small * (place - 95))
   else plan.small * place
 
-/-- What a unit reads, before the factor `scale`. It switches half a step before its place. -/
-noncomputable def probe (block unit : ℕ) : Place → ℝ
+/-- What a unit reads, before the factor `scale`, whose reading is `0` at a place between those of the
+line. -/
+noncomputable def probeAt (block : ℕ) (place : ℝ) : Place → ℝ
   | .inl _ | .inr .exponent => 0
-  | .inr .constant => -plan.level block ((start block + unit : ℕ) - 1 / 2)
+  | .inr .constant => -plan.level block place
   | .inr .difference => if block < 2 then 1 else 0
   | .inr .summand | .inr .quotient => if block < 2 then 0 else 1
+
+/-- What a unit of the switches reads. It switches half a step before its place. -/
+noncomputable def probe (block unit : ℕ) : Place → ℝ :=
+  plan.probeAt block ((start block + unit : ℕ) - 1 / 2)
 
 /-- Half the letter, before the factor `γ`: what each of the blocks `1` and `2` erases. -/
 noncomputable def erased : ℝ := plan.letter / 2 / writeScale (divisionShape shape)

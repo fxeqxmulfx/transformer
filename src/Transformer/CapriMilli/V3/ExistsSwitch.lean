@@ -37,12 +37,11 @@ theorem level_strictMono (small_pos : 0 < plan.small) (block : ℕ) :
     exact mul_lt_mul_of_pos_left (by linarith) small_pos
   · exact mul_lt_mul_of_pos_left less small_pos
 
-/-- What a unit reads in the limit. -/
-theorem reading_eq (block unit : ℕ) :
+/-- What a unit whose reading is `0` at `place` reads in the limit. -/
+theorem reading_at (block : ℕ) (place : ℝ) :
     ∑ channel, spread plan.channels (plan.limitMiddle question block) channel *
-        spread plan.channels (plan.probe block unit) channel =
-      plan.level block (plan.read question block) -
-        plan.level block ((start block + unit : ℕ) - 1 / 2) := by
+        spread plan.channels (plan.probeAt block place) channel =
+      plan.level block (plan.read question block) - plan.level block place := by
   have constant : plan.limitMiddle question block (.inr .constant) = 1 := by
     rw [limitMiddle, Pi.add_apply, attended_slot question (by decide),
       limitRow_slot question (by decide) (by decide), rowValues, add_zero]
@@ -51,7 +50,7 @@ theorem reading_eq (block unit : ℕ) :
     rw [limitMiddle, Pi.add_apply, attended_slot question (by decide),
       limitRow_slot question (by decide) (by decide), rowValues, add_zero]
   rw [sum_spread_mul]
-  simp only [spread_apply, sum_place, probe, constant, summand, limitMiddle_difference, mul_zero,
+  simp only [spread_apply, sum_place, probeAt, constant, summand, limitMiddle_difference, mul_zero,
     Finset.sum_const_zero]
   by_cases early : block < 2
   · have inside : plan.logarithm (question.1.2 : ZMod 97) ≤ plan.logarithm question.1.1 + 95 :=
@@ -68,6 +67,14 @@ theorem reading_eq (block unit : ℕ) :
     simp only [early, ite_false, level, read, quotient]
     push_cast
     ring
+
+/-- What a unit of the switches reads in the limit. -/
+theorem reading_eq (block unit : ℕ) :
+    ∑ channel, spread plan.channels (plan.limitMiddle question block) channel *
+        spread plan.channels (plan.probe block unit) channel =
+      plan.level block (plan.read question block) -
+        plan.level block ((start block + unit : ℕ) - 1 / 2) :=
+  reading_at question block _
 
 /-- **The units up to the place of the question are on, the others off.** -/
 theorem reading_pos_iff (small_pos : 0 < plan.small) (block unit : ℕ) :
