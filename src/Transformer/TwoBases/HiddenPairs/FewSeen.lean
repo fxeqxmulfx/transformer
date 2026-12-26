@@ -38,6 +38,43 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 def seenOn (seen : Finset (G × G)) (direction : Fin 3) (line : G) : Finset (G × G) :=
   {pair ∈ onLine direction line | pair ∈ seen}
 
+/-- The size of a character's unit in the turned down clock. -/
+lemma size_dimmed_character (seen : Finset (G × G)) (direction : Fin 3) (line : G) (level : ℝ)
+    (character : AddChar G ℂ) : size (dimmedLeft direction line level (.inl character)) *
+        size (dimmedRight direction line level (.inl character)) *
+        size (dimmedOut seen direction line level (.inl character)) =
+      √(Fintype.card G - 1 + level ^ 2) := by
+  have card_pos : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr Fintype.card_pos
+  have card_ge : (1 : ℝ) ≤ Fintype.card G := Nat.one_le_cast.mpr Fintype.card_pos
+  have inside : 0 ≤ Fintype.card G - 1 + level ^ 2 := by nlinarith [sq_nonneg level]
+  have reads := size_dimmed_mul direction line level 0 (function := clockRead character)
+    (amplitude := 1) fun x => AddChar.norm_apply character x
+  have adds := size_dimmed_mul direction line level 1 (function := clockRead character)
+    (amplitude := 1) fun x => AddChar.norm_apply character x
+  have writes := size_dimmed_mul direction line level 2 (function := clockWrite character)
+    (amplitude := (Fintype.card G : ℝ)⁻¹) fun z => by simp [clockWrite]
+  refine (Real.sqrt_eq_iff_mul_self_eq inside ?_).mpr ?_ |>.symm
+  · exact mul_nonneg (mul_nonneg (zero_le_size _) (zero_le_size _)) (zero_le_size _)
+  · simp only [dimmedLeft, dimmedRight, dimmedOut, Sum.elim_inl]
+    rw [← sq, mul_pow, mul_pow, reads, adds, writes]
+    fin_cases direction <;> simp <;> field_simp
+
+/-- The size of a pair's unit: `1 - level` when the pair is seen and on the line. -/
+lemma size_dimmed_pair (seen : Finset (G × G)) (direction : Fin 3) (line : G) {level : ℝ}
+    (level_le : level ≤ 1) (pair : G × G) : size (dimmedLeft direction line level (.inr pair)) *
+        size (dimmedRight direction line level (.inr pair)) *
+        size (dimmedOut seen direction line level (.inr pair)) =
+      if pair ∈ seenOn seen direction line then 1 - level else 0 := by
+  simp only [dimmedLeft, dimmedRight, dimmedOut, Sum.elim_inr, size_spot, one_mul, seenOn,
+    mem_filter]
+  split_ifs
+  · have scaled : size (fun z => ((1 - level : ℝ) : ℂ) * spot (pair.1 + pair.2) z) =
+        (1 - level) * size (spot (pair.1 + pair.2)) := by
+      simp only [size, norm_mul, mul_pow, ← mul_sum, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+      rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (by linarith)]
+    rw [scaled, size_spot, mul_one]
+  · simp [size]
+
 /-- The cost of the turned down clock: `|G|` units, each a little smaller, and one unit of size
 `1 - level` for each seen pair of the line. -/
 theorem cost_dimmed (seen : Finset (G × G)) (direction : Fin 3) (line : G) {level : ℝ}
@@ -46,45 +83,11 @@ theorem cost_dimmed (seen : Finset (G × G)) (direction : Fin 3) (line : G) {lev
         (dimmedOut seen direction line level) =
       Fintype.card G * √(Fintype.card G - 1 + level ^ 2) +
         #(seenOn seen direction line) * (1 - level) := by
-  have card_pos : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr Fintype.card_pos
-  have card_ge : (1 : ℝ) ≤ Fintype.card G := Nat.one_le_cast.mpr Fintype.card_pos
-  have inside : 0 ≤ Fintype.card G - 1 + level ^ 2 := by nlinarith [sq_nonneg level]
-  have clock_unit (character : AddChar G ℂ) :
-      size (dimmedLeft direction line level (.inl character)) *
-          size (dimmedRight direction line level (.inl character)) *
-          size (dimmedOut seen direction line level (.inl character)) =
-        √(Fintype.card G - 1 + level ^ 2) := by
-    have reads := size_dimmed_mul direction line level 0 (function := clockRead character)
-      (amplitude := 1) fun x => AddChar.norm_apply character x
-    have adds := size_dimmed_mul direction line level 1 (function := clockRead character)
-      (amplitude := 1) fun x => AddChar.norm_apply character x
-    have writes := size_dimmed_mul direction line level 2 (function := clockWrite character)
-      (amplitude := (Fintype.card G : ℝ)⁻¹) fun z => by simp [clockWrite]
-    refine (Real.sqrt_eq_iff_mul_self_eq inside ?_).mpr ?_ |>.symm
-    · exact mul_nonneg (mul_nonneg (zero_le_size _) (zero_le_size _)) (zero_le_size _)
-    · simp only [dimmedLeft, dimmedRight, dimmedOut, Sum.elim_inl]
-      rw [← sq, mul_pow, mul_pow, reads, adds, writes]
-      fin_cases direction <;> simp <;> field_simp
-  have pair_unit (pair : G × G) :
-      size (dimmedLeft direction line level (.inr pair)) *
-          size (dimmedRight direction line level (.inr pair)) *
-          size (dimmedOut seen direction line level (.inr pair)) =
-        if pair ∈ onLine direction line ∧ pair ∈ seen then 1 - level else 0 := by
-    simp only [dimmedLeft, dimmedRight, dimmedOut, Sum.elim_inr, size_spot, one_mul]
-    split_ifs
-    · have scaled : size (fun z => ((1 - level : ℝ) : ℂ) * spot (pair.1 + pair.2) z) =
-          (1 - level) * size (spot (pair.1 + pair.2)) := by
-        simp only [size, norm_mul, mul_pow, ← mul_sum, Complex.norm_real, Real.norm_eq_abs, sq_abs]
-        rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (by linarith)]
-      rw [scaled, size_spot, mul_one]
-    · simp [size]
   rw [cost, Fintype.sum_sum_type]
-  simp only [clock_unit, pair_unit, sum_const, card_univ, AddChar.card_eq, nsmul_eq_mul]
+  simp only [size_dimmed_character, size_dimmed_pair seen direction line level_le, sum_const,
+    card_univ, AddChar.card_eq, nsmul_eq_mul]
   congr 1
-  rw [← sum_filter, sum_const, nsmul_eq_mul]
-  congr 3
-  ext pair
-  simp [seenOn]
+  rw [sum_ite_mem, univ_inter, sum_const, nsmul_eq_mul]
 
 /-- **The clock turned down to `s / √|G|` on a line with `s < √|G|` seen pairs** costs
 `(√|G| - s)² / (2 √|G|)` less than `|G| ^ (3/2)`. -/

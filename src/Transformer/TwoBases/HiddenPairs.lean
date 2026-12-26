@@ -1,5 +1,7 @@
 module
 
+public import Transformer.TwoBases.HiddenPairs.DecaySilentLine
+public import Transformer.TwoBases.HiddenPairs.DecayWitness
 public import Transformer.TwoBases.HiddenPairs.FewSeenRight
 public import Transformer.TwoBases.HiddenPairs.HiddenLine
 public import Transformer.TwoBases.HiddenPairs.LeastWitness
@@ -52,9 +54,23 @@ So for the clock to be the least layer, when all pairs off one line are seen, be
 `2.45 √|G|` pairs of the line have to be seen. Whether the least layer still ranks the hidden answers
 of the line right when fewer are seen, but at least one, is open.
 
+**With the ordinary weight decay**, the sum of the squares of all weights, in place of the cost. The
+clock has `3 |G| ^ (4/3)`.
+
+* `DecayLevels`, `DecayCost`: a layer that fits the seen pairs has at least `3 ∑ (n z) ^ (1/3)`, with the
+  number `n z` of seen pairs with the answer `z`: with at most a tenth of each answer hidden, at least
+  `0.965` times what the clock has.
+* `DecayExcess`, `LeastDecay`: a layer that fits the seen pairs with no more weight decay than the clock
+  answers `h` hidden pairs, as long as `h² / |G| ^ (3/2)` is small and few of them share a line. Modulo 97
+  any `7` pairs may be hidden, or `20` with at most three on each line. The `500` of the runs are far
+  beyond this bound, and for them only the lower bound of `DecayCost` is proved.
+* `DecayFewSeen`, `DecaySilentLine`: with `s` seen pairs on some line and `3 s < |G| ^ (1/3)`, modulo 97
+  with at most one, some layer has less weight decay than the clock. With none a least layer has no
+  answer on the line.
+
 **What it does not say.** It speaks of the best layers and of those near them, not of where training
 ends. The hypothesis on the size does the work: the runs of the recorded seeds without weight decay
 hide the same pairs and answer them as by guessing (`RecordedRuns`). It is about one operation with
-`a / b` given, about complex weights and about a cost that is not the weight decay of Capri-Milli. The
-network with attention and rectified units is not covered.
+`a / b` given and about complex weights. Whether the clock itself has the least weight decay when pairs
+are hidden is open. The network with attention and rectified units is not covered.
 -/

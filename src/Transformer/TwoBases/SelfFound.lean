@@ -90,7 +90,8 @@ that a network uses the two bases.
   `count` does for one unit; whether one rate does for all units; how small the rates must be, and
   how many steps are needed.
 * **Hidden questions.** The best layer for the sums answers hidden pairs as well, and `HiddenPairs` says
-  how many may be hidden. That training ends there when pairs are hidden is not proved.
+  how many may be hidden, for three measures of the best: the least cost, the largest margin and, for a
+  few pairs only, the least weight decay. That training ends there when pairs are hidden is not proved.
 * **Real weights, and the trained architecture** with its attention and feed-forward blocks.
 
 ## What was measured in real networks
