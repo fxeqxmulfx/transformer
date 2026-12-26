@@ -87,7 +87,7 @@ pub fn shares(table: &Table, scores: &[f32], seed: u64) -> Shares {
         .sum();
     let each = (P - 1) as f64 / total;
     let mut foreign: Vec<usize> = (0..P).collect();
-    Random(seed ^ 0x666f_7265_6967_6e).shuffle(&mut foreign);
+    Random(seed ^ 0x0066_6f72_6569_676e).shuffle(&mut foreign);
     let (spike, shape) = match table.names {
         Some(_) => clock(table, &mean, total, |right, q| table.distance(right, q)),
         None => (clock(table, &mean, total, |right, q| Some(usize::from(right != q))).0, f64::NAN),
