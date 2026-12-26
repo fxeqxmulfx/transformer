@@ -68,8 +68,9 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
   pair gives every other, and the part of the scores that is no clock takes from the hidden pairs
   what it gives the seen ones.
 * `TakeoverLaw`, `Takeover`, `TakeoverLogistic`: in a model of two numbers, a clock and a table that
-  share a seen pair's margin, the table never falls without a decay that pulls on both and dies with
-  it. The network keeps to this only before its switch, and its weight decay is no such pull.
+  share a seen pair's margin, each of units of two factors, the table never falls without a decay that
+  pulls on both and dies with it. The network keeps to this only before its switch, and its weight
+  decay is no such pull.
 * `HiddenScale`, `HiddenDecay`: on the weights whose scale the scores do not see, AdamW's decay is a
   growing rate, whatever the others do.
 * `WeightSize`: without the decay such weights grow on a line, and with it they come to rest.
@@ -77,6 +78,9 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `Pace`: so the decay sets how fast training goes, not where; without it the same road takes
   `(e^(rest · t) − 1) / rest` updates in place of `t`.
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
+* `TableAtRest`: the same two numbers for units of three factors. There a clock beside a table has to
+  pass a least share of the lead, or it dies. The recorded seeds that stay with the table show no such
+  share, and a table of one unit for each seen pair is no local minimum once its own units may turn.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
 * `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that

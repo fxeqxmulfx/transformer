@@ -5,6 +5,7 @@ public import Transformer.TwoBases.TableAtRest.RaceWitness
 public import Transformer.TwoBases.TableAtRest.SmallWitness
 public import Transformer.TwoBases.TableAtRest.SquaredTable
 public import Transformer.TwoBases.TableAtRest.WallNone
+public import Transformer.TwoBases.TableAtRest.WayToClock
 
 /-!
 # Is a table without a clock at rest?
@@ -14,13 +15,14 @@ shared runs 11 learn the table of the pairs `(x, c)` and stay with it, some for 
 guess to decide: with weight decay the table alone is a local minimum, for a small new product unit
 is dear, and the clock has to pass a least share before loss plus decay falls all the way to it.
 
-**In short.** For layers of product units with real weights and gradient flow, the first half is
-true of clocks that stand beside the table in units of their own, and false of the table as a whole.
-Silent units beside any layer are walled in by the decay. But a table of one unit for each seen pair
-is no local minimum, for its own units can turn into one another at no price. In the two numbers "a
-clock" and "a table", each of a fixed shape, there is a least share, it depends on the two weight
-decays alone, and it is `1.04 · 10⁻⁴` of the lead beside the plainest table modulo 97. In the
-recorded runs no least share is seen, so this does not explain the seeds that stay.
+**In short.** For layers of product units with real weights and gradient flow the first half is true of
+a clock that stands beside the table in units of its own, and false of the table as a whole. Silent
+units beside any layer are walled in by the decay. But a table of one unit for each seen pair is no
+local minimum, for its own units can turn into one another at no price, and with every pair seen
+such turns lead all the way to a clock without a rise. The second half is true of two numbers, a
+clock and a table of a fixed shape each. The least share depends on their two weight decays alone,
+and modulo 97, for a clock of eight waves beside the plainest table, it is `1.04 · 10⁻⁴` of the lead.
+In the recorded runs no least share is seen, so this does not explain the seeds that stay.
 
 ## A clock beside a table
 
@@ -59,6 +61,12 @@ none of them.
   recorded splits (`recorded_table_not_isLocalMin`, `SeenLoss`).
 * `Saddle`, `SquaredTable`: if such a layer is at rest, it is at a strict saddle (`falls_from_box`).
   The plain table is at rest under the squared error, at the right height (`plainTable_falls`).
+* `WayToClock`, with `Rotations`, `RealWaves`, `CrossLayer`, `WavesLeft`: with every pair seen a
+  continuous way leads from the plain table of 9,409 units to a clock of 194 units that hold one wave
+  each. On it the scores stay the same and the weight decay never rises above its start, of which it
+  ends below 35 percent (`way_to_clock_97`). So there no share of a clock is needed. With 500 hidden
+  pairs a way is known that rises, with the lead held, by less than `4 · 10⁻⁵` of the table's decay
+  (`onePair_share`).
 
 ## What was expected before the runs were looked at
 
@@ -99,14 +107,15 @@ the clock's part of the squares of clock and table, not of the lead. If both had
 * The second expectation holds, but says little: all shares are far above `1.04 · 10⁻⁴`, and beside
   the plainest table the model lets all of these clocks win.
 
-The seeds that stay are so in no local minimum that these theorems describe, but on a slow way. That
-agrees with both tracks, by which the share grows at a rate that goes with the share itself. Why the
-rate differs between the seeds is open.
+So the seeds that stay are not held as the model holds a clock that is too small. The readings look
+like a slow way and not like a rest, in agreement with both tracks, by which the share grows at a
+rate that goes with the share itself. Why the rate differs between the seeds is open.
 
 ## What is not said
 
 Nothing here is about attention, RMSNorm or AdamW, whose decay is not a term of the loss. It is open
 whether some layer that is no clock is a local minimum when all its weights may move, how far down
-the way of the table's own units leads when pairs are hidden, and how large the least share is for
-the cheapest table in the plain weight decay, as that table is not known.
+the way of the table's own units leads when pairs are hidden, whether a descent takes such a way at
+all, and how large the least share is beside the cheapest table in the plain weight decay, as that
+table is not known.
 -/
