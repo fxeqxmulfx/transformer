@@ -83,3 +83,9 @@ saved update after 10% of the held-out triples (35,000, 40,000, 30,000 and 27,50
 14. `start-shuffled`: at most 1 of 6 has 10% of the hidden pairs right by 30,000. If 3 or more have, it is the few dimensions and not the waves.
 15. `start-twelve`: at least 4 of 6 have: what counts is the share of the power in additive waves and not that they are few.
 16. `strong-on`: at least 3 of the 4 raised waves win in each, among 5 to 7 winners.
+
+**E. The control of D goes on.** Written after `start`, `later`, `start-shuffled` and `strong-on` were in, before `few`, `start-twelve` and this one. None of the six runs with shuffled rows has 10% of the hidden pairs
+right by 30,000, but three have not left the standstill by then, and the two that left at 28,500 and 29,750 have a hidden pairs' loss of 3.6 and 4.4, as a run that leaves by a rule. So 30,000 updates were too short to
+tell. `shuffled-on` takes all six to 55,000. `none` makes room for it: the cohort's own runs are the control of `few`.
+
+17. At most 3 of the 6, seeds 103 and 109 among them, pass 10% of the hidden pairs by 55,000. With 5 or 6 the few dimensions are the cause in D and not the waves.
