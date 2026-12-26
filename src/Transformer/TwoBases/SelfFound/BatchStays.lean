@@ -60,15 +60,16 @@ lemma steepest_pos (decay_pos : 0 < decay) (upper_pos : 0 < upper) :
   add_pos_of_nonneg_of_pos (mul_nonneg (by norm_num) (Real.sqrt_nonneg _))
     (Real.sqrt_pos.mpr (by positivity))
 
-/-- The noise of one question beside the largest slope of a batch. -/
+/-- The noise of one question beside the largest slope of a batch: all questions add up to a slope
+that is as many times as large, but to a mean square only once. -/
 lemma noiseBound_le_steepest (decay mean error upper : ℝ) :
-    4 * noiseBound mean error ≤ steepest decay mean error upper ^ 2 := by
+    4 * 903264 * noiseBound mean error ≤ steepest decay mean error upper ^ 2 := by
   have slope_nonneg : 0 ≤ slopeBound mean error := Real.sqrt_nonneg _
   have base : 2 * 903264 * slopeBound mean error ≤ steepest decay mean error upper :=
     le_add_of_nonneg_right (Real.sqrt_nonneg _)
-  have := pow_le_pow_left₀ (mul_nonneg (by norm_num) slope_nonneg) base 2
+  refine le_trans (le_of_eq ?_) (pow_le_pow_left₀ (mul_nonneg (by norm_num) slope_nonneg) base 2)
   unfold noiseBound
-  nlinarith [sq_nonneg (slopeBound mean error)]
+  ring
 
 /-- **A step with a drawn batch is steady** where the loss is at most `level`. -/
 theorem isSteady_batchStep (decay_pos : 0 < decay) (count_pos : 0 < count) (upper_pos : 0 < upper)
@@ -113,7 +114,11 @@ theorem isSteady_batchStep (decay_pos : 0 < decay) (count_pos : 0 < count) (uppe
     refine (norm_questionGap_le stretched errs decay question).trans ?_
     rw [steep_eq, steepest]
     linarith [Real.sqrt_nonneg (2 * decay * upper)]
-  have noise_le : 4 * noiseBound mean error ≤ steep ^ 2 := noiseBound_le_steepest _ _ _ _
+  have noise_nonneg : 0 ≤ noiseBound mean error := by
+    unfold noiseBound
+    positivity
+  have noise_le : 4 * noiseBound mean error ≤ steep ^ 2 := by
+    linarith [noiseBound_le_steepest decay mean error upper]
   have sharp_nonneg : 0 ≤ sharpness count most steep := by
     unfold sharpness
     positivity

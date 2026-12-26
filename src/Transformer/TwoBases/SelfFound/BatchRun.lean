@@ -42,8 +42,7 @@ lemma drawnRun_succ (step : ℕ → place → draw → place) (start : place) (d
   induction count with
   | zero => rfl
   | succ count previous =>
-    rw [drawnRun, previous]
-    rfl
+    exact congrArg (step (count + 1) · (draws (count + 1))) previous
 
 variable [MeasurableSpace draw]
 
@@ -74,12 +73,10 @@ lemma map_beforeDraws (law : Measure draw) [IsProbabilityMeasure law] :
       Finset.mem_erase]
     constructor
     · intro inside
-      refine ⟨?_, ?_⟩
-      · split_ifs with member
-        exacts [inside 0 member, Set.mem_univ _]
-      · rintro _ ⟨later, ⟨positive, member⟩, rfl⟩
-        obtain ⟨before, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
-        exact inside _ member
+      refine ⟨by split_ifs with member; exacts [inside 0 member, Set.mem_univ _], ?_⟩
+      rintro _ ⟨later, ⟨positive, member⟩, rfl⟩
+      obtain ⟨before, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
+      exact inside _ member
     · rintro ⟨one, others⟩ later member
       cases later with
       | zero => rwa [ite_eq_left member] at one
@@ -149,9 +146,7 @@ theorem leaves_le (law : Measure draw) [IsProbabilityMeasure law] {good : Set pl
   induction last generalizing step price start with
   | zero =>
     by_cases member : start ∈ good
-    · have never : LeavesBy step start good 0 = ∅ := by
-        ext draws
-        simp [LeavesBy, drawnRun, member]
+    · have never : LeavesBy step start good 0 = ∅ := by simp [LeavesBy, drawnRun, member]
       rw [never, measure_empty]
       exact zero_le
     · exact prob_le_one.trans (outside 0 le_rfl start member)

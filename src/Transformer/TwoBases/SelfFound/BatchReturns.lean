@@ -5,25 +5,28 @@ public import Transformer.TwoBases.SelfFound.BatchStaysLow
 public import Transformer.TwoBases.SelfFound.BatchUnread
 
 /-!
-# With drawn batches and a constant rate the loss comes back for ever
+# With drawn batches and a constant rate the loss comes back again and again
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, for the training of all units at once in `TrainingJoint`;
-`experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows`, for the batches, which are drawn
-with replacement.
+itself, for the training of all units at once in `TrainingJoint`; `triple_windows` of
+`experiments/capri_milli_v2/capri_milli_v2.cu` for the batches, which are drawn with replacement.
 
 `drawn_run_stays_right` is about a number of steps, or about rates whose squares have a finite sum.
-Neither can be left out. Sooner or later one question fills all windows of as many batches in a row
-as one likes (`ae_frequently_block`). Then the weight decay takes away what this question does not
-read.
+At a constant rate nothing like it holds for all steps together. Sooner or later one question fills
+all windows of as many batches in a row as one likes (`ae_frequently_block`). Then the weight decay
+takes away what this question does not read.
 
-* `ae_drawn_run_returns`: with a constant rate, a weight decay and batches of any size, almost every
-  sequence of batches brings the loss above every level below `903263 / 2` again and again, from
-  every start. The loss of the network without weights is `903264 / 2`.
+* `ae_drawn_run_returns`: with a constant rate whose product with the weight decay is below `2`, and
+  batches of any size, almost every sequence of batches brings the loss above every level below
+  `903263 / 2` again and again, from every start. The loss of the network without weights is
+  `903264 / 2`.
 
-**How long this takes is not said**, and it is long beyond any training: one batch of `2048` windows
-with a single question has the probability `903264 ^ (-2047)`. Nor is it said that answers become
-wrong. The theorem is about what cannot be proved: a certificate by the loss that holds for ever.
+So no certificate by `rightLevel`, which is far below `903263 / 2`, holds for ever at such a rate.
+
+**What this does not say.** Anything about a level of `903263 / 2` or more, and usual random starts
+have such a loss. Anything about rates that fall while their squares have no finite sum. How long it
+takes, which is long beyond any training: one batch of `2048` windows with a single question has the
+probability `903264 ^ (-2047)`. Nor that answers become wrong.
 -/
 
 @[expose] public section
@@ -105,8 +108,8 @@ lemma exists_length_of_block (decay_pos : 0 < decay) (shrinks : |1 - rate * deca
 `903263 / 2` again and again**, for almost every sequence of batches and from every start. The rate
 times the weight decay is between `0` and `2`, as in every run that does not blow up.
 
-**What it does not say**: how long it takes, which is long beyond any training, or that answers are
-wrong then. -/
+**What it does not say**: anything about higher levels, how long it takes, which is long beyond any
+training, or that answers are wrong then. -/
 theorem ae_drawn_run_returns (decay_pos : 0 < decay) (rate_pos : 0 < rate)
     (stable : rate * decay < 2) (count : ℕ) (start : AllWeights k l) :
     ∀ᵐ draws ∂drawsLaw Question count, ∀ level < (903263 / 2 : ℝ), ∃ᶠ time in atTop,
@@ -130,5 +133,17 @@ theorem ae_drawn_run_returns (decay_pos : 0 < decay) (rate_pos : 0 < rate)
 whose weights are all `1`. -/
 example := ae_drawn_run_returns (k := Fin 97) (l := Fin 97) (decay := 1 / 100) (rate := 1 / 100)
   (by norm_num) (by norm_num) (by norm_num) 2048 (WithLp.toLp 2 fun _ => 1)
+
+/-- So at the rate and the weight decay of the recorded runs almost no run of gradient descent on
+batches of `2048` windows stays below `rightLevel` for ever, wherever it starts. -/
+example (start : AllWeights (Fin 97) (Fin 97)) : ∀ᵐ draws ∂drawsLaw Question 2048,
+    ¬ ∀ time, jointLoss (1 / 100) (drawnRun (batchStep (1 / 100) fun _ => 1 / 100) start draws
+      time) < rightLevel (1 / 100) := by
+  filter_upwards [ae_drawn_run_returns (decay := 1 / 100) (rate := 1 / 100) (by norm_num)
+    (by norm_num) (by norm_num) 2048 start] with draws returns stays
+  obtain ⟨time, high⟩ := (returns (rightLevel (1 / 100)) (by
+    unfold rightLevel
+    linarith [cheapestSquare_mem.2])).exists
+  exact (stays time).not_gt high
 
 end Transformer.TwoBases.SelfFound

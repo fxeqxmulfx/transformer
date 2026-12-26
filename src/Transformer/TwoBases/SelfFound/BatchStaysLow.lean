@@ -15,8 +15,9 @@ on the rates are those of `isSteady_batchStep` in `BatchStays`.
   `exp (-sharpness * (level - loss start - bend * noiseBound / count * budget))`, where `budget`
   bounds the sum of the squared rates.
 * `drawn_run_stays_low_ever`: the same at all steps together, if the squared rates of all steps add
-  up to at most `budget`. For a constant rate they do not, and then the loss does rise
-  (`ae_drawn_run_returns` in `BatchReturns`).
+  up to at most `budget`. At a constant rate they do not. If its product with `decay` is
+  below `2`, the loss then gets above every level below `903263 / 2` for almost all sequences of
+  batches (`ae_drawn_run_returns` in `BatchReturns`).
 -/
 
 @[expose] public section

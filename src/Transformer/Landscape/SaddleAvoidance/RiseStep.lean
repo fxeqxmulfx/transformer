@@ -12,6 +12,8 @@ as the end of the parabola is below the level up to which the bend is bounded.
 * `add_le_of_ray`: one step in any direction, when the bend is bounded only between its ends and
   only where the loss is at most `level`.
 * `add_le_of_level`: the same with `BendsAtMost`.
+* `norm_gradient_sq_le_of_level`: so the gradient of a loss that is never below `floor` is small
+  where the loss is near `floor`.
 -/
 
 @[expose] public section
@@ -103,5 +105,33 @@ example := add_le_of_level (loss := fun point : ℝ => (1 / 2 : ℝ) * ‖point�
       exact h.hasGradientAt'.gradient
     rw [slope]
     norm_num [Real.norm_eq_abs])
+
+/-- **The gradient is small near the least loss**: otherwise a step against it would go below. -/
+theorem norm_gradient_sq_le_of_level (smooth : ContDiff ℝ 2 loss)
+    (bends : BendsAtMost loss level bend) (bend_pos : 0 < bend) (low : loss point ≤ level)
+    {floor : ℝ} (floor_le : ∀ other, floor ≤ loss other) :
+    ‖gradient loss point‖ ^ 2 ≤ 2 * bend * (loss point - floor) := by
+  have value : loss point + inner ℝ (gradient loss point) (-(bend⁻¹ • gradient loss point)) +
+      bend / 2 * ‖-(bend⁻¹ • gradient loss point)‖ ^ 2 =
+        loss point - ‖gradient loss point‖ ^ 2 / (2 * bend) := by
+    rw [norm_neg, norm_smul, mul_pow, Real.norm_of_nonneg (by positivity), inner_neg_right,
+      real_inner_smul_right, real_inner_self_eq_norm_sq]
+    field_simp
+    ring
+  have h := add_le_of_level (change := -(bend⁻¹ • gradient loss point)) smooth bends bend_pos low
+    (by
+      rw [value]
+      have : 0 ≤ ‖gradient loss point‖ ^ 2 / (2 * bend) := by positivity
+      linarith)
+  rw [value] at h
+  have fall : ‖gradient loss point‖ ^ 2 / (2 * bend) ≤ loss point - floor := by
+    linarith [floor_le (point + -(bend⁻¹ • gradient loss point))]
+  rwa [div_le_iff₀ (by positivity), mul_comm] at fall
+
+/-- The loss `‖point‖² / 2` on the line at `3`, with the level `9 / 2`. -/
+example := norm_gradient_sq_le_of_level (loss := fun point : ℝ => (1 / 2 : ℝ) * ‖point‖ ^ 2)
+  (level := 9 / 2) (point := 3) (by simp only [Real.norm_eq_abs, sq_abs]; fun_prop)
+  (bendsAtMost_half_mul_norm_sq _) one_pos (by norm_num [Real.norm_eq_abs]) (floor := 0)
+  fun other => by positivity
 
 end Transformer.Landscape.SaddleAvoidance
