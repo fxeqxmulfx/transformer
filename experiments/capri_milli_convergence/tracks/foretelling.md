@@ -1,0 +1,56 @@
+# Can the times be told from the weights before?
+
+Track `foretelling` of [the study](../task.md). Program: `capri-milli-mixed why foretelling`,
+`../../capri_milli_mixed/src/why/foretelling.rs`.
+
+## Design, committed before any reading of the cohort's weights
+
+What was seen before this was written: the logs of the ten recorded seeds 0 to 9, and the log of `s100`.
+
+**The two times.** `E`, the exit: the first report, one every 250 updates, with 4% or more of the held-out triples right. `S`, the
+switch: the first report with 50% or more of the hidden pairs right. (50% and not the 10% of the task, as the seeds without
+a table stage pass 10% on their way out of the standstill.) A seed whose switch has not come by 160,000, where the cohort ends, is
+given 160,000. All fits are of `ln E` and `ln S`.
+
+**The seeds.** Fitting: `s100` to `s115`. Testing: `s116` to `s131`, whose files are opened after the fits and the mechanistic
+rules are committed. The recorded ten have weights every 50,000 updates only: a second test for the switch, read at 50,000. A seed counts
+at a reading time only if its event is still to come (*at risk*).
+
+**The score.** `R² = 1 − Σ (ln T − foretold)² / Σ (ln T − mean of the fitting seeds at risk)²` over the testing seeds at risk, and
+Spearman's rank correlation. No knowledge gives 0 or less. The interval is the middle 95% of 2,000 draws of the testing seeds with
+replacement; the chance level is the 95th percentile of `R²` when the foretold values are dealt to the testing seeds at random.
+
+**When it is read.** For `E` after 0, 1,000, 5,000, 10,000, 12,500, 15,000, 17,500 and 20,000 updates. For `S` after 0, 10,000, 20,000,
+30,000, 40,000, 50,000 and 70,000, and *just out*: at the first saved update that is 2,500 or more after `E`.
+
+**The features**, fixed here, 17 in two groups.
+
+- *Log*, no weights needed, means over the last four reports: the loss on seen triples, on held-out ones and on hidden pairs, held-out less
+  seen; and for `S` `ln E`, or `ln` of the reading time if the seed is not out.
+- *Weights*: `ln` of the root mean square of the table, of Up, and of all matrices; the mean SSMax gain; the largest share of the power of the
+  table's rows in one Dirichlet character, and in one additive wave; at `b` after the last write the share of the state's variance that is a
+  function of `x = a / b`, and the largest share of that function in one character; of the scores at `c` `ln` of their root mean square, the
+  shares that are a function of `(x, c)` and of `x + c`, and `ln (A² / T²)`, `A` the clock's shape and `T` the table of the pairs as in `spectral`.
+
+**The fitted foretellers.** (1) The best single feature of each group, chosen by leaving one fitting seed out; (2) ridge
+regression on the log group and (3) on all, features in units of their spread over the fitting seeds, the penalty out of 0.3, 1, 3, 10,
+30 and 100 by leaving one out. Nothing else is tried without being named as an afterthought.
+
+**The mechanistic foretellers** are worked out on the fitting seeds and committed before the testing seeds are opened. For `S`: the law of
+the clock's share, `balance' = g · share`, with `g = 0.63` a thousand updates as read off seed 4 before this study, nothing fitted. For `E`: a
+growing part of the weights, its rate read off a few hundred imitated updates.
+
+**What is left to the batches.** Runs from one checkpoint with another `--order`. With `T` and `T'` the times of the run and its
+repeat, the share of the variance that the checkpoint fixes is `1 − Σ (ln T − ln T')² / (2 n · variance of ln T)`: no reading of the
+checkpoint can do better on average. A repeat from a checkpoint also loses AdamW's moments, so some repeats keep the order of the original:
+if they come as far apart as those with another order, it is not the batches as such but any small push that counts.
+
+**Predictions.**
+
+1. `E` from the first weights: no reading above `R² = 0.1`, and the first weights with the half fix less than 40% of the variance.
+2. `E` after 10,000 updates: the fitted readings reach `R² = 0.3` at most, and the checkpoint fixes about half.
+3. A repeat from the last checkpoint before the exit, up to 2,500 updates before it, exits within 750 updates of the original in 3 of 4
+   seeds. If the exit is a chance event without memory instead, the waits spread as widely as their mean, some 7,000 updates.
+4. `S` just out: the log group alone reaches `R² = 0.4`, most of it by the loss on the hidden pairs and `E`; the weights add less than 0.1.
+5. `S` after 50,000: the law of the share with nothing fitted has a median error of the wait below a factor of 2, and beats the fitted readings.
+6. `S` from 50,000 with another order: the checkpoint fixes 90% or more.
