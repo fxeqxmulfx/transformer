@@ -117,3 +117,24 @@ The controls of `c24-then-all` are `cohort/s101` and `s102`, which have not pass
 9. `x24` leaves later than 5,000 updates, as nothing hints at the division.
 10. `h0` never leaves in 50,000 updates, on all three seeds.
 11. `c24-then-all` passes 90% of the hidden pairs within 10,000 updates of the change, on both seeds.
+
+## Third stage, written after `c72`, `c88` and `t90`, before any other run
+
+`c72` leaves at 18,750 and 19,500, so prediction 7 has failed for it: no sooner than the cohort. But at the very report at which it leaves, half of its scores
+are the clock's shape, and so it is with one `c88`. The other `c88` goes by rote. So leaving out values of `c` need not shorten the
+standstill; it seems to choose the **road**, straight to the clock.
+
+If it is the hint and not the smaller table that does it, then nothing need be left out. `often24` trains on the plain recipe's triples, all 97 values of
+`c`, 500 pairs hidden, but draws the 24 values of `c` that `c24` keeps ten times as often as the other 73. Then `(a, b)` alone is worth 0.59 nats, between
+`c48` and `c72`. And `c94` leaves out 3 values, worth 0.03 nats, less than the 0.05 that the hidden pairs hint.
+
+The limits of `t5`, `t12` and `h7057-t12` are lowered from 80,000 to 50,000 to pay for these runs, before any of the three has started: `h4704-t25` was as it stayed by 16,000.
+
+| Cell | Limit | Seeds |
+| --- | ---: | --- |
+| `often24` | 30,000 | 101, 102, 103 |
+| `c94` | 40,000 | 101, 102 |
+
+12. `often24` leaves before 10,000 updates, with half of its scores in the clock's shape within 2,000 more, and answers more than half of the hidden pairs at
+    30,000, on all three seeds. The cohort's `s101` to `s103` leave at 27,750, 16,750 and 13,500 and answer less than 10% of them at 160,000.
+13. `c94` takes the road of the cohort: less than half of its scores in the shape at 40,000.
