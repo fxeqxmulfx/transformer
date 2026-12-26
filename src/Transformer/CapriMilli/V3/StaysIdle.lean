@@ -1,11 +1,11 @@
 module
 
 public import Mathlib.Analysis.Complex.ExponentialBounds
-public import Transformer.CapriMilli.V3.StaysWhile
+public import Transformer.CapriMilli.V3.StaysRates
 public import Transformer.CapriMilli.V3.StaysZeros
 
 /-!
-# A start with a large penalty: right answers that the whole energy does not explain
+# An idle start with a large penalty: right answers at the constants of the seeds
 
 Source: `experiments/capri_milli_mixed/src/model.rs`, the network of the ten seeds of
 `experiments/capri_milli_convergence/task.md`, in real arithmetic.
@@ -14,8 +14,15 @@ Source: `experiments/capri_milli_mixed/src/model.rs`, the network of the ten see
 `50` in every place of the query matrices. The queries do nothing here, for `Out` is zero, but their
 penalty is large: `ε Σ h` alone is over a hundred times the threshold `log 2 / 9312`
 (`threshold_lt_penalty_idleTable`). So `activationRun_keeps_right` says nothing of a run from here.
-`seedRun_right_while` does: all `9312` triples stay right for as long as the penalty, which is at
-least `819200` at the start, has not fallen by more than `7000` (`idleTable_right_while`).
+`seedRun_right_while_rates` does: all `9312` triples stay right until the rates have added up to
+`1 / 125` (`idleTable_right_while_rates`).
+
+This is a closed case of that theorem at the decay `0.01` of the seeds, and no more. The answer is
+`c` there, the start gives it, and the queries are padding. By hand, not in Lean: no number but
+those of the table has a gradient in this run, and the queries only decay. So `Σ h` falls by some
+`32768` for each unit of the summed rates, the loss has room for some `7400`, and the condition of
+`activationRun_right_while` holds until about `0.23`. At the rate `0.01` of the seeds that would be
+their first `450` updates.
 -/
 
 @[expose] public section
@@ -98,29 +105,30 @@ theorem threshold_lt_penalty_idleTable :
   norm_num
   linarith
 
-/-- **All `9312` triples with `a = 0` stay right while the penalty has fallen by at most `7000`**
-since the start, or an offset or a gain has passed `128`. This is a case of `seedRun_right_while`
-that `activationRun_keeps_right` does not have. That the penalty of a run from here falls slowly at
-first is not said. -/
-theorem idleTable_right_while : ∃ rateBound > 0, ∀ rate, 0 ≤ rate → rate ≤ rateBound →
-    ∀ updates later,
-      seedPenalty idleTable - seedPenalty (seedRun zeroTriples rate updates idleTable later).params
-        ≤ 7000 →
-      (∃ past ≤ later, ∃ coordinate, ¬ decays coordinate ∧
-        128 < |(seedRun zeroTriples rate updates idleTable past).params coordinate|) ∨
+/-- **All `9312` triples with `a = 0` stay right from `idleTable`** at the constants of the seeds,
+for every small peak rate and any number of updates, until the rates have added up to `1 / 125`.
+Nothing is asked of the weights later on. The case is idle: see the head of this file. The first of
+the two updates is the start here, so `activationRun_right_while` in `StaysWrong` with `StaysFall`
+gives it too. -/
+theorem idleTable_right_while_rates : ∃ rateBound > 0, ∀ rate, 0 ≤ rate → rate ≤ rateBound →
+    ∀ updates later, seedRateSum rate updates 0 later ≤ 1 / 125 →
       ∀ question ∈ zeroTriples, LargestLogitWith (shape := trainedShape) silu
         (seedRun zeroTriples rate updates idleTable later).params question := by
-  obtain ⟨rateBound, rateBound_pos, right⟩ := seedRun_right_while zeroTriples (startRadius := 50)
-    (by norm_num) 128 (margin := 1 / 10 ^ 6) (by norm_num)
-  refine ⟨rateBound, rateBound_pos, fun rate rate_nonneg rate_le updates later fallen => ?_⟩
-  refine right rate rate_nonneg rate_le updates idleTable (fun coordinate _ =>
-    abs_idleTable_le coordinate) 0 later (Nat.zero_le _) (fallen.trans ?_)
+  obtain ⟨rateBound, rateBound_pos, right⟩ := seedRun_right_while_rates zeroTriples
+    (startRadius := 50) (by norm_num) 50 (1 / 125) (margin := 1 / 10 ^ 6) (by norm_num)
+  refine ⟨rateBound, rateBound_pos, fun rate rate_nonneg rate_le updates later short => ?_⟩
+  refine right rate rate_nonneg rate_le updates idleTable (fun coordinate => by
+    rw [ite_self]; exact abs_idleTable_le coordinate) 0 later (Nat.zero_le _) short ?_
   have loss_le := meanLossWith_idleTable_le
-  change _ ≤ 10 ^ 8 * (Real.log 2 / _ - meanLossWith (shape := trainedShape) silu zeroTriples
-    (WithLp.toLp 2 idleTable) - 1 / 10 ^ 6)
+  have fall_le : seedPenaltySpeed idleTable * seedRateSum rate updates 0 later ≤
+      892461 * (1 / 125) :=
+    mul_le_mul (seedPenaltySpeed_le fun coordinate _ => abs_idleTable_le coordinate) short
+      (seedRateSum_nonneg rate_nonneg _ _ _) (by norm_num)
+  change meanLossWith (shape := trainedShape) silu zeroTriples (WithLp.toLp 2 idleTable) +
+    1 / 10 ^ 8 * (seedPenaltySpeed idleTable * seedRateSum rate updates 0 later) + 1 / 10 ^ 6 ≤ _
   rw [card_zeroTriples]
   have := Real.log_two_gt_d9
-  norm_num at loss_le ⊢
+  norm_num at loss_le fall_le ⊢
   linarith
 
 end Transformer.CapriMilli.V3

@@ -17,6 +17,7 @@ public import Transformer.CapriMilli.V3.StaysIdle
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
 public import Transformer.CapriMilli.V3.StaysSharp
+public import Transformer.CapriMilli.V3.StaysStart
 
 /-!
 # Capri-Milli v3
@@ -44,10 +45,13 @@ is in real arithmetic.
   triples that a run answers wrong; the run with SiLU and the constants of the ten seeds.
   `V3.StaysLetters`, `V3.StaysZeros`: a case in which it keeps `9312` right answers.
 * `V3.StaysMemory`, `V3.StaysWhile`: with SiLU all seen triples stay right while the penalty of the
-  decay has not fallen too far since an update with a loss below `log 2 / N`. `V3.StaysHalf`: this
-  for the seen half of the ten seeds, and which recorded weights meet it. `V3.StaysIdle`: a case
-  that `V3.ActivationTraining` does not have.
-* `V3.StaysTwin`, `V3.StaysSharp`: a loss just above `log 2 / N` with a wrong answer.
+  decay has not fallen too far since an update with a loss below `log 2 / N`. `V3.StaysSpeed`,
+  `V3.StaysFall`, `V3.StaysRates`: so they do until the rates have added up to a number that the
+  weights after that update tell. `V3.StaysHalf`: both for the seen half of the ten seeds, and which
+  recorded weights meet the conditions. `V3.StaysIdle`: a case at the constants of the seeds.
+  `V3.StaysStart`: a start that keeps all answers with a smaller decay.
+* `V3.StaysTwin`, `V3.StaysSharp`: a loss just above `log 2 / N` with a wrong answer, for `9121`
+  triples.
 * `V3.StaysRegion`, `V3.StaysEscape`: a region with a wall of the energy keeps a run, for any
   schedule of small rates.
 * `V3.ConvergenceGradient`, `V3.ConvergenceSchedule`: AdamW with a changing rate converges, or an
@@ -102,7 +106,7 @@ These differ, and a reader of a theorem has to look which one it has:
   now; the theorems take any `c`, or any `c > 0`. The ten seeds of
   `experiments/capri_milli_convergence/task.md` have SiLU, which is no `c`. For them there are, in
   this folder and in `Wide`, only `V3.ActivationTraining` with `V3.StaysWrong`, `V3.StaysSeeds` and
-  the files from there to `V3.StaysHalf` and `V3.StaysSharp`, `V3.ExistsSilu`, and
+  the files from there to `V3.StaysStart` and `V3.StaysSharp`, `V3.ExistsSilu`, and
   `Wide.JointTrapSilu` with `Wide.JointUneven*`.
 * *The warmup.* `V3.ExistsTraining`, `V3.StaysLimit`, `V3.RightRegion`, `V3.RightTable` and
   `V3.RightAnswers` have the rate `(t - 1) / warmup` of openai/grok, and no cooldown. The program's
@@ -118,15 +122,16 @@ These differ, and a reader of a theorem has to look which one it has:
   theorems with `Finset.univ`, all of the rest of `Wide` among them, need the whole table too. What
   a theorem says of right answers it says of the triples of `seen`, unless it names all.
 * *The rate.* Every bound of the rate here is positive and not computed; the runs had `0.003` or
-  `0.01`. Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`) reach them,
-  and their starts are as good as impossible (`Wide.JointTrapSize`).
+  `0.01`. Those of `Stays*` are far below these rates, as the proofs give them (`V3.StaysLyapunov`,
+  `V3.StaysMemory`). Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`)
+  reach them, and their starts are as good as impossible (`Wide.JointTrapSize`).
 * *The energy and the bound of the offsets and the gains.* `V3.StaysRight` and what follows from it
   ask for an energy below `log 2 / N`. The ten seeds, right on all seen triples in the end, do not
   have it at their `ε` and decay (`V3.ActivationTraining`). `V3.StaysWrong` and `V3.StaysWhile` ask
   for less, and three of the ten have that after their last update. In one recorded run with the
-  decay `0.1` both conditions hold, and answers are lost all the same (`V3.StaysHalf`). The gains
-  reach `100` and the offsets `13`, so with the `bound = 2` of many examples here these runs are in
-  the case of an escape.
+  decay `0.1` the condition of `V3.StaysWhile` holds between files, and answers are lost all the
+  same (`V3.StaysHalf`). The gains reach `100` and the offsets `13`, so with the `bound = 2` of many
+  examples here these runs are in the case of an escape.
 * *A right answer* is here a strictly largest logit; the program takes the first of the largest. So
   what is right here is right there, and where all logits are equal, as at the limits of the trap in
   `Wide`, no triple is right here, and the `9312` of `903264` with the answer `0` are right there.
