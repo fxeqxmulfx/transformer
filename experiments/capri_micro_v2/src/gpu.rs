@@ -271,6 +271,63 @@ pub mod kernels {
         st.global.f32([at], d);
     }
 
+    /// `y[i] = c tanh(x[i]/c) σ(x[i])` for each `i < n`: bounded-silu, with `twice = 2/c`.
+    pub extern "ptx-kernel" fn bounded_silu(x: *const f32, y: *mut f32, n: u32, bound: f32, twice: f32) {
+        let i: u32;
+        global_x(i);
+        let past: pred;
+        setp.ge.u32(past, i, n);
+        if past {
+            ret();
+        }
+        let at: u64;
+        mad.wide.u32(at, i, 4, x);
+        let (value, gate, curve): (f32, f32, f32);
+        ld.global.f32(value, [at]);
+        sigmoid(gate, value);
+        tanh_half(curve, value, twice);
+        mul.rn.f32(curve, curve, bound);
+        mul.rn.f32(value, curve, gate);
+        mad.wide.u32(at, i, 4, y);
+        st.global.f32([at], value);
+    }
+
+    /// `dx[i] = dy[i] f'(x[i])` for bounded-silu, `f' = (1 − t²) σ + c t σ (1 − σ)`, `t = tanh(x/c)`,
+    /// for each `i < n`.
+    pub extern "ptx-kernel" fn bounded_silu_back(
+        x: *const f32,
+        dy: *const f32,
+        dx: *mut f32,
+        n: u32,
+        bound: f32,
+        twice: f32,
+    ) {
+        let i: u32;
+        global_x(i);
+        let past: pred;
+        setp.ge.u32(past, i, n);
+        if past {
+            ret();
+        }
+        let at: u64;
+        mad.wide.u32(at, i, 4, x);
+        let (value, gate, curve, slope, gradient): (f32, f32, f32, f32, f32);
+        ld.global.f32(value, [at]);
+        sigmoid(gate, value);
+        tanh_half(curve, value, twice);
+        mul.rn.f32(slope, curve, curve);
+        sub.rn.f32(slope, 1.0, slope);
+        mul.rn.f32(curve, curve, bound);
+        sub.rn.f32(value, 1.0, gate);
+        fma.rn.f32(slope, curve, value, slope);
+        mul.rn.f32(slope, slope, gate);
+        mad.wide.u32(at, i, 4, dy);
+        ld.global.f32(gradient, [at]);
+        mul.rn.f32(slope, slope, gradient);
+        mad.wide.u32(at, i, 4, dx);
+        st.global.f32([at], slope);
+    }
+
     /// `y[r][c] = x[r][c] + gain · w[r][c] / √(mean of w[r]² + eps)`: a block's normalized write,
     /// scaled, added to the skip.
     pub extern "ptx-kernel" fn residual(
@@ -753,6 +810,16 @@ pub mod kernels {
         ex2.approx.f32(s, s);
         add.rn.f32(s, s, 1.0);
         div.rn.f32(s, 1.0, s);
+    }
+
+    /// `tanh(twice · x / 2) = 2 σ(twice · x) − 1`.
+    fn tanh_half(curve: f32, x: f32, twice: f32) {
+        mul.rn.f32(curve, x, twice);
+        mul.rn.f32(curve, curve, -1.4426950408889634);
+        ex2.approx.f32(curve, curve);
+        add.rn.f32(curve, curve, 1.0);
+        div.rn.f32(curve, 2.0, curve);
+        sub.rn.f32(curve, curve, 1.0);
     }
 
     /// `z ← e^(z − top)`.

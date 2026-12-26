@@ -1094,3 +1094,73 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     With H1 (held-out loss → 0), the chain reads: the units are χ_k (H2) → the logits hold the
     clock, whose margin bounds every cell's from below (shown) → the solution holds (H1 plus the
     1.49e-4 bound).
+- S15: how the network divides, by intervention (`explain`, `src/explain.rs`; the user, 2026-12-24:
+  a full computed analysis of `a / b mod 97` in practice, and where it stops).
+  S9–S14 read shares, phases and margins. None of them changes the network and looks at the answers,
+  so they do not say which part is needed, which is enough, and how much of the network the clock
+  explains. W128/D1/H128 of `runs/hold`, 10 seeds, at their stops; the shorter tests at every
+  checkpoint. All shares are of the 9,216 cells with `a ≠ 0`, against all 97 candidates.
+  - Written before the first run. *Main* frequencies: those with 5% of the units' strength.
+    1. The path past the block is not needed: without `⟨x₀, r_q⟩` at least 99% of the held-out
+       cells stay right, and with it alone about 1% are.
+    2. With `h/2` in place of SiLU about 1% are right; with the even part `(h/2) tanh(h/2)` alone, at
+       least 99%; with `h/2 + h²/4`, at least 95%.
+    3. With the main frequencies of the rows alone at least 99% are right, without them at most 5%.
+    4. Turned by `u → u g^e` in the numerator alone, the main frequencies carry at least 95% of the
+       answers to `q g^e`; the other frequencies, turned, leave at least 95% where they were.
+    5. With each unit cut to its one frequency at least 99% of the held-out cells are right, and the
+       least held-out margin is higher than the trained network's.
+    6. Half of the units, the strongest, are enough for 99%.
+    7. `Σ ABC cos(φ_u − φ_v − φ_w) / 8` over the units, one number per frequency, gives the clock's
+       amplitudes to within 20%.
+    8. In training the network cut to its main frequencies answers held-out cells before the whole
+       network does.
+    9. Trained on fewer cells for as many updates, the network stops answering the held-out half
+       somewhere between 15% and 30% of the table.
+  - The SiLU networks, before any other was read: predictions 1, 3, 4 and 9's design stand as written; 2
+    fails (neither the odd nor the even part of SiLU answers more than 4% alone), 5 fails in its second
+    half and 6 fails (64 units answer 91%). So what follows is a test on new networks.
+  - The user, 2026-12-24: bounded-silu, and norm and decay as in Capri-Milli v3. The norm is v3's already:
+    normalized rows, read and answered through, and each write `RMSNorm` times `1/√(2D)`, no norm
+    before `Up`. The decay of v3 is 0.01; `runs/hold` has 0. New networks: `--bound 6`, decay 0.01, the
+    ten seeds of `runs/hold`, to a hold of 1000 epochs or 10,000 epochs; the same with decay 0 as a
+    control (`runs/bounded`). Written before any of them was read by `explain`, medians over the seeds
+    unless said otherwise, at decay 0.01:
+    a. The clock comes from the even part of the activation: its size there is at least 90% of the
+       whole clock's, and at most 10% in the odd part. The odd part cancels: the numerator's part of the
+       logits is at least 3 times smaller than the odd part's own.
+    b. Neither part of the activation alone answers more than 10%.
+    c. The main frequencies of the rows alone answer at least 99.5% of the held-out cells; without them
+       at most 15% are right; turned in one role they move at least 98% of the answers as foretold.
+    d. The four strongest frequencies answer at least 98%, and no single main frequency is needed: at
+       least 98% stay right without any one of them, on every seed.
+    e. With the candidate's rows cut to the main frequencies every held-out cell is right and the least
+       held-out margin is higher than the trained network's, on at least 9 of 10 seeds. The least margin
+       of the trained cells is lower on all.
+    f. Units cut to one frequency each answer at least 98% of the held-out cells, and their waves give the
+       clock's margin to within 15%.
+    g. Decay makes the solution cleaner: at 0.01 the other frequencies hold a smaller share of the rows'
+       power than at 0, and the least held-out margin over the clock's margin is higher.
+- S16: why does training find waves, and why other ones in each network? (The user, 2026-12-24: "it most
+  beautiful question", with as many agents as possible; computed, not in Lean.)
+  - The hypothesis to break, written before any run: the table's symmetry makes the trilinear coupling of
+    `u`, `v` and `w` diagonal in the characters, so each frequency grows by itself, faster the larger it
+    is. The frequencies that start slightly ahead win, the normalized rows bound how many fit, and the
+    start decides which. Then (a) the winners can be told from the first weights, (b) a frequency made
+    larger at the start wins and one taken out never does, (c) another split or batch order changes few of
+    them, (d) over many seeds no frequency is favoured but for what `gcd(k, 96)` changes, and (e) on a
+    table of another group the network finds that group's waves, and on a table of no group none.
+  - Tools: `--start`, `--table`, `--save-at`, seeds `WEIGHTS/SPLIT/BATCHES`, and `waves`
+    (`src/waves.rs`). Shared data: `runs/race/seeds`, 200 seeds.
+  - S15, outcome: README, "How one block divides, by intervention". Predictions 1 to 9 on SiLU: 1, 3, 4, 8 hold, 2 and 6
+    fail, 5 holds in its first half alone (every unit one wave: 99.5% right, but the least margin falls), 7 fails as
+    written and holds with the activation in place of its second order; 9 holds (`runs/bounded/cells-N`, README).
+    a to f on bounded-silu hold as medians, g fails.
+  - S16, outcome: README, "Why training finds waves, and why each network finds others"; notes in
+    `waves/<track>.md`. Of the hypothesis: (a) holds in part, the first weights rank a winner above a loser in about 0.88
+    to 0.90 of the pairs, not in all; (b) holds for a frequency made larger (20%: 56 of 64 win) and nearly for one made
+    smaller (10%: 1 of 24 wins); (c) fails for the split, which changes about half of the winners, and holds for the
+    batch order; (d) holds but for 48, a sign and not a wave, which wins often and weakly; (e) holds, with three
+    networks a table. Wrong in its reasoning: the frequencies do not grow each by itself, and the normalized rows do
+    not set how many there are. The final comparison of the tracks and the reviews are in
+    `runs/race/reviews/third-round` (ignored by git), with the scripts of the budget.

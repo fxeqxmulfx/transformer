@@ -17,25 +17,40 @@ use crate::data::P;
 /// The `ε` of every RMSNorm.
 pub const RMS_EPS: f64 = 1e-5;
 
-/// Width of the residual stream, number of blocks, width of the FFN, and whether `Up` reads the
-/// normalized state (mask 647) or the state itself (mask 643).
+/// What a command line changes in the model beside its size: `--mask 647` and `--bound C`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Variant {
+    pub input_norm: bool,
+    pub bound: Option<f64>,
+}
+
+/// Width of the residual stream, number of blocks, width of the FFN, whether `Up` reads the
+/// normalized state (mask 647) or the state itself (mask 643), and the bound `c` of bounded-silu, the
+/// activation `c tanh(x/c) σ(x)` of Capri-Milli v3, or none for SiLU.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub width: usize,
     pub depth: usize,
     pub hidden: usize,
     pub input_norm: bool,
+    pub bound: Option<f64>,
 }
 
 impl Shape {
-    /// Mask 643.
+    /// Mask 643 with SiLU.
     pub fn new(width: usize, depth: usize, hidden: usize) -> Self {
-        Self { width, depth, hidden, input_norm: false }
+        Self { width, depth, hidden, input_norm: false, bound: None }
     }
 
-    /// `WIDTH DEPTH HIDDEN` of a command line, with the mask `--mask` gave.
-    pub fn parse(width: &str, depth: &str, hidden: &str, input_norm: bool) -> crate::Result<Self> {
-        Ok(Self { input_norm, ..Self::new(width.parse()?, depth.parse()?, hidden.parse()?) })
+    /// `WIDTH DEPTH HIDDEN` of a command line, with what its options change.
+    pub fn parse(width: &str, depth: &str, hidden: &str, variant: Variant) -> crate::Result<Self> {
+        let Variant { input_norm, bound } = variant;
+        Ok(Self { input_norm, bound, ..Self::new(width.parse()?, depth.parse()?, hidden.parse()?) })
+    }
+
+    /// The activation between `Up` and `Down`.
+    pub fn activate(self, value: f64) -> f64 {
+        bounded(self.bound, value) / (1.0 + (-value).exp())
     }
 
     /// The mask of the normalization search: 643, or 647 with the block's input normalized.
@@ -73,9 +88,9 @@ pub fn rms_norm(row: &[f64]) -> Vec<f64> {
     row.iter().map(|x| x / s).collect()
 }
 
-/// SiLU, `x σ(x)`.
-pub fn silu(x: f64) -> f64 {
-    x / (1.0 + (-x).exp())
+/// The odd factor of the activation, beside `σ(x)`: `x` in SiLU, `c tanh(x/c)` in bounded-silu.
+pub fn bounded(bound: Option<f64>, value: f64) -> f64 {
+    bound.map_or(value, |bound| bound * (value / bound).tanh())
 }
 
 /// The 97 logits of `a / b`, in binary64: the reference the GPU kernels are checked against.
@@ -89,7 +104,7 @@ pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
         let input = shape.input(&x);
         let act: Vec<f64> =
-            (0..hidden).map(|k| silu((0..width).map(|j| input[j] * up[j * hidden + k]).sum())).collect();
+            (0..hidden).map(|k| shape.activate((0..width).map(|j| input[j] * up[j * hidden + k]).sum())).collect();
         let write: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| act[k] * down[k * width + j]).sum()).collect();
         let write = rms_norm(&write);
         x.iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
@@ -98,7 +113,6 @@ pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
 }
 
 /// The mean cross-entropy of `rows`.
-#[cfg(test)]
 pub fn loss(w: &[f64], shape: Shape, rows: &[[u32; 3]]) -> f64 {
     let total: f64 = rows
         .iter()
@@ -139,7 +153,8 @@ pub fn blocks(w: &[f64], shape: Shape, a: u32, b: u32) -> (Vec<f64>, Vec<Block>)
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
         let input = shape.input(&x);
         let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| input[j] * up[j * hidden + k]).sum()).collect();
-        let raw: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| silu(pre[k]) * down[k * width + j]).sum()).collect();
+        let raw: Vec<f64> =
+            (0..width).map(|j| (0..hidden).map(|k| shape.activate(pre[k]) * down[k * width + j]).sum()).collect();
         let scale = (raw.iter().map(|v| v * v).sum::<f64>() / width as f64 + RMS_EPS).sqrt();
         x.iter_mut().zip(&raw).for_each(|(x, v)| *x += g * (v / scale));
         blocks.push(Block { pre, raw, scale });

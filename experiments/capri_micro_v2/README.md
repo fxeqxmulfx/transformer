@@ -74,6 +74,10 @@ divides by `√(max v) / √(1 − β₂ᵗ) + ε`, with `max v` the largest `v`
 bias correction as PyTorch does. Its checkpoints hold `max v` after `v`, and every command that
 reads `√v̂` takes it from there.
 
+`--bound C` takes bounded-silu, `c tanh(x/c) σ(x)`, Capri-Milli v3's activation, in place of SiLU; every
+command takes it, and `train` names its files `bounded-C-w…`. `--cells N` trains on the first `N` cells of
+the training half and scores the same held-out half.
+
 With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
 count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
 and so on (six digits for runs of 100000 epochs or more), and the state at a `--hold` stop.
@@ -152,6 +156,31 @@ power without the constant, and the alignment `cos(φ_u − φ_v − φ_w)` at t
 The alignment is the sign with which the quadratic part of SiLU helps the label. Tests check
 that synthetic single-frequency units are read with their frequency and alignment, and that the
 signals rebuild the pre-activations and the depth-1 logits exactly.
+
+`explain W 1 H OUT.csv SEED FILE.bin...` (`src/explain.rs`, S15 of `task.md`) changes a one-block network
+and counts its right answers. At depth 1 the logits are exactly
+
+```text
+z_q(a, b) = ⟨r_a, r_q⟩ + ⟨J r_b, r_q⟩ + (g / s) Σ_k f(u_k(a) + v_k(b)) w_k(q),
+```
+
+with `f` the activation and `s` the RMS of the cell's raw write. The changes are:
+- the rows `r`, split over the discrete log into a constant and 48 frequencies, keep only some of
+  them, or have some turned by `x → x · 5^shift`, in the numerator, the divisor, the candidate or all
+  three. *Main* are the frequencies with at least 5% of the units' strength, `rms u · rms v · rms w`,
+  read from the weights alone, without a look at any answer;
+- each unit's `u`, `v` and `w` keep only the constant and one frequency, or some units are dropped;
+- `f` keeps only its odd part `t(h)/2` or its even part `t(h) tanh(h/2) / 2`, which add up to it
+  (`t(h) = h` in SiLU, `c tanh(h/c)` in bounded-silu), or is replaced by `h/2 + h²/4`;
+- the path past the block, the block, or one of the parts of `decompose` is left out.
+
+For each it gives the share of right answers, that of answers at the place the turn should move them to,
+the least and the median margin and the loss, on the training half and on the held-out half, over the
+9,216 cells with `a ≠ 0` and against all 97 candidates. The last file gets every test, the others a short
+list. It also compares the clock's amplitudes with those that each unit's three waves should make. The
+tests check that the tables give the model's logits, that a turn of all frequencies is another number,
+that a clock made by hand divides and has the margin its formula says, and that the two parts of the
+activation add up to it.
 
 `figures W D H DIR OUT.json` (`src/figures.rs`) writes the data of the Field Notes article
 “Capri-Micro divides with Dirichlet clocks” from a `--hold` cohort in `DIR`: for each seed of
@@ -345,6 +374,9 @@ listed.
 | confirm | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 2500 | {0.1, 0.2} : 0 : {3e-4, 1e-3}; 0.1 : 0.001 : 3e-4; 0.03 : 0 : 3e-4 |
 | recipe | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 700–2500 | 0.1 : 0 : 3e-4 : {cap=6, cap=7, wsd=300-600, wsd=600-1200, wsd=1200-2400}; ls=0.01 on 29, 37 |
 | recipe | W32/D4/H32 | 29 | 2600 | 0.1 : 0 : 3e-4 : wsd=1500-2500 |
+| bounded | W128/D1/H128, `--bound 6` | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 10000, `--hold 1000` | 0.001 : {0.01, 0} : 1e-8 |
+| bounded/cells-N | W128/D1/H128, `--bound 6`, `--cells N` | 11, 17, 23, 29 | 20000 updates | 0.001 : 0.01 : 1e-8 |
+| race/seeds | W128/D1/H128, `--bound 6` | weights, split and batches 1001–1200 each | 300 | 0.001 : 0.01 : 1e-8 |
 
 A run *holds* when it has no miss in the last third of its epochs.
 
@@ -508,6 +540,130 @@ So the rest is intermodulation distortion. The SiLU of a sum of characters makes
 every pair of them, and the RMSNorm multiplies each write by a function of the cell. Some of
 these products survive the write and are read through the clock's own characters. Its column
 half rescales each column's clock; its broadband part is what the late flow moves.
+
+**How one block divides, by intervention.** `explain` (S15 of `task.md`) changes one-block networks,
+W128/D1/H128, and counts the right answers among the held-out cells with `a ≠ 0`. Three cohorts of the same
+ten seeds at their stops: SiLU without decay (`runs/hold`), and bounded-silu, `c = 6`, with Capri-Milli v3's
+decay 0.01 and without (`runs/bounded`). The norm is v3's in all of them. Medians, and the range over the
+ten networks:
+
+| Change | SiLU, decay 0 | bounded, 0.01 | bounded, 0 |
+| --- | --- | --- | --- |
+| none | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) | 100.0% (99.9 to 100.0) |
+| the main frequencies of the rows alone | 99.9% (99.9 to 100.0) | 99.9% (99.8 to 100.0) | 100.0% (99.8 to 100.0) |
+| without them | 3.5% (0.8 to 10.3) | 3.1% (1.7 to 7.4) | 3.7% (1.7 to 11.1) |
+| the four strongest frequencies alone | 99.4% (97.6 to 99.9) | 99.4% (97.7 to 99.9) | 99.3% (0.0 to 100.0) |
+| the main ones turned in the numerator: at the foretold answer | 99.3% (96.3 to 100.0) | 99.5% (88.7 to 100.0) | 99.3% (91.0 to 100.0) |
+| the odd part of the activation alone | 1.2% (1.0 to 1.6) | 1.6% (1.4 to 1.8) | 1.5% (1.2 to 1.9) |
+| the even part alone | 1.0% (0.8 to 1.2) | 1.0% (0.8 to 1.2) | 1.0% (0.9 to 1.2) |
+| without the path past the block | 96.3% (94.4 to 97.8) | 97.3% (96.1 to 98.1) | 97.0% (95.9 to 97.8) |
+| each unit cut to one wave | 99.5% (98.1 to 99.7) | 98.9% (15.9 to 99.8) | 99.5% (98.6 to 99.8) |
+| the 64 strongest units of 128 alone | 91.3% (86.4 to 99.0) | 95.0% (15.2 to 98.0) | 95.8% (84.2 to 98.2) |
+| the candidates' rows cut to the main frequencies | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) |
+
+
+- **The waves carry the answer.** The main frequencies, 7 to 10 of 48, hold 28% to 29% of the rows' power
+  and are enough; the rows' constant has 63%, the other frequencies the rest. As many additive waves answer
+  1.2% to 1.5%. Turned by `x → x · 5^shift` in one role, the main frequencies move the answer by that shift;
+  the others, turned, leave it where it is. Four frequencies are enough for 99% in the median, but not on
+  seed 23 of the third cohort, where the four strongest, 6, 36, 16 and 32, are all even: even characters
+  cannot tell `q` from `−q`, the two tie, and a tie is counted as wrong; with the fifth, 13, 99.98% are
+  right. No single frequency is needed: at least 98.9% stay right without any one.
+- **The even part of the activation divides, the odd part cancels.** The clock, the part of the logits that
+  depends on `a / (b q)` alone, comes from the even part. The odd part is as needed all the same: the path
+  past the block votes for `q = a` and the even part adds functions of one number, and the odd part takes
+  both away. In the numerator's part of the logits the three have the sizes 9.6, 10.2 and 16.0, and 2.8 is
+  left (bounded, 0.01). `h/2 + h²/4` in place of the activation answers 37%, 57% and 44% in the three
+  cohorts: the inputs, median 1.0 in SiLU, are too large for it.
+- **The units' waves give the clock.** With each unit's `u`, `v` and `w` reduced to one wave at the
+  frequency of `u`, the activation of their sum gives the clock's margin to a few percent in the median, 80%
+  to 105% over the networks. The formula to second order, `Σ ABC cos(φ_u − φ_v − φ_w) / 8`, is 1.2 to 1.8
+  times too large.
+- **What limits the hidden cells is kept in part in the candidates' rows.** The clock alone has a margin of
+  24 on every cell, and the least held-out margin is 0.9, 1.5 and 1.7 in the medians. With the candidates'
+  rows cut to the main frequencies it rises to 4.6, 5.3 and 4.7, on all 30 networks and at all 106 trained
+  checkpoints of the SiLU cohort, and every held-out cell is right; the least trained margin falls from 19
+  to 7, 9 and 8. One network, bounded without decay on seed 11, still missed 3 held-out cells after 10,000
+  epochs: so cut, it answers all. The frequencies are read from the weights, not from the answers. The other
+  frequencies add 2.8 to the right answer's score on trained cells and 1.2 on held-out ones (medians,
+  bounded, 0.01).
+- **Decay changes little.** Between 0.01 and 0 neither the share of the other frequencies nor the least
+  margin over the clock's differs (4 networks one way, 3 or 6 the other). The units are the purer waves
+  *without* it on 9 networks, with one tie; on seeds 11 and 43 only the ones trained with decay fall to 16%
+  and 89% when each unit is cut to one wave. That was not predicted.
+
+- **Between 25% and 30% of the table the rule appears.** Bounded-silu, decay 0.01, 20,000 updates on `N` trained
+  cells, seeds 11, 17, 23 and 29: every trained cell is right at every `N`, and of the held-out half are right
+
+  | `N` | 466 to 1862 (5% to 20%) | 2328 (25%) | 2794 (30%) | 3259 (35%) | 3725 (40%) | 4656 (50%) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | held out | 1.8% to 2.2% | 2.7% to 9.2% | 93.7% to 98.3% | 99.6% to 99.9% | 99.4% to 100% | 99.9% to 100% |
+
+  The number of updates is a choice: at 25% the networks may still be on their way.
+
+Of the nine predictions written before the SiLU networks were read, the second (either part of SiLU alone,
+and its second-order form), the fifth in its second half (units of one wave have the larger least margin)
+and the sixth (half of the units are enough) failed, and the seventh as a formula to second order. Of the
+seven written before the bounded networks were read, a to f held as medians and g, that decay makes the
+solution cleaner, failed. Limits: one shape, one block, no attention; the 5% that makes a frequency main is
+a choice; the clock is a mean over all cells, so that it answers all of them is no evidence by itself.
+
+**Why training finds waves, and why each network finds others.** S16 of `task.md`; fifteen tracks of
+runs, each attacked by a reviewer with runs of its own and corrected. The notes of a track are
+`waves/<track>.md`: `symmetry`, `equations`, `causes`, `prediction`,
+`planting`, `census`, `timeline`, `groups`, `memory`, `count`, `ideal`, `swap`, `fit-sufficient`,
+`fit-sensitivity`, `fit-learned`. Runs on the processor were made before the tracks
+were merged; the merged trainer rounds in another way, so it repeats them only up to rounding. Four networks
+trained on the graphics card were repeated after the merge, bit for bit to epoch 45. Networks are W128/D1/H128 with bounded SiLU at c = 6, half of the
+table and 300 epochs unless said otherwise. A *winner* is a frequency with at least 5% of the units'
+strength. The *start* is the random first weights. A *cause* below was changed on purpose; what was
+only read off is called a reading.
+
+In short: waves come from the symmetry of the table. That symmetry treats the frequencies alike, so it
+cannot choose among them, and the accidents of the first weights and of the training half do. About a
+third of the final strengths is traced to two causes in the first weights, another 0.29 is decided by
+the start in a way these scores do not read, 0.25 by the half together with the start, by an unknown
+mechanism.
+
+| Step | Status | Number |
+| --- | --- | --- |
+| The table couples a wave only to itself, so a single free unit ends in one wave | derived; seen on free units | 100% of the units with the constant removed |
+| With the symmetry the network uses waves; on a rule without it, it learns the rule without waves | intervention on the table, 3 networks a table | 0.84 of a unit's power in one wave; without symmetry 94% held out (median; one network 78%) and no waves |
+| A whole network ends in waves *because* a single unit does | guess | |
+| Training first writes a list of the cells; a wave is paid by all cells at once and overtakes a list unit near 2,000 cells | price derived and computed; that it is the reason is a guess | no rule at 1862 cells, late at 2328, always at 2794 |
+| Renaming `x` to `x^m` sends winners `K` to `mK`: the task has no favourite among frequencies of one gcd | derived; checked | 0.99 of the winners |
+| Every network first answers `q = a`. That vote taxes all waves alike | derived; tested by taking the vote out | tax −253.4 derived, −253 measured |
+| Cause 1: how strong a wave happens to be in the number table | intervention | four waves raised by 20%: 56 of 64 win, 7 of 64 untouched |
+| Cause 2: the self copy `Re Σ u w̄`. A wave that `Down` writes as `Up` reads it adds to the vote for `a` and loses, one written with a minus gains | sign derived; intervention | table untouched, sizes held: 11 of 15 losers win; copies shuffled among the waves: strengths follow the new ones at −0.38, the old at 0.00 |
+| Waves act on one another through the even half of the activation, in updates 10 to 200 | intervention, equal row powers | waves left alone while others are turned keep 0.62 of their order |
+| The training half acts only through the start, mostly in epochs 5 to 45 | intervention; mechanism unknown | the half alone 0.02 |
+| A wave that is ahead pulls away, and winners keep losers out | intervention | the lead grew in 74 of 74 pairs; winners held at zero from epoch 45: 74 new ones for 77 |
+| The number of winners is where training stops, not a target | growth measured; loss by intervention | 4 to 5 at epoch 150, 6 at 300, 7 at 500, 7.5 to 8 at 1000; at epoch 500 a softer loss has 11, a sharper one 5 |
+
+What decides the logarithm of a frequency's final strength (24 starts of the crossed design, frequency 48
+left out; scores fitted on 176 other networks):
+
+| Part | Share |
+| --- | --- |
+| strength in the number table | 0.289 ± 0.015 |
+| self copy, on top of it | 0.061 ± 0.007 |
+| other readings of the first weights | 0.057 ± 0.008 |
+| rest of the start, not read by these scores | 0.294 ± 0.017 |
+| the start together with the training half | 0.248 ± 0.016 |
+| batch order | 0.051 |
+
+The unread rest is not one hidden number. With equal strengths in the table, at least 0.72 ± 0.06 of the
+outcome needs the table, `Up` and `Down` at once. It has to be run rather than read: 206 readings of the
+first weights foretell the strengths at epoch 100 with correlation 0.66, the same readings after 200
+imitated updates with 0.87. On natural starts, winners are ranked above losers in 0.88 of the pairs by a
+closed-form race that starts after the vote for `a` is cancelled, with nothing fitted (`ideal`), against
+0.84 by the strength in the table.
+
+Open: how the half acts; what gives each wave its own speed; what the waves compete for; whether the self
+copy is punished through the rows or through the units (`fit-sensitivity` and `ideal` disagree, and the
+former cut the path only in a loss without the vote for `a`). Weak points: the 5% mark (frequency 48 wins
+4.3 times as often as another wave at 5% and 0.2 times at 10%), three networks a table behind the second
+step, one shape and one recipe throughout.
 
 **Mask 647: the input norm does not remove the rest.** Bit 4 of the normalization search puts
 an RMSNorm before `Up`, so SiLU sees a state of the same length on every cell. Under ReLU with
