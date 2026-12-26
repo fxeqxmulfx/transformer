@@ -34,3 +34,25 @@ The cohort's seed 107 switches at 135,750: early is its model of 110,000 (it wai
 
 **Predictions.** The early model refitted to its own scores waits 20,000 to 29,000; with the late table 5,000 to 11,000.
 If the second waits more than 15,000, the finding of `s4` and `s3` does not carry over and everything below has to start there.
+
+**What came:** 27,500 to its own scores and 8,500 with the late table (one order of the batches). It holds.
+
+## Design, third part: the characters of `x` (after the reading of the seeds 0 to 9, 100, 102, 103 and 106 to 110)
+
+What the reading shows is another thing than I foretold. Along `x` the table does not gather in the clock's frequencies at all (11% at
+the five, chance is 10.4%, at any age). It lives in the characters of `x`, and with its age it spreads over more of them: `1 / Σ p²` in
+seed 107 goes 23, 28, 30, 31 at 50,000, 90,000, 110,000, 130,000 of at most 48.6. A wave of `x` is an even sum of all characters (the Gauss sums are all of size
+√97). So a guess: the clock has to make waves of `x` out of what the stream at `c` tells of `x`, a line on that stream tells 11% of the variance of a wave of `x` in the young model and
+about 22% before the switch, and what ripens is how many characters of `x` the table keeps at `c`.
+
+**A table by hand.** `forge … even STRENGTH 0` multiplies each character of `x` in the young table by its power to `−STRENGTH / 2`, with the
+size of the table kept. Phases, `c` and `q` stay. Early model of seed 107, tables that stand by the cosine about 0.94 to the model's own:
+
+| Table | Characters `1 / Σ p²` | Foretold wait if the guess holds | If not |
+| --- | ---: | ---: | ---: |
+| its own (`same`) | 29.5 | 27,500 (measured) | 27,500 |
+| `even 1`: all characters alike | 47.7 | below 15,000 | 23,500 to 31,500 |
+| `even -0.7`: the strong ones stronger | 13.7 | above 35,000 | 23,500 to 31,500 |
+| `even 0.7` with the gains dealt to other characters | 10 to 24 | 23,500 or more | 23,500 to 31,500 |
+
+I give the guess one chance in three: between 110,000 and 130,000 the number itself moves only from 29.5 to 31.

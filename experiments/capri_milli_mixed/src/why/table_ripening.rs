@@ -9,7 +9,8 @@
 //! (`forge.rs`), and the root mean square of each block. `KEYS` are the clock's own frequencies, with commas between, and a `TABLE` is
 //! `DIR:UPDATE` or a file that `forge` wrote.
 //!
-//! `why table-ripening forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR]...`: writes the first table
+//! `why table-ripening forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR |
+//! even STRENGTH SEED]...`: writes the first table
 //! after these changes, one after another.
 //!
 //! `why table-ripening refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]`: the model at `UPDATE` trained as `cause refit` does to give its own scores
@@ -57,7 +58,7 @@ fn compare(keys: &[usize], names: &[String]) -> Result<()> {
 
 pub fn run(args: &[String]) -> Result<()> {
     let usage = "usage: why table-ripening read DIR OUT.jsonl STEP UPDATE... | compare KEYS TABLE... | \
-                 forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR]... | \
+                 forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR | even STRENGTH SEED]... | \
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
@@ -68,11 +69,11 @@ pub fn run(args: &[String]) -> Result<()> {
         ("forge", [out, keys, name, changes @ ..]) if changes.len().is_multiple_of(3) => {
             let mut work = Vec::new();
             for change in changes.chunks(3) {
-                let chosen = blocks(&change[1])?;
                 work.push(match change[0].as_str() {
-                    "take" => Work::Take(chosen, table_of(&change[2])?),
-                    "powers" => Work::Powers(chosen, table_of(&change[2])?),
-                    "times" => Work::Times(chosen, change[2].parse()?),
+                    "take" => Work::Take(blocks(&change[1])?, table_of(&change[2])?),
+                    "powers" => Work::Powers(blocks(&change[1])?, table_of(&change[2])?),
+                    "times" => Work::Times(blocks(&change[1])?, change[2].parse()?),
+                    "even" => Work::Even { strength: change[1].parse()?, drawn: Some(change[2].parse()?).filter(|&seed| seed > 0) },
                     other => return Err(format!("table-ripening: no change {other}").into()),
                 });
             }

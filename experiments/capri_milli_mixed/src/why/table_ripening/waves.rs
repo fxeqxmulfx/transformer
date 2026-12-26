@@ -121,6 +121,32 @@ pub(super) fn by_characters(field: &[f32], log: &[usize]) -> Vec<f64> {
     powers.iter().map(|power| power / total).collect()
 }
 
+/// `field` with the Dirichlet character `f` of `x ≠ 0`, 0 to 48 with its mirror, times `gains[f]`; its values at `x = 0` stay.
+pub(super) fn with_characters(field: &[f32], gains: &[f64], log: &[usize]) -> Vec<f32> {
+    // The kernel of the multiplicative convolution, by the difference of the logarithms.
+    let kernel: Vec<f32> = (0..ORDER)
+        .map(|step| {
+            let wave = |(frequency, gain): (usize, &f64)| {
+                let mirrors = if frequency == 0 || frequency == ORDER / 2 { 1.0 } else { 2.0 };
+                mirrors * gain * (TAU * (frequency * step % ORDER) as f64 / ORDER as f64).cos()
+            };
+            (gains.iter().enumerate().map(wave).sum::<f64>() / ORDER as f64) as f32
+        })
+        .collect();
+    let rows = over_values(|x| {
+        if x == 0 {
+            return field[..P * P].to_vec();
+        }
+        let mut out = vec![0f32; P * P];
+        for other in 1..P {
+            let weight = kernel[(log[x] + ORDER - log[other]) % ORDER];
+            out.iter_mut().zip(&field[other * P * P..][..P * P]).for_each(|(sum, value)| *sum += weight * value);
+        }
+        out
+    });
+    rows.concat()
+}
+
 /// `1 / Σ p²`: how many frequencies share the power, all alike.
 pub(super) fn participation(shares: &[f64]) -> f64 {
     let total: f64 = shares.iter().sum();
@@ -242,6 +268,12 @@ mod tests {
                 if x == 0 { 0.0 } else { ((TAU * (7 * log[x]) as f64 / ORDER as f64).cos() * (q as f64 - 48.0)) as f32 }
             })
             .collect();
+        let mut gains = vec![1.0; ORDER / 2 + 1];
+        gains[7] = 0.5;
+        assert!(with_characters(&field, &gains, &log).iter().zip(&field).all(|(a, b)| (a - 0.5 * b).abs() < 1e-3));
+        let other = noise(6);
+        gains[7] = 1.0;
+        assert!(with_characters(&other, &gains, &log).iter().zip(&other).all(|(a, b)| (a - b).abs() < 1e-4));
         let shares = by_characters(&field, &log);
         assert!((shares[7] - 1.0).abs() < 1e-6);
         assert!((participation(&shares) - 1.0).abs() < 1e-6);
