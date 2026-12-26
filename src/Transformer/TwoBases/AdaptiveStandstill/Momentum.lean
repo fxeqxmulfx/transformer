@@ -1,10 +1,10 @@
 module
 
-public import Transformer.TwoBases.AdaptiveStandstill.Coins
+public import Transformer.TwoBases.AdaptiveStandstill.Plain
 public import Transformer.TwoBases.AdaptiveStandstill.Defs
 
 /-!
-# Momentum does not move the threshold
+# Momentum does not move the threshold of a given shrink and pull
 
 Source: `experiments/capri_milli_convergence/tracks/adaptive-standstill.md`, *The model*. AdamW steps
 along a running mean of the slopes, `β₁` times the old mean and `1 - β₁` times the new slope. Here
@@ -21,7 +21,10 @@ with the running mean already times the rate and over the root.
 * `IsMomentumRun.lead_grows`: the place and a part of the moment together are an `IsNoisyGrowth` with
   this factor, so what `Wait`, `Leave` and `Never` say holds for them.
 
-The correction of the running mean for its start is left out.
+**What is taken as given**: the shrink of the weights, the pull and the kick, all at rest. With
+momentum the steps are longer or shorter than without, so the size of the weights at rest and with it
+the pull are not quite the same as in `Rest`. How they hang on the rate, the decay and the batch with
+momentum is not computed here. The correction of the running mean for its start is left out too.
 -/
 
 @[expose] public section
@@ -63,7 +66,8 @@ lemma shrink_le_momentumGrowth : shrink ≤ momentumGrowth shrink momentum pull 
   rw [momentumGrowth]
   linarith
 
-/-- **Momentum does not move the threshold**: the pair grows if and only if the place alone would. -/
+/-- **For the same shrink and pull momentum does not move the threshold**: the pair grows if and only if
+the place alone would. -/
 theorem one_lt_momentumGrowth_iff :
     1 < momentumGrowth shrink momentum pull ↔ 1 < shrink + pull := by
   have equation := momentumGrowth_root momentum_nonneg momentum_lt shrink_le pull_nonneg

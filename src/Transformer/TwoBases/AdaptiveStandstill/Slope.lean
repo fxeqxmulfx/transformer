@@ -17,10 +17,13 @@ weights without a share of the mode, and it bends down from there.
 
 * `hasDerivAt_modeLoss`: its slope along the mode.
 * `modeSlope_eq`: for `weights` weights of the root mean square `size` that slope is
-  `- signal * share / size`, with `signal = curvature / weights * (1 - share ^ 2 / weights)`. So the
-  signal is the same up to a quarter as long as the share is at most half of its largest, `√weights`.
+  `- bendSignal * share / size`, with `bendSignal = curvature / weights * (1 - share ^ 2 / weights)`.
+* `bendSignal_mem`: so the signal is the same up to a quarter as long as the share is at most half of
+  its largest, `√weights`. The closed cases of `Recipe` have this signal.
 
-This is a loss made for the model. That the loss of a network looks like this is not shown.
+This is a loss made for the model. That the loss of a network looks like this is not shown. Its
+gradient is at a right angle to the weights, as the law of the size in `Model` asks, and the factor
+`1 - share ^ 2 / weights` is what this takes from the slope along the mode.
 -/
 
 @[expose] public section
@@ -34,6 +37,30 @@ variable {Weights : Type*} [NormedAddCommGroup Weights] [InnerProductSpace ℝ W
 /-- Minus half the curvature times the square of the cosine between the weights and the mode. -/
 noncomputable def modeLoss (curvature : ℝ) (mode weight : Weights) : ℝ :=
   -(curvature / 2) * (⟪mode, weight⟫ ^ 2 / ‖weight‖ ^ 2)
+
+/-- The signal of `modeLoss` at a share of the mode in `weights` weights. -/
+noncomputable def bendSignal (curvature weights share : ℝ) : ℝ :=
+  curvature / weights * (1 - share ^ 2 / weights)
+
+lemma continuous_bendSignal (curvature weights : ℝ) : Continuous (bendSignal curvature weights) := by
+  unfold bendSignal
+  fun_prop
+
+/-- **The signal falls by at most a quarter** while the share is at most half of its largest. -/
+theorem bendSignal_mem {curvature weights share : ℝ} (curvature_nonneg : 0 ≤ curvature)
+    (weights_pos : 0 < weights) (small : share ^ 2 ≤ weights / 4) :
+    3 / 4 * (curvature / weights) ≤ bendSignal curvature weights share ∧
+      bendSignal curvature weights share ≤ curvature / weights := by
+  have level : 0 ≤ curvature / weights := by positivity
+  have ratio : share ^ 2 / weights ≤ 1 / 4 := by
+    rw [div_le_iff₀ weights_pos]
+    linarith
+  have ratio_nonneg : 0 ≤ share ^ 2 / weights := by positivity
+  rw [bendSignal]
+  constructor <;> nlinarith
+
+example : 3 / 4 * (2 / 16) ≤ bendSignal 2 16 (2 : ℝ) ∧ bendSignal 2 16 (2 : ℝ) ≤ 2 / 16 :=
+  bendSignal_mem (by norm_num) (by norm_num) (by norm_num)
 
 /-- The loss does not see the scale of the weights. -/
 theorem modeLoss_smul (curvature : ℝ) (mode weight : Weights) {scale : ℝ} (scale_ne : scale ≠ 0) :
@@ -83,9 +110,8 @@ share `⟪mode, weight⟫ / size`. -/
 theorem modeSlope_eq (curvature : ℝ) {mode weight : Weights} {weights size : ℝ}
     (weights_pos : 0 < weights) (size_pos : 0 < size) (length : ‖weight‖ ^ 2 = weights * size ^ 2) :
     -(curvature * ⟪mode, weight⟫ / ‖weight‖ ^ 2 * (1 - ⟪mode, weight⟫ ^ 2 / ‖weight‖ ^ 2)) =
-      -(curvature / weights * (1 - (⟪mode, weight⟫ / size) ^ 2 / weights) *
-        (⟪mode, weight⟫ / size) / size) := by
-  rw [length]
+      -(bendSignal curvature weights (⟪mode, weight⟫ / size) * (⟪mode, weight⟫ / size) / size) := by
+  rw [length, bendSignal]
   field_simp
 
 /-- A closed case: the weights `(1, 1)` and the mode `(1, 0)` have the slope `- curvature / 4`. -/
@@ -104,7 +130,7 @@ example : -(1 * ⟪EuclideanSpace.single (0 : Fin 2) (1 : ℝ), !₂[1, 1]⟫ /
       ‖(!₂[1, 1] : EuclideanSpace ℝ (Fin 2))‖ ^ 2 * (1 -
         ⟪EuclideanSpace.single (0 : Fin 2) (1 : ℝ), !₂[1, 1]⟫ ^ 2 /
           ‖(!₂[1, 1] : EuclideanSpace ℝ (Fin 2))‖ ^ 2)) =
-    -(1 / 2 * (1 - (⟪EuclideanSpace.single (0 : Fin 2) (1 : ℝ), !₂[1, 1]⟫ / 1) ^ 2 / 2) *
+    -(bendSignal 1 2 (⟪EuclideanSpace.single (0 : Fin 2) (1 : ℝ), !₂[1, 1]⟫ / 1) *
       (⟪EuclideanSpace.single (0 : Fin 2) (1 : ℝ), !₂[1, 1]⟫ / 1) / 1) :=
   modeSlope_eq 1 two_pos one_pos (by
     rw [EuclideanSpace.real_norm_sq_eq]

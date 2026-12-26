@@ -17,11 +17,16 @@ a direction of weights whose scale the scores do not see. All numbers are for on
 * An update multiplies the weights by `1 - rate * decay` and adds `rate` times the quotient. Its step
   has the mean square `rate ^ 2` and is at a right angle to the weights, which gives the law of the
   size (`WeightSize`).
+* `wear` is what an update takes from the mode besides. In a network the steps of the other weights
+  also turn what the mode is made of. With `wear = 0` the size alone wears the share down.
+* `clearness` is the signal over the noise of one batch, `signal * √batch / spread`.
 
-**What is put in by hand**: the law of the size, one `root` for the mode, and that `root` is fixed by
-the past. AdamW has a root for each weight, and the slope of the update itself goes into it with the
-share `1 - β₂`. Momentum is left out here; `Momentum` has it for a root that does not change. The
-signal and the root may change from update to update and hang on all that went before.
+**What is put in by hand**: the law of the size, though the mean slope of a batch may point along the
+weights once the share is large; one `root` for the mode, fixed by the past, where AdamW has a root for
+each weight that holds the slope of the update itself with the share `1 - β₂`; and one `spread` for
+the whole run, so the noise of a window does not change during the standstill. Momentum is left out;
+`Momentum` has it for a root that does not change. The signal and the root may change from update to
+update and hang on all that went before.
 
 * `IsModeRun.share_grows`: the share is multiplied by `shareGrowth` and kicked by `shareKick`.
 -/
@@ -36,20 +41,33 @@ variable {Ω : Type*} {space : MeasurableSpace Ω}
 
 /-- A run of AdamW along one mode of the loss, with the size of the weights beside it. -/
 structure IsModeRun (μ : Measure Ω) (past : Filtration ℕ space) (bound : ℝ) (noise : ℕ → Ω → ℝ)
-    (rate : ℕ → ℝ) (decay spread : ℝ) (batch : ℕ) (signal root : ℕ → Ω → ℝ) (size : ℕ → ℝ)
-    (along : ℕ → Ω → ℝ) : Prop where
+    (rate : ℕ → ℝ) (decay : ℝ) (wear : ℕ → ℝ) (spread : ℝ) (batch : ℕ) (signal root : ℕ → Ω → ℝ)
+    (size : ℕ → ℝ) (along : ℕ → Ω → ℝ) : Prop where
   fresh : IsFreshNoise μ past bound noise
   start_known : StronglyMeasurable[past 0] (along 0)
   signal_known : ∀ time, StronglyMeasurable[past time] (signal time)
   root_known : ∀ time, StronglyMeasurable[past time] (root time)
   size_step : ∀ time, size (time + 1) =
     √(((1 - rate time * decay) * size time) ^ 2 + rate time ^ 2)
-  step : ∀ time ω, along (time + 1) ω = (1 - rate time * decay) * along time ω + rate time *
-    ((signal time ω * (along time ω / size time) + spread / √batch * noise time ω) / root time ω)
+  step : ∀ time ω, along (time + 1) ω = (1 - wear time) * ((1 - rate time * decay) * along time ω +
+    rate time * ((signal time ω * (along time ω / size time) + spread / √batch * noise time ω) /
+      root time ω))
 
 /-- The weight along the mode over the root mean square of the weights. -/
 noncomputable def share (size : ℕ → ℝ) (along : ℕ → Ω → ℝ) (time : ℕ) (ω : Ω) : ℝ :=
   along time ω / size time
+
+/-- The signal of the mode over the noise of one batch. -/
+noncomputable def clearness (signal spread : ℝ) (batch : ℕ) : ℝ := signal * √batch / spread
+
+lemma clearness_nonneg {signal spread : ℝ} (signal_nonneg : 0 ≤ signal) (spread_pos : 0 < spread)
+    (batch : ℕ) : 0 ≤ clearness signal spread batch :=
+  div_nonneg (mul_nonneg signal_nonneg (Real.sqrt_nonneg _)) spread_pos.le
+
+lemma clearness_sq (signal spread : ℝ) (batch : ℕ) :
+    clearness signal spread batch ^ 2 = batch * (signal / spread) ^ 2 := by
+  rw [clearness, div_pow, mul_pow, Real.sq_sqrt (Nat.cast_nonneg _), div_pow]
+  ring
 
 /-- How far an update stretches the weights: the square root of what the shrink leaves of their
 square and of what the step adds, for steps of the length `turn` beside the weights. -/
@@ -62,14 +80,14 @@ noncomputable def shareGrowth (shrink turn pull : ℝ) : ℝ := (shrink + turn *
 noncomputable def shareKick (shrink turn quiet : ℝ) : ℝ := turn * quiet / stretch shrink turn
 
 variable {μ : Measure Ω} {past : Filtration ℕ space} {bound decay spread : ℝ} {batch : ℕ}
-  {rate size : ℕ → ℝ} {noise signal root along : ℕ → Ω → ℝ}
+  {rate wear size : ℕ → ℝ} {noise signal root along : ℕ → Ω → ℝ}
 
 lemma stretch_pos {shrink : ℝ} (turn : ℝ) (shrink_pos : 0 < shrink) : 0 < stretch shrink turn :=
   Real.sqrt_pos.2 (by positivity)
 
 namespace IsModeRun
 
-variable (run : IsModeRun μ past bound noise rate decay spread batch signal root size along)
+variable (run : IsModeRun μ past bound noise rate decay wear spread batch signal root size along)
 
 include run
 
@@ -97,18 +115,18 @@ lemma size_succ (size_start : 0 < size 0) (shrinks : ∀ time, rate time * decay
 the weights, `rate / size`. -/
 theorem share_grows (size_start : 0 < size 0) (shrinks : ∀ time, rate time * decay < 1) :
     IsNoisyGrowth μ past bound noise
-      (fun time ω => shareGrowth (1 - rate time * decay) (rate time / size time)
+      (fun time ω => (1 - wear time) * shareGrowth (1 - rate time * decay) (rate time / size time)
         (signal time ω / root time ω))
-      (fun time ω => shareKick (1 - rate time * decay) (rate time / size time)
+      (fun time ω => (1 - wear time) * shareKick (1 - rate time * decay) (rate time / size time)
         (spread / √batch / root time ω))
       (share size along) where
   fresh := run.fresh
   start_known := run.start_known.mul_const (size 0)⁻¹
-  growth_known time := (((((run.signal_known time).measurable.div
+  growth_known time := ((((((run.signal_known time).measurable.div
     (run.root_known time).measurable).const_mul _).const_add _).mul_const
-      (stretch (1 - rate time * decay) (rate time / size time))⁻¹).stronglyMeasurable
-  kick_known time := (((measurable_const.div (run.root_known time).measurable).const_mul _).mul_const
-    (stretch (1 - rate time * decay) (rate time / size time))⁻¹).stronglyMeasurable
+      (stretch (1 - rate time * decay) (rate time / size time))⁻¹).const_mul _).stronglyMeasurable
+  kick_known time := ((((measurable_const.div (run.root_known time).measurable).const_mul _).mul_const
+    (stretch (1 - rate time * decay) (rate time / size time))⁻¹).const_mul _).stronglyMeasurable
   step time ω := by
     have positive := run.size_pos size_start shrinks time
     have left : 0 < 1 - rate time * decay := by linarith [shrinks time]

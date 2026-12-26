@@ -1,22 +1,23 @@
 module
 
 public import Transformer.TwoBases.AdaptiveStandstill.Noise
+public import Mathlib.Analysis.Complex.Exponential
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
 
 /-!
 # How seldom the noise is large
 
-Source: `experiments/capri_milli_convergence/tracks/adaptive-standstill.md`, *The model*. Two numbers
-say how far the noise of a batch goes beyond its mean square `1`, given the past:
+Source: `experiments/capri_milli_convergence/tracks/adaptive-standstill.md`, *The model*. `HasTail`:
+for slopes of at most `limit`, which the past may choose, the mean of `exp (slope * draw)` is at most
+`exp ((slope * tail) ^ 2 / 2)`. For a normal draw `tail` is `1` and no limit is needed.
 
-* `HasFlatness`: the mean of its fourth power is at most `flatness`. For a normal draw it is `3`.
-* `HasTail`: the mean of `exp (slope * draw)` is at most `exp ((slope * tail) ^ 2 / 2)`. For a normal
-  draw `tail` is `1`.
+* `IsFreshNoise.hasTail`: a noise of at most `bound` has the tail `bound` for every slope
+  (Hoeffding's lemma).
+* `IsFreshNoise.hasTail_of_small`: for slopes with `limit * bound ≤ 1` it is nearly a normal one, with
+  the tail `√(1 + limit * bound / 2)`. `Batch` makes the bound for the mean of many windows from it.
 
-* `IsFreshNoise.hasFlatness`, `IsFreshNoise.hasTail`: a noise of at most `bound` has the flatness
-  `bound ^ 2` and the tail `bound` (Hoeffding's lemma). `Batch` has better ones for the mean of many
-  windows.
+Both come from a parabola in the draw that lies above the exponential, `hasTail_of_parabola`.
 -/
 
 @[expose] public section
@@ -27,25 +28,17 @@ open MeasureTheory
 
 variable {Ω : Type*} {space : MeasurableSpace Ω}
 
-/-- Given the past, the mean of the fourth power of the noise is at most `flatness`. -/
-def HasFlatness (μ : Measure Ω) (past : Filtration ℕ space) (flatness : ℝ) (noise : ℕ → Ω → ℝ) :
-    Prop :=
-  ∀ (time : ℕ) (event : Set Ω) (factor : Ω → ℝ) (most : ℝ), MeasurableSet[past time] event →
-    StronglyMeasurable[past time] factor → (∀ ω, 0 ≤ factor ω) → (∀ ω ∈ event, |factor ω| ≤ most) →
-      ∫ ω in event, factor ω * noise time ω ^ 4 ∂μ ≤ flatness * ∫ ω in event, factor ω ∂μ
-
 /-- Given the past, the mean of an exponential of the noise is at most that of a normal draw of the
-standard deviation `tail`. The slope may be chosen by the past. -/
-def HasTail (μ : Measure Ω) (past : Filtration ℕ space) (tail : ℝ) (noise : ℕ → Ω → ℝ) : Prop :=
-  ∀ (time : ℕ) (event : Set Ω) (factor slope : Ω → ℝ) (most steepest : ℝ),
+standard deviation `tail`, for every slope of at most `limit`. The slope may be chosen by the past. -/
+def HasTail (μ : Measure Ω) (past : Filtration ℕ space) (limit tail : ℝ) (noise : ℕ → Ω → ℝ) : Prop :=
+  ∀ (time : ℕ) (event : Set Ω) (factor slope : Ω → ℝ) (most : ℝ),
     MeasurableSet[past time] event → StronglyMeasurable[past time] factor → (∀ ω, 0 ≤ factor ω) →
       (∀ ω ∈ event, |factor ω| ≤ most) → StronglyMeasurable[past time] slope →
-        (∀ ω ∈ event, |slope ω| ≤ steepest) →
+        (∀ ω ∈ event, |slope ω| ≤ limit) →
           ∫ ω in event, factor ω * Real.exp (slope ω * noise time ω) ∂μ ≤
             ∫ ω in event, factor ω * Real.exp ((slope ω * tail) ^ 2 / 2) ∂μ
 
-variable {μ : Measure Ω} {past : Filtration ℕ space} {bound : ℝ} {noise : ℕ → Ω → ℝ} {time : ℕ}
-  {event : Set Ω} {factor : Ω → ℝ} {most : ℝ}
+variable {μ : Measure Ω} {past : Filtration ℕ space} {bound limit tail : ℝ} {noise : ℕ → Ω → ℝ}
 
 /-- The chord of the exponential over an interval around `0` lies above it. -/
 lemma exp_mul_le_chord {slope draw : ℝ} (wide : 0 < bound) (small : |draw| ≤ bound) :
@@ -65,105 +58,112 @@ lemma exp_mul_le_chord {slope draw : ℝ} (wide : 0 < bound) (small : |draw| ≤
   field_simp
   ring
 
+/-- For a small product of slope and draw the exponential is hardly more than its first terms. -/
+lemma exp_mul_le_parabola {slope draw : ℝ} (slope_le : |slope| ≤ limit) (draw_le : |draw| ≤ bound)
+    (small : limit * bound ≤ 1) :
+    Real.exp (slope * draw) ≤
+      1 + slope * draw + slope ^ 2 * (1 + limit * bound / 2) / 2 * draw ^ 2 := by
+  have size : |slope * draw| ≤ limit * bound := by
+    rw [abs_mul]
+    exact mul_le_mul slope_le draw_le (abs_nonneg _) ((abs_nonneg _).trans slope_le)
+  have close := (abs_le.1 (Real.exp_bound (size.trans small) (n := 3) (by norm_num))).2
+  norm_num [Finset.sum_range_succ, Nat.factorial] at close
+  rw [← abs_mul] at close
+  have cube : |slope * draw| ^ 3 ≤ limit * bound * (slope * draw) ^ 2 := by
+    rw [pow_succ', sq_abs]
+    exact mul_le_mul_of_nonneg_right size (sq_nonneg _)
+  have nonneg : 0 ≤ limit * bound * (slope * draw) ^ 2 := (by positivity : (0 : ℝ) ≤ _).trans cube
+  nlinarith
+
 namespace IsFreshNoise
 
 variable [IsProbabilityMeasure μ] (fresh : IsFreshNoise μ past bound noise)
 
 include fresh
 
-/-- **The noise in an exponential** adds to it at most what Hoeffding's lemma allows. -/
-lemma setIntegral_mul_exp_le {slope : Ω → ℝ} {steepest : ℝ}
-    (decided : MeasurableSet[past time] event) (fixed : StronglyMeasurable[past time] factor)
-    (small : ∀ ω ∈ event, |factor ω| ≤ most) (nonneg : ∀ ω, 0 ≤ factor ω)
-    (slope_fixed : StronglyMeasurable[past time] slope)
-    (slope_small : ∀ ω ∈ event, |slope ω| ≤ steepest) :
-    ∫ ω in event, factor ω * Real.exp (slope ω * noise time ω) ∂μ ≤
-      ∫ ω in event, factor ω * Real.exp ((slope ω * bound) ^ 2 / 2) ∂μ := by
-  have positive : 0 < bound := one_pos.trans_le fresh.one_le_bound
+/-- **A tail from a parabola above the exponential.** The draw has the mean `0` and the mean square
+`1`, so the mean of the parabola is `base + bend`. -/
+theorem hasTail_of_parabola {base lean bend : ℝ → ℝ} (base_continuous : Continuous base)
+    (lean_continuous : Continuous lean) (bend_continuous : Continuous bend)
+    (above : ∀ slope draw, |slope| ≤ limit → |draw| ≤ bound →
+      Real.exp (slope * draw) ≤ base slope + lean slope * draw + bend slope * draw ^ 2)
+    (mean_le : ∀ slope, |slope| ≤ limit → base slope + bend slope ≤
+      Real.exp ((slope * tail) ^ 2 / 2)) :
+    HasTail μ past limit tail noise := by
+  intro time event factor slope most decided fixed nonneg small slope_fixed slope_small
   have within := past.le time
   have wide := within _ decided
-  have grows : ∀ ω ∈ event, ∀ draw, |draw| ≤ bound → |slope ω * draw| ≤ steepest * bound :=
-    fun ω member draw limited => by
-      rw [abs_mul]
-      exact mul_le_mul (slope_small ω member) limited (abs_nonneg _)
-        ((abs_nonneg _).trans (slope_small ω member))
-  have own : |bound| ≤ bound := (abs_of_pos positive).le
-  -- The three functions that are integrated, each bounded on the event.
-  have fixed_wide := fixed.mono within
-  have slope_wide := slope_fixed.mono within
-  have cosine : StronglyMeasurable[past time] fun ω => factor ω * Real.cosh (slope ω * bound) :=
-    fixed.mul (Real.continuous_cosh.comp_stronglyMeasurable (slope_fixed.mul_const bound))
-  have sine : StronglyMeasurable[past time]
-      fun ω => factor ω * (Real.sinh (slope ω * bound) / bound) :=
-    fixed.mul ((Real.continuous_sinh.div_const bound).comp_stronglyMeasurable
-      (slope_fixed.mul_const bound))
-  have cosine_le : ∀ ω ∈ event, |factor ω * Real.cosh (slope ω * bound)| ≤
-      most * Real.cosh (steepest * bound) := fun ω member => by
-    rw [abs_mul, abs_of_pos (Real.cosh_pos _)]
-    exact mul_le_mul (small ω member) (Real.cosh_le_cosh.2 ((grows ω member bound own).trans
-      (le_abs_self _))) (Real.cosh_pos _).le ((abs_nonneg _).trans (small ω member))
-  have sine_le : ∀ ω ∈ event, |factor ω * (Real.sinh (slope ω * bound) / bound)| ≤
-      most * (Real.cosh (steepest * bound) / bound) := fun ω member => by
-    rw [abs_mul, abs_div, abs_of_pos positive, Real.abs_sinh]
-    refine mul_le_mul (small ω member) (div_le_div_of_nonneg_right
-      ((Real.sinh_lt_cosh _).le.trans (Real.cosh_le_cosh.2 ?_)) positive.le)
-      (div_nonneg (Real.sinh_nonneg_iff.2 (abs_nonneg _)) positive.le)
+  -- A continuous function of the slope is bounded, as the slope is.
+  have part : ∀ function : ℝ → ℝ, Continuous function → ∃ height,
+      StronglyMeasurable[past time] (fun ω => factor ω * function (slope ω)) ∧
+        ∀ ω ∈ event, |factor ω * function (slope ω)| ≤ height := fun function continuous => by
+    obtain ⟨height, high⟩ := (isCompact_Icc (a := -limit) (b := limit)).exists_bound_of_continuousOn
+      continuous.continuousOn
+    refine ⟨most * height, fixed.mul (continuous.comp_stronglyMeasurable slope_fixed),
+      fun ω member => ?_⟩
+    rw [abs_mul]
+    exact mul_le_mul (small ω member) (high _ (_root_.abs_le.1 (slope_small ω member))) (abs_nonneg _)
       ((abs_nonneg _).trans (small ω member))
-    rw [abs_abs]
-    exact (grows ω member bound own).trans (le_abs_self _)
-  have cosine_integrable := integrableOn_of_abs_le (μ := μ) (cosine.mono within) wide cosine_le
-  have sine_integrable : IntegrableOn
-      (fun ω => factor ω * (Real.sinh (slope ω * bound) / bound) * noise time ω) event μ :=
-    integrableOn_of_abs_le ((sine.mono within).mul (fresh.measurable time)) wide
-      (most := most * (Real.cosh (steepest * bound) / bound) * bound) fun ω member => by
+  obtain ⟨base_most, base_known, base_le⟩ := part base base_continuous
+  obtain ⟨lean_most, lean_known, lean_le⟩ := part lean lean_continuous
+  obtain ⟨bend_most, bend_known, bend_le⟩ := part bend bend_continuous
+  obtain ⟨most_after, after_known, after_le⟩ := part (fun slope => Real.exp ((slope * tail) ^ 2 / 2))
+    (by fun_prop)
+  have first := integrableOn_of_abs_le (μ := μ) (base_known.mono within) wide base_le
+  have still := integrableOn_of_abs_le (μ := μ) (bend_known.mono within) wide bend_le
+  have second : IntegrableOn (fun ω => factor ω * lean (slope ω) * noise time ω) event μ :=
+    integrableOn_of_abs_le ((lean_known.mono within).mul (fresh.measurable time)) wide
+      (most := lean_most * bound) fun ω member => by
         rw [abs_mul]
-        exact mul_le_mul (sine_le ω member) (fresh.abs_le time ω) (abs_nonneg _)
-          ((abs_nonneg _).trans (sine_le ω member))
+        exact mul_le_mul (lean_le ω member) (fresh.abs_le time ω) (abs_nonneg _)
+          ((abs_nonneg _).trans (lean_le ω member))
+  have third : IntegrableOn (fun ω => factor ω * bend (slope ω) * noise time ω ^ 2) event μ :=
+    integrableOn_of_abs_le ((bend_known.mono within).mul ((fresh.measurable time).pow 2)) wide
+      (most := bend_most * bound ^ 2) fun ω member => by
+        rw [abs_mul, abs_of_nonneg (sq_nonneg (noise time ω))]
+        exact mul_le_mul (bend_le ω member) (fresh.sq_le time ω) (sq_nonneg _)
+          ((abs_nonneg _).trans (bend_le ω member))
+  have both : IntegrableOn (fun ω => factor ω * base (slope ω) +
+      factor ω * lean (slope ω) * noise time ω) event μ := first.add second
   calc ∫ ω in event, factor ω * Real.exp (slope ω * noise time ω) ∂μ
-      ≤ ∫ ω in event, (factor ω * Real.cosh (slope ω * bound) +
-          factor ω * (Real.sinh (slope ω * bound) / bound) * noise time ω) ∂μ := by
+      ≤ ∫ ω in event, (factor ω * base (slope ω) + factor ω * lean (slope ω) * noise time ω +
+          factor ω * bend (slope ω) * noise time ω ^ 2) ∂μ := by
         refine integral_mono_of_nonneg (.of_forall fun ω => mul_nonneg (nonneg ω)
-          (Real.exp_pos _).le) (cosine_integrable.add sine_integrable) (.of_forall fun ω => ?_)
-        refine (mul_le_mul_of_nonneg_left (exp_mul_le_chord positive (fresh.abs_le time ω))
-          (nonneg ω)).trans_eq ?_
+          (Real.exp_pos _).le) (both.add third) ((ae_restrict_iff' wide).2
+            (.of_forall fun ω member => ?_))
+        refine (mul_le_mul_of_nonneg_left (above _ _ (slope_small ω member)
+          (fresh.abs_le time ω)) (nonneg ω)).trans_eq ?_
         ring
-    _ = ∫ ω in event, factor ω * Real.cosh (slope ω * bound) ∂μ := by
-        rw [integral_add cosine_integrable sine_integrable,
-          fresh.setIntegral_mul decided sine sine_le, add_zero]
-    _ ≤ ∫ ω in event, factor ω * Real.exp ((slope ω * bound) ^ 2 / 2) ∂μ := by
-        refine setIntegral_mono_on cosine_integrable (integrableOn_of_abs_le
-          (fixed_wide.mul ((Real.continuous_exp.comp ((continuous_pow 2).div_const 2)
-            ).comp_stronglyMeasurable (slope_wide.mul_const bound))) wide
-          (most := most * Real.exp ((steepest * bound) ^ 2 / 2)) fun ω member => ?_) wide
-          fun ω _ => mul_le_mul_of_nonneg_left (Real.cosh_le_exp_half_sq _) (nonneg ω)
-        rw [abs_mul, Real.abs_exp]
-        refine mul_le_mul (small ω member) (Real.exp_le_exp.2 ?_) (Real.exp_pos _).le
-          ((abs_nonneg _).trans (small ω member))
-        have squares := sq_le_sq.2 ((grows ω member bound own).trans (le_abs_self _))
-        linarith
+    _ = ∫ ω in event, (factor ω * base (slope ω) + factor ω * bend (slope ω)) ∂μ := by
+        rw [integral_add both third, integral_add first second,
+          fresh.setIntegral_mul decided lean_known lean_le,
+          fresh.setIntegral_mul_sq decided bend_known bend_le, integral_add first still, add_zero]
+    _ ≤ ∫ ω in event, factor ω * Real.exp ((slope ω * tail) ^ 2 / 2) ∂μ := by
+        refine setIntegral_mono_on (first.add still) (integrableOn_of_abs_le
+          (after_known.mono within) wide after_le) wide fun ω member => ?_
+        rw [← mul_add]
+        exact mul_le_mul_of_nonneg_left (mean_le _ (slope_small ω member)) (nonneg ω)
 
-/-- **A bounded noise has a tail**: Hoeffding's lemma. -/
-theorem hasTail : HasTail μ past bound noise :=
-  fun _ _ _ _ _ _ decided fixed nonneg small slope_fixed slope_small =>
-    fresh.setIntegral_mul_exp_le decided fixed small nonneg slope_fixed slope_small
+/-- **A bounded noise has a tail**, for every slope: Hoeffding's lemma. -/
+theorem hasTail (limit : ℝ) : HasTail μ past limit bound noise :=
+  fresh.hasTail_of_parabola (base := fun slope => Real.cosh (slope * bound))
+    (lean := fun slope => Real.sinh (slope * bound) / bound) (bend := fun _ => 0) (by fun_prop)
+    (by fun_prop) continuous_const
+    (fun slope draw _ small => (exp_mul_le_chord (one_pos.trans_le fresh.one_le_bound)
+      small).trans_eq (by ring))
+    fun slope _ => by simpa using Real.cosh_le_exp_half_sq (slope * bound)
 
-/-- **A bounded noise has a flatness.** -/
-theorem hasFlatness : HasFlatness μ past (bound ^ 2) noise :=
-  fun time event factor most decided fixed nonneg small => by
-    have within := past.le time
-    have wide := within _ decided
-    have square := integrableOn_of_abs_le (μ := μ)
-      ((fixed.mono within).mul ((fresh.measurable time).pow 2)) wide (most := most * bound ^ 2)
-        fun ω member => by
-          rw [Pi.mul_apply, Pi.pow_apply, abs_mul, abs_of_nonneg (sq_nonneg (noise time ω))]
-          exact mul_le_mul (small ω member) (fresh.sq_le time ω) (sq_nonneg _)
-            ((abs_nonneg _).trans (small ω member))
-    rw [← fresh.setIntegral_mul_sq decided fixed small, ← integral_const_mul]
-    refine integral_mono_of_nonneg (.of_forall fun ω => mul_nonneg (nonneg ω) (by positivity))
-      (square.const_mul _) (.of_forall fun ω => ?_)
-    have limited := mul_le_mul_of_nonneg_left (fresh.sq_le time ω)
-      (mul_nonneg (nonneg ω) (sq_nonneg (noise time ω)))
-    linear_combination limited
+/-- **For small slopes it is nearly a normal one**, however far the draws reach. -/
+theorem hasTail_of_small (small : limit * bound ≤ 1) (limit_nonneg : 0 ≤ limit) :
+    HasTail μ past limit √(1 + limit * bound / 2) noise := by
+  have product : 0 ≤ limit * bound :=
+    mul_nonneg limit_nonneg (zero_le_one.trans fresh.one_le_bound)
+  refine fresh.hasTail_of_parabola (base := fun _ => 1) (lean := fun slope => slope)
+    (bend := fun slope => slope ^ 2 * (1 + limit * bound / 2) / 2) continuous_const continuous_id
+    (by fun_prop) (fun slope draw slope_le draw_le => exp_mul_le_parabola slope_le draw_le small)
+    fun slope _ => ?_
+  rw [mul_pow, Real.sq_sqrt (by linarith)]
+  linarith [Real.add_one_le_exp (slope ^ 2 * (1 + limit * bound / 2) / 2)]
 
 end IsFreshNoise
 

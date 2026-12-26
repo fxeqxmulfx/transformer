@@ -12,8 +12,11 @@ and it is never larger than `bound` (`IsFreshNoise`). The draws need not be inde
 
 * `IsFreshNoise.setIntegral_mul`, `IsFreshNoise.setIntegral_mul_sq`: a number that the past has
   fixed, times such a noise, has the mean `0`, and times its square the mean of the number.
+* `HasFlatness`: given the past, the mean of the fourth power of the noise is at most `flatness`. For a
+  normal draw it is `3`, and for a noise of at most `bound` at most `bound ^ 2`
+  (`IsFreshNoise.hasFlatness`). `Batch` has a better one for the mean of many windows.
 
-Both are for means over an event that the past has decided.
+All are for means over an event that the past has decided.
 -/
 
 @[expose] public section
@@ -32,6 +35,13 @@ structure IsFreshNoise (μ : Measure Ω) (past : Filtration ℕ space) (bound : 
   abs_le : ∀ time ω, |noise time ω| ≤ bound
   mean : ∀ time, μ[noise time | past time] =ᵐ[μ] 0
   square : ∀ time, μ[fun ω => noise time ω ^ 2 | past time] =ᵐ[μ] 1
+
+/-- Given the past, the mean of the fourth power of the noise is at most `flatness`. -/
+def HasFlatness (μ : Measure Ω) (past : Filtration ℕ space) (flatness : ℝ) (noise : ℕ → Ω → ℝ) :
+    Prop :=
+  ∀ (time : ℕ) (event : Set Ω) (factor : Ω → ℝ) (most : ℝ), MeasurableSet[past time] event →
+    StronglyMeasurable[past time] factor → (∀ ω, 0 ≤ factor ω) → (∀ ω ∈ event, |factor ω| ≤ most) →
+      ∫ ω in event, factor ω * noise time ω ^ 4 ∂μ ≤ flatness * ∫ ω in event, factor ω ∂μ
 
 variable {μ : Measure Ω} {past : Filtration ℕ space} {bound : ℝ}
   {noise : ℕ → Ω → ℝ} {time : ℕ} {event : Set Ω} {factor : Ω → ℝ} {most : ℝ}
@@ -113,6 +123,24 @@ lemma one_le_bound : 1 ≤ bound := by
   rw [whole, integral_const, probReal_univ, one_smul] at at_most
   obtain ⟨ω⟩ := nonempty_of_isProbabilityMeasure μ
   exact le_of_sq_le_sq (by simpa using at_most) ((abs_nonneg _).trans (fresh.abs_le 0 ω))
+
+/-- **A bounded noise has a flatness.** -/
+theorem hasFlatness : HasFlatness μ past (bound ^ 2) noise :=
+  fun time event factor most decided fixed nonneg small => by
+    have within := past.le time
+    have wide := within _ decided
+    have square := integrableOn_of_abs_le (μ := μ)
+      ((fixed.mono within).mul ((fresh.measurable time).pow 2)) wide (most := most * bound ^ 2)
+        fun ω member => by
+          rw [Pi.mul_apply, Pi.pow_apply, abs_mul, abs_of_nonneg (sq_nonneg (noise time ω))]
+          exact mul_le_mul (small ω member) (fresh.sq_le time ω) (sq_nonneg _)
+            ((abs_nonneg _).trans (small ω member))
+    rw [← fresh.setIntegral_mul_sq decided fixed small, ← integral_const_mul]
+    refine integral_mono_of_nonneg (.of_forall fun ω => mul_nonneg (nonneg ω) (by positivity))
+      (square.const_mul _) (.of_forall fun ω => ?_)
+    have limited := mul_le_mul_of_nonneg_left (fresh.sq_le time ω)
+      (mul_nonneg (nonneg ω) (sq_nonneg (noise time ω)))
+    linear_combination limited
 
 end IsFreshNoise
 

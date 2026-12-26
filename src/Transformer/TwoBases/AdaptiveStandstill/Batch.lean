@@ -12,9 +12,13 @@ the noise `spread / √batch` times `batchNoise`, the sum of the draws over `√
 
 * `isFreshNoise_batchNoise`: with windows drawn one after another, each with a draw that is fresh
   given all windows before it, `batchNoise` is a fresh noise given all batches before it.
-* `hasFlatness_batchNoise`, `hasTail_batchNoise`: its flatness is at most
-  `4 + 3 * bound ^ 2 / batch`, and its tail is that of one window, `bound`. So it is seldom large,
-  although it can be as large as `√batch * bound`.
+* `hasFlatness_batchNoise`: its flatness is at most `4 + 3 * bound ^ 2 / batch`.
+* `hasTail_batchNoise`: for slopes of at most `limit` its tail is `√(1 + limit * bound / (2 * √batch))`,
+  nearly that of a normal draw when the batch is large. `HasTail.of_windows` hands on any other tail of a
+  window. For all slopes at once the tail of a window does not get better with the batch.
+
+That the draws are fresh is a hypothesis. Windows drawn without replacement, or a fixed cycle of
+batches, are not fresh in this sense.
 -/
 
 @[expose] public section
@@ -108,27 +112,41 @@ theorem hasFlatness_batchNoise (fresh : IsFreshNoise μ seen bound draw) (batch_
   refine mean.trans_eq ?_
   field_simp
 
-/-- **The tail of a batch is that of a window.** -/
-theorem hasTail_batchNoise (fresh : IsFreshNoise μ seen bound draw) (batch_pos : 0 < batch) :
-    HasTail μ (everyBatch seen batch) bound (batchNoise draw batch) := by
-  intro time event factor slope most steepest decided fixed nonneg small slope_fixed slope_small
+omit [IsProbabilityMeasure μ] in
+/-- **The tail of a batch is that of its windows, for slopes that are larger by `√batch`.** -/
+theorem HasTail.of_windows {limit tail : ℝ} (tails : HasTail μ seen (limit / √batch) tail draw)
+    (fresh : IsFreshNoise μ seen bound draw) (batch_pos : 0 < batch) :
+    HasTail μ (everyBatch seen batch) limit tail (batchNoise draw batch) := by
+  intro time event factor slope most decided fixed nonneg small slope_fixed slope_small
   have count_pos : (0 : ℝ) < batch := Nat.cast_pos.2 batch_pos
   have root_pos : 0 < √(batch : ℝ) := Real.sqrt_pos.2 count_pos
   have root_sq : √(batch : ℝ) ^ 2 = batch := Real.sq_sqrt count_pos.le
-  have mean := fresh.setIntegral_mul_exp_rowSum_le (slope := fun ω => slope ω * (√batch)⁻¹)
-    (steepest := steepest * (√batch)⁻¹) decided fixed small nonneg (slope_fixed.mul_const _)
-      (fun ω member => by
-        rw [abs_mul, abs_of_pos (inv_pos.2 root_pos)]
-        exact mul_le_mul_of_nonneg_right (slope_small ω member) (inv_pos.2 root_pos).le) batch
+  have mean := fresh.setIntegral_mul_exp_rowSum_le (slope := fun ω => slope ω * (√batch)⁻¹) tails
+    decided fixed small nonneg (slope_fixed.mul_const _) (fun ω member => by
+      rw [abs_mul, abs_of_pos (inv_pos.2 root_pos), div_eq_mul_inv]
+      exact mul_le_mul_of_nonneg_right (slope_small ω member) (inv_pos.2 root_pos).le) batch
   have left : ∀ ω, slope ω * (√batch)⁻¹ * rowSum draw (time * batch) batch ω =
       slope ω * batchNoise draw batch time ω := fun ω => by
     rw [batchNoise, div_eq_mul_inv]
     ring
-  have right : ∀ ω, (batch : ℝ) * ((slope ω * (√batch)⁻¹ * bound) ^ 2 / 2) =
-      (slope ω * bound) ^ 2 / 2 := fun ω => by
+  have right : ∀ ω, (batch : ℝ) * ((slope ω * (√batch)⁻¹ * tail) ^ 2 / 2) =
+      (slope ω * tail) ^ 2 / 2 := fun ω => by
     rw [mul_pow, mul_pow, inv_pow, root_sq]
     field_simp
   simp only [left, right] at mean
   exact mean
+
+/-- **The noise of a large batch has nearly the tail of a normal draw**, for slopes of at most
+`√batch / bound`, however far one window reaches. -/
+theorem hasTail_batchNoise (fresh : IsFreshNoise μ seen bound draw) (batch_pos : 0 < batch)
+    {limit : ℝ} (limit_nonneg : 0 ≤ limit) (small : limit * bound ≤ √batch) :
+    HasTail μ (everyBatch seen batch) limit √(1 + limit * bound / (2 * √batch))
+      (batchNoise draw batch) := by
+  have root_pos : 0 < √(batch : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.2 batch_pos)
+  have form : 1 + limit * bound / (2 * √batch) = 1 + limit / √batch * bound / 2 := by field_simp
+  rw [form]
+  refine (fresh.hasTail_of_small ?_ (by positivity)).of_windows fresh batch_pos
+  rw [div_mul_eq_mul_div]
+  exact (div_le_one root_pos).2 small
 
 end Transformer.TwoBases.AdaptiveStandstill

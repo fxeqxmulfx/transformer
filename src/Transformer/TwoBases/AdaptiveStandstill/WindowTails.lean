@@ -10,8 +10,8 @@ Source: `experiments/capri_milli_convergence/tracks/adaptive-standstill.md`, *Th
 
 * its fourth power: the mean is at most `4 * count ^ 2 + 3 * bound ^ 2 * count` times that of the
   number (`setIntegral_mul_rowSum_fourth_le`). For normal draws the factor is `3 * count ^ 2`,
-* an exponential of it: at most `exp (count * (slope * bound) ^ 2 / 2)`
-  (`setIntegral_mul_exp_rowSum_le`).
+* an exponential of it: at most `exp (count * (slope * tail) ^ 2 / 2)`, where `tail` is that of one
+  window (`setIntegral_mul_exp_rowSum_le`).
 -/
 
 @[expose] public section
@@ -88,15 +88,17 @@ lemma setIntegral_mul_rowSum_fourth_le (decided : MeasurableSet[seen first] even
           push_cast
           nlinarith
 
-/-- **The mean of an exponential of it** is at most that of a normal draw of the variance
-`count * bound ^ 2`. -/
-lemma setIntegral_mul_exp_rowSum_le {slope : Ω → ℝ} {steepest : ℝ}
+omit [IsProbabilityMeasure μ] in
+/-- **The mean of an exponential of it**: if each window has the tail `tail`, that of a normal draw of
+the variance `count * tail ^ 2` at most. -/
+lemma setIntegral_mul_exp_rowSum_le {slope : Ω → ℝ} {limit tail : ℝ}
+    (tails : HasTail μ seen limit tail draw)
     (decided : MeasurableSet[seen first] event) (fixed : StronglyMeasurable[seen first] factor)
     (small : ∀ ω ∈ event, |factor ω| ≤ most) (nonneg : ∀ ω, 0 ≤ factor ω)
     (slope_fixed : StronglyMeasurable[seen first] slope)
-    (slope_small : ∀ ω ∈ event, |slope ω| ≤ steepest) (count : ℕ) :
+    (slope_small : ∀ ω ∈ event, |slope ω| ≤ limit) (count : ℕ) :
     ∫ ω in event, factor ω * Real.exp (slope ω * rowSum draw first count ω) ∂μ ≤
-      ∫ ω in event, factor ω * Real.exp (count * ((slope ω * bound) ^ 2 / 2)) ∂μ := by
+      ∫ ω in event, factor ω * Real.exp (count * ((slope ω * tail) ^ 2 / 2)) ∂μ := by
   induction count generalizing factor most with
   | zero => simp [rowSum]
   | succ count previous =>
@@ -109,20 +111,20 @@ lemma setIntegral_mul_exp_rowSum_le {slope : Ω → ℝ} {steepest : ℝ}
         (slope_later.mul (fresh.rowSum_known first count)))
     have exponential_le : ∀ ω ∈ event,
         |factor ω * Real.exp (slope ω * rowSum draw first count ω)| ≤
-          most * Real.exp (steepest * (count * bound)) := fun ω member => by
+          most * Real.exp (limit * (count * bound)) := fun ω member => by
       rw [abs_mul, Real.abs_exp]
       refine mul_le_mul (small ω member) (Real.exp_le_exp.2 ((le_abs_self _).trans ?_))
         (Real.exp_pos _).le ((abs_nonneg _).trans (small ω member))
       rw [abs_mul]
       exact mul_le_mul (slope_small ω member) (fresh.abs_rowSum_le first count ω) (abs_nonneg _)
         ((abs_nonneg _).trans (slope_small ω member))
-    have next := fresh.setIntegral_mul_exp_le later exponential exponential_le
-      (fun ω => mul_nonneg (nonneg ω) (Real.exp_pos _).le) slope_later slope_small
+    have next := tails (first + count) _ _ _ _ later exponential
+      (fun ω => mul_nonneg (nonneg ω) (Real.exp_pos _).le) exponential_le slope_later slope_small
     have grown : StronglyMeasurable[seen first]
-        fun ω => factor ω * Real.exp ((slope ω * bound) ^ 2 / 2) :=
+        fun ω => factor ω * Real.exp ((slope ω * tail) ^ 2 / 2) :=
       fixed.mul ((Real.continuous_exp.comp ((continuous_pow 2).div_const 2)
-        ).comp_stronglyMeasurable (slope_fixed.mul_const bound))
-    have rest := previous grown (most := most * Real.exp ((steepest * |bound|) ^ 2 / 2))
+        ).comp_stronglyMeasurable (slope_fixed.mul_const tail))
+    have rest := previous grown (most := most * Real.exp ((limit * |tail|) ^ 2 / 2))
       (fun ω member => by
         rw [abs_mul, Real.abs_exp]
         refine mul_le_mul (small ω member) (Real.exp_le_exp.2 ?_) (Real.exp_pos _).le
@@ -137,7 +139,7 @@ lemma setIntegral_mul_exp_rowSum_le {slope : Ω → ℝ} {steepest : ℝ}
           funext ω
           rw [rowSum_succ, mul_add, Real.exp_add, mul_assoc]
       _ ≤ _ := next
-      _ = ∫ ω in event, factor ω * Real.exp ((slope ω * bound) ^ 2 / 2) *
+      _ = ∫ ω in event, factor ω * Real.exp ((slope ω * tail) ^ 2 / 2) *
             Real.exp (slope ω * rowSum draw first count ω) ∂μ := by
           congr 1
           funext ω

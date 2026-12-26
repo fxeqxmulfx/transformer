@@ -125,8 +125,8 @@ That a network of product units finds the characters and the waves itself, from 
 
 What tells the standstill at 2/97 of the answers from progress, and how long gradient flow of a small
 product network stays there, is in `Standstill`. How long AdamW waits, in a model of one mode whose
-slope is small beside the noise of the batches, and when it hardly ever leaves, is in
-`AdaptiveStandstill`.
+slope is small beside the noise of the batches, is in `AdaptiveStandstill`. With the numbers fitted to
+them the recorded networks do not follow that model at other decays and batches.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
