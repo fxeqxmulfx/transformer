@@ -126,3 +126,26 @@ $B why feedback-loop outcome $C/s106/train.log:70000 $R/stage2/*/*/run.jsonl    
 ```
 
 Each run has its command, commit and log in its folder. In all 1,666,500 updates on the card, 90,000 of them refits.
+
+## After the review: design and predictions, written before the runs
+
+A reviewer ran the track again (`runs/why/feedback-loop/review/`, 390,750 updates). His main point stands: `held:0` takes the clock out of the network *and* out of what the loss sees, and G names only the second. He
+split the two once. `lent:1`: the spring holds the network's own clock at 0, while the loss sees the clock of `U` added from outside. The waits were 21,317 (seed 106) and 18,677 (111), against 22,178 and 19,048 after `held:0`, where 10,500 and 8,000 would follow if the
+relief in the loss were enough. The other half is `unseen:1`: the spring holds the network's clock at its size at `U`, while the loss sees the scores without any clock. That is G to the letter, "the clock's part taken out of the loss", and it was never run.
+
+| | The loss sees a clock | The loss sees none |
+| --- | --- | --- |
+| **The network has one**, at its size at `U` | `held:1` (done, 6 seeds) | `unseen:1` (**new**) |
+| **The network has none** | `lent:1` (2 seeds of the review, **3 new**) | `held:0` (done, 6 seeds) |
+
+**Runs, in this order, 12,000 updates of each cut, spring 0.1, order 1001, ended at 10% of the hidden pairs, at most 300,000 updates in all.**
+
+1. `unseen:1` in seeds 106, 107, 111, 112, 119, at most 36,000 updates each. Its wait starts with the clock at its size at `U`, as the uncut one does, so the rate is (uncut wait − wait) / 12,000. `held:1` has 0.41, 1.15, 0.72, 1.29 and 0.32 in these seeds, mean 0.78, and `held:0` −0.24 in the same unit.
+2. `lent:1` in seeds 107, 112, 119. Its wait starts without a clock, as that after `held:0` does, so what the relief adds to the pace is (wait after `held:0` − wait) / 12,000.
+3. The table after `unseen:1` moved into the model at `U` by `cause refit`, seeds 106 and 111, then the plain wait. Then, if the budget allows, `unseen:1` in seeds 106 and 111 on the batches of order 1002: the noise of a wait after a cut was not measured before.
+
+**Rule for 1.** Mean rate at least 0.39, half of `held:1`: a clock in the network does without its relief in the loss, and with `lent:1` G's reason is refuted from both sides. At most 0.1: the table needs both, and the relief is a part of the cause. Between: not decided.
+
+**Predictions.** 1: mean 0.45, and 60% that it is at least 0.39. 2: less than 0.25 in each of the three, mean over the five seeds 0.05. 3: the moved table is worth its rate times 12,000 to about 3,000 updates; the clock at the start within 10% of the control's. 4: waits within 1,500 of those of order 1001.
+
+**A reading, announced here:** the track `table-ripening` finds that the clock's share of the scores 2,000 updates after a change tells the wait. I will look whether it does here, over all cuts of one seed.
