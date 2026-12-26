@@ -2,7 +2,7 @@
 //! `x = a / b` win, at the position of `b` and at that of `c`, and what chooses them.
 //!
 //! - `why characters read OUT.jsonl DIR [UPDATE...]` reads saved models, see [`reading`];
-//! - `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]` changes characters of a table, see
+//! - `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise|shuffled SEED]` changes characters of a table, see
 //!   [`planting`];
 //! - `why characters story|census|roads|compare ...` prints which characters came when, what the first ones of an arm have in
 //!   common, which part of the network holds `x`, and how far two arms have the same characters, see [`winners`];
