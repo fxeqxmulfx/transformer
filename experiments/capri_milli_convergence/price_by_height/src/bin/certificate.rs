@@ -15,8 +15,10 @@
 //!
 //! `pairs`: weights on the pairs, `0` at the hidden ones, with the same sum on each line.
 //!
-//! The most that a unit gets is searched by taking its best left, right and output factor in turn, from starts near each
-//! wave and from random ones. So it is a lower bound of `most`, and nothing here is a proof.
+//! The clock itself leads at the seen pairs, so no certificate proves more than one clock, and one of `squares` proves
+//! exactly one if no unit gets more than a wave does. The most that a unit gets is searched by taking its best left, right
+//! and output factor in turn, from starts moved off each wave, from mixes of two waves, from blocks and from random ones.
+//! So it is a lower bound of `most`, and nothing here is a proof.
 
 use stays_right::task::{PRIME, hidden};
 
@@ -63,8 +65,8 @@ fn wave(frequency: usize, phase: f64) -> Vec<f64> {
     vector
 }
 
-/// The largest part of the square of a vector of size one that lies at one frequency.
-fn at_one_frequency(vector: &[f64]) -> f64 {
+/// The frequency that most of the square of a vector of size one lies at, and the part that lies there.
+fn frequency(vector: &[f64]) -> (usize, f64) {
     let part = |frequency: usize| {
         let turn = std::f64::consts::TAU * frequency as f64 / PRIME as f64;
         let along = |shift: f64| {
@@ -73,8 +75,13 @@ fn at_one_frequency(vector: &[f64]) -> f64 {
         };
         (along(0.0).powi(2) + along(std::f64::consts::FRAC_PI_2).powi(2)) * 2.0 / PRIME as f64
     };
-    (1..=PRIME / 2).map(part).fold(0.0, f64::max)
+    (1..=PRIME / 2)
+        .map(|frequency| (frequency, part(frequency)))
+        .fold((0, 0.0), |most, next| if next.1 > most.1 { next } else { most })
 }
+
+/// The left, the right and the output factor of a unit.
+type Unit = [Vec<f64>; 3];
 
 /// What a certificate gives a unit, as `[x][c][candidate]` in one list.
 struct Certificate {
@@ -87,8 +94,8 @@ impl Certificate {
         &self.entries[pair * PRIME..][..PRIME]
     }
 
-    /// The value that a unit reaches from these factors, and its left factor there.
-    fn climb(&self, mut left: Vec<f64>, mut right: Vec<f64>, mut output: Vec<f64>) -> (f64, Vec<f64>) {
+    /// The value that a unit reaches from these factors, and its factors there.
+    fn climb(&self, [mut left, mut right, mut output]: Unit) -> (f64, Unit) {
         let mut reached = 0.0;
         for _ in 0..400 {
             let written: Vec<f64> = (0..PAIRS)
@@ -105,36 +112,88 @@ impl Certificate {
             }
             let now = to_size_one(&mut output);
             if (now - reached).abs() < 1e-12 {
-                return (now, left);
+                return (now, [left, right, output]);
             }
             reached = now;
         }
-        (reached, left)
+        (reached, [left, right, output])
     }
 
     /// Prints the most that a unit was found to get, in units of what a wave gets out of even weights, `√(97 / 2)`.
+    ///
+    /// The equations make each wave a point where the climb stands still, so a start at a wave says nothing. The starts near
+    /// the waves are moved off them by half their size, in each factor and in a random direction.
     fn search(&self, random_starts: usize, random: &mut Random) {
         let even = (PRIME as f64 / 2.0).sqrt();
-        let (mut near_waves, mut from_random, mut no_wave) = (0.0f64, 0.0f64, 0.0f64);
+        let clock = 96.0 * 194f64.sqrt();
+        let mut found = 0.0f64;
+        let mut report = |name: &str, starts: &[Unit]| {
+            let ends: Vec<(f64, Unit)> = starts.iter().map(|start| self.climb(start.clone())).collect();
+            let most = ends.iter().map(|end| end.0).fold(0.0, f64::max);
+            let least = ends.iter().map(|end| end.0).fold(f64::INFINITY, f64::min);
+            let same = ends.iter().zip(starts).filter(|(end, start)| frequency(&end.1[0]).0 == frequency(&start[0]).0);
+            let waves = ends.iter().filter(|end| end.1.iter().all(|factor| frequency(factor).1 > 1.0 - 1e-6)).count();
+            println!(
+                "  {:>4} {name:<34} end from {:.9} to {:.9}, {waves:>4} of them at a wave, {:>4} at the wave most of the start is",
+                starts.len(),
+                least / even,
+                most / even,
+                same.count()
+            );
+            found = found.max(most);
+        };
+        let mut moved = Vec::new();
         for frequency in 1..=PRIME / 2 {
             for _ in 0..4 {
                 let (first, second) = (random.uniform() * 7.0, random.uniform() * 7.0);
-                let start = |phase| wave(frequency, phase);
-                near_waves = near_waves.max(self.climb(start(first), start(second), start(first + second)).0);
+                let mut off = |phase| {
+                    let step = random.direction(false);
+                    let mut factor: Vec<f64> =
+                        wave(frequency, phase).iter().zip(step).map(|(value, step)| value + step / 2.0).collect();
+                    to_size_one(&mut factor);
+                    factor
+                };
+                moved.push([off(first), off(second), off(first + second)]);
             }
         }
-        for start in 0..random_starts {
-            let mut factor = || random.direction(start % 2 == 1);
-            let (value, left) = self.climb(factor(), factor(), factor());
-            from_random = from_random.max(value);
-            if at_one_frequency(&left) < 0.99 {
-                no_wave = no_wave.max(value);
-            }
+        report("near a wave, half its size off", &moved);
+        let mut mixes = Vec::new();
+        for _ in 0..random_starts / 4 {
+            let mut place = || 1 + (random.uniform() * (PRIME / 2) as f64) as usize;
+            let frequencies = [place(), place()];
+            let phases: [f64; 4] = std::array::from_fn(|_| random.uniform() * 7.0);
+            let mix = |phases: [f64; 2]| {
+                let (first, second) = (wave(frequencies[0], phases[0]), wave(frequencies[1], phases[1]));
+                let mut factor: Vec<f64> = first.iter().zip(second).map(|(first, second)| first + second).collect();
+                to_size_one(&mut factor);
+                factor
+            };
+            mixes.push([
+                mix([phases[0], phases[1]]),
+                mix([phases[2], phases[3]]),
+                mix([phases[0] + phases[2], phases[1] + phases[3]]),
+            ]);
         }
-        let clock = 96.0 * 194f64.sqrt();
-        println!("  most, in units of √(97/2): from waves {:.9}", near_waves / even);
-        println!("  from random starts {:.9}, of those that end at no wave {:.6}", from_random / even, no_wave / even);
-        println!("  so at best a price of {:.6} clocks", self.sum / near_waves.max(from_random) / clock);
+        report("mixes of two waves", &mixes);
+        let blocks: Vec<Unit> = (0..random_starts / 4)
+            .map(|_| {
+                let mut whole = |most: usize| (random.uniform() * most as f64) as usize;
+                let (step, length) = (1 + whole(PRIME - 1), 1 + whole(PRIME - 1));
+                std::array::from_fn(|_| {
+                    let start = whole(PRIME);
+                    let mut factor = vec![0.0; PRIME];
+                    (0..length).for_each(|place| factor[(start + place * step) % PRIME] = 1.0);
+                    to_size_one(&mut factor);
+                    factor
+                })
+            })
+            .collect();
+        report("blocks of equal numbers", &blocks);
+        let full: Vec<Unit> = (0..random_starts).map(|_| std::array::from_fn(|_| random.direction(false))).collect();
+        report("random", &full);
+        let few: Vec<Unit> = (0..random_starts).map(|_| std::array::from_fn(|_| random.direction(true))).collect();
+        report("random, at most four numbers each", &few);
+        println!("  if none gets more, they prove {:.6} clocks", self.sum / found / clock);
     }
 }
 

@@ -7,11 +7,18 @@
 //! mean over the candidates, and the *height* is the mean lift of all 9,409 pairs. The *lead* of a pair is its answer's mean
 //! score less that of the best wrong candidate.
 //!
-//! `TablePrice` asks for a lead of `1` at every seen pair, so there the height is divided by the least lead at the seen
-//! pairs. From `96 / 97` on the cheapest layer of product units of that height is the clock alone
-//! (`isLeast_real_price_of_height`), below it `recorded_height_le` has bounds, and with a least lead of zero or less
-//! nothing is said. The last column divides by the mean lift of the seen answers over `96 / 97` instead: `96 / 97` for the
-//! clock, and `0.937` for scores that are the clock's at the seen pairs and zero at the hidden ones.
+//! Two comparisons with `TablePrice`, which is about layers of product units with real weights, and a network is none:
+//!
+//! - `recorded_height_le` asks for a lead of `1` at every seen pair, so there the height is divided by the least lead at the
+//!   seen pairs. From `96 / 97` on a clock with larger scores is among the cheapest layers of that height
+//!   (`isLeast_real_price_of_height`), and with a least lead of zero or less the theorem says nothing.
+//! - `recorded_real_seen_le` asks for no lead. It weighs the seen pairs with the weights of `Splits/Weights.lean`, which
+//!   `scripts/real_price_weights.rs` prints and which are found here again. The last columns have the mean lift of the seen
+//!   answers so weighed, the mean lift of the hidden ones as a part of it, and the least price that the theorem leaves to a
+//!   layer with these lifts. Its unit is the price of the clock that lifts each answer by that weighed mean.
+//!
+//! In between is the height over the plain mean lift of the seen answers: `1` for the clock, and `8909 / 9409 = 0.947` for
+//! scores that are the clock's at the seen pairs and zero at the hidden ones.
 
 use stays_right::network::{LANES, Network, Weights};
 use stays_right::task::{PRIME, hidden};
@@ -73,6 +80,35 @@ fn lifts_and_leads(scores: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (0..PAIRS).map(of_pair).unzip()
 }
 
+/// The weights of `Splits/Weights.lean`, up to rounding: `-9 / 20` at a hidden pair, and at a seen one `1` and a number for
+/// its `x`, one for its `c` and one for its answer, such that all lines sum to the same.
+fn pair_weights(hidden: &[bool]) -> Vec<f64> {
+    let lines = |pair: usize| [pair / PRIME, pair % PRIME, (pair / PRIME + pair % PRIME) % PRIME];
+    let mut parts = [[0.0; PRIME]; 3];
+    let weight = |parts: &[[f64; PRIME]; 3], pair: usize| match hidden[pair] {
+        true => -0.45,
+        false => 1.0 + (0..3).map(|side| parts[side][lines(pair)[side]]).sum::<f64>(),
+    };
+    let count = hidden.iter().filter(|hidden| **hidden).count() as f64;
+    let goal = (PAIRS as f64 - 1.45 * count) / PRIME as f64;
+    for step in 0..1500 {
+        let side = step % 3;
+        let (mut total, mut seen) = ([0.0; PRIME], [0.0; PRIME]);
+        for pair in 0..PAIRS {
+            total[lines(pair)[side]] += weight(&parts, pair);
+            seen[lines(pair)[side]] += if hidden[pair] { 0.0 } else { 1.0 };
+        }
+        (0..PRIME).for_each(|line| parts[side][line] += (goal - total[line]) / seen[line]);
+    }
+    (0..PAIRS).map(|pair| weight(&parts, pair)).collect()
+}
+
+/// The least price that `recorded_real_seen_le` leaves to a layer whose hidden answers are lifted by `part` of the weighed
+/// mean lift of the seen ones, in units of the clock that lifts every answer by this mean.
+fn least_price(part: f64) -> f64 {
+    (8909.0 - 0.45 * 500.0 * part) / 6.54 / (97.0 * 194f64.sqrt())
+}
+
 fn mean(values: &[f64], chosen: &[bool], wanted: bool) -> f64 {
     let kept: Vec<f64> = values.iter().zip(chosen).filter(|pair| *pair.1 == wanted).map(|pair| *pair.0).collect();
     kept.iter().sum::<f64>() / kept.len() as f64
@@ -90,17 +126,26 @@ fn read_file(file: &Path, threads: usize) -> Outcome<()> {
     let wrong = |wanted: bool| leads.iter().zip(&hidden).filter(|pair| *pair.1 == wanted && *pair.0 <= 0.0).count();
     let by_least = height / seen_leads[0];
     let seen_lift = mean(&lifts, &hidden, false);
-    let by_mean = height / (seen_lift * 97.0 / 96.0);
+    let hidden_lift = mean(&lifts, &hidden, true);
+    let (mut weighed, mut total) = (0.0, 0.0);
+    for (pair, weight) in pair_weights(&hidden).iter().enumerate().filter(|(pair, _)| !hidden[*pair]) {
+        weighed += weight * lifts[pair];
+        total += weight;
+    }
+    let weighed = weighed / total;
     let update = file.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("weights-"));
     println!(
-        "{seed:>4} {:>8} {height:>8.2} {seen_lift:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>6} {:>6} {:>10} {by_mean:>8.3}",
+        "{seed:>4} {:>8} {height:>8.2} {seen_lift:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>6} {:>6} {:>10} {:>8.3} {weighed:>8.2} {:>8.3} {:>8.4}",
         update.unwrap_or("?"),
-        mean(&lifts, &hidden, true),
+        hidden_lift,
         seen_leads[0],
         seen_leads[seen_leads.len() / 100],
         wrong(false),
         wrong(true),
         if seen_leads[0] > 0.0 { format!("{by_least:.2}") } else { "none".into() },
+        height / seen_lift,
+        hidden_lift / weighed,
+        least_price(hidden_lift / weighed),
     );
     Ok(())
 }
@@ -117,15 +162,40 @@ fn main() -> Outcome<()> {
         "# lead at a seen pair and the hundredth part of them below; the seen and the hidden pairs whose answer is not the"
     );
     println!(
-        "# strict best; the height over the least lead, and over the mean lift of the seen answers, 96 / 97 for the clock"
+        "# strict best; the height over the least lead, and over the mean lift of the seen answers, 1 for the clock; the mean"
     );
-    println!("#sed   update   height     seen   hidden    least  1st pc  wrong hidden    h/least   h/mean");
+    println!(
+        "# lift of the seen answers with the weights of the split, the part of it that the hidden ones have, and the least"
+    );
+    println!(
+        "# price of a layer of product units with these lifts, in clocks that lift each answer by the weighed mean"
+    );
+    println!(
+        "#sed   update   height     seen   hidden    least  1st pc  wrong hidden    h/least   h/seen  weighed     part   clocks"
+    );
     files.iter().try_for_each(|file| read_file(Path::new(file), threads.parse()?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_weights_are_even() {
+        let hidden = hidden(4, 500);
+        let weights = pair_weights(&hidden);
+        for line in 0..PRIME {
+            let sum = |chosen: &dyn Fn(usize) -> bool| -> f64 {
+                (0..PAIRS).filter(|pair| chosen(*pair)).map(|pair| weights[pair]).sum()
+            };
+            let even = |sum: f64| (sum - 8684.0 / 97.0).abs() < 1e-9;
+            assert!(even(sum(&|pair| pair / PRIME == line)));
+            assert!(even(sum(&|pair| pair % PRIME == line)));
+            assert!(even(sum(&|pair| (pair / PRIME + pair % PRIME) % PRIME == line)));
+        }
+        let seen = || weights.iter().zip(&hidden).filter(|pair| !pair.1).map(|pair| *pair.0);
+        assert!(seen().all(|weight| (0.8..1.4).contains(&weight)));
+    }
 
     #[test]
     fn the_clock_has_its_height() {
