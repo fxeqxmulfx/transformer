@@ -120,7 +120,8 @@ Over all twelve runs with `rates`:
   by the power method, which comes from below. So its `seenRate` and its stable rate can be a little too large.
 - The network is that of the theorems, products of complex functions, and not the transformer of `capri_milli_mixed`, which is
   trained with AdamW on batches. Nothing here says which rate is safe there. For the network of the theorems `IsSafeStep` can be
-  asked of such a step, but the first ones at usual rates are far too long for it.
+  asked of such a step, but the first ones at usual rates are far too long for it. [optimizer-steps](optimizer-steps.md) asks it
+  of whole runs of AdamW on batches.
 - That a run gets below `rightLevel` is measured for three starts at one decay and not proved. Nor is it known which critical
   point a run goes to.
 - `largestRate_sharp` is about the worst start with a given loss. A formula that uses a little more of a random start than its
