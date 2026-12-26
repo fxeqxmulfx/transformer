@@ -87,7 +87,7 @@ The clock is not cheap by nature: in 7 of the 29 seeds that have one (1, 2, 5, 7
 | 9 | 2%, 98% | 3%, 69% | 0.0080, 0.0068 | 23% | 0.0070, 0.0060 |
 | 100 | 81%, 95% | 0.4%, 47% | 0.0050, 0.0055 | 8% | 0.0062, 0.0040 |
 
-"First" is up to the last report with the hidden pairs at least 80% right (3 to 6 reports, errors 1 to 10%), "last" the last 4,000 updates; the fall is 1.8 to 3.1 standard errors, in 4 of 4, which level prices would give once in 16. The losses at 12 are of updates 30,000 to
+"First" is up to the last report with the hidden pairs at least 80% right (3 to 6 reports, errors 1 to 10%), "last" the last 4,000 updates; the fall is 1.8 to 3.1 standard errors, in 4 of 4, which level prices would give once in 16. Part of it may be the network settling on fewer values of `c`, whatever it adds with. The losses at 12 are of updates 30,000 to
 50,000, in seed 6 60,000 to 80,000, with errors of 0.0001 to 0.0003. Hidden pairs: 28 to 32 at `K` = 6, 47 to 61 at 12, 110 to 126 at 24, so a pair is 2 to 4 points at 6 and 12. Chance is 1%, or `1/K` for a network that knows `x` and guesses `c`.
 
 - At 24 seed 6 goes over with no price to see: from 23% to 51% of the hidden pairs its loss stays at 0.0050 ± 0.0001 (updates 28,000 to 52,000), and it is 0.0043 ± 0.0002 at 86%.
@@ -96,7 +96,7 @@ The clock is not cheap by nature: in 7 of the 29 seeds that have one (1, 2, 5, 7
 - At 97, over seven stages as they stood, `added` is 0.002 to 0.13 for the table (middle 0.012) and 0.0001 to 0.0022 for the clock (middle 0.0005). It rests on 64 pairs and hangs on the few that are wrong.
 
 **3. From first weights**, seed 100, one run each. At `K` = 24 the standstill is over by update 3,000, against some 20,000 at 97, and there is no table stage: the hidden pairs pass 10% at update 4,500 and 50% at 7,250, the seen triples 90% at 6,000. They stand at 94% after 120,000, at a loss of 0.019.
-The clock of `V` costs 0.006 at 24, so the cheaper place is there and is not reached. At `K` = 6 all other held-out triples come right and no hidden pair does (0.0%), at a loss of 0.0018 after 60,000, a third of what `V`'s clock pays there.
+From the pure clock the network comes to 0.006 to 0.007 at 24, so a cheaper place is there and is not reached. At `K` = 6 all other held-out triples come right and no hidden pair does (0.0%), at a loss of 0.0018 after 60,000, a third of what `V`'s clock pays there.
 That is the one sign that a table can be the cheaper one at 6; it is one seed, and its division was learned otherwise.
 
 ## Limits
