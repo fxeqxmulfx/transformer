@@ -13,7 +13,8 @@
 //!   place of its value at `x = 0`.
 //!
 //! At `c` the function is one of `x` and `c`: it is read at six `c`, each as above, their powers and variances added up.
-//! `table` gives the same two spectra of the 97 normalized rows of the table, as functions of the number, and
+//! `table` gives the same two spectra of the 97 normalized rows of the table, as functions of the number, and `common`, the
+//! share of the power of the 96 rows of the numbers that are not 0 that lies in their mean, which no character has; and
 //! `log` what `DIR/train.log` says of the update, if there is one: the loss of the last 250 updates, `train`, and the
 //! shares answered of the triples trained on, `seen`, of the other held-out ones, `held`, and of the hidden pairs, `pairs`.
 
@@ -73,6 +74,14 @@ pub(super) fn wave_powers(function: &[Vec<f64>]) -> Vec<f64> {
 fn shares(powers: &[f64]) -> Vec<f64> {
     let total: f64 = powers.iter().sum();
     powers.iter().map(|power| if total > 0.0 { power / total } else { 0.0 }).collect()
+}
+
+/// The share of the rows' power, over the numbers that are not 0, that lies in their mean.
+fn common(rows: &[Vec<f64>]) -> f64 {
+    let rows = &rows[1..];
+    let power: f64 = rows.iter().flatten().map(|value| value * value).sum::<f64>() / rows.len() as f64;
+    let mean = |channel: usize| rows.iter().map(|row| row[channel]).sum::<f64>() / rows.len() as f64;
+    (0..rows[0].len()).map(|channel| mean(channel).powi(2)).sum::<f64>() / power
 }
 
 /// Five digits, for a file of tens of thousands of numbers.
@@ -231,12 +240,13 @@ pub(super) fn read(args: &[String]) -> Result<()> {
     let logarithms = logs();
     for update in updates {
         let weights = weights_of(folder, update, shape)?;
-        let (characters, waves) = spectra(&[&model::rows(&weights, shape)], &logarithms);
+        let rows = model::rows(&weights, shape);
+        let (characters, waves) = spectra(&[&rows], &logarithms);
         let (at_b, at_c) = states(&weights, shape);
         let at_b: Vec<Value> = at_b.iter().map(|state| line(&[state], &logarithms)).collect();
         let at_c: Vec<Value> = at_c.iter().map(|states| line(&states.iter().collect::<Vec<_>>(), &logarithms)).collect();
         let line = json!({ "run": name, "seed": seed, "update": update, "log": logged(&log, update), "states": at_b, "at_c": at_c,
-            "table": { "characters": rounded(&characters), "waves": rounded(&waves) } });
+            "table": { "characters": rounded(&characters), "waves": rounded(&waves), "common": common(&rows) } });
         // One write of a whole line, so that several readers may append to one file.
         std::fs::OpenOptions::new().create(true).append(true).open(out)?.write_all(format!("{line}\n").as_bytes())?;
     }
@@ -263,6 +273,7 @@ mod tests {
         // The cosine is even: characters 2, 4, ... 46 share it evenly, and 48, which is real, takes half as much.
         assert!((characters[1] - 2.0 / 47.0).abs() < 1e-3 && characters[0] < 1e-12, "{characters:?}");
         assert!((characters[47] - 1.0 / 47.0).abs() < 1e-3);
+        assert!((common(&vec![vec![3.0, 4.0]; P]) - 1.0).abs() < 1e-12 && common(&character) < 1e-12);
         let powers: f64 = wave_powers(&wave).iter().sum();
         assert!((powers - 0.5).abs() < 1e-12);
     }
