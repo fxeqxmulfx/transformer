@@ -92,8 +92,8 @@ lemma le_of_later (bends : BendsAtMost (jointLoss decay : AllWeights k l → ℝ
   have := h (Nat.zero_le (step - moment))
   simpa only [Nat.add_sub_cancel' later, add_zero] using this
 
-/-- **At any loss few answers are wrong from then on**, with the rate of the loss seen: at most four
-times this loss. This says something only below the loss `225816`. -/
+/-- **At most four times the loss seen many answers are wrong from then on**, with the rate of this
+loss. This says something only below the loss `225816`. -/
 theorem few_wrong_from_start_rate (decay_pos : 0 < decay)
     (rates_mem : ∀ step ≥ moment, 0 ≤ rates step ∧
       rates step ≤ largestRate decay (jointLoss decay (run moment)))
@@ -137,7 +137,7 @@ theorem stays_right {excess : ℝ} (decay_pos : 0 < decay) (decay_le : decay ≤
     {step : ℕ} (later : moment ≤ step) :
     jointLoss decay (run step) ≤ jointLoss decay (run moment) ∧
       ∀ question, PicksFirst (run step) question (answer question) := by
-  have falls := le_of_later (bendsAtMost_lateBend decay_pos excess_pos 
+  have falls := le_of_later (bendsAtMost_lateBend decay_pos excess_pos
     (below.le.trans (rightLevel_le decay_pos.le decay_le)))
     (lateBend_pos decay_pos _) low rates_mem steps later
   exact ⟨falls, picksFirst_of_lt_rightLevel decay_pos.le decay_le

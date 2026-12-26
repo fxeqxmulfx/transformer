@@ -20,7 +20,8 @@ at its end.
 * `ncard_wrong_le`: at most `4 * loss` questions are answered wrong. So below the loss `1 / 4` all
   answers are right. With weight decay this last step says little: from the decay `1 / 5300` on no
   network has such a loss (`quarter_le_jointLoss` in `JointCostLevel`). There
-  `picksFirst_of_lt_rightLevel` has a level that a network can reach.
+  `picksFirst_of_lt_rightLevel` has a higher level, and some networks are below it
+  (`exists_low_start`, for the decay `1 / 100`).
 
 Between these levels the loss does not tell how many answers are right: one wave can answer all of
 them (`joint_descent_finds_right_answers` in `JointMain`).

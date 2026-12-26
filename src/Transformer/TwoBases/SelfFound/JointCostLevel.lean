@@ -12,12 +12,13 @@ itself, for the training of all units at once in `TrainingJoint`. The weight dec
 * `leastLoss_le`: no network has a loss below `leastLoss decay`, that is
   `decay * (291 * cheapestSquare - decay / 2)`, about `1334.7 * decay`. From `97` units in each
   layer on there is one with at most `decay² / 2` more (`exists_cheapest_weights`).
-* `quarter_le_jointLoss`: from the weight decay `1 / 5300` on every loss is above `1 / 4`. So
+* `quarter_le_jointLoss`: from the weight decay `1 / 5300` on every loss is at least `1 / 4`. So
   `picksFirst_of_jointLoss_lt`, all answers right below the loss `1 / 4`, says nothing there.
 * `picksFirst_of_lt_rightLevel`: all `903264` answers are right below the loss `rightLevel decay`,
   which is `1 / 4` and nearly the least loss. This holds at every weight decay up to `3 / 4`.
-* `error_le_of_excess`, `meanStretch_le_of_excess`: a loss close to the least one leaves the error
-  small, and the six tables cannot stretch much more than those of the cheapest network.
+* `error_le_of_excess`, `meanStretch_le_of_excess`: bounds of `√(2 * error)` and of the mean
+  squared stretch of the six tables, from how far the loss is above `leastLoss`. Close to it they go
+  to `decay` and to `cheapestSquare`.
 -/
 
 @[expose] public section
@@ -72,8 +73,8 @@ example : ∃ weights : AllWeights (Fin 97) (Fin 97),
   rw [leastLoss, cheapestSquare]
   ring
 
-/-- **From the weight decay `1 / 5300` on every loss is above `1 / 4`**, whatever the network does
-and however long it is trained. -/
+/-- **From the weight decay `1 / 5300` on every loss is at least `1 / 4`**, whatever the network
+does and however long it is trained. -/
 theorem quarter_le_jointLoss {decay : ℝ} (decay_ge : 1 / 5300 ≤ decay) (weights : AllWeights k l) :
     1 / 4 ≤ jointLoss decay weights := by
   have small : leastLoss (1 / 5300) ≤ jointLoss (1 / 5300) weights :=
@@ -125,8 +126,8 @@ theorem error_le_of_excess {decay excess : ℝ} (decay_nonneg : 0 ≤ decay)
   linarith [Real.abs_le_sqrt near |> (le_abs_self _).trans]
 
 /-- **The six tables of a network with a loss close to the least one stretch little.** The squares
-of their stretches have at most the mean `(√(2 * excess / decay) + √(6 * cheapestSquare))² / 6`, and
-in the cheapest network it is `cheapestSquare`. -/
+of their stretches have at most the mean `(√(2 * excess / decay) + √(6 * cheapestSquare))² / 6`.
+This goes to `cheapestSquare` with the excess, which counts by its share of the weight decay. -/
 theorem meanStretch_le_of_excess [DecidableEq k] [DecidableEq l] {decay excess : ℝ}
     (decay_pos : 0 < decay) (excess_pos : 0 < excess) {weights : AllWeights k l}
     (small : jointError weights ≤ 1164)
