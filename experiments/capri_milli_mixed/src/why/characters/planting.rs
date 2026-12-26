@@ -2,7 +2,7 @@
 //! `recipe --from INTO:UPDATE`: the model of `FROM` at the update with those characters of its table changed, all else
 //! the same bit for bit. The part of the 96 normalized rows of the numbers that are not 0 which lies in the
 //! characters, each with its mirror, is multiplied by the factor (0 takes it away), then each row gets its old
-//! length back. With `noise SEED` the rows get normal noise in place of that, as long as the change that the factor makes:
+//! length back. A FACTOR `share:S` brings each of the characters to the share `S` of the table's power in place of a common factor. With `noise SEED` the rows get normal noise in place of that, as long as the change that the factor makes:
 //! the control of the same size.
 
 use crate::Result;
@@ -57,11 +57,22 @@ fn distance(rows: &[Vec<f64>], others: &[Vec<f64>]) -> f64 {
     rows.iter().zip(others).map(square).sum::<f64>().sqrt()
 }
 
-/// The rows with the characters' part times `factor`.
-fn planted(rows: &[Vec<f64>], characters: &[usize], factor: f64, logarithms: &[usize]) -> Vec<Vec<f64>> {
-    let mut change = part_in(rows, characters, logarithms);
-    change.iter_mut().flatten().for_each(|value| *value *= factor - 1.0);
+/// The rows with the part of each character times its factor.
+fn planted(rows: &[Vec<f64>], factors: &[(usize, f64)], logarithms: &[usize]) -> Vec<Vec<f64>> {
+    let mut change = vec![vec![0.0; rows[0].len()]; P];
+    for &(character, factor) in factors {
+        let part = part_in(rows, &[character], logarithms);
+        change.iter_mut().flatten().zip(part.iter().flatten()).for_each(|(sum, value)| *sum += (factor - 1.0) * value);
+    }
     changed(rows, &change)
+}
+
+/// The factors that bring each of the characters to the share of the rows' power, the others kept as they are.
+fn factors_to(rows: &[Vec<f64>], characters: &[usize], share: f64, logarithms: &[usize]) -> Vec<(usize, f64)> {
+    let powers = character_powers(rows, logarithms);
+    let others = powers.iter().sum::<f64>() - characters.iter().map(|&character| powers[character - 1]).sum::<f64>();
+    let wanted = share * others / (1.0 - share * characters.len() as f64);
+    characters.iter().map(|&character| (character, (wanted / powers[character - 1]).sqrt())).collect()
 }
 
 /// The rows of the numbers that are not 0 moved by normal noise over a distance of `size`.
@@ -90,7 +101,7 @@ pub(super) fn plant(args: &[String]) -> Result<()> {
         return Err("usage: why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]".into());
     };
     let (from, update) = source.rsplit_once(':').ok_or("why characters plant: FROM:UPDATE")?;
-    let (from, into, update, factor): (_, _, usize, f64) = (Path::new(from), Path::new(into), update.parse()?, factor.parse()?);
+    let (from, into, update): (_, _, usize) = (Path::new(from), Path::new(into), update.parse()?);
     let characters: Vec<usize> = characters.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
     if characters.iter().any(|character| !(1..=ORDER / 2).contains(character)) {
         return Err("why characters plant: a character is 1 to 48".into());
@@ -99,7 +110,14 @@ pub(super) fn plant(args: &[String]) -> Result<()> {
     let weights = weights_of(from, update, shape)?;
     let logarithms = logs();
     let rows = model::rows(&weights, shape);
-    let aimed = planted(&rows, &characters, factor, &logarithms);
+    let factors = match factor.strip_prefix("share:") {
+        Some(share) => factors_to(&rows, &characters, share.parse()?, &logarithms),
+        None => {
+            let factor = factor.parse()?;
+            characters.iter().map(|&character| (character, factor)).collect()
+        }
+    };
+    let aimed = planted(&rows, &factors, &logarithms);
     let size = distance(&rows, &aimed);
     let new = match rest {
         [] => aimed,
@@ -142,15 +160,18 @@ mod tests {
         let draws = Random(5).normals(P * channels, 1.0);
         let rows: Vec<Vec<f64>> = draws.chunks(channels).map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
         let powers = |rows: &[Vec<f64>]| character_powers(rows, &logarithms);
-        let (before, after) = (powers(&rows), powers(&planted(&rows, &[7, 48], 2.0, &logarithms)));
+        let (before, after) = (powers(&rows), powers(&planted(&rows, &[(7, 2.0), (48, 2.0)], &logarithms)));
         let ratio = |character: usize| after[character - 1] / before[character - 1] * before[10] / after[10];
         assert!((ratio(7) - 4.0).abs() < 0.05 && (ratio(48) - 4.0).abs() < 0.05, "{} {}", ratio(7), ratio(48));
         assert!((ratio(20) - 1.0).abs() < 0.02);
-        let without = planted(&rows, &[7], 0.0, &logarithms);
+        let without = planted(&rows, &[(7, 0.0)], &logarithms);
         assert!(powers(&without)[6] < 1e-3 * before[6]);
-        let size = distance(&rows, &planted(&rows, &[7, 48], 2.0, &logarithms));
+        let size = distance(&rows, &planted(&rows, &[(7, 2.0), (48, 2.0)], &logarithms));
         let moved = noisy(&rows, size, 1);
         assert!((distance(&rows, &moved) / size - 1.0).abs() < 1e-6);
+        let shares = powers(&planted(&rows, &factors_to(&rows, &[5, 48], 0.1, &logarithms), &logarithms));
+        let total: f64 = shares.iter().sum();
+        assert!((shares[4] / total - 0.1).abs() < 5e-3 && (shares[47] / total - 0.1).abs() < 5e-3);
         let noise = powers(&moved);
         assert!((noise[6] / before[6] - noise[19] / before[19]).abs() < 0.05);
     }
