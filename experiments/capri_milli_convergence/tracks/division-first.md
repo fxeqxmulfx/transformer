@@ -95,3 +95,14 @@ in the table just as the quotient does; `beside-wrong` median 0.2 to 0.6.
 
 Seed 115 leaves by another road: at the exit `b` holds the additive wave 4 of the quotient, the table's rows go into the same wave, and `F = 1`. The readout asked only for characters and saw nothing. It
 now also asks for the 48 additive waves of `x`, and all models are read again. Predictions 1 to 3 stay as they are, with "readable" now meaning either. Seed 115 is added to the runs with a model every 50 updates.
+
+## Third stage, written after all the runs above: where does the gift of the first phase sit?
+
+`then-wrong`, taught `a / b²` for 5,000 updates, leaves 750 to 1,250 updates after the change. Now at the change either the table or everything else goes back to the run's first weights, and AdamW's moments to 0. Seeds 104 to 107,
+the updates after the change over the plain run's exit. Predictions, before the runs:
+
+| Arm | Kept | Prediction |
+| --- | --- | --- |
+| `then-wrong-all` | everything, moments at 0: the control | 500 to 1,500 updates in all |
+| `then-wrong-table` | the 97 rows of the table alone, 3% of the weights | below 0.3 in all |
+| `then-wrong-rest` | all but the table | median above 0.6 |

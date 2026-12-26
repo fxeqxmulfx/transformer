@@ -1,4 +1,4 @@
-//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--label L]`: the
+//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--keep K] [--label L]`: the
 //! plain recipe of `capri_milli_convergence` (4 blocks, 2,048 windows an update, rate and decay 0.01, 500 pairs `(x, c)` hidden,
 //! the schedule of 441,047 updates) with other windows. The first weights, the halves and the triples drawn for each
 //! update are those of `recipe --seed SEED`, and the arm `plain` is that run bit for bit.
@@ -7,6 +7,8 @@
 //! [`LEFT`], or at `--cap` (40,000). `--first` is the length of the first phase of the arms that have one (5,000). The last weights
 //! are saved, and with `--around` those of every `EVERY` updates from `SPAN` before the exit on. `--table characters`, `shuffled` or
 //! `waves` starts from a table with those in its rows, see `letters.rs`.
+//! `--keep all`, `table` or `rest` is what of the first phase the second one starts from, the other weights being the first ones
+//! again and the moments 0.
 
 use super::letters::Letters;
 use super::reading::quotient;
@@ -133,6 +135,36 @@ pub(super) const ARMS: [Arm; 19] = [
     arm("no-rule", None, NO_RULE, NO_RULE, None),
 ];
 
+/// What of the first phase's weights the second one starts from; the others go back to the run's first ones, and AdamW's
+/// moments to 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keep {
+    All,
+    Table,
+    Rest,
+}
+
+impl Keep {
+    fn named(name: &str) -> Result<Self> {
+        match name {
+            "all" => Ok(Keep::All),
+            "table" => Ok(Keep::Table),
+            "rest" => Ok(Keep::Rest),
+            other => Err(format!("--keep takes all, table or rest, not {other}").into()),
+        }
+    }
+
+    /// `learned` with what is not kept from `first`; the table is the first `table` weights.
+    fn weights(self, learned: &[f32], first: &[f32], table: usize) -> Vec<f32> {
+        let (rows, rest) = match self {
+            Keep::All => (learned, learned),
+            Keep::Table => (learned, first),
+            Keep::Rest => (first, learned),
+        };
+        [&rows[..table], &rest[table..]].concat()
+    }
+}
+
 struct Options {
     cap: usize,
     tail: usize,
@@ -140,6 +172,7 @@ struct Options {
     around: Option<[usize; 2]>,
     label: Option<String>,
     letters: Option<Letters>,
+    keep: Option<Keep>,
 }
 
 fn save(directory: &Path, update: usize, weights: &[f32]) -> Result<()> {
@@ -162,7 +195,7 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
         ),
     )?;
     let (data, tables) = (Divide::hiding(seed, HIDDEN), Tables::new());
-    let run = Run {
+    let mut run = Run {
         seed,
         batch: BATCH,
         updates: UPDATES,
@@ -197,6 +230,11 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
     // The models of the last `SPAN` updates before the exit, and of all after it.
     let mut kept: Vec<(usize, Vec<f32>)> = Vec::new();
     while update < options.cap && left.is_none_or(|left| update < left + options.tail) {
+        if let Some(keep) = options.keep.filter(|_| first > 0 && update == first) {
+            let mixed = keep.weights(&model.weights()?, &weights, shape.q(0));
+            model = Recipe::new(cuda, shape, &mixed, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
+            run.from = first;
+        }
         let make = arm.first.filter(|_| update < first).unwrap_or(arm.then);
         let (tokens, targets, hyper) =
             run.windows(data.seen.len(), |index| make(&tables, data.seen[index], index), update, EVERY);
@@ -247,11 +285,12 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
 
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [name, seeds, rest @ ..] = args else {
-        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--label L]".into());
+        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--keep K] [--label L]".into());
     };
     let known = || ARMS.map(|arm| arm.name).join(", ");
     let arm = ARMS.iter().find(|arm| arm.name == name).ok_or_else(|| format!("no arm {name}: {}", known()))?;
-    let mut options = Options { cap: 40_000, tail: 2_000, first: 5_000, around: None, label: None, letters: None };
+    let mut options =
+        Options { cap: 40_000, tail: 2_000, first: 5_000, around: None, label: None, letters: None, keep: None };
     for pair in rest.chunks(2) {
         let [option, value] = pair else { return Err(format!("{} needs a value", pair[0]).into()) };
         match option.as_str() {
@@ -260,6 +299,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             "--first" => options.first = value.parse()?,
             "--label" => options.label = Some(value.clone()),
             "--table" => options.letters = Some(Letters::named(value)?),
+            "--keep" => options.keep = Some(Keep::named(value)?),
             "--around" => {
                 let numbers: Vec<usize> = value.split(':').map(str::parse).collect::<std::result::Result<_, _>>()?;
                 options.around = Some(numbers.try_into().map_err(|_| "--around takes SPAN:EVERY")?);
@@ -282,6 +322,15 @@ pub(super) fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is kept is the first phase's, and the rest is the start's.
+    #[test]
+    fn keeping_takes_the_parts_it_names() {
+        let (learned, first) = ([1.0, 2.0, 3.0], [-1.0, -2.0, -3.0]);
+        assert_eq!(Keep::All.weights(&learned, &first, 1), learned);
+        assert_eq!(Keep::Table.weights(&learned, &first, 1), [1.0, -2.0, -3.0]);
+        assert_eq!(Keep::Rest.weights(&learned, &first, 1), [-1.0, 2.0, 3.0]);
+    }
 
     /// Every arm shows and asks what its name says, on one triple: 6 / 3 + 5 = 7.
     #[test]
