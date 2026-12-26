@@ -32,7 +32,13 @@
 //!
 //! `why table-ripening voice OUT DIR:UPDATE LAYER GAIN W,W...`: the model whose FFN of block `LAYER` writes the waves `W` of `x` at `c` larger by `GAIN` times what it writes,
 //! by a change of Down alone; −1 takes them away.
+//!
+//! `why table-ripening sizes DIR:UPDATE...`: the root mean square of the rows and of Q, K, V, Out, Up and Down of each block.
+//!
+//! `why table-ripening blend OUT BASE FACTOR TO FROM PART,PART...`: the model `BASE` with `FACTOR` times the way from the model `FROM` to `TO` added in these parts, each a group,
+//! `upL` or `downL`, behind `half0-` or `half1-` one half of the units (`blend.rs`). `average OUT DIR:UPDATE...`: the mean of the weights of these models.
 
+mod blend;
 mod decode;
 mod foretell;
 mod forge;
@@ -86,7 +92,8 @@ pub fn run(args: &[String]) -> Result<()> {
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
                  sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W... | \
-                 voice OUT DIR:UPDATE LAYER GAIN W,W...";
+                 voice OUT DIR:UPDATE LAYER GAIN W,W... | sizes DIR:UPDATE... | \
+                 blend OUT BASE FACTOR TO FROM PART,PART... | average OUT DIR:UPDATE...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -140,6 +147,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ("voice", [out, model, layer, gain, frequencies]) => {
             sway::voice(Path::new(out), model, layer.parse()?, gain.parse()?, &numbers(frequencies.split(','))?)
         }
+        ("sizes", names) => weights::sizes(names),
+        ("blend", [out, base, factor, to, from, parts]) => blend::blend(Path::new(out), base, factor.parse()?, to, from, parts),
+        ("average", [out, names @ ..]) if !names.is_empty() => blend::average(Path::new(out), names),
         ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             foretell::foretell(update.parse()?, known.parse()?, pairs)
         }

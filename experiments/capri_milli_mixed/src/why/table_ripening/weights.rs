@@ -42,6 +42,10 @@ pub(super) fn weights(names: &[String]) -> Result<()> {
             println!("{}", models.iter().map(with).collect::<String>());
         }
     }
+    let groups: Vec<_> = groups(shape).into_iter().filter(|(_, range)| range.start < shape.gains()).collect();
+    for (three, names) in models.windows(3).zip(names.windows(3)) {
+        println!("steps through {}, {} and {}:{}", names[0], names[1], names[2], steadiness(&groups, [&three[0].1, &three[1].1, &three[2].1]));
+    }
     if let [(_, one), (_, other), ..] = &models[..] {
         for l in 0..shape.layers {
             let mut of = units(shape, l, one, other);
@@ -52,6 +56,35 @@ pub(super) fn weights(names: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `why table-ripening sizes`: the root mean square of each matrix, a line for each model.
+pub(super) fn sizes(names: &[String]) -> Result<()> {
+    for name in names {
+        let (dir, update) = model_named(name)?;
+        let shape = shape_of(dir)?.0;
+        let weights = saved(dir, shape, update)?;
+        let size = |range: std::ops::Range<usize>| {
+            (weights[range.clone()].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / range.len() as f64).sqrt()
+        };
+        let mut line = format!("rows {:.3}", size(0..shape.q(0)));
+        for l in 0..shape.layers {
+            let starts = [shape.q(l), shape.k(l), shape.v(l), shape.out(l), shape.up(l), shape.down(l), shape.q(l + 1)];
+            line += "  ";
+            starts.windows(2).for_each(|pair| line += &format!(" {:.3}", size(pair[0]..pair[1])));
+        }
+        println!("{line}  {name}");
+    }
+    Ok(())
+}
+
+/// Of three models of one run in their order, the cosine of the later step with the earlier one, group by group: 1 on a straight way, 0 for a walk without
+/// memory, −1/2 for places drawn anew each time.
+fn steadiness(groups: &[(String, std::ops::Range<usize>)], three: [&[f32]; 3]) -> String {
+    let of = |(name, range): &(String, std::ops::Range<usize>)| {
+        format!("  {name} {:+.2}", cosine(range.clone().map(|at| (three[1][at] - three[0][at], three[2][at] - three[1][at]))))
+    };
+    groups.iter().map(of).collect()
 }
 
 /// `why table-ripening graft`.
@@ -73,6 +106,13 @@ pub(super) fn graft(out: &Path, stock: &str, scion: &str, names: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_straight_way_is_steady() {
+        let groups = [("all".to_string(), 0..3)];
+        assert_eq!(steadiness(&groups, [&[0.0, 1.0, 0.0], &[1.0, 1.0, 0.0], &[3.0, 1.0, 0.0]]), "  all +1.00");
+        assert_eq!(steadiness(&groups, [&[0.0, 1.0, 0.0], &[1.0, 1.0, 0.0], &[1.0, 1.0, 2.0]]), "  all +0.00");
+    }
 
     /// One unit turned about reads and writes the opposite, and the others stay.
     #[test]
