@@ -37,7 +37,7 @@ const DECAY: f64 = 1e-2;
 const SURE: usize = 20;
 
 /// The sizes of the blur over a matrix's root mean square, its draws, and the triples that it is read on.
-const BLURS: [f64; 7] = [0.0, 0.01, 0.02, 0.03, 0.04, 0.06, 0.08];
+const BLURS: [f64; 9] = [0.0, 0.02, 0.03, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25];
 const DRAWS: usize = 12;
 const BLURRED: usize = 8192;
 /// The pairs `(x, c)` whose 96 triples each are asked to average the division out of the scores.
