@@ -2,6 +2,7 @@ module
 
 public import Transformer.TwoBases.TwoRoads.Costs
 public import Transformer.TwoBases.TwoRoads.First
+public import Transformer.TwoBases.TwoRoads.RoteReal
 
 /-!
 # Two roads to `a / b + c`: which half is learnt by rote?
@@ -22,4 +23,8 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
   start there are decays at which the common road grows and the other dies; with twice the start of
   the common road the other one grows.
 * `Ahead`, `First`: without a weight decay both grow, and the common road is first.
+* `Bowl`, `UnitBowl`, `HalfLearnt`, `Costs`: the state with one road's steepest unit grown is at rest.
+  Without a weight decay it is a saddle, with one a local minimum of the whole network.
+* `NeverAsked`, `Rote`, `RoteReal`: one road trained by itself with a weight decay gives nothing for
+  a question whose entry in its table was never asked for.
 -/
