@@ -154,8 +154,10 @@ from above.
   depend on the start, at any rates that fit some start (`no_steps_for_almost_every_start`), and no
   formula gives it that is continuous wherever the rates fit (`no_continuous_number_of_steps`).
   Which share of the starts a given number does for is open.
-* **Hidden questions, real weights, and the trained architecture** with its attention and
-  feed-forward blocks.
+* **Hidden questions.** The best layer for the sums answers hidden pairs as well, and `HiddenPairs` says
+  how many may be hidden, for three measures of the best: the least cost, the largest margin and, for a
+  few pairs only, the least weight decay. That training ends there when pairs are hidden is not proved.
+* **Real weights, and the trained architecture** with its attention and feed-forward blocks.
 
 ## What was measured in real networks
 

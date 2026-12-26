@@ -6,6 +6,7 @@ public import Transformer.TwoBases.ConditionShareLimits
 public import Transformer.TwoBases.ConditionSharp
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
+public import Transformer.TwoBases.HiddenPairs
 public import Transformer.TwoBases.HiddenScale
 public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
@@ -67,6 +68,9 @@ distance `d` from the answer, and the rest that it leaves:
 * `ConditionPairs`, `ConditionHidden`, `ConditionHiddenQuestions`: a table of the pairs answers the
   pairs that have a seen question, however large the rest, and what it gives them it takes from the
   hidden pairs.
+
+That the best layer of product units for the seen pairs answers the hidden ones, how many may be hidden,
+and where it fails, is in `HiddenPairs`.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
