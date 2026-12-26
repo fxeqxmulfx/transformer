@@ -3,98 +3,149 @@
 Program: `capri-milli-mixed why depth`, `src/why/depth.rs` and `src/why/depth/`. Runs: `runs/why/depth/`, not in git.
 A block is attention `A` and then a feed-forward layer `F`; `A2` is the attention of block 2. `x = a / b`, `s = x + c`.
 
-## Design, before any run
+## Answer
 
-**What is known.** Without decay and hidden pairs, 2 blocks got 76% of the held-out triples and 3 blocks 99.3%, one seed each
-(`capri_milli_mixed/README.md`). In the recorded networks `x` stands at `b` in characters after `F1` and the last feed-forward layer writes the waves
-of `s`. The whole network by the trainer of today is slow: of the first ten seeds of the cohort, 100 to 109, all leave the standstill
-(11,500 to 27,500) and only four have 10% of the hidden pairs by 160,000. These ten were looked at before this design was made.
+- **Units can stand in for depth.** The smallest depth at which most seeds converge here is two blocks with 512 units: 4 of 5 have 10% of the hidden pairs by 70,000 updates (40,000 plain and 30,000 heated, see
+  *Design*) and 93 to 99% at the end. Of the whole network, four blocks with 128 units, 2 of 5 do in the same updates, and 20 of 32 by 160,000 plain ones. Both have 405,660 weights, give or take 4, so no network with
+  clearly fewer weights was found that converges in most seeds, and whether it is the units that count or the weights these runs cannot say.
+- **Two blocks with 128 units fail though a solution exists.** From random weights 2 of 5 leave the standstill by 40,000 updates, where all 32 whole ones do, and none has 10% of the hidden pairs by 70,000. But cut out of converged networks of
+  four blocks and trained on, 4 of 5 such networks are back at 99% of the hidden pairs, after 6,500 to 26,000 updates.
+- **The small ones fail at the division** (a reading), in the standstill or with half a table: the share of held-out triples that a network has right goes with how often `x` can be read from its stream. They do not get as far as the question of the hidden pairs.
+- **One block** never left the standstill, 0 of 5, nor got back in 10,000 updates after a cut: 0 of 10 with 10% of the hidden pairs, at most 11% of the held-out triples. I know no solution for it, which proves nothing.
+- Three blocks (1 of 5) cannot be told from four by five seeds. Four blocks of width 64 leave in 4 of 5, with 13 to 36% of the held-out triples then; I did not follow them to the switch.
+- **By hand**, right on all 903,264 triples in binary64: 2 blocks with 192 and 100 units, or 3 blocks with 71, 97 and 70. What they contain: attention that brings `a` to `b`, units that divide, attention that brings `x` to `c`, units that add.
+  Training gets by with less than my hand: in the cuts with 32 units a layer in four blocks (3 of 5), and with attention in block 1 alone, where all is done at `c` (2 of 5).
 
-**The trouble with the budget.** At 160,000 updates a run, 1.5 million updates are nine runs. Two ways out:
+## Design
 
-1. *Heat.* The switch goes by the square of the steps against the weights (README, *How the decay does it*). So: 40,000 updates of the plain
-   recipe, then 30,000 more without decay at twice the rate against the size of the weights (`--then-decay relative:2`, moments from 0), which are worth
-   120,000 if the law holds from there on. Every network gets the same 70,000 updates, the whole one too. What fails under this may still
-   converge in the plain recipe, and the reverse.
-2. *Cuts.* Take parts out of networks that have converged (recorded seeds 0 to 9 at update 350,000, at the peak rate), and go on training. If the
-   smaller network gets back to 99% of the hidden pairs, its shape holds a solution, whatever training from the start does.
+The whole network is slow by the trainer of today: of the first ten seeds of the cohort, seen before the design, four have 10% of the hidden pairs by 160,000. At 160,000
+updates a run the budget is nine runs. So:
 
-Smaller networks take less of the card for an update, so the budget is counted in card time, as updates of the whole network; both numbers are given.
+1. *Heat.* 40,000 updates of the plain recipe, then 30,000 without decay at twice the rate against the size of the weights (`--then-decay relative:2`, moments from 0), worth 120,000
+   if the switch goes by the square of the steps. The whole network gets the same, from the cohort's weights at 40,000.
+2. *Cuts.* Parts taken out of converged networks (recorded seeds 0 to 9 of `runs/hidden-pairs`, update 350,000, peak rate), and training goes on. If a smaller network gets back to 99%, its shape holds a
+   solution, whatever training from random weights does.
 
-A part is taken out by first weights of 0: a feed-forward layer, an attention, units or heads at 0 get no gradient and stay there exactly.
-So nothing in the trainer changes; `train` checks it at the end of each run. `drop:K` makes a network one block shorter, with the `γ` of its new depth.
+A part is taken out by weights of 0. A layer, an attention, units or heads at 0 get no gradient and stay there exactly, so nothing in the trainer changes, and `train` checks it at the end of each run.
+`drop:K` makes a network one block shorter, with the `γ` of its new depth. Seeds 100 to 104 from random weights, with the halves and batches of the cohort; 0 to 4 in the cuts with training, 0 to 9 in those without.
 
-**Stages** are first reports, every 250 updates, on 16,384 triples of a kind: *left* 4% of the held-out triples, *table* 90% of them, *switch* 10% of
-the hidden pairs, *over* 99%. A run stops when it is over.
+**Stages** are first reports, every 250 updates, on 16,384 triples of a kind: *left* 4% of the held-out triples, *table* 90% of them, *switch* 10% of the hidden pairs, *over* 99%. A run stops when it is over.
 
-**By hand.** Any function of `x` is a function of `t = log a − log b`, one of 191 whole numbers. A feed-forward layer that sees `log a` and `log b`
-writes any function of `t` with a unit for each corner, 191, and one for the constant. One of 128 units cannot do it this way, but two can: the remainders of
-`t` by 3 and by 32 take 5 and 63 units, and which `x` they are 97 more. The sum of two waves takes 5 units a frequency. So by hand:
+## Networks trained from random weights
 
-- 2 blocks and 192 units, or 3 blocks and 128 units, or 4 blocks with attention in block 1 alone (then all is done at `c`), hold a solution;
-- for 2 blocks with 128 units and for 1 block I know none, which is no proof that there is none.
+| Label | Network | Weights | Left by 40,000 | Held-out right at 40,000 | At 70,000, heated: held-out, hidden pairs |
+| --- | --- | ---: | --- | --- | --- |
+| cohort | 4 blocks, width 128, 128 units | 405,664 | 32 of 32 | 11 to 100%, median 70% | |
+| `whole` | the same, seeds 100–104 | | 5 of 5 | 55, 33, 24, 87, 70% | 99.6 (at 52,500), 33, 47, 99, 66%; pairs 99, 1, 2, 94, 1% |
+| `three` | 3 blocks | 307,356 | 4 of 5 | 48, 2, 31, 44, 69% | 99, 43, 32, 54, 63%; pairs 97, 1, 1, 6, 1% |
+| `two` | 2 blocks | 209,048 | 2 of 5 | 29, 3, 2, 26, 2% | 37, 17, 7, 51, 7%; pairs 1, 1, 1, 4, 1% |
+| `one` | 1 block | 110,740 | 0 of 5 | 2% each | not run |
+| `two-wide` | 2 blocks, 512 units | 405,656 | 4 of 5 | 2, 99, 23, 33, 93% | 99.9, 99.9 (at 64,500), 99, 34, 99%; pairs 98, 99, 93, 1, 96% |
+| `narrow` | 4 blocks, width 64 in 2 heads, 128 units | 137,304 | 4 of 5 | 13, 26, 2, 13, 36% | not run |
 
-`why depth hand two|three` is to build the first two in binary64 and ask them all 903,264 triples.
+Chance is 2.1% for the held-out triples (`q = c` for `a = 0`, a guess elsewhere) and 1% for the hidden pairs. Against the cohort's 32 of 32, 2 of 5 or fewer that leave by 40,000 come by chance with
+probability 0.001 (Fisher, one-sided), 0 of 5 with 2 · 10⁻⁶, 4 of 5 with 0.14. With heat all five of `two` leave in the end, by 40,250 to 69,750.
 
-**The runs.** Seeds 100 to 104, halves and batches those of the cohort's.
+The switch, by 70,000: 4 of 5 `two-wide` (at 40,250, 42,250, 52,500 and 63,500), 2 of 5 `whole` (49,250 and 66,250), 1 of 5 `three` (58,000), 0 of 5 `two`. The units are a cause: `two-wide` differs from `two` in them alone, on the same halves
+and batches, and 4 of 5 against 0 of 5 comes by chance with 0.024. The other gaps are too small for five seeds: 4 against 2 has 0.26, 2 against 0 has 0.22.
 
-| Label | Network | Weights |
-| --- | --- | ---: |
-| `whole` | 4 blocks, width 128, 128 units; from the cohort's weights at 40,000 | 405,664 |
-| `three` | 3 blocks | 307,356 |
-| `two` | 2 blocks | 209,048 |
-| `one` | 1 block | 110,740 |
-| `two-wide` | 2 blocks, 512 units | 405,656 |
-| `narrow` | 4 blocks, width 64 in 2 heads, 128 units | 137,304 |
+The heat is no clean clock: it brings seed 100 from a switch at 62,250 to one at 49,250, 2.4 times as fast and not 4, and seed 103 from none by 160,000 to one at 66,250, at least 4.5 times.
 
-Cuts with no update after them, all ten seeds: each of `A1` to `A4` and `F1` to `F4`. Cuts with up to 10,000 updates after them at the peak rate, seeds 0 to 4: nothing;
-`F1`; `F4`; block 2; block 3; blocks 2 and 3; `A2`, `A3` and `A4`; 64 units; 32 units; one head.
+## Cuts of converged networks
 
-**Predictions.**
+**Without any training after**, hidden pairs right, in percent, seeds 0 to 9 (a cause; before the cut they are at 98% or more):
 
-1. Heat: at least 3 of 5 `whole` have 10% of the hidden pairs by 70,000, seed 100 among them before 50,000.
-2. `three` at least 3 of 5; `two-wide` at least 3 of 5: units stand in for a block.
-3. `two` leaves the standstill in at least 4 of 5 and has 10% of the hidden pairs in at most 1.
-4. `one` has never 10% of the held-out triples, in any seed.
-5. `narrow` leaves in at least 4 of 5, and at most 2 have 10% of the hidden pairs.
-6. Cuts without training: without `A1`, `F1`, `A4` or `F4` below 10% on the hidden pairs in at least 9 of 10 seeds. Without `A2`, `A3`, `F2` or `F3` the median seed
-   keeps more than 10%.
-7. Cuts with training: back to 99% in at least 4 of 5 without block 2, without block 3 and with 64 units; in at most 1 of 5 without blocks 2 and 3, with attention
-   in block 1 alone, and with 32 units. Without `F1` at least 3 of 5, as `F2` can take its place; without `F4` at least 3 of 5, by `F3`.
+| Without | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `A1` | 1.7 | 1.3 | 1.1 | 1.1 | 1.0 | 3.4 | 3.6 | 1.4 | 6.5 | 1.2 |
+| `A2` | 2.3 | 45.0 | 39.7 | 3.0 | 1.5 | 27.4 | 7.8 | 15.0 | 3.1 | 1.9 |
+| `A3` | 38.5 | 54.1 | 49.3 | 29.2 | 29.0 | 26.1 | 13.1 | 20.6 | 10.9 | 37.6 |
+| `A4` | 69.4 | 0.6 | 0.4 | 39.5 | 63.2 | 0.9 | 57.9 | 1.5 | 18.2 | 79.7 |
+| `F1` | 5.9 | 25.7 | 32.9 | 1.8 | 45.0 | 28.1 | 10.5 | 25.1 | 22.9 | 1.7 |
+| `F2` | 11.1 | 14.3 | 24.8 | 22.4 | 1.2 | 19.7 | 9.1 | 10.9 | 3.7 | 49.7 |
+| `F3` | 35.8 | 4.7 | 15.4 | 55.8 | 18.1 | 4.0 | 32.7 | 2.8 | 7.2 | 29.3 |
+| `F4` | 1.0 | 0.4 | 1.4 | 1.0 | 0.6 | 2.3 | 1.4 | 3.4 | 1.4 | 0.4 |
 
-What would change my mind on "depth is needed for the base change, not for the table": `two` going through the switch, or `two-wide` failing it.
+Only the first attention and the last feed-forward layer are needed in every seed. The rest hangs on where the seed brings `x` to `c`. `why depth probe` asks after each write how often `x` is found from the stream
+by the nearest of 97 means (chance 1%). In seeds 1, 2, 5 and 7 it is found at `c` in at most 3.4% before `A4` and at least 97% after it, and these are the four that the cut of `A4` ruins. In the other six it is found in at least
+72% before.
 
-## Second design, after `whole` and the first cuts
+**With training after**, at most 10,000 updates at the peak rate:
 
-**What came first** (predictions 1, 6 and 7 above). Heat brings 2 of 5 whole networks past 10% of the hidden pairs, not 3: seed 100 at
-49,250 and seed 103 at 66,250. The others hang before that, with 33 to 66% of the held-out triples. The cut networks do far better than I thought: without
-blocks 2 and 3, with attention in block 1 alone, with 32 units and even with one head, some seeds are back at 99% of the hidden pairs within 10,000 updates.
+| What is taken out | Back at 99% of the hidden pairs | The others at the end |
+| --- | --- | --- |
+| nothing; `F1`; all but 64 units a layer | 5 of 5 each | |
+| block 2; block 3; `F4` | 4 of 5 each | 98; 97; 97% |
+| all but 32 units a layer | 3 of 5 | 95, 96% |
+| `A2`, `A3` and `A4` | 2 of 5 | 0.4, 1.5, 1.0% |
+| all but one head a block | 2 of 5 | 25, 1.4, 5.1% |
+| blocks 2 and 3 | 1 of 5; by 26,000 updates 4 of 5 | 88% |
+| blocks 2 and 3, all but 64 units, 20,000 updates | 0 of 5 | 5, 61, 11, 82, 0.6% |
+| blocks 2 and 3, `A4`, 20,000 updates | 0 of 5 | 75, 0.4, 2.9, 1.1, 0.5% |
+| blocks 1 to 3; blocks 2 to 4 | 0 of 5 each | at most 1.4% |
 
-So how small can a network be and still hold a solution? Five more cuts of the same converged networks, at the peak rate:
+A shape that gets back holds a solution; of one that does not, nothing follows. With attention in block 1 alone all is done at `c`: in both seeds that got back `x` is first found there after `F2` (99.8 and 99.9%).
+In the two-block networks of seeds 0 and 1 block 1 divides at `b` (67 and 97% found after `F1`), with 128 units where my hand takes 192.
 
-| Label under `retrain/` | What is left | Updates at most | I expect |
-| --- | --- | ---: | --- |
-| `blocks-2-3-longer`, seeds 1–4 | blocks 1 and 4, going on | 20,000 more | at least 3 of 4 at 99% |
-| `block-4-alone` | block 4 | 10,000 | no seed at 10% of the hidden pairs |
-| `block-1-alone` | block 1 | 10,000 | no seed at 10% |
-| `two-units-64` | blocks 1 and 4, 64 units each | 20,000 | at least 1 of 5 at 99% |
-| `two-attention-1` | blocks 1 and 4, the attention of block 1 alone | 20,000 | at most 1 of 5 at 99% |
+## Where the small ones fail (readings)
 
-**What came of the five cuts**, before any network was trained from the start. Three of four two-block networks go on to 99%, by 367,250, 372,000 and 376,000, so with the first cut
-4 of 5 do, as I expected. No network of one block has 10% of the hidden pairs, in ten; the best has 11% of the held-out triples. With two blocks and 64 units no seed
-gets to 99%, where I expected one: the best has 82%. With two blocks and one attention none does, as expected; the best has 75%.
+At 40,000 `x` is not found at `b` in 19 of 20 networks from random weights, seeds 100 to 104 of the cohort, `three`, `two` and `two-wide`: at most 3.8%. It is found at `c`, and after the last write the share of right answers follows it, in percent:
 
-**What is left of the budget**, counted in card time, goes to the runs from the start. The 40,000 plain updates of all five smaller networks, as designed, and the
-30,000 heated ones of `two` and `three` alone; `one`, `two-wide` and `narrow` are judged by what they are at 40,000 against the cohort there. After `whole` I expect less
-than at first: of the heated, 10% of the hidden pairs in 0 of 5 for `two` and in at most 2 of 5 for `three`. The first predictions stand beside it.
+| Seed | 100 | 101 | 102 | 103 | 104 |
+| --- | --- | --- | --- | --- | --- |
+| whole: `x` found, held-out right | 73, 55 | 27, 33 | 21, 24 | 94, 87 | 79, 70 |
+| `three` | 44, 48 | 2, 2 | 28, 31 | 44, 44 | 94, 69 |
+| `two` | 39, 29 | 2, 3 | 2, 2 | 20, 26 | 2, 2 |
+| `two-wide` | 2, 2 | 100, 99 | 20, 23 | 27, 33 | 85, 93 |
 
-**Where the quotient is**, seen while the runs waited. `why depth probe` asks after each write how often `x` is found from the stream by the nearest of 97 means (chance 1%).
-In the ten recorded networks at 350,000 it splits the seeds as the cut of `A4` does. In seeds 1, 2, 5 and 7 `x` is found at `c` in at most 3.4% before `A4` and at least 97% after it, and
-without `A4` at most 1.5% of the hidden pairs are right; in the other six it is found in at least 72% before `A4`, and at least 18% are right without it.
+So most start to divide where the loss is, at `c`. The one exception, seed 101 of `two-wide`, has `x` at `b` after `F1` in 89%, and it had its table first of all, at 30,000. The two-block solutions that I probed divide at `b`, too.
+That 128 units are too few to divide and add at `c` in two layers, and that training does not find the way over `b`, would explain `two`. It is a guess that I did not test.
 
-At 40,000 none of the cohort's seeds 100 to 104 has `x` at `b` (at most 2.4%); it is at `c` alone. At 160,000 the best read at `b` over the writes is 57, 94, 6 and 95% in the seeds 100, 106, 107 and 108, which have
-switched, and 1.3 and 4.5% in the seeds 101 and 104, which have not. **A prediction from these six, before the other 26 are read:** with the bound at 5%, at least 80% of
-the switched seeds are above it and at least 80% of the others below. If so, a network that divides at `c` alone keeps its table, and one that divides at `b` first switches.
+**A prediction that failed by half.** Of six seeds of the cohort at 160,000 the switched ones had `x` at `b` and the others not. For the other 26, unread, I wrote: with a bound of 5% on the best read at `b`, at least 80% on the
+right side of each kind. Switched: 15 of 16. Not switched: 3 of 10. In seed 100, which switches at 62,250, it is found at `b` in 1.7% at 60,000 and 18% at 70,000. So the switch does not wait for the division at `b`; if anything it comes first.
+Above 50% are 15 of the 20 switched and 1 of the 12 others, a bound chosen after the fact.
 
-**One more set, decided after its first half was seen.** At 40,000 `two-wide` has left in 4 of 5 seeds, where `two` has in 2, and has 2, 99, 23, 33 and 93% of the held-out triples; seed 104 has 18% of the hidden pairs already.
-So its heated half, which I had dropped, is what can say whether units stand in for blocks. I expect 10% of the hidden pairs by 70,000 in at least 2 of 5 seeds, 101 and 104 among them.
+## By hand
+
+Any function of `x` is a function of `t = log a − log b`, one of 191 whole numbers, and a unit for each corner and one for the constant write any function of `t`: 192 units. The remainders of `t` by 3 and by 32 take 5 and 63 units, 3 more say
+that `a = 0`, and which `x` they make takes 97 units in the next layer. The sum of two waves takes 5 units a frequency. `why depth hand two|three` builds both networks, with two kinds of heads, and asks every triple: all 903,264
+right, least margin 12.3 for 2 blocks and 4.8 for 3. That is in binary64; the trainer's BF16 was not asked. They are enough, and nothing here says that they are the least.
+
+## Predictions and what came
+
+| Written before the runs | Came |
+| --- | --- |
+| Heat: at least 3 of 5 `whole` at 10% of the hidden pairs, seed 100 before 50,000 | **failed**: 2 of 5; seed 100 at 49,250 |
+| `three` at least 3 of 5; after `whole`, at most 2 of 5 | first **failed**, second held: 1 of 5 |
+| `two` leaves in at least 4 of 5, at most 1 at 10%; after `whole`, none | by 40,000 **failed**, 2 of 5; with heat 5 of 5; 0 of 5 at 10% |
+| `two-wide` at least 3 of 5 at 10%, as units stand in for a block | held: 4 of 5; before its heated half I expected 2 at least, 101 and 104 among them, which held too |
+| `one` never has 10% of the held-out triples | held, to 40,000 |
+| `narrow` leaves in at least 4 of 5; at most 2 at 10% | 4 of 5; the second not tested |
+| Without `A1`, `F1`, `A4` or `F4` below 10% in at least 9 of 10 seeds | held for `A1` and `F4`, 10 each; **failed** for `F1`, 3, and `A4`, 4 |
+| Without `A2`, `A3`, `F2` or `F3` the median seed above 10% | **failed** for `A2`, 5%; held for the others, 29, 13 and 17% |
+| Back at 99%: without block 2, block 3, with 64 units at least 4 of 5; without `F1` or `F4` at least 3 | held |
+| At most 1 of 5: blocks 2 and 3; attention in block 1 alone; 32 units | held; **failed**, 2; **failed**, 3 |
+| `blocks-2-3-longer` at least 3 of 4; one block none; two blocks with one attention at most 1 | held |
+| Two blocks with 64 units at least 1 of 5 | **failed**, 0 |
+
+## Limits
+
+- Five seeds each, one recipe. The result line of `two/plain/s101` was written from its log, as a fault in my check of the cuts, mended since, stopped the program after the run. The depths from random weights were compared at 40,000 updates plain and 70,000 with heat; what two blocks do in 441,047 is open.
+- The cuts come from networks by the trainer of an earlier day, whose ten seeds all switched by 153,000, where 20 of 32 did by 160,000 by today's.
+- A cut network starts from good rows and a good last layer. It shows that the shape can hold a solution, not that training could find it.
+- The nearest mean finds `x` only where it is a large part of the stream. An `x` in a few small channels at `b` it may miss.
+- Not run: 5 and 6 blocks, width 256, other numbers of units (two blocks with 192 or 256 are the next to try), a missing layer or attention from random weights, bounded SiLU (the track `warmup` has it), the switch of `narrow`.
+- Budget: 2,156,000 updates, of smaller networks for the most part: in card time some 1.5 to 1.6 million of the whole one, as an update of 1, 2 and 3 blocks takes 0.47, 0.64 and 0.82 of its time by the seconds of the first runs.
+
+## Commands
+
+```sh
+cargo build --release && cargo test --release why::depth
+P=../capri_milli_convergence/tracks/depth-plans    # from experiments/capri_milli_mixed; the plans are first to seventh
+target/release/capri-milli-mixed why depth batch $P/first.txt 220    # until it says "left: 0"
+target/release/capri-milli-mixed why depth stages runs/why/cohort/s*/train.log
+target/release/capri-milli-mixed why depth probe runs/why/cohort/s100 40000
+target/release/capri-milli-mixed why depth hand two
+```
+
+Checks: `stages` gives the table of the ten recorded seeds in `task.md`; the reports of `train` are those of `recipe` to the last digit over 2,000 updates, plain from the start and heated from 40,000 (`check/`); the tests cover the cuts, the stages, the probe on a known stream and on noise, and the two networks by hand.
