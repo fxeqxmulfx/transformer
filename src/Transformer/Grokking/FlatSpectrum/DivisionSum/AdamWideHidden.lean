@@ -27,8 +27,9 @@ norm that AdamW on a mean over `count` questions leaves is `count · ε · decay
 
 What this leaves open.
 
-* The width comes from a compactness argument and is not computed. It is above `9409`; the programs
-  have `128`.
+* The width comes from a compactness argument and is not computed. It is above `9409` complex
+  numbers; the programs have `128` real ones. At `128` complex ones only the seen questions
+  are settled, for the decays `0.01` and `10⁻⁴` (`AdamRecorded`).
 * The half splits of the runs. Almost all of them are learnable (`card_not_learnable_le`), but their
   threshold for the strength is not computed: the bound `10⁻¹²` that holds for all learnable sets
   (`answers_of_learnable`) is below the strengths of the runs, `4.5 · 10⁻⁷` and more.

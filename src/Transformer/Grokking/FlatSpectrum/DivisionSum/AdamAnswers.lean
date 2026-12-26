@@ -44,7 +44,9 @@ What the programs do and this file does not, the largest difference first.
   `1 / (320 · 903264) < 3.5 · 10⁻⁹`; that is read off the proof and is not a theorem. The two
   conditions together force `decay < threshold` whatever `ε` is.
 * For a model wider than `9409` the second condition is not needed (`AdamWideSeen`,
-  `AdamWideHidden`). At the widths of the programs nothing is known at the recorded constants.
+  `AdamWideHidden`). At the complex width `128` and the recorded `ε`, with the mean and the decay
+  `0.01` or `10⁻⁴`, the seen questions are answered (`AdamRecorded`), and nothing is known about the
+  others. The programs have the width `128` in real numbers.
 * The loss is half the sum of the squared errors over `Ω`, where the programs take a mean. For AdamW
   with `ε > 0` that is another run and not only another rate; `AdamMeanLoss` has the theorem for the
   mean, with `count · ε` in the place of `ε` in both conditions.
