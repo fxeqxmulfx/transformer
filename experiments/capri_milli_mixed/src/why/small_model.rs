@@ -10,6 +10,7 @@ mod network;
 mod parts;
 mod real;
 mod reduced;
+mod single;
 mod task;
 mod training;
 

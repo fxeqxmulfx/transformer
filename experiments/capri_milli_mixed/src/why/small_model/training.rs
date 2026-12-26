@@ -164,6 +164,11 @@ fn report(shape: &Shape, task: &Task, weights: &[f64], pass: &super::network::Fo
     task.trained.iter().for_each(|&triple| counts[triple] = 1.0 / task.trained.len() as f64);
     let loss = slope(loss, task, &mut pass.scores.clone(), &counts);
     let parts = Parts::of(shape, task, pass);
+    // The length of each unit of the sum.
+    let [reader, shift, writer] = [3, 4, 5].map(|group| &weights[shape.ranges()[group].clone()]);
+    let square = |row: &[f64]| row.iter().map(|weight| weight * weight).sum::<f64>();
+    let rows = reader.chunks_exact(shape.division).zip(shift.chunks_exact(shape.prime)).zip(writer.chunks_exact(shape.prime));
+    let units: Vec<f64> = rows.map(|((reader, shift), writer)| (square(reader) + square(shift) + square(writer)).sqrt()).collect();
     let sizes: serde_json::Map<String, Value> = GROUPS
         .iter()
         .zip(shape.ranges())
@@ -177,7 +182,7 @@ fn report(shape: &Shape, task: &Task, weights: &[f64], pass: &super::network::Fo
         "update": update, "loss": loss,
         "trained": shares[0], "held": shares[1], "hidden": shares[2],
         "table": parts.table, "clock": parts.clock, "tableWaves": parts.table_waves, "clockWaves": parts.clock_waves,
-        "shape": parts.shape, "rest": parts.rest, "quotient": parts.quotient, "sizes": sizes,
+        "shape": parts.shape, "rest": parts.rest, "wrong": parts.wrong, "pairs": parts.pairs, "quotient": parts.quotient, "sizes": sizes, "units": units,
     })
 }
 

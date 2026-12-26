@@ -1,7 +1,7 @@
 //! What the reduced equations say before a run, beside what comes.
 
 use super::network::Loss;
-use super::reduced::{Switch, Symmetric, division_waits, first_push, time_of};
+use super::reduced::{Switch, Symmetric, division_waits, division_waits_of, first_push, time_of};
 use super::task::Task;
 use super::training::{Run, train};
 use super::{Options, setting, side_by_side};
@@ -27,12 +27,13 @@ const FALL: f64 = 0.25;
 
 /// `foretell [--name value]...`: trains as `train`, and with nothing fitted foretells from the first weights the end of the standstill, and
 /// from the weights of `--snapshot N` the time at which the units pass the table in each wave of the sum. `--decay-share S` sets the decay of
-/// each seed to `S` times the one that its first weights do not outgrow.
+/// each seed to `S` times the one that its first weights do not outgrow. `--growth F` asks when the first unit is `F` times as long.
 pub fn foretell(args: &[String]) -> Result<()> {
     let mut options = Options::new(args)?;
     let (first, count) = (options.take("seed", 0u64)?, options.take("seeds", 1usize)?);
     let threads = options.take("threads", 4usize)?;
     let decay_share: f64 = options.take("decay-share", 0.0)?;
+    let times: f64 = options.take("growth", 1.5)?;
     let setting = setting(&mut options)?;
     options.finish()?;
     println!("{setting:?}");
@@ -53,14 +54,15 @@ pub fn foretell(args: &[String]) -> Result<()> {
         let mut waves: Vec<f64> = (0..waits[0].len()).map(time).collect();
         waves.sort_by(f64::total_cmp);
         let last = run.reports.last().unwrap();
+        let task = Task::new(shape.prime, setting.zero, setting.hidden, setting.share, seed);
+        let single = division_waits_of(&shape, &task, &run.kept[0].1).into_iter().fold(f64::INFINITY, f64::min);
         let mut line = json!({
-            "seed": seed, "exit": exit, "decay": setting.decay, "wait": least / setting.rate, "divisionForetold": waves,
+            "seed": seed, "exit": exit, "singleWait": single / setting.rate, "decay": setting.decay, "wait": least / setting.rate, "divisionForetold": waves,
             "trained": run.summary["trained"], "held": run.summary["held"], "hidden": run.summary["hidden"],
             "table": last["table"], "clock": last["clock"],
         });
         if let Some((update, weights)) = run.kept.get(1) {
             let after = *update as f64;
-            let task = Task::new(shape.prime, setting.zero, setting.hidden, setting.share, seed);
             let switch = Switch::of(setting.loss, &shape, &task, weights);
             let foretold: Vec<f64> =
                 switch.times(shape.prime, setting.decay).iter().map(|time| after + time / setting.rate).collect();
@@ -69,6 +71,20 @@ pub fn foretell(args: &[String]) -> Result<()> {
             };
             let came: Vec<Option<f64>> =
                 (0..foretold.len()).map(|wave| crossing(&series(&run, after, |line| lead(line, wave)), 0.0)).collect();
+            // The unit that is the first to be `times` as long as now, foretold under the push as it stands, and as it came.
+            let ranges = shape.ranges();
+            let row = |group: usize, unit: usize, size: usize| &weights[ranges[group].clone()][unit * size..][..size];
+            let growth = |unit: usize| {
+                let rows = [row(3, unit, shape.division), row(4, unit, shape.prime), row(5, unit, shape.prime)];
+                switch.single.growth(rows, setting.decay, times)
+            };
+            let first_growth = (0..shape.clock).map(|unit| (growth(unit), unit)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let at = |line: &Value, unit: usize| line["units"][unit].as_f64().unwrap();
+            let start = run.reports.iter().find(|line| line["update"].as_f64() == Some(after)).ok_or("no report at the snapshot").unwrap();
+            let longer = |unit: usize| crossing(&series(&run, after, |line| at(line, unit) / at(start, unit)), times);
+            let first_came = (0..shape.clock).filter_map(|unit| Some((longer(unit)?, unit))).min_by(|a, b| a.0.total_cmp(&b.0));
+            line["growthForetold"] = json!(first_growth.map(|(time, unit)| (after + time / setting.rate, unit)));
+            line["growthCame"] = json!(first_came);
             let whole = |line: &Value| line["clock"].as_f64().unwrap() - line["table"].as_f64().unwrap();
             line["length"] = json!(switch.length);
             line["rest"] = json!(switch.rest);

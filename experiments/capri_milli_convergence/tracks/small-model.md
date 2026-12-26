@@ -108,3 +108,13 @@ random `u` and `v` and learns from them at once, by a push of degree 1. So its s
   10,000 updates in `s107` for 80,000 updates and 0.08 to 0.11 in `s102`, `s103`, `s109`. So `A' = g A²` with a `g` of each seed's own, and not `A^(4/3)`. To be tested on `s111` to `s131`, whose
   readings I have not seen: the line of `1 / A` foretells the time better than `A^(−1/3)`, than a line of `ln A` and than the law of the share with `g` = 0.63; the median
   error of the seeds is below a factor 2.
+
+## A second round of predictions, before its runs (after D1 to D7, A1 to A3 were read)
+
+What the first round broke: with half of the triples the exit comes at 0.52 to 0.96 of the foretold time (D7), as the missing half pushes too; units with `S` < 0.6 take 2.5 times
+the foretold wait (D4). `Single` now follows one unit under the slope of the loss as it stands, triples, mask and all, with no wave put in. On seeds 0 to 5 it gives the exit with
+half of the triples at 0.98 to 0.99, and near the threshold the time at which the first unit is 1.5 times as long. Fresh seeds, 200 to 211, `p` = 13:
+
+- **D8**: half of the triples, start 0.05 and 0.1, decay 0: exit over foretold 0.96 to 1.0 at 0.05, 0.93 to 1.0 at 0.1, all 12 each.
+- **D9**: units of start 0.13, 0.14, 0.15 put in at the table's rest (decay 5e-4). Of the runs with `S` from 0.75 to 0.97: the median wait until the first unit is 1.5 times as long is
+  0.95 to 1.25 times the foretold, and the unit foretold is the one that comes first in at least 60% (chance: 1 of 78).

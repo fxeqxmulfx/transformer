@@ -43,6 +43,10 @@ pub struct Parts {
     /// The root mean square of the part of all scores that is a function of `q − x − c`, and of the rest of them.
     pub shape: f64,
     pub rest: f64,
+    /// Of the scores' mean over the pairs of each quotient, the root mean square of what is a function of `q − x − c` over the wrong candidates, less
+    /// its mean there, the clock's shape, and of what no function of it, of `q` with `x`, or of `q` with `c` gives, the table of the pairs.
+    pub wrong: f64,
+    pub pairs: f64,
     /// The share of the products' mean square that is a function of `a / b`.
     pub quotient: f64,
 }
@@ -70,9 +74,47 @@ impl Parts {
             clock_waves: waves(&of_units),
             shape: square.sqrt(),
             rest: rest.sqrt(),
+            wrong: wrong(&of_all),
+            pairs: table_of_pairs(task, &pass.scores, &of_all),
             quotient: quotient(shape, task, &pass.products),
         }
     }
+}
+
+fn wrong(shape: &[f64]) -> f64 {
+    let mean = shape[1..].iter().sum::<f64>() / (shape.len() - 1) as f64;
+    (shape[1..].iter().map(|value| (value - mean).powi(2)).sum::<f64>() / shape.len() as f64).sqrt()
+}
+
+fn table_of_pairs(task: &Task, scores: &[f64], clock: &[f64]) -> f64 {
+    let prime = task.prime;
+    let cells = prime * prime;
+    let mut means = vec![0.0; prime * cells];
+    let mut counts = vec![0.0f64; prime];
+    for (&[_, _, x], rows) in task.pairs.iter().zip(scores.chunks_exact(cells)) {
+        counts[x] += 1.0;
+        means[x * cells..].iter_mut().zip(rows).for_each(|(mean, score)| *mean += score);
+    }
+    for (x, rows) in means.chunks_exact_mut(cells).enumerate() {
+        for (c, row) in rows.chunks_exact_mut(prime).enumerate() {
+            row.iter_mut().for_each(|value| *value /= counts[x].max(1.0));
+            let mean = row.iter().sum::<f64>() / prime as f64;
+            row.iter_mut().enumerate().for_each(|(q, value)| *value -= mean + clock[(q + 2 * prime - x - c) % prime]);
+        }
+    }
+    // What is left, less its means over `c` and over `x` at each candidate.
+    let there: Vec<usize> = (0..prime).filter(|&x| counts[x] > 0.0).collect();
+    let at = |x: usize, c: usize, q: usize| means[(x * prime + c) * prime + q];
+    let mut sum = 0.0;
+    for q in 0..prime {
+        let of_quotient: Vec<f64> = there.iter().map(|&x| (0..prime).map(|c| at(x, c, q)).sum::<f64>() / prime as f64).collect();
+        let of_shift: Vec<f64> = (0..prime).map(|c| there.iter().map(|&x| at(x, c, q)).sum::<f64>() / there.len() as f64).collect();
+        let whole = of_quotient.iter().sum::<f64>() / there.len() as f64;
+        for (&x, of_quotient) in there.iter().zip(&of_quotient) {
+            sum += (0..prime).map(|c| (at(x, c, q) - of_quotient - of_shift[c] + whole).powi(2)).sum::<f64>();
+        }
+    }
+    (sum / (there.len() * cells) as f64).sqrt()
 }
 
 fn quotient(shape: &Shape, task: &Task, products: &[f64]) -> f64 {
@@ -113,5 +155,17 @@ mod tests {
             row[task.answer(triple)] = 1.0;
         }
         assert!(waves(&mean_shape(&task, &scores)).iter().all(|wave| (wave - 1.0).abs() < 1e-9));
+        // That is a spike at the answer: no shape and no table.
+        let spike = mean_shape(&task, &scores);
+        assert!(wrong(&spike) < 1e-9 && table_of_pairs(&task, &scores, &spike) < 1e-9);
+        // A sign for each pair at one candidate, whose sums over `x` and over `c` are 0, is all table, of root mean square `1 / √7`.
+        for (triple, row) in scores.chunks_exact_mut(7).enumerate() {
+            let ([_, _, x], c) = (task.pairs[triple / 7], triple % 7);
+            let sign = if x % 2 == 0 { 1.0 } else { -1.0 };
+            row.fill(0.0);
+            row[2] = sign * (TAU * c as f64 / 7.0).cos() * 2f64.sqrt();
+        }
+        let found = table_of_pairs(&task, &scores, &vec![0.0; 7]);
+        assert!((found - (6.0f64 / 49.0).sqrt()).abs() < 1e-9, "{found}");
     }
 }

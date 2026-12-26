@@ -15,6 +15,7 @@
 //!   time is `−ln (1 − decay · wait / push) / decay`, and there is none if `decay · wait ≥ push`: [`time_of`].
 
 use super::network::{Loss, Shape, add_product, forward, slope, transposed};
+use super::single::Single;
 use super::task::Task;
 use std::f64::consts::TAU;
 
@@ -79,54 +80,6 @@ pub fn time_of(wait: f64, push: f64, decay: f64) -> f64 {
     }
 }
 
-/// The time at which a unit `(f, g, w)` of the sum is infinite without decay, pushed by the slope of the loss as it stands: `pushes` is
-/// minus that slope in the cells `(i, c, q)` that the units and the table add into. It is [`wait`] with no wave put in: the push on a
-/// small unit is of degree 2 in it whatever `pushes` is, so [`time_of`] turns it into the time under decay, exactly while `pushes` stays.
-pub fn unit_wait(pushes: &[f64], division: usize, unit: [&[f64]; 3]) -> f64 {
-    let prime = unit[1].len();
-    let velocity = |state: &[f64]| -> Vec<f64> {
-        let (reader, rest) = state.split_at(division);
-        let (shift, writer) = rest.split_at(prime);
-        let mut along = vec![0.0; state.len()];
-        let mut mixed = vec![0.0; prime * prime];
-        add_product(&mut mixed, reader, pushes, division);
-        for (c, row) in mixed.chunks_exact(prime).enumerate() {
-            along[division + c] = row.iter().zip(writer).map(|(push, writer)| push * writer).sum();
-            along[division + prime..].iter_mut().zip(row).for_each(|(sum, push)| *sum += push * shift[c]);
-        }
-        let outer: Vec<f64> = shift.iter().flat_map(|shift| writer.iter().map(move |writer| shift * writer)).collect();
-        for (along, row) in along.iter_mut().zip(pushes.chunks_exact(prime * prime)) {
-            *along = row.iter().zip(&outer).map(|(push, outer)| push * outer).sum();
-        }
-        along
-    };
-    let length = |state: &[f64]| state.iter().map(|value| value * value).sum::<f64>().sqrt();
-    let mut now = unit.concat();
-    let (first, mut time) = (length(&now), 0.0);
-    let mut speed = length(&velocity(&now)) / first;
-    let limit = 1e4 / speed.max(1e-300);
-    loop {
-        let one = velocity(&now);
-        speed = length(&one) / length(&now);
-        if length(&now) > 300.0 * first {
-            // From here on the length grows by its square: `length' = speed₀ length²`, infinite after `1 / speed`.
-            return time + 1.0 / speed;
-        }
-        if time > limit {
-            return f64::INFINITY;
-        }
-        let step = 0.03 / speed;
-        let add = |by: f64, along: &[f64]| -> Vec<f64> { now.iter().zip(along).map(|(value, along)| value + by * along).collect() };
-        let two = velocity(&add(step / 2.0, &one));
-        let three = velocity(&add(step / 2.0, &two));
-        let four = velocity(&add(step, &three));
-        for i in 0..now.len() {
-            now[i] += step / 6.0 * (one[i] + 2.0 * two[i] + 2.0 * three[i] + four[i]);
-        }
-        time += step;
-    }
-}
-
 /// The least primitive root of a prime.
 fn primitive_root(prime: usize) -> usize {
     let order = |g: usize| (1..prime).scan(1, |power, _| Some(std::mem::replace(power, *power * g % prime))).skip(1).all(|power| power != 1);
@@ -168,6 +121,28 @@ pub fn division_waits(shape: &Shape, weights: &[f64]) -> Vec<Vec<f64>> {
         .collect()
 }
 
+/// As [`division_waits`], with no wave put in and the triples trained on as they are: the wait of each unit of the division with its column of the table,
+/// which starts at 0, under the slope of the loss at scores of 0.
+pub fn division_waits_of(shape: &Shape, task: &Task, weights: &[f64]) -> Vec<f64> {
+    let Shape { prime, division, .. } = *shape;
+    let cells = prime * prime;
+    let mut pushes = vec![0.0; cells * cells];
+    let share = 1.0 / task.trained.len() as f64;
+    for &triple in &task.trained {
+        let ([a, b, _], c) = (task.pairs[triple / prime], triple % prime);
+        for q in 0..prime {
+            let right = if q == task.answer(triple) { 1.0 } else { 0.0 };
+            pushes[((c * prime + q) * prime + a) * prime + b] = share * (right - 1.0 / prime as f64);
+        }
+    }
+    let single = Single { pushes, side: prime };
+    let ranges = shape.ranges();
+    let column = |group: usize, unit: usize| -> Vec<f64> {
+        weights[ranges[group].clone()].iter().skip(unit).step_by(division).copied().collect()
+    };
+    (0..division).map(|unit| single.wait([&vec![0.0; cells], &column(0, unit), &column(1, unit)])).collect()
+}
+
 /// What the switch hangs on in one model: the push on each wave of the sum and each unit's [`wait`] at it.
 pub struct Switch {
     /// The length of the products of a pair, their mean over the pairs of a quotient.
@@ -176,7 +151,8 @@ pub struct Switch {
     pub rest: Vec<f64>,
     /// `[unit][wave − 1]`, for a push of 1.
     pub waits: Vec<Vec<f64>>,
-    /// Each unit's [`unit_wait`] under the slope of the loss as it stands.
+    /// The units' pushes under the slope of the loss as it stands, with no wave put in, and each unit's [`Single::wait`].
+    pub single: Single,
     pub units: Vec<f64>,
 }
 
@@ -228,13 +204,11 @@ impl Switch {
                 (1..=half).map(wave).collect()
             })
             .collect();
+        let single = Single { pushes, side: prime };
         let units = (0..clock)
-            .map(|j| {
-                let unit = [&reader[j * division..][..division], &shift[j * prime..][..prime], &writer[j * prime..][..prime]];
-                unit_wait(&pushes, division, unit)
-            })
+            .map(|j| single.wait([&reader[j * division..][..division], &shift[j * prime..][..prime], &writer[j * prime..][..prime]]))
             .collect();
-        Self { length, rest, waits, units }
+        Self { length, rest, waits, single, units }
     }
 
     /// The time from here at which the first unit of each wave leaves, if the push stays as it is.
