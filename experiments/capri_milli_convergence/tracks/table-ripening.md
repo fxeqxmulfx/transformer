@@ -56,3 +56,19 @@ size of the table kept. Phases, `c` and `q` stay. Early model of seed 107, table
 | `even 0.7` with the gains dealt to other characters | 10 to 24 | 23,500 or more | 23,500 to 31,500 |
 
 I give the guess one chance in three: between 110,000 and 130,000 the number itself moves only from 29.5 to 31.
+
+## Design, fourth part: which waves of the late table carry it?
+
+The late table in the early model takes 19,000 of 27,500 updates off the wait. Now a part of it at a time, cut by the waves along one axis: those at the clock's five
+frequencies (11, 28, 10, 46, 41) or the others. The two tables stand at one cosine, 0.46 to 0.56, in every block, so each part replaces the same
+share of itself. If the ripeness is spread evenly over the table, a part takes off its share of the power (shares of the late table's below). The five frequencies along `x` mean nothing to
+the table, so that part is a random tenth of it and the control. Waits foretold:
+
+| Late waves in the early table | Share of the power | If spread evenly | If it is in the clock's waves there |
+| --- | ---: | ---: | ---: |
+| at the five along `q` | 28% | 22,200 | below 14,000 |
+| all others along `q` | 72% | 13,800 | above 22,000 |
+| at the five along `c` | 15% | 24,700 | below 14,000 |
+| at the five along `x` | 11% | 25,400 | 25,400 |
+
+I expect the first row between the two, near 18,000.
