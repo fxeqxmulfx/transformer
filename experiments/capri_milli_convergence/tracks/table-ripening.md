@@ -133,3 +133,7 @@ Against the guess stands `s4`: with the rows held from 118,000 on the switch cam
 
 Two more, coarser: the late model with what its layers 1 and 2 write along the waves of `x` at the clock's five taken away (`sway`), and at the five others. Both know only 17 to 18% of the seen pairs at first, so only
 the difference between the two counts: if the waves of `x` ripen, the first waits 8,000 longer or more.
+
+**The same in four more seeds**, with the five frequencies strongest in the clock of the early model itself, times 1.25 in the rows, against five others and the model untouched: seed 112 from 70,000
+(it switches 30,250 later), 8 from 100,000 (24,500), 106 from 70,000 (19,500), 111 from 40,000 (26,500). If the rows ripen, the wait with the clock's five is below 0.6 of the untouched one in at least four of the
+five seeds and that with five others is not in any.
