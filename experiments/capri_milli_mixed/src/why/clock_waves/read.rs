@@ -10,8 +10,7 @@ use crate::analysis::shape_of;
 use crate::data::Random;
 use crate::drift::saved;
 use crate::model::{self, P, Shape};
-use crate::recipe::Recipe;
-use kernite_cuda::Cuda;
+use crate::why::clock_waves::forward::Forward;
 use serde_json::json;
 use std::f64::consts::TAU;
 use std::io::Write;
@@ -20,9 +19,7 @@ use std::path::Path;
 /// The frequencies from 1 to 48, each with its mirror.
 pub(super) const FREQUENCIES: usize = (P - 1) / 2;
 /// Denominators read of each pair.
-const DENOMINATORS: usize = 8;
-/// Windows of one forward pass.
-const WINDOWS: usize = 8192;
+const DENOMINATORS: usize = 4;
 
 /// The windows `[a, b, c]` read, by `x`, then `c`, then their denominators.
 pub(super) fn windows() -> Vec<[u32; 3]> {
@@ -39,18 +36,28 @@ pub(super) fn windows() -> Vec<[u32; 3]> {
     windows
 }
 
-/// The mean scores `G(x, c, q)` over the denominators read, less each triple's mean over the candidates.
-pub(super) fn means(logits: &[f32]) -> Vec<f64> {
-    logits
-        .chunks(DENOMINATORS * P)
-        .flat_map(|rows| {
-            let mut mean = vec![0.0; P];
-            rows.iter().enumerate().for_each(|(at, &score)| mean[at % P] += f64::from(score) / DENOMINATORS as f64);
-            let level = mean.iter().sum::<f64>() / P as f64;
-            mean.iter_mut().for_each(|score| *score -= level);
-            mean
-        })
-        .collect()
+/// The mean scores `G(x, c, q)` over the denominators read, less each triple's mean over the candidates, and the mean square of
+/// the noise that reading some denominators in place of all leaves in them.
+pub(super) fn means(logits: &[f32]) -> (Vec<f64>, f64) {
+    let mut noise = 0.0;
+    let mut means = Vec::with_capacity(P * P * P);
+    let count = DENOMINATORS as f64;
+    for rows in logits.chunks(DENOMINATORS * P) {
+        let centred: Vec<f64> = rows
+            .chunks(P)
+            .flat_map(|row| {
+                let level = row.iter().map(|&score| f64::from(score)).sum::<f64>() / P as f64;
+                row.iter().map(move |&score| f64::from(score) - level)
+            })
+            .collect();
+        for q in 0..P {
+            let of = |window: usize| centred[window * P + q];
+            let mean = (0..DENOMINATORS).map(of).sum::<f64>() / count;
+            noise += (0..DENOMINATORS).map(|window| (of(window) - mean).powi(2)).sum::<f64>() / (count - 1.0) / count;
+            means.push(mean);
+        }
+    }
+    (means, noise / (P * P * P) as f64)
 }
 
 /// The cosine and sine sums `Σ v(n) e^(−2πi k n / 97)` of each frequency `k` from 1 to 48.
@@ -75,7 +82,8 @@ pub(super) struct Clock {
 }
 
 impl Clock {
-    pub(super) fn of(mean: &[f64]) -> Self {
+    /// Of the means and their noise, which is all but wholly in the table.
+    pub(super) fn of(mean: &[f64], noise: f64) -> Self {
         let (each, cells) = (P as f64, (P * P) as f64);
         // The tables of two coordinates, each a mean over the third: of `(x, q)`, `(c, q)`, `(s, q)`, `(x, q − c)` and
         // `(c, q − x)`.
@@ -96,7 +104,7 @@ impl Clock {
         let columns = |table: &[f64]| -> Vec<f64> {
             (0..P).map(|at| (0..P).map(|row| table[row * P + at]).sum::<f64>() / each).collect()
         };
-        let all = square(mean);
+        let all = square(mean) - noise;
         let clocks = square(&clock);
         let candidate = square(&columns(&tables[0]));
         let (of_shift, of_quotient) = (square(&columns(&tables[3])), square(&columns(&tables[4])));
@@ -134,10 +142,10 @@ pub(super) fn row_powers(weights: &[f32], shape: Shape) -> Vec<f64> {
     powers.iter().map(|power| power / total).collect()
 }
 
-/// The clock of the model of `weights`, by the BF16 recipe.
-pub(super) fn clock_of(cuda: &Cuda, weights: &[f32], shape: Shape, windows: &[[u32; 3]]) -> Result<Clock> {
-    let mut recipe = Recipe::new(cuda, shape, weights, 512, WINDOWS, 1)?;
-    Ok(Clock::of(&means(&recipe.last_logits(windows)?)))
+/// The clock of the model of `weights`.
+pub(super) fn clock_of(weights: &[f32], shape: Shape, windows: &[[u32; 3]]) -> Clock {
+    let (mean, noise) = means(&Forward::new(weights, shape).scores(windows));
+    Clock::of(&mean, noise)
 }
 
 /// The updates of the weights saved in `dir`, in order.
@@ -158,7 +166,6 @@ pub(super) fn updates_of(dir: &Path) -> Result<Vec<usize>> {
 /// `all`.
 pub fn read(args: &[String]) -> Result<()> {
     let [out, sources @ ..] = args else { return Err("usage: read OUT.jsonl DIR[:UPDATE,...]...".into()) };
-    let cuda = Cuda::new()?;
     let windows = windows();
     let mut file = std::io::BufWriter::new(std::fs::File::create(out)?);
     let rounded = |values: Vec<f64>| -> Vec<f64> { values.iter().map(|value| (value * 1e6).round() / 1e6).collect() };
@@ -170,7 +177,7 @@ pub fn read(args: &[String]) -> Result<()> {
         let shape = shape_of(Path::new(dir))?.0;
         for update in updates {
             let weights = saved(Path::new(dir), shape, update)?;
-            let clock = clock_of(&cuda, &weights, shape, &windows)?;
+            let clock = clock_of(&weights, shape, &windows);
             let line = json!({"run": dir, "update": update, "rows": rounded(row_powers(&weights, shape)),
                 "cosines": rounded(clock.waves()), "sines": rounded(clock.sines()), "answer": clock.clock[0],
                 "shape": clock.shape, "table": clock.table, "all": clock.all});
@@ -209,14 +216,15 @@ mod tests {
                 row.iter_mut().for_each(|value| *value -= level);
             }
         }
-        let clock = Clock::of(&mean);
+        let clock = Clock::of(&mean, 0.0);
         for (at, wave) in clock.waves().iter().enumerate() {
             let wanted = [(13, 3.0), (42, 2.0)].iter().find(|(frequency, _)| *frequency == at + 1).map_or(0.0, |(_, size)| *size);
             assert!((wave - wanted).abs() < 0.03, "frequency {}: {wave}", at + 1);
         }
         assert!(clock.sines().iter().all(|wave| wave.abs() < 0.03));
-        // The table's cells have the variance 36 / 12.
-        assert!((clock.table - 3.0).abs() < 0.05, "{}", clock.table);
+        // The table's cells have the variance 36 / 12, of which the five tables of two coordinates and the mean over the
+        // candidates take a 97th each.
+        assert!((clock.table - 3.0 * (1.0 - 6.0 / 97.0)).abs() < 0.05, "{}", clock.table);
         let whole = (9.0 + 4.0) / 2.0;
         assert!((clock.shape / (whole - 25.0 / 97.0) - 1.0).abs() < 0.03, "{}", clock.shape);
     }
