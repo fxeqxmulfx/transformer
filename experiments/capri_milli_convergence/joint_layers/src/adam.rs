@@ -388,7 +388,7 @@ mod tests {
         assert!(stale(&direction, &spread, &slope) < 1e-9);
     }
 
-    /// With fresh moments the loss falls to first order, `speed_of_fresh` in `AdamSafe.lean`.
+    /// With fresh moments the loss falls to first order, `hasFreshMoments_iff` in `AdamSafe.lean`.
     #[test]
     fn fresh_moments_go_down() {
         let mut fresh = 0;
