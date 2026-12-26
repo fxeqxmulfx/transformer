@@ -1,116 +1,162 @@
 # Batch noise: does the convergence need it?
 
 Track `batch-noise` of [`task.md`](../task.md). Program: `capri-milli-mixed why batch-noise`
-(`../../capri_milli_mixed/src/why/batch_noise.rs`). This page was started before any run of the track.
+(`../../capri_milli_mixed/src/why/batch_noise.rs`). Runs: `../../capri_milli_mixed/runs/why/batch-noise/`.
+
+## Answer
+
+The three stages answer differently.
+
+- **The standstill is held by the noise, and too little noise ends it the wrong way.** With 2,048 windows an update all 32 shared runs leave it, at
+  11,500 to 37,250 updates. With 512 none of 6 gets to 4% of the held-out triples in 60,000, with 128 none of 2. With 8,192, at the same rate and decay, 4 of 4 learn their
+  training triples *by rote* from update 4,750 on, and the held-out ones stay at chance to the end at 40,000. Noise and decay can be traded: 8,192
+  windows with 4 times the decay leave at 4,250 to 5,250, sooner than any shared run, and 512 with a quarter of it leave too, later.
+  One number, the heat `rate · decay / windows`, orders all of these runs.
+- **The table stage does not need it.** From one model, 8,192 windows come to 90% of the held-out triples in 0.38, 0.38 and 0.51 of the updates of 2,048. With 512
+  windows three seeds of three are at 50 to 64% after 2.4 to 2.5 times the control's updates.
+- **The switch hardly sees it.** From one model, the hidden pairs come right after 0.81 of the control's updates with 512 windows, 1.10 with 8,192 and 0.99
+  with one order of batches repeated for ever: 16 times the variance, 1.36 times the speed. What fills the steps does not matter there as long as there are steps:
+  with 32,768 windows and no decay the loss runs out, and so does the switch.
+
+So the noise is no motor of any stage. It is a bar: at the start it decides what can grow against it, nothing, the quotient, or single triples too.
 
 ## Design
 
-An update steps along the mean gradient of 2,048 triples drawn at random out of 451,632. How far that is from the gradient of
-the whole loss is the *noise*. Four things are changed, each by itself:
+An update steps along the mean gradient of some windows drawn at random out of 451,632 triples; how far that is from the whole gradient is the noise. Its variance
+goes as `1 / windows` at one model. The number of updates, the warmup of 4,410, the rate 0.01 and the decay 0.01 are the recipe's unless said.
 
-| Name | What is changed | Noise of one step, by the rule for one model | Sum of the noise over 221 updates |
-| --- | --- | ---: | --- |
-| `2048` | nothing: the control | 1 | a random walk's |
-| `128`, `512` | fewer windows an update | 4, 2 | a random walk's |
-| `8192`, `32768` | more windows an update | 1/2, 1/4 | a random walk's |
-| `cycle` | 2,048 windows, but the same 221 batches, which cover the training half once, in the same order for ever | 1 | 0, but for the 976 triples in two batches |
-
-`cycle` parts two things that a smaller noise confuses. It leaves the noise of a step and so AdamW's denominator as they are, and
-takes away the noise's random walk over more than a pass. Of what lasts longer than 221 updates nothing is random: the
-whole run is a fixed map.
-
-The number of updates, the warmup of 4,410, the peak rate 0.01 and the decay 0.01 are the same in all.
-
-The three stages are asked apart, so that a longer standstill is not taken for a slower switch:
+| Name | Changed |
+| --- | --- |
+| `2048` | nothing: the control |
+| `128`, `512`, `1024`, `8192`, `32768` | the windows of an update |
+| `cycle` | 2,048 windows, but the same 221 batches, which cover the training half once, in the same order for ever; nothing is random any more |
+| `epochs` | the same, the list shuffled anew before each pass: the noise sums to 0 over a pass too, but nothing comes again |
 
 | Stage | Starts from | Ends at the first report with | Given up after |
 | --- | --- | --- | ---: |
-| standstill | update 0 | 4% of the other held-out triples | 60,000 updates, 100,000 with 128 windows, 40,000 with 8,192 |
-| table | the control's last saved model that is 8,000 updates or more before its 90% | 90% of the other held-out triples | 40,000 |
-| switch | the control's last model saved at a multiple of 10,000 that is 10,000 updates or more before its 10% of the hidden pairs | 10%, 50% of the hidden pairs | 40,000 |
+| standstill | update 0 | 4% of the other held-out triples | 60,000; 8,192 windows 40,000 |
+| table | the last saved model of the shared run 8,000 or more updates before its 90% | 90% of the other held-out triples | 25,000 |
+| switch | its last model saved at a multiple of 10,000, 10,000 or more before its 10% of the hidden pairs | 10% of the hidden pairs, 50% | 40,000 |
 
-**Seeds.** Standstill: 100 to 105 with 128, 512 and `cycle`, 100 to 103 with 8,192. The control is the shared run of the same seed, which
-has the same first weights, halves and hidden pairs and other batches; the spread of all the shared runs is beside it. Table and
-switch: the first three of the shared runs that have both stages, that is 90% of the other held-out triples 10,000 updates or
-more before 10% of the hidden pairs, and the latter before 160,000. The rule was made when seeds 100 to 102 were known; it gave 100, 106 and 107,
-which start at 35,000, 60,000 and 40,000 for the table and at 50,000, 70,000 and 120,000 for the switch. The table's start was put
-as late as this after the shared runs showed that the road from 4% to 90% is a row of standstills, up to 77,000 updates
-long: from its beginning it would cost more than the track has. The control starts from the same model with its moments
-at 0 like the others, twice, with the batches of order 1 and of order 2, so that the two say how much the draw alone moves a time.
-The others take order 1.
+**Seeds.** The standstill: 100 to 105, with 8,192 windows 100 to 103; the control is the shared run of the seed, with the same first weights and halves. Table and switch: 100, 106 and 107, the first
+three shared runs with both stages, a rule made when 100 to 102 were known. They start at 35,000, 60,000, 40,000 and at 50,000, 70,000, 120,000. The control starts from
+the same model with its moments at 0, like the others.
 
-**With nearly no noise.** An update of 32,768 windows takes 14 times as long as one of 2,048 (7.7 ms against 0.54), one of 8,192 three times. The switch goes by the square of the steps
-against the weights (`capri_milli_mixed/README.md`), so with twice the steps and no decay (`--faster 2`) it takes a quarter of the
-updates. It is asked there with 2,048 and with 32,768 windows.
+The design and the predictions S to O were committed before any run (`431ec4313`), H when S2 with 512 windows and `path` were in (`7f7bb2927`), `epochs` before its
+run. Cut for the budget, before their results: 128 windows and `cycle` in the table stage, 128 in the switch, 32,768 on seed 107, `cycle` in the standstill but on seeds 102 to 104, and the limits of the table stage (from 40,000) and of 32,768 windows (from 12,000 to 8,000).
 
-**The swing.** `path` trains on from a model of the table stage and one of the standstill, with 512, 2,048, 8,192 and 32,768 windows, 1,000 updates to
-settle and 150 to read, and has at each of these the gradient of the loss over one fixed set of 65,536 triples beside the batch's own.
-It says how much of a weight's mean square gradient, AdamW's denominator, is the draw, how much is a gradient that turns round
-within some updates, the swing across a steep direction, and how much stays.
+## Predictions and what came
 
-**What each answer would look like.** If training needs the noise, the runs with 8,192 and 32,768 windows wait longer, by the noise's
-square: 4 times with 8,192 windows, 16 times with 32,768. If it needs the random walk, `cycle` waits longer, or for ever. If it needs only steps of a
-given size, whatever fills them, all are alike: with decay the steps' size against the weights is `√(2 · rate · decay)` at rest for any
-noise, as the weights shrink or grow until it is (`capri_milli_mixed/README.md`, *How long the switch takes without the
-decay*). If the noise is in the way, because AdamW divides the gradient by it, more windows make it faster, at most by
-the root of their number.
+Ratios are of the updates to the end of the stage over the control's of the same seed, median, in brackets the range that I would call right. 10 of 17 rows failed in whole or in part.
 
-## Predictions, before any run
-
-Ratios are of the updates that the stage takes to those of the control of the same seed; the median over the seeds, and in
-brackets the range in which I call the prediction right.
-
-| | Asked | Expected | If noise is needed |
+| | Asked | Expected | Came |
 | --- | --- | --- | --- |
-| S1 | standstill, 8,192 windows | 0.7 (0.5 to 0.9): the first slope is small under the noise, and AdamW divides by the noise | above 1.3 |
-| S2 | standstill, 512 windows; 128 | 1.5 (1.2 to 2.2); 2.5 (1.7 to 4) | below 0.8 |
-| S3 | standstill, `cycle` | 1.0 (0.8 to 1.25) | above 1.5 |
-| T1 | table, 8,192 windows | 0.8 (0.6 to 1.0) | above 1.3 |
-| T2 | table, 512; 128 | 1.3 (1.0 to 1.8); with 128 no run gets to 90% | below 0.8 |
-| T3 | table, `cycle` | 1.0 (0.8 to 1.25) | above 1.5 |
-| W1 | switch to 10%, 8,192 windows | 1.15 (0.95 to 1.4) | 4 |
-| W2 | switch, 512; 128 | 0.77 (0.6 to 0.95); 0.4 (0.25 to 0.6), as `s4`'s were | 0.25; 0.06 |
-| W3 | switch, `cycle` | 1.0 (0.8 to 1.25) | above 1.5 |
-| W4 | switch, 32,768 against 2,048 windows, both with twice the steps | 1.2 (0.9 to 1.6) | 16, so not within the limit |
-| O1 | share of the draw in the mean square gradient, table stage: 512, 2,048, 8,192, 32,768 windows | 0.96, 0.88, 0.67, 0.35, each to 0.1 | |
-| O2 | the rest there is swing: what stays is below 0.05 with every batch, and with 32,768 windows the product of the gradients of two updates 1 to 5 apart is below 0 for some distance | | |
-| O3 | the size of a step against the weights at rest differs by less than 1.3 times between 512 and 32,768 windows | | |
+| S1 | standstill, 8,192 windows | 0.7 (0.5 to 0.9) | **failed**: 0 of 4 leave; by rote instead |
+| S2 | standstill, 512; 128 | 1.5 (1.2 to 2.2); 2.5 (1.7 to 4) | **failed**: 0 of 6 by 60,000; 0 of 2 |
+| S3 | standstill, `cycle` | 1.0 (0.8 to 1.25) | **failed**: 0 of 3 by 60,000 |
+| T1 | table, 8,192 | 0.8 (0.6 to 1.0) | **failed**, faster: 0.38, 0.38, 0.51 |
+| T2 | table, 512 | 1.3 (1.0 to 1.8) | **failed**: above 2.3 on 3 of 3 |
+| W1 | switch, 8,192 | 1.15 (0.95 to 1.4); 4 if noise drives it | held: 1.17, 1.06, 1.08 |
+| W2 | switch, 512 | 0.77 (0.6 to 0.95); 0.25 if noise drives it | held: 0.77, 0.85, 0.81 |
+| W3 | switch, `cycle` | 1.0 (0.8 to 1.25); above 1.5 if it needs a random walk | held: 1.02, 0.98, 0.98 |
+| W4 | switch without decay at twice the steps, 32,768 over 2,048 | 1.2 (0.9 to 1.6) | **failed**: 0 of 2 by 8,000, with 2,048 at 3,750 and 5,750 |
+| O1 | share of the draw in AdamW's denominator, 512, 2,048, 8,192, 32,768 windows | 0.96, 0.88, 0.67, 0.35, each to 0.1 | **failed** for two: 0.88, 0.74, 0.78, 0.21 |
+| O2 | the rest is swing; what stays is below 0.05; with 32,768 it turns its sign within 5 updates | | held |
+| O3 | steps against the weights at rest alike within 1.3 times, 512 to 32,768 windows | | in part: 0.0031 and 0.0032 with 512 and 8,192 in the standstill; 1.35 times apart in the switch of seed 100; 32,768 never at rest |
+| H1 | standstill, 1,024 windows, heat 2 | 4 of 6 leave, 1.3 times the wait or more | held: 6 of 6, median 1.67 |
+| H2 | 2,048 windows, decay 0.04, heat 4 | at most 1 of 4 by 40,000 | **failed**: 2 of 4, at 31,750 and 34,500 |
+| H3 | 8,192 windows, decay 0.04, heat 1 | 3 of 4 leave, before the control | held: 4 of 4, 0.24 |
+| H4 | 512 windows, decay 0.0025, heat 1 | 2 of 3 leave, 2 times the wait or more | held: 3 of 3, 2.3, 6.6, 4.2 |
+| H5 | 512 windows in a `cycle` | 4 of 6 leave | **failed**: 0 of 6 by 60,000 |
 
-So I expect that the answer is no at every stage: the standstill is longer for the noise, the switch a little shorter for it.
+`epochs`: expected to leave on 3 of 3 by 25,000; 2 did, at 22,250 and 17,500. Seed 103 has a held-out loss under 4.3 from 16,250, so has left by the measure of the track `standstill`, and is at 2.8% at 25,000.
 
-## Second design, after the standstill with 512 windows
+## The standstill: one number
 
-Written when two results were in: none of the six seeds with 512 windows leaves the standstill within 60,000 updates (S2 fails: I had 1.5 times
-the wait), and the readings of `path`. Also known by then, from other tracks: `standstill` finds that a random walk added to the
-weights, as much again as independent steps make, keeps six seeds of six in the standstill; `warmup` lists the recorded runs by rate and decay.
+A feature of size `s` that would help has a gradient `h s`. AdamW divides it by the root mean square `N` of the weight's gradient, nearly all noise, so the feature
+grows by `ρ h / N` of itself an update, `ρ = √(2 · rate · decay)` the step against the weights at rest. The steps are mostly random and turn the weights, which wears it down by `k ρ²` of itself.
+It grows if `N ρ < h / k`. With `N` as `1 / √windows` the sign hangs on `heat = rate · decay / windows`, and at one heat the speed goes as `rate · decay`. The guess was made after S2 and tested by H.
 
-**The guess.** A small feature of size `s` that would help has a gradient `h s`. AdamW divides it by the root mean square `N` of the
-weight's gradient, nearly all noise here, so the feature grows by `ρ h / N` of itself an update, where `ρ = √(2 · rate · decay)` is the size of a step against the
-weights at rest. The steps are random too and turn the weights, which wears the feature down by `k ρ²` of itself. What is left is
+| Heat, the recipe's 1 | Windows, decay | Leave by the held-out triples | At, thousands |
+| ---: | --- | --- | --- |
+| 1/4 | 8,192, 0.01 | 0 of 4, rote | – |
+| 1 | 2,048, 0.01 | 32 of 32 | 11.5 to 37.3, median 17.9 |
+| 1 | 8,192, 0.04 | 4 of 4 | 4.8, 5.3, 5.3, 4.3 |
+| 1 | 512, 0.0025 | 3 of 3 | 39, 89.5, 48 |
+| 2 | 1,024, 0.01 | 6 of 6 | 26 to 34.3 |
+| 4 | 2,048, 0.04 | 2 of 4 | 31.8, 34.5, not by 40 |
+| 4 | 512, 0.01 | 0 of 6 | not by 60 |
+| 16 | 128, 0.01 | 0 of 2 | not by 60 |
 
-`ρ (h / N − k ρ)`, above 0 only if `N ρ < h / k`.
+- *Cause.* Each row differs from another in the windows or in the decay alone, from the same first weights and halves. At the decay 0.04 the steps are alike (0.0061 to 0.0064 and 0.0064 to 0.0067 of the weights),
+  and the windows alone make 4,250 to 5,250 updates out of 31,750 and more. If fate did not hang on the windows, 4 of 4 by rote against 0 of 32 would have the
+  chance 1 in 58,905, and 0 of 6 leaving against 32 of 32 less than 1 in 2 million.
+- *Heat 4 is slow, not barred.* Two of 4 leave with 2,048 windows, where the guess has things go 4 times as fast as with 512; and seed 101 with 512 has its held-out loss under 4.3 from 44,750 and 2.9% at 60,000. So the edge I put at 3 to 4 is no edge.
+- *A saddle alone does not say this.* Half the signal in the noise would then make the wait twice as long (S2), and four of the six seeds stood more than 3 times theirs. It agrees with what the track `standstill` finds with a random walk added to the weights.
+- *Rote.* With 8,192 windows the training half goes from 3 to 4% right at 4,000 to 15 to 16% at 40,000, the held-out loss from 4.6 to 5.5. The reading: a bar 4 times lower lets single triples grow too. In
+  `capri_milli_mixed` 5 of 10 runs without decay went the same way with 2,048 windows, so low heat does it from either side. Whether these runs would come out of it later was not tried.
+- *The slope under the noise,* a reading: in seed 100 at 10,000 the part of the gradient that lasts through 150 updates is 0.0026, 0.013, 0.047 and 0.16 of AdamW's denominator squared with 512, 2,048, 8,192 and 32,768 windows.
 
-With `N` as `1 / √windows` the sign hangs on one number, the *heat* `rate · decay / windows`, and at one heat the speed goes as `rate · decay`. In
-units of the recipe's heat: 512 windows are at 4 and stand. In the recorded runs of `warmup` rate 0.003 with decay 0.1, at 3, leaves 10 times of 10 and
-late, and rate 0.01 with decay 0.1, at 10, stands. So the edge would be between 3 and 4.
+**A repeated order holds the standstill, and the lack of chance is not why.** `cycle` stands on 3 of 3 and `epochs` leaves on 3 of 3 by the loss, though the noise of both sums to 0 over a pass. In `cycle`
+a batch's draw correlates by 0.45 with that of the same batch a pass later (seed 100 at 10,000; 0.13 at 50,000), and the training loss at 60,000 is 4.41 to 4.45 where
+triples of the training half asked at the report's model give 4.50 to 4.51; with fresh draws of 512 windows the two are alike. The
+reading: the network learns the order, each batch at its turn. That is also why H5 says nothing of the walk: with 512 windows the weights in the cycle are as large (0.67 to 0.70) as with fresh draws (0.68), so the walk went on.
 
-| | Asked, the standstill again | Expected | If the guess is wrong |
-| --- | --- | --- | --- |
-| H1 | 1,024 windows, seeds 100 to 105, up to 60,000: heat 2 | at least 4 of 6 leave, with a wait of 1.3 times the control's or more | none leaves, or as the control |
-| H2 | 2,048 windows, decay 0.04, seeds 100 to 103, up to 40,000: heat 4 | at most 1 of 4 leaves | |
-| H3 | 8,192 windows, decay 0.04, the same: heat 1 at 4 times the speed | at least 3 of 4 leave, before the control in the median | they stand as with 2,048: the decay alone does it |
-| H4 | 512 windows, decay 0.0025, seeds 102 to 104 (the control's quickest, as this one is slow), up to 120,000: heat 1 at a quarter of the speed | at least 2 of 3 leave, at 2 times the control's wait or later | they stand as with decay 0.01: the noise alone does it |
-| H5 | 512 windows in a `cycle` of 883 batches, seeds 100 to 105, up to 60,000: `N` stays, the random walk ends after a pass | at least 4 of 6 leave, if the walk is what wears | at most 1 of 6: the noise acts by the denominator alone |
+## The table and the switch
 
-By the same guess `cycle` with 2,048 windows should leave sooner than the control, against S3, which stays as it was written.
-Of 128 windows two seeds only are run, up to 60,000, as 512 already stand.
+Updates to the end of the stage; in the control's row the shared run from the same model, with its moments and other batches, says how much the draw alone moves it.
 
-**Cut for the budget**, written when the second design's runs and the switch with 8,192 windows were in and nothing else: `cycle` is run on seeds 102 to
-104 alone in the standstill, and not in the table stage; 128 windows are not run in the later stages; the runs of the table stage are given up after 25,000 updates,
-32,768 windows after 8,000 and on seeds 100 and 106 alone. In place of the control's second order stands the shared run itself from the same model, which
-has the batches of its seed and its moments.
+| Batches | Table, to 90%: seeds 100, 106, 107 | Switch, to 10% | Switch, to 50% | Loss on the way of the switch |
+| --- | --- | --- | --- | --- |
+| 2,048, the shared run | 10,500, 9,000, 9,500 | 12,250, 19,500, 15,750 | 13,750, 21,750, 17,750 | |
+| 2,048 | 10,500, 10,000, 10,250 | 12,000, 20,250, 15,750 | 13,500, 22,750, 17,750 | 0.100, 0.075, 0.027 |
+| 512 | not by 25,000 (64, 61, 50%) | 9,250, 17,250, 12,750 | 10,500, 19,000, 15,000 | 0.435, 0.346, 0.127 |
+| 8,192 | 4,000, 3,750, 5,250 | 14,000, 21,500, 17,000 | 15,000, 23,750, 19,500 | 0.051, 0.019, 0.006 |
+| `cycle` | | 12,250, 19,750, 15,500 | 13,750, 22,000, 18,000 | 0.098, 0.077, 0.027 |
+| 2,048, twice the steps, no decay | | 3,750, 5,750, 4,250 | 4,250, 6,500, 4,750 | 0.361, 0.311, 0.113 |
+| 32,768, twice the steps, no decay | | not by 8,000 (seeds 100, 106: 3.7%, 0.6%) | | 0.173, 0.056 |
 
-**One control more**, written when all but it was in: `cycle` with 2,048 windows does not leave the standstill on seeds 102 to 104 in 60,000 updates, where the shared
-runs leave by 16,750. Is it that the noise sums to 0 over a pass, or that the same batch comes again at the same place? `epochs` shuffles the list
-anew before each pass, so that its noise sums to 0 too and nothing comes again. Seeds 102 to 104, up to 25,000. Expected: all three leave by then, as the shared runs do. If
-none does, it is the sum. The track has spent more of the card than it was given by now (1,590 s, where 1,500,000 updates of 2,048 windows are 890 s), so this is its last run.
+- The draw alone moves the switch by 5% at most and the table's end by 10%. The changes with 512 and 8,192 windows have the same sign on all three seeds, but three seeds alone give that by chance 1 time in 4.
+- The switch's speed goes as the windows to the power −0.11 from 512 to 8,192, by the geometric means 0.81 and 1.10. A drift made by the noise's variance would have −1, one made by its size −0.5. This is what `Valley.lean` says of a road
+  between walls, whatever the noise (`drift_atRest`), up to the rest of 0.11, now on three seeds and in both directions. Twice the steps switch in 0.27 to 0.31 of the time, near the 0.25 of the square.
+- With 32,768 windows and no decay the loss is near 0.001 most of the time from some 3,500 updates on and the steps are mostly 0.0001 to 0.0004 of the weights in place of 0.0055: the loss has run out, as in the long run of `capri_milli_mixed`. So this
+  is no test of the switch without noise, only of what keeps the steps alive: the noise or the decay has to. With the decay on, 8,192 windows have low spells too (0.0004, seed 100) and come out of them.
+
+**Noise or swing?** `path` reads the gradient of the loss over 65,536 fixed triples at each of 150 updates after 1,000 to settle, beside the batch's own, seed 100 at 50,000. All as shares of AdamW's denominator squared:
+
+| Windows | The draw | Gradient of the loss | The same, 1, 2, 4 updates apart | What stays | Loss |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 512 | 0.88 | 0.13 | 0.09, 0.04, 0.04 | 0.002 | 0.95 |
+| 2,048 | 0.74 | 0.28 | 0.13, 0.03, 0.04 | 0.002 | 0.24 |
+| 8,192 | 0.78 | 0.32 | 0.26, 0.21, 0.12 | 0.035 | 0.009 |
+| 32,768 | 0.21 | 0.92 | 0.30, 0.01, −0.08 | −0.003 | 0.17 |
+
+(The draw is corrected for the fixed triples' own, by `1 + windows / 65,536`.) So with 32,768 windows the denominator is full too, of the weights' own swing across steep directions, which forgets itself in 2 updates and then turns
+its sign. That is why the switch needs no noise to have its steps. It is one window of 150 updates of one seed; the one of 8,192 fell in a spell of falling loss.
+
+## Limits
+
+- The whole road was not run with any batch but the control's: that 8,192 windows with decay 0.04 end at right answers is not shown. It is the run to make next.
+- Nor was a switch with nearly no noise and the decay on. The least noise that a switch was seen with is half the control's size.
+- `cycle` is without chance but not without noise. No run had the gradient of the whole training half; `--passes 8 --windows 56454` gives it, at some 0.1 s an update.
+- Heat was moved by windows and decay only, and the warmup was still on when 8,192 windows with decay 0.04 left. The derivation takes weights at rest.
+- A run "by rote" or "standing" is so up to where it was stopped. One setting, 2 to 6 seeds an arm.
+- The track took 2.12 million updates, 1,680 s in `train` and about 60 s in `path`: twice the card time of the 1,500,000 updates of 2,048 windows that it was given. The runs with 8,192 windows and those that stood to their limit cost more than planned.
+
+## Commands
+
+`command.txt` beside each log has the run's own. (The first `path` had no `DRAWS` yet.) With `A=target/release/capri-milli-mixed`, `R=runs/why/batch-noise`, `C=runs/why/cohort`:
+
+```sh
+$A why batch-noise train --seed 100 --windows 8192 --decay 0.04 --stop-at 40000 --until held:0.04 --out $R/standstill/8192-decay0.04/s100
+$A why batch-noise train --seed 100 --draws cycle --stop-at 60000 --until held:0.04 --out $R/standstill/cycle/s100
+$A why batch-noise train --seed 100 --from $C/s100:50000 --windows 512 --order 1 --stop-at 90000 --until pairs:0.5 --out $R/switch/512/s100
+$A why batch-noise train --seed 100 --from $C/s100:50000 --faster 2 --windows 32768 --order 1 --every 50 --stop-at 58000 --until pairs:0.5 --out $R/switch/faster-32768/s100
+$A why batch-noise compare held:0.04 $C $R/standstill/*          # and held:0.9 of table/, pairs:0.1 of switch/, against 2048-order1
+$A why batch-noise path $R/path/path.jsonl 2048 1 fresh 1000 150 32 $C/s100:50000 $C/s100:10000
+$A why batch-noise path $R/path/again.jsonl 2048 1 cycle 1000 300 32 $C/s100:50000 $C/s100:10000
+cargo test --release batch_noise -- --include-ignored            # the ignored one needs the card
+```
+
+**Checks.** `train` with fresh draws of 2,048 windows gives the shared run's reports digit for digit over 1,500 updates. Four passes of 512 windows give the gradient of one pass of the same 2,048 to 3 · 10⁻⁷, and one pass the recipe's
+update bit for bit. `path` tells swing, slope and draw apart on a made-up path whose shares are known, and the draws, the logs' reader and `epochs` have tests of their own.
