@@ -13,7 +13,9 @@ impl Moments {
     pub fn add(&mut self, input: f32, output: f32) {
         let (n, y) = (f64::from(input), f64::from(output));
         let square = n * n;
-        for (sum, term) in self.0.iter_mut().zip([1.0, n, square, square * n, square * square, y, y * n, y * square, y * y]) {
+        for (sum, term) in
+            self.0.iter_mut().zip([1.0, n, square, square * n, square * square, y, y * n, y * square, y * y])
+        {
             *sum += term;
         }
     }
@@ -131,7 +133,9 @@ impl Means {
                 for row in run.weights[l].chunks_exact(weights) {
                     kept.softmax_squares[l].iter_mut().zip(row).for_each(|(sum, p)| *sum += f64::from(*p).powi(2));
                 }
-                for (moments, (input, act)) in kept.moments_b[l].iter_mut().zip(run.inputs_b[l].iter().zip(&run.acts_b[l])) {
+                for (moments, (input, act)) in
+                    kept.moments_b[l].iter_mut().zip(run.inputs_b[l].iter().zip(&run.acts_b[l]))
+                {
                     moments.add(*input, *act);
                 }
                 add(&mut kept.acts_b[l], &run.acts_b[l]);
@@ -140,7 +144,10 @@ impl Means {
                 for c in 0..P {
                     let size = f64::from(run.sizes[2 * l + 1][c]);
                     let part = c * ffn..(c + 1) * ffn;
-                    kept.fired[l][part.clone()].iter_mut().zip(&run.acts[l][part]).for_each(|(sum, y)| *sum += f64::from(*y) / size);
+                    kept.fired[l][part.clone()]
+                        .iter_mut()
+                        .zip(&run.acts[l][part])
+                        .for_each(|(sum, y)| *sum += f64::from(*y) / size);
                 }
                 for (inputs, acts) in run.inputs[l].chunks_exact(ffn).zip(run.acts[l].chunks_exact(ffn)) {
                     kept.moments[l].iter_mut().zip(inputs.iter().zip(acts)).for_each(|(m, (n, y))| m.add(*n, *y));
@@ -170,7 +177,10 @@ impl Means {
         let triples = (pairs.count() * P) as f64;
         // The tables by `x` first are the parts of each `x` in a row.
         let table = |part: &dyn Fn(&OfQuotient) -> &[f64]| -> Vec<f32> {
-            kept.iter().enumerate().flat_map(|(x, of)| part(of).iter().map(move |sum| (sum / count(x)) as f32)).collect()
+            kept.iter()
+                .enumerate()
+                .flat_map(|(x, of)| part(of).iter().map(move |sum| (sum / count(x)) as f32))
+                .collect()
         };
         let merged = |part: &dyn Fn(&OfQuotient) -> &Vec<Vec<Moments>>| {
             let mut out = vec![vec![Moments::default(); ffn]; layers];
@@ -182,7 +192,11 @@ impl Means {
             out
         };
         let softmax: Vec<Vec<f32>> = (0..layers)
-            .map(|l| (0..P * weights).map(|i| (kept.iter().map(|of| of.softmax[l][i]).sum::<f64>() / pairs.count() as f64) as f32).collect())
+            .map(|l| {
+                (0..P * weights)
+                    .map(|i| (kept.iter().map(|of| of.softmax[l][i]).sum::<f64>() / pairs.count() as f64) as f32)
+                    .collect()
+            })
             .collect();
         let softmax_variance = (0..layers)
             .map(|l| {
@@ -211,7 +225,11 @@ impl Means {
             states: (0..=2 * layers).map(|i| table(&|of| &of.states[i])).collect(),
             softmax,
             softmax_b: (0..layers)
-                .map(|l| (0..shape.heads * 2).map(|i| (kept.iter().map(|of| of.softmax_b[l][i]).sum::<f64>() / pairs.count() as f64) as f32).collect())
+                .map(|l| {
+                    (0..shape.heads * 2)
+                        .map(|i| (kept.iter().map(|of| of.softmax_b[l][i]).sum::<f64>() / pairs.count() as f64) as f32)
+                        .collect()
+                })
                 .collect(),
             softmax_variance,
             sizes,
@@ -244,7 +262,8 @@ impl Means {
 
     /// The share when the formula may have one factor: the square of its cosine with the scores.
     pub fn likeness(&self, formula: &[f32]) -> f64 {
-        let across: f64 = self.scores.iter().zip(formula).map(|(score, foretold)| f64::from(*score) * f64::from(*foretold)).sum();
+        let across: f64 =
+            self.scores.iter().zip(formula).map(|(score, foretold)| f64::from(*score) * f64::from(*foretold)).sum();
         across * across / power(formula).max(1e-300) / (P * P) as f64 / self.power
     }
 }
@@ -266,8 +285,11 @@ impl Additive {
             add(&mut by_quotient[x * columns..(x + 1) * columns], row);
             add(&mut by_shift[c * columns..(c + 1) * columns], row);
         }
-        let mean: Vec<f64> = (0..columns).map(|j| (0..P).map(|x| by_quotient[x * columns + j]).sum::<f64>() / (P * P) as f64).collect();
-        let less = |sums: &[f64]| sums.iter().enumerate().map(|(i, sum)| (sum / P as f64 - mean[i % columns]) as f32).collect();
+        let mean: Vec<f64> =
+            (0..columns).map(|j| (0..P).map(|x| by_quotient[x * columns + j]).sum::<f64>() / (P * P) as f64).collect();
+        let less = |sums: &[f64]| {
+            sums.iter().enumerate().map(|(i, sum)| (sum / P as f64 - mean[i % columns]) as f32).collect()
+        };
         Additive { of_quotient: less(&by_quotient), of_shift: less(&by_shift), mean }
     }
 
@@ -285,16 +307,22 @@ impl Additive {
     /// With both functions in these waves alone.
     pub fn in_waves(&self, waves: &[usize]) -> Self {
         let functions = functions_of(Basis::Waves, waves);
-        Additive { mean: self.mean.clone(), of_quotient: projected(&self.of_quotient, &functions), of_shift: projected(&self.of_shift, &functions) }
+        Additive {
+            mean: self.mean.clone(),
+            of_quotient: projected(&self.of_quotient, &functions),
+            of_shift: projected(&self.of_shift, &functions),
+        }
     }
 
     /// With each column's functions in the one wave that holds the most of both.
     pub fn in_one_wave(&self) -> Self {
         let columns = self.mean.len();
-        let mut out = Additive { mean: self.mean.clone(), of_quotient: vec![0.0; P * columns], of_shift: vec![0.0; P * columns] };
+        let mut out =
+            Additive { mean: self.mean.clone(), of_quotient: vec![0.0; P * columns], of_shift: vec![0.0; P * columns] };
         for j in 0..columns {
             let column = |table: &[f32]| -> Vec<f32> { table.iter().skip(j).step_by(columns).copied().collect() };
-            let both: Vec<f32> = column(&self.of_quotient).into_iter().zip(column(&self.of_shift)).flat_map(|(a, b)| [a, b]).collect();
+            let both: Vec<f32> =
+                column(&self.of_quotient).into_iter().zip(column(&self.of_shift)).flat_map(|(a, b)| [a, b]).collect();
             let wave = Spectrum::of(&both, Basis::Waves).largest().0;
             let kept = projected(&both, &functions_of(Basis::Waves, &[wave]));
             for v in 0..P {
@@ -314,12 +342,17 @@ pub fn scores_of_units(network: &Network, input: &[f32], curve: Option<&Curve>) 
     let (mut acts, mut write) = (vec![0f32; ffn], vec![0f32; width]);
     for input in input.chunks_exact(ffn) {
         for (u, (act, &n)) in acts.iter_mut().zip(input).enumerate() {
-            *act = curve.map_or_else(|| shape.activation.of(f64::from(n)) as f32, |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
+            *act = curve.map_or_else(
+                || shape.activation.of(f64::from(n)) as f32,
+                |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]),
+            );
         }
         product(network.down(shape.layers - 1), &acts, &mut write);
         let size = (write.iter().map(|w| w * w).sum::<f32>() / width as f32 + ROW_EPS as f32).sqrt();
-        let scores: Vec<f32> =
-            network.rows[..P * width].chunks_exact(width).map(|row| network.gamma / size * row.iter().zip(&write).map(|(r, w)| r * w).sum::<f32>()).collect();
+        let scores: Vec<f32> = network.rows[..P * width]
+            .chunks_exact(width)
+            .map(|row| network.gamma / size * row.iter().zip(&write).map(|(r, w)| r * w).sum::<f32>())
+            .collect();
         let mean = scores.iter().sum::<f32>() / P as f32;
         out.extend(scores.iter().map(|score| score - mean));
     }
@@ -331,7 +364,10 @@ pub fn scores_of_block(network: &Network, stream: &[f32], input: &[f32]) -> Vec<
     let width = network.shape.width;
     let mut out = scores_of_units(network, input, None);
     for (scores, state) in out.chunks_exact_mut(P).zip(stream.chunks_exact(width)) {
-        let read: Vec<f32> = network.rows[..P * width].chunks_exact(width).map(|row| row.iter().zip(state).map(|(r, s)| r * s).sum()).collect();
+        let read: Vec<f32> = network.rows[..P * width]
+            .chunks_exact(width)
+            .map(|row| row.iter().zip(state).map(|(r, s)| r * s).sum())
+            .collect();
         let mean = read.iter().sum::<f32>() / P as f32;
         scores.iter_mut().zip(read).for_each(|(score, one)| *score += one - mean);
     }
@@ -347,7 +383,8 @@ pub fn units_on_candidates(network: &Network) -> Vec<f32> {
     let mut table = vec![0f32; P * ffn];
     for (q, row) in network.rows[..P * width].chunks_exact(width).enumerate() {
         for u in 0..ffn {
-            table[q * ffn + u] = network.gamma * row.iter().zip(&down[u * width..(u + 1) * width]).map(|(r, w)| r * w).sum::<f32>();
+            table[q * ffn + u] =
+                network.gamma * row.iter().zip(&down[u * width..(u + 1) * width]).map(|(r, w)| r * w).sum::<f32>();
         }
     }
     centered(&table)

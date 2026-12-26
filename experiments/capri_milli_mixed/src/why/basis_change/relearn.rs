@@ -11,37 +11,46 @@ use kernite_cuda::Cuda;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-/// The names that a task gives the values of `x`: the answer is the name of `a / b` plus `c`.
+/// The names that a task gives the values of `x`, or of `c`: the answer is the name of `a / b` plus `c`, or `a / b` plus the name of `c`.
 pub fn names(target: &str, seed: u64) -> Result<Vec<usize>> {
     let mut names: Vec<usize> = (0..P).collect();
     match target {
         "task" => {}
         "multiplied" => names.iter_mut().for_each(|x| *x = 5 * *x % P),
-        "renamed" => Random(seed ^ 0x72656e616d6564).shuffle(&mut names),
-        other => return Err(format!("no target {other}: task, multiplied or renamed").into()),
+        "renamed" | "renamed-shift" => Random(seed ^ 0x72656e616d6564).shuffle(&mut names),
+        other => return Err(format!("no target {other}: task, multiplied, renamed or renamed-shift").into()),
     }
     Ok(names)
 }
 
-/// The rows with the answers by `names`.
-pub fn renamed(rows: &[Row], names: &[usize]) -> Vec<Row> {
-    let answer = |c: u32, q: u32| ((names[(q as usize + P - c as usize) % P] + c as usize) % P) as u32;
+/// The rows with the answers by `names`, of `c` if `of_shift`.
+pub fn renamed(rows: &[Row], names: &[usize], of_shift: bool) -> Vec<Row> {
+    let answer = |c: u32, q: u32| {
+        let (x, c) = ((q as usize + P - c as usize) % P, c as usize);
+        let sum = if of_shift { x + names[c] } else { names[x] + c };
+        (sum % P) as u32
+    };
     rows.iter().map(|&[a, b, c, q]| [a, b, c, answer(c, q)]).collect()
 }
 
 /// The weights a run holds: a range of the table and the matrices, and what of the gains and the offsets.
 fn held(shape: Shape, name: &str) -> Result<(Range<usize>, Vec<Range<usize>>)> {
     let last = shape.layers - 1;
-    let gains = |blocks: Range<usize>| shape.gains() + blocks.start * shape.heads..shape.gains() + blocks.end * shape.heads;
+    let gains =
+        |blocks: Range<usize>| shape.gains() + blocks.start * shape.heads..shape.gains() + blocks.end * shape.heads;
     let offsets = shape.offsets()..shape.parameters();
     let next = |l: usize| if l == last { shape.gains() } else { shape.q(l + 1) };
     Ok(match name {
         "nothing" => (0..0, Vec::new()),
+        // The table alone, with no offset: its rows.
+        "rows" => (0..shape.q(0), Vec::new()),
         other => match numbered(shape, other)? {
             ("before", l) => (0..shape.q(l), vec![gains(0..l), offsets]),
+            // The blocks before one, the table free.
+            ("under", l) => (shape.q(0)..shape.q(l), vec![gains(0..l), offsets]),
             ("block", l) => (shape.q(l)..next(l), vec![gains(l..l + 1), offsets]),
             _ => return Err(format!("nothing to hold named {other}").into()),
-        }
+        },
     })
 }
 
@@ -72,8 +81,8 @@ fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f
     Ok(weights)
 }
 
-/// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|block-N|nothing]
-/// [--target task|multiplied|renamed] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
+/// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|under-N|block-N|rows|nothing]
+/// [--target task|multiplied|renamed|renamed-shift] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
 /// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
 /// `--report` updates, 250 at most, with every hidden pair right.
 pub fn relearn(args: &[String]) -> Result<()> {
@@ -93,7 +102,8 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let (range, scalars) = held(shape, &hold)?;
     let names = names(&target, draw)?;
     let whole = Divide::hiding(seed, hidden_of(dir)?);
-    let [seen, held_out, hidden] = [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names));
+    let [seen, held_out, hidden] =
+        [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names, target == "renamed-shift"));
     let others = held_out.len() - hidden.len();
     let cuda = Cuda::new()?;
     let batch = 2048;
@@ -125,8 +135,18 @@ pub fn relearn(args: &[String]) -> Result<()> {
                 *right = answered(&mut model, &rows, false)?.1;
             }
         }
-        println!("{step:6}  train {loss:.4}  seen {:.4}  held-out {:.4}  pairs {:.4}  {:6.1} s", right[0], right[1], right[2], start.elapsed().as_secs_f64());
-        crossed.iter_mut().zip(levels).filter(|(at, level)| **at == 0 && right[2] >= *level).for_each(|(at, _)| *at = step);
+        println!(
+            "{step:6}  train {loss:.4}  seen {:.4}  held-out {:.4}  pairs {:.4}  {:6.1} s",
+            right[0],
+            right[1],
+            right[2],
+            start.elapsed().as_secs_f64()
+        );
+        crossed
+            .iter_mut()
+            .zip(levels)
+            .filter(|(at, level)| **at == 0 && right[2] >= *level)
+            .for_each(|(at, _)| *at = step);
         if right[2] >= 1.0 && right[1] >= 1.0 {
             break;
         }
@@ -134,7 +154,10 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let after = model.weights()?;
     let moved = scalars.iter().flat_map(|range| range.clone()).filter(|&i| after[i] != weights[i]).count();
     println!("held gains and offsets that moved: {moved}");
-    println!("crossed 10%, 50%, 90%, 99% of the hidden pairs at {} {} {} {} of {step}", crossed[0], crossed[1], crossed[2], crossed[3]);
+    println!(
+        "crossed 10%, 50%, 90%, 99% of the hidden pairs at {} {} {} {} of {step}",
+        crossed[0], crossed[1], crossed[2], crossed[3]
+    );
     if !save.as_os_str().is_empty() {
         std::fs::create_dir_all(&save)?;
         std::fs::copy(dir.join("shape.txt"), save.join("shape.txt"))?;
@@ -157,11 +180,16 @@ mod tests {
             let mut sorted = names.clone();
             sorted.sort_unstable();
             assert!(sorted.into_iter().eq(0..P));
-            let rows = renamed(&whole.seen[..500], &names);
+            let rows = renamed(&whole.seen[..500], &names, false);
             for ([a, b, c, q], plain) in rows.into_iter().zip(&whole.seen) {
                 let x = super::super::network::quotient(a as usize, b as usize);
                 assert_eq!((names[x] + c as usize) % P, q as usize);
                 assert_eq!(target == "task" || names[x] == x, q == plain[3]);
+            }
+            for ([a, b, c, q], plain) in renamed(&whole.seen[..500], &names, true).into_iter().zip(&whole.seen) {
+                let x = super::super::network::quotient(a as usize, b as usize);
+                assert_eq!((x + names[c as usize]) % P, q as usize);
+                assert_eq!([a, b, c], plain[..3]);
             }
         }
         Ok(())
@@ -173,7 +201,12 @@ mod tests {
         let shape = Shape::new(32, 2, 64, 3);
         let saved = vec![7f32; shape.parameters()];
         let changed = |redraw: &str| -> Result<Vec<usize>> {
-            Ok(first(shape, saved.clone(), redraw, 1)?.iter().enumerate().filter(|(_, w)| **w != 7.0).map(|(i, _)| i).collect())
+            Ok(first(shape, saved.clone(), redraw, 1)?
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| **w != 7.0)
+                .map(|(i, _)| i)
+                .collect())
         };
         let last = changed("from-3")?;
         assert_eq!((last[0], last.len()), (shape.q(2), shape.gains() - shape.q(2) + 2));
@@ -183,6 +216,8 @@ mod tests {
         let (range, scalars) = held(shape, "before-3")?;
         assert_eq!((range, scalars[0].clone()), (0..shape.q(2), shape.gains()..shape.gains() + 4));
         assert_eq!(held(shape, "block-2")?.0, shape.q(1)..shape.q(2));
+        assert_eq!(held(shape, "under-3")?.0, shape.q(0)..shape.q(2));
+        assert_eq!(held(shape, "rows")?, (0..shape.q(0), Vec::new()));
         Ok(())
     }
 }

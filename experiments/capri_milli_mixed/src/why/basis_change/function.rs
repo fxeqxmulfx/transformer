@@ -184,7 +184,8 @@ mod tests {
     #[test]
     fn a_wave_is_flat_in_characters() {
         // Both phases, so that even and odd characters are both there.
-        let table: Vec<f32> = wave(7, 0.3).into_iter().zip(wave(7, 0.3 + TAU / 4.0)).flat_map(|(a, b)| [a, b]).collect();
+        let table: Vec<f32> =
+            wave(7, 0.3).into_iter().zip(wave(7, 0.3 + TAU / 4.0)).flat_map(|(a, b)| [a, b]).collect();
         let waves = Spectrum::of(&table, Basis::Waves);
         assert_eq!(waves.largest().0, 7);
         assert!((waves.shares[6] - 1.0).abs() < 1e-5 && waves.holding(0.9) == [7]);
@@ -200,7 +201,9 @@ mod tests {
     #[test]
     fn a_character_is_one_character() {
         let log = logs();
-        let table: Vec<f32> = (0..P).map(|v| if v == 0 { 0.0 } else { (TAU * (5 * log[v]) as f64 / N as f64 + 1.0).cos() as f32 }).collect();
+        let table: Vec<f32> = (0..P)
+            .map(|v| if v == 0 { 0.0 } else { (TAU * (5 * log[v]) as f64 / N as f64 + 1.0).cos() as f32 })
+            .collect();
         let characters = Spectrum::of(&table, Basis::Characters);
         assert_eq!(characters.holding(0.99), [5]);
         assert!(Spectrum::of(&table, Basis::Waves).largest().1 < 0.08);
@@ -210,7 +213,11 @@ mod tests {
     #[test]
     fn functions_are_orthonormal() {
         let all: Vec<usize> = (1..=FREQUENCIES).collect();
-        for functions in [functions_of(Basis::Waves, &all), functions_of(Basis::Characters, &all), random_functions(48, &mut Random(4))] {
+        for functions in [
+            functions_of(Basis::Waves, &all),
+            functions_of(Basis::Characters, &all),
+            random_functions(48, &mut Random(4)),
+        ] {
             for (i, a) in functions.iter().enumerate() {
                 assert!(a.iter().sum::<f64>().abs() < 1e-9);
                 for (j, b) in functions.iter().enumerate() {
@@ -228,7 +235,8 @@ mod tests {
         let taken = [1, 4, 9, 30, 31, 32, 48];
         let kept: Vec<usize> = (1..=FREQUENCIES).filter(|k| !taken.contains(k)).collect();
         let table = wave(11, 0.7);
-        let rest: Vec<f64> = projected(&table, &functions_of(Basis::Characters, &kept)).iter().map(|&v| f64::from(v)).collect();
+        let rest: Vec<f64> =
+            projected(&table, &functions_of(Basis::Characters, &kept)).iter().map(|&v| f64::from(v)).collect();
         let weights = echoes(&kept);
         for x in 1..P {
             let echoed: f64 = (1..P).map(|u| weights[u] * f64::from(table[u * x % P])).sum();

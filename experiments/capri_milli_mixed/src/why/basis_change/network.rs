@@ -331,14 +331,18 @@ impl Network {
         run.states[0].copy_from_slice(&states);
         for l in 0..layers {
             let block = &self.blocks[l];
-            let (keys_a, values_a) = (&self.first[l].0[a * width..(a + 1) * width], &self.first[l].1[a * width..(a + 1) * width]);
+            let (keys_a, values_a) =
+                (&self.first[l].0[a * width..(a + 1) * width], &self.first[l].1[a * width..(a + 1) * width]);
             // Position b.
             self.headed(&block.key, &state, 1, &mut key[0]);
             product(&block.value, &state, &mut value[0]);
             self.headed(&block.query, &state, 1, &mut query);
             for h in 0..heads {
                 let part = h * head..(h + 1) * head;
-                let dot = |key: &[f32]| block.scale[0][h] * query[part.clone()].iter().zip(&key[part.clone()]).map(|(q, k)| q * k).sum::<f32>();
+                let dot = |key: &[f32]| {
+                    block.scale[0][h]
+                        * query[part.clone()].iter().zip(&key[part.clone()]).map(|(q, k)| q * k).sum::<f32>()
+                };
                 let mut weight = [dot(keys_a), dot(&key[0])];
                 softmax(&mut weight);
                 if let Some(held) = of(&change.softmax_b, l) {
@@ -357,7 +361,8 @@ impl Network {
             let error = errors.map(|(_, pool, seed)| other(pool, ffn, *seed, x * P + b));
             for u in 0..ffn {
                 let n = run.inputs_b[l][u];
-                let given = curve.map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
+                let given =
+                    curve.map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
                 run.acts_b[l][u] = given + error.map_or(0.0, |error| error[u]);
             }
             fixed(&change.fixed, l, false, &mut run.acts_b[l]);
@@ -382,12 +387,19 @@ impl Network {
                 let weights = &mut run.weights[l][c * heads * POSITIONS..(c + 1) * heads * POSITIONS];
                 match held {
                     Some(Softmax::Held(held)) => weights.copy_from_slice(held),
-                    Some(Softmax::Dealt(pool, seed)) => weights.copy_from_slice(other(pool, heads * POSITIONS, *seed, (x * P + b) * P + c)),
+                    Some(Softmax::Dealt(pool, seed)) => {
+                        weights.copy_from_slice(other(pool, heads * POSITIONS, *seed, (x * P + b) * P + c))
+                    }
                     None => {
                         for (h, weight) in weights.chunks_exact_mut(POSITIONS).enumerate() {
                             let part = h * head..(h + 1) * head;
                             let dot = |key: &[f32]| {
-                                block.scale[1][h] * query[part.clone()].iter().zip(&key[part.clone()]).map(|(q, k)| q * k).sum::<f32>()
+                                block.scale[1][h]
+                                    * query[part.clone()]
+                                        .iter()
+                                        .zip(&key[part.clone()])
+                                        .map(|(q, k)| q * k)
+                                        .sum::<f32>()
                             };
                             (weight[0], weight[1], weight[2]) = (dot(keys_a), dot(&key[0]), dot(&key[1]));
                             softmax(weight);
@@ -415,7 +427,8 @@ impl Network {
                 let error = errors.map(|(_, pool, seed)| other(pool, ffn, *seed, (x * P + b) * P + c));
                 let acts = &mut run.acts[l][c * ffn..(c + 1) * ffn];
                 for (u, (act, &n)) in acts.iter_mut().zip(&*input).enumerate() {
-                    let given = curve.map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
+                    let given = curve
+                        .map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
                     *act = given + error.map_or(0.0, |error| error[u]);
                 }
                 fixed(&change.fixed, l, true, acts);
@@ -516,7 +529,12 @@ pub fn tally(network: &Network, threads: usize, pairs: &Pairs, change: &Change, 
         }
         for (c, scores) in run.scores.chunks_exact(P).enumerate() {
             let answer = (run.x + c) % P;
-            let best = scores.iter().enumerate().filter(|(q, _)| *q != answer).map(|(_, score)| *score).fold(f32::NEG_INFINITY, f32::max);
+            let best = scores
+                .iter()
+                .enumerate()
+                .filter(|(q, _)| *q != answer)
+                .map(|(_, score)| *score)
+                .fold(f32::NEG_INFINITY, f32::max);
             let part = parts.of(run.a, run.b, c);
             tally.count[part] += 1.0;
             tally.right[part] += f64::from(scores[answer] > best);
@@ -526,7 +544,11 @@ pub fn tally(network: &Network, threads: usize, pairs: &Pairs, change: &Change, 
     let tallies = network.fold(threads, pairs, change, make, visit);
     let sum = |f: &dyn Fn(&Tally) -> f64| tallies.iter().map(f).sum::<f64>();
     let count: f64 = sum(&|t| t.count.iter().sum());
-    let inputs = tallies.iter().zip(&pairs.0).flat_map(|(t, of)| t.inputs.iter().map(move |sum| (sum / (of.len() * P) as f64) as f32)).collect();
+    let inputs = tallies
+        .iter()
+        .zip(&pairs.0)
+        .flat_map(|(t, of)| t.inputs.iter().map(move |sum| (sum / (of.len() * P) as f64) as f32))
+        .collect();
     let outcome = Outcome {
         right: [0, 1, 2].map(|i| sum(&|t| t.right[i]) / sum(&|t| t.count[i]).max(1.0)),
         all: sum(&|t| t.right.iter().sum()) / count,
@@ -575,7 +597,10 @@ mod tests {
                         }
                     }
                     let scores = crate::model::scores(&rows, &exact.states[2 * shape.layers][2]);
-                    scores.iter().zip(&run.scores[c * P..]).for_each(|(z, y)| *worst = worst.max((z - f64::from(*y)).abs()));
+                    scores
+                        .iter()
+                        .zip(&run.scores[c * P..])
+                        .for_each(|(z, y)| *worst = worst.max((z - f64::from(*y)).abs()));
                 }
             },
         );
@@ -588,10 +613,14 @@ mod tests {
     fn a_change_by_nothing_changes_nothing() {
         let (_, shape, network) = network(6);
         let pairs = Pairs::drawn(1, 4);
-        let scores = |change: &Change| network.fold(2, &pairs, change, |_| Vec::new(), |all: &mut Vec<f32>, run| all.extend(&run.scores)).concat();
+        let scores = |change: &Change| {
+            network.fold(2, &pairs, change, |_| Vec::new(), |all: &mut Vec<f32>, run| all.extend(&run.scores)).concat()
+        };
         let plain = scores(&Change::default());
         // With one pair for each `x`, the inputs by `x` and `c` are the pass's own.
-        let inputs = network.fold(2, &pairs, &Change::default(), |_| Vec::new(), |all: &mut Vec<f32>, run| all.extend(&run.inputs[2])).concat();
+        let inputs = network
+            .fold(2, &pairs, &Change::default(), |_| Vec::new(), |all: &mut Vec<f32>, run| all.extend(&run.inputs[2]))
+            .concat();
         let own = Change {
             shift_b: vec![(3, vec![0.0; P * shape.width])],
             shift_c: vec![(5, vec![0.0; P * P * shape.width])],
@@ -601,7 +630,8 @@ mod tests {
         };
         let far = |other: &[f32]| plain.iter().zip(other).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
         assert!(far(&scores(&own)) < 1e-6);
-        let held = Change { softmax: vec![(2, Softmax::Held([0.2, 0.3, 0.5].repeat(shape.heads)))], ..Change::default() };
+        let held =
+            Change { softmax: vec![(2, Softmax::Held([0.2, 0.3, 0.5].repeat(shape.heads)))], ..Change::default() };
         assert!(far(&scores(&held)) > 1e-3);
         let line = Change { curve_c: vec![(2, vec![[0.0, 0.5, 0.0]; shape.ffn])], ..Change::default() };
         assert!(far(&scores(&line)) > 1e-3);

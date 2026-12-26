@@ -71,7 +71,14 @@ fn spread(function: &[f32]) -> f64 {
 }
 
 impl<'a> Subject<'a> {
-    pub fn new(network: &'a Network, means: &'a Means, parts: &'a Parts, sample: Pairs, threads: usize, seed: u64) -> Self {
+    pub fn new(
+        network: &'a Network,
+        means: &'a Means,
+        parts: &'a Parts,
+        sample: Pairs,
+        threads: usize,
+        seed: u64,
+    ) -> Self {
         let (ffn, last) = (network.shape.ffn, network.shape.layers - 1);
         let candidates = units_on_candidates(network);
         let mut weights: Vec<f64> = (0..ffn)
@@ -105,7 +112,12 @@ impl<'a> Subject<'a> {
     /// How much of the used waves of `x` the units read in `inputs`, `97 × ffn`: 1 in the untouched network.
     fn waves_read(&self, inputs: &[f32]) -> f64 {
         let ffn = self.network.shape.ffn;
-        inputs.iter().zip(&self.whole).enumerate().map(|(i, (a, b))| self.scale[i % ffn] * f64::from(*a) * f64::from(*b)).sum()
+        inputs
+            .iter()
+            .zip(&self.whole)
+            .enumerate()
+            .map(|(i, (a, b))| self.scale[i % ffn] * f64::from(*a) * f64::from(*b))
+            .sum()
     }
 
     /// Runs the sample with a change; puts the share right, and how much of the used waves of `x` comes to the last units.
@@ -141,14 +153,27 @@ impl<'a> Subject<'a> {
             // What block 4 leaves at b is read by nobody.
             let at_b = (i <= 2 * self.last()).then(|| ("b", &self.means.states_b[i]));
             for (position, table) in at_b.into_iter().chain([("c", &self.means.states[i])]) {
-                let [waves, characters] = [Basis::Waves, Basis::Characters].map(|basis| Spectrum::of(&centered(table), basis));
+                let [waves, characters] =
+                    [Basis::Waves, Basis::Characters].map(|basis| Spectrum::of(&centered(table), basis));
                 let count = [waves.holding(0.9).len(), characters.holding(0.9).len()];
                 readings.put(format!("x at {position} after {}: waves for 90%", write_name(i)), count[0] as f64);
                 readings.put(format!("x at {position} after {}: characters for 90%", write_name(i)), count[1] as f64);
-                readings.put(format!("x at {position} after {}: share of the used waves", write_name(i)), 100.0 * held(&waves.shares, &self.used));
+                readings.put(
+                    format!("x at {position} after {}: share of the used waves", write_name(i)),
+                    100.0 * held(&waves.shares, &self.used),
+                );
                 if position == "c" && change == 0 && count[0] < count[1] {
                     change = i;
                 }
+            }
+        }
+        let of_shift = Additive::of(&self.means.states[2 * self.last()]).of_shift;
+        for (name, table) in [("c at c before the last block", &of_shift), ("the table's rows", &self.network.rows)] {
+            for (basis, plural) in [(Basis::Waves, "waves"), (Basis::Characters, "characters")] {
+                readings.put(
+                    format!("{name}: {plural} for 90%"),
+                    Spectrum::of(&centered(table), basis).holding(0.9).len() as f64,
+                );
             }
         }
         readings.put("share of the used waves by chance", 100.0 * self.used.len() as f64 / FREQUENCIES as f64);
@@ -165,7 +190,8 @@ impl<'a> Subject<'a> {
         for (u, weight) in self.weights.iter().enumerate() {
             let [of_x, of_c] = [&parts.of_quotient, &parts.of_shift].map(|table| column(table, ffn, u));
             let total = self.means.input_variance[u].max(1e-12);
-            let cells = column(table, ffn, u).iter().map(|&n| (f64::from(n) - parts.mean[u]).powi(2)).sum::<f64>() / (P * P) as f64;
+            let cells = column(table, ffn, u).iter().map(|&n| (f64::from(n) - parts.mean[u]).powi(2)).sum::<f64>()
+                / (P * P) as f64;
             of_pair += weight * cells / total;
             additive += weight * (power(&of_x) + power(&of_c)) / P as f64 / total;
             let (x, c) = (Spectrum::of(&of_x, Basis::Waves).largest(), Spectrum::of(&of_c, Basis::Waves).largest());
@@ -207,7 +233,10 @@ impl<'a> Subject<'a> {
         for i in 1..=2 * self.last() + 1 {
             let after = Additive::of(&self.means.states[i]).of_quotient;
             let write: Vec<f32> = after.iter().zip(&before).map(|(a, b)| a - b).collect();
-            readings.put(format!("used waves of x to the last units: from {} at c", write_name(i)), 100.0 * self.waves_read(&self.read_by_units(&write)));
+            readings.put(
+                format!("used waves of x to the last units: from {} at c", write_name(i)),
+                100.0 * self.waves_read(&self.read_by_units(&write)),
+            );
             before = after;
         }
     }
@@ -217,21 +246,34 @@ impl<'a> Subject<'a> {
     pub fn softmax_of(&self, readings: &mut Readings, l: usize) {
         let heads = self.network.shape.heads;
         let visit = |sum: &mut Vec<f32>, run: &Run| sum.iter_mut().zip(&run.weights[l]).for_each(|(s, p)| *s += p);
-        let table = self.network.fold(self.threads, &self.sample, &Change::default(), |_| vec![0f32; P * heads * POSITIONS], visit).concat();
+        let table = self
+            .network
+            .fold(self.threads, &self.sample, &Change::default(), |_| vec![0f32; P * heads * POSITIONS], visit)
+            .concat();
         let count = self.sample.0[0].len() as f32;
         let table: Vec<f32> = table.into_iter().map(|sum| sum / count).collect();
         let parts = Additive::of(&table);
         for h in 0..heads {
             let j = h * POSITIONS + 1;
-            let (own, of_x, of_c) = (column(&table, heads * POSITIONS, j), column(&parts.of_quotient, heads * POSITIONS, j), column(&parts.of_shift, heads * POSITIONS, j));
+            let (own, of_x, of_c) = (
+                column(&table, heads * POSITIONS, j),
+                column(&parts.of_quotient, heads * POSITIONS, j),
+                column(&parts.of_shift, heads * POSITIONS, j),
+            );
             let variance = own.iter().map(|&p| (f64::from(p) - parts.mean[j]).powi(2)).sum::<f64>() / (P * P) as f64;
             let name = format!("softmax {}, head {}, weight on b", l + 1, h + 1);
             readings.put(format!("{name}: mean"), parts.mean[j]);
             readings.put(format!("{name}: deviation"), self.means.softmax_variance[l][j].sqrt());
             readings.put(format!("{name}: share that is a function of x"), 100.0 * power(&of_x) / P as f64 / variance);
             readings.put(format!("{name}: share that is a function of c"), 100.0 * power(&of_c) / P as f64 / variance);
-            readings.put(format!("{name}: its function of x, best wave"), 100.0 * Spectrum::of(&of_x, Basis::Waves).largest().1);
-            readings.put(format!("{name}: its function of x, best character"), 100.0 * Spectrum::of(&of_x, Basis::Characters).largest().1);
+            readings.put(
+                format!("{name}: its function of x, best wave"),
+                100.0 * Spectrum::of(&of_x, Basis::Waves).largest().1,
+            );
+            readings.put(
+                format!("{name}: its function of x, best character"),
+                100.0 * Spectrum::of(&of_x, Basis::Characters).largest().1,
+            );
         }
     }
 
@@ -267,30 +309,56 @@ impl<'a> Subject<'a> {
     pub fn births(&self, readings: &mut Readings) {
         let last = self.last();
         for l in 0..=last {
-            self.try_out(readings, &format!("softmax {} at c held", l + 1), &Change { softmax: vec![self.hold(l)], ..Change::default() });
+            self.try_out(
+                readings,
+                &format!("softmax {} at c held", l + 1),
+                &Change { softmax: vec![self.hold(l)], ..Change::default() },
+            );
         }
         for l in 0..last {
-            self.try_out(readings, &format!("SiLU {} at c by lines", l + 1), &Change { curve_c: vec![self.lines(l, true)], ..Change::default() });
+            self.try_out(
+                readings,
+                &format!("SiLU {} at c by lines", l + 1),
+                &Change { curve_c: vec![self.lines(l, true)], ..Change::default() },
+            );
         }
         for l in 0..last {
             let softmax_b = vec![(l, self.means.softmax_b[l].clone())];
             self.try_out(readings, &format!("softmax {} at b held", l + 1), &Change { softmax_b, ..Change::default() });
         }
         for l in 0..last {
-            self.try_out(readings, &format!("SiLU {} at b by lines", l + 1), &Change { curve_b: vec![self.lines(l, false)], ..Change::default() });
+            self.try_out(
+                readings,
+                &format!("SiLU {} at b by lines", l + 1),
+                &Change { curve_b: vec![self.lines(l, false)], ..Change::default() },
+            );
         }
         // The controls: the same variation, dealt out among the triples.
         for l in [last - 1, last] {
-            self.try_out(readings, &format!("softmax {} at c dealt", l + 1), &Change { softmax: vec![self.deal(l)], ..Change::default() });
+            self.try_out(
+                readings,
+                &format!("softmax {} at c dealt", l + 1),
+                &Change { softmax: vec![self.deal(l)], ..Change::default() },
+            );
         }
-        let dealt = Change { curve_c: vec![self.lines(last - 1, true)], errors_c: vec![self.deal_errors(last - 1, true)], ..Change::default() };
+        let dealt = Change {
+            curve_c: vec![self.lines(last - 1, true)],
+            errors_c: vec![self.deal_errors(last - 1, true)],
+            ..Change::default()
+        };
         self.try_out(readings, &format!("SiLU {last} at c by lines, their errors dealt"), &dealt);
-        let dealt = Change { curve_b: vec![self.lines(last - 1, false)], errors_b: vec![self.deal_errors(last - 1, false)], ..Change::default() };
+        let dealt = Change {
+            curve_b: vec![self.lines(last - 1, false)],
+            errors_b: vec![self.deal_errors(last - 1, false)],
+            ..Change::default()
+        };
         self.try_out(readings, &format!("SiLU {last} at b by lines, their errors dealt"), &dealt);
         // The last two at c, the only ones after which the waves may be few, and each with its norm.
-        let two = Change { softmax: vec![self.hold(last)], curve_c: vec![self.lines(last - 1, true)], ..Change::default() };
+        let two =
+            Change { softmax: vec![self.hold(last)], curve_c: vec![self.lines(last - 1, true)], ..Change::default() };
         self.try_out(readings, "both last nonlinear parts at c: softmax 4 held and SiLU 3 by lines", &two);
-        let dealt = Change { softmax: vec![self.deal(last)], errors_c: vec![self.deal_errors(last - 1, true)], ..two.clone() };
+        let dealt =
+            Change { softmax: vec![self.deal(last)], errors_c: vec![self.deal_errors(last - 1, true)], ..two.clone() };
         self.try_out(readings, "both last nonlinear parts at c, their variation dealt", &dealt);
         let block = |blocks: &[usize]| Change {
             softmax: blocks.iter().map(|&l| self.hold(l)).collect(),
@@ -309,7 +377,9 @@ impl<'a> Subject<'a> {
         self.try_out(readings, "SiLU 3 by lines at b and at c, softmax 4 held", &three);
         // The last attention by its weights alone, and by its values alone.
         let width = self.network.shape.width;
-        let mean_b: Vec<f32> = (0..width).map(|j| column(&self.means.states_b[2 * last], width, j).iter().sum::<f32>() / P as f32).collect();
+        let mean_b: Vec<f32> = (0..width)
+            .map(|j| column(&self.means.states_b[2 * last], width, j).iter().sum::<f32>() / P as f32)
+            .collect();
         let of_c = Additive::of(&self.means.states[2 * last]);
         let mut values = [vec![0f32; width], vec![0f32; P * width]];
         product(self.network.value(last), &mean_b, &mut values[0]);
@@ -317,8 +387,16 @@ impl<'a> Subject<'a> {
             let state: Vec<f32> = (0..width).map(|j| of_c.mean[j] as f32 + of_c.of_shift[c * width + j]).collect();
             product(self.network.value(last), &state, value);
         }
-        self.try_out(readings, "last attention by its weights alone", &Change { values: vec![(last, values)], ..Change::default() });
-        self.try_out(readings, "norm of the last attention held", &Change { size: vec![(2 * last, self.means.sizes[2 * last][0] as f32)], ..Change::default() });
+        self.try_out(
+            readings,
+            "last attention by its weights alone",
+            &Change { values: vec![(last, values)], ..Change::default() },
+        );
+        self.try_out(
+            readings,
+            "norm of the last attention held",
+            &Change { size: vec![(2 * last, self.means.sizes[2 * last][0] as f32)], ..Change::default() },
+        );
     }
 
     /// The units of block `l` as functions of `x`, at `c` or at `b`: how many values and how many characters each needs. Returns for each
@@ -331,13 +409,22 @@ impl<'a> Subject<'a> {
             let parts = Additive::of(&self.means.fired[l]);
             (parts.of_quotient, parts.mean)
         } else {
-            (centered(acts), (0..ffn).map(|v| column(acts, ffn, v).iter().map(|&y| f64::from(y)).sum::<f64>() / P as f64).collect())
+            (
+                centered(acts),
+                (0..ffn).map(|v| column(acts, ffn, v).iter().map(|&y| f64::from(y)).sum::<f64>() / P as f64).collect(),
+            )
         };
         let units: Vec<Vec<f32>> = (0..ffn).map(|v| column(&table, ffn, v)).collect();
         // Each unit by the power of what it writes about x.
-        let weights: Vec<f64> = units.iter().enumerate().map(|(v, f)| power(f) * power(&self.network.down(l)[v * width..(v + 1) * width])).collect();
+        let weights: Vec<f64> = units
+            .iter()
+            .enumerate()
+            .map(|(v, f)| power(f) * power(&self.network.down(l)[v * width..(v + 1) * width]))
+            .collect();
         let total: f64 = weights.iter().sum();
-        let weigh = |of: &dyn Fn(&[f32]) -> f64| units.iter().zip(&weights).filter(|(_, w)| **w > 1e-9 * total).map(|(f, w)| w * of(f)).sum::<f64>() / total;
+        let weigh = |of: &dyn Fn(&[f32]) -> f64| {
+            units.iter().zip(&weights).filter(|(_, w)| **w > 1e-9 * total).map(|(f, w)| w * of(f)).sum::<f64>() / total
+        };
         readings.put(format!("{name}: values of x in use, of 97"), weigh(&|f| 97.0 * spread(f)));
         let mut order: Vec<usize> = (0..ffn).collect();
         order.sort_by(|&a, &b| weights[b].total_cmp(&weights[a]));
@@ -345,17 +432,31 @@ impl<'a> Subject<'a> {
             *sum += weights[v];
             Some(*sum)
         });
-        readings.put(format!("{name}: how many write 90% of what they write about x"), (1 + sums.take_while(|sum| *sum < 0.9 * total).count()) as f64);
+        readings.put(
+            format!("{name}: how many write 90% of what they write about x"),
+            (1 + sums.take_while(|sum| *sum < 0.9 * total).count()) as f64,
+        );
         // A unit fires where SiLU's mean output is above 0.
         let fires = |v: usize| (0..P).filter(|x| f64::from(units[v][*x]) + mean[v] > 0.0).count() as f64;
-        readings.put(format!("{name}: values of x at which they fire"), weights.iter().enumerate().map(|(v, w)| w * fires(v)).sum::<f64>() / total);
-        readings.put(format!("{name}: characters for 90% of the x they give"), weigh(&|f| Spectrum::of(f, Basis::Characters).holding(0.9).len() as f64));
-        readings.put(format!("{name}: best wave of the x they give"), weigh(&|f| 100.0 * Spectrum::of(f, Basis::Waves).largest().1));
+        readings.put(
+            format!("{name}: values of x at which they fire"),
+            weights.iter().enumerate().map(|(v, w)| w * fires(v)).sum::<f64>() / total,
+        );
+        readings.put(
+            format!("{name}: characters for 90% of the x they give"),
+            weigh(&|f| Spectrum::of(f, Basis::Characters).holding(0.9).len() as f64),
+        );
+        readings.put(
+            format!("{name}: best wave of the x they give"),
+            weigh(&|f| 100.0 * Spectrum::of(f, Basis::Waves).largest().1),
+        );
         if l + 1 == self.last() {
             // The strongest writers alone, the others at their mean output, as long as 90% of the waves come.
             let moments = if at_c { &self.means.moments[l] } else { &self.means.moments_b[l] };
             let alone = |count: usize| {
-                let fixed = (0..ffn).map(|v| if order[..count].contains(&v) { f32::NAN } else { moments[v].mean_output() as f32 }).collect();
+                let fixed = (0..ffn)
+                    .map(|v| if order[..count].contains(&v) { f32::NAN } else { moments[v].mean_output() as f32 })
+                    .collect();
                 self.run(&Change { fixed: vec![(l, at_c, fixed)], ..Change::default() })
             };
             let (mut low, mut high) = (0, ffn);
@@ -367,6 +468,23 @@ impl<'a> Subject<'a> {
             let (right, inputs) = alone(0);
             readings.put(format!("right: {name} at their means"), 100.0 * right);
             readings.put(format!("waves: {name} at their means"), 100.0 * self.waves_read(&inputs));
+        }
+        if at_c {
+            // How the units' inputs, their means over the triples of a pair (x, c), divide.
+            let parts = Additive::of(&self.means.inputs[l]);
+            let shares = |v: usize| -> [f64; 3] {
+                let whole = column(&self.means.inputs[l], ffn, v)
+                    .iter()
+                    .map(|&n| (f64::from(n) - parts.mean[v]).powi(2))
+                    .sum::<f64>();
+                let [x, c] = [&parts.of_quotient, &parts.of_shift]
+                    .map(|table| P as f64 * power(&column(table, ffn, v)) / whole.max(1e-12));
+                [x, c, 1.0 - x - c]
+            };
+            for (i, part) in ["a function of x", "a function of c", "neither"].iter().enumerate() {
+                let mean = weights.iter().enumerate().map(|(v, w)| w * shares(v)[i]).sum::<f64>() / total;
+                readings.put(format!("{name}: share of what they read that is {part}"), 100.0 * mean);
+            }
         }
         let mut own: Vec<Option<(usize, f64)>> = vec![None; P];
         let mut strongest = [0f64; P];
@@ -390,7 +508,10 @@ impl<'a> Subject<'a> {
         let (mut moved, mut stayed, mut others, mut count) = (0.0, 0.0, 0.0, 0.0);
         for pair in values.chunks_exact(2).take(12) {
             let [Some((first, at_first)), Some((second, at_second))] = [own[pair[0]], own[pair[1]]] else { continue };
-            let change = Change { exchange: vec![(l, at_c, [first, second], (at_second / at_first) as f32)], ..Change::default() };
+            let change = Change {
+                exchange: vec![(l, at_c, [first, second], (at_second / at_first) as f32)],
+                ..Change::default()
+            };
             let visit = |hits: &mut [f64; 3], run: &Run| {
                 let other = pair.iter().position(|&x| x == run.x).map(|at| pair[1 - at]);
                 for (c, scores) in run.scores.chunks_exact(P).enumerate() {
@@ -401,7 +522,8 @@ impl<'a> Subject<'a> {
                 }
             };
             let hits = self.network.fold(self.threads, &self.sample, &change, |_| [0.0; 3], visit);
-            let sum = |i: usize, inside: bool| (0..P).filter(|x| pair.contains(x) == inside).map(|x| hits[x][i]).sum::<f64>();
+            let sum =
+                |i: usize, inside: bool| (0..P).filter(|x| pair.contains(x) == inside).map(|x| hits[x][i]).sum::<f64>();
             moved += sum(1, true) / sum(2, true);
             stayed += sum(0, true) / sum(2, true);
             others += sum(0, false) / sum(2, false);
@@ -433,8 +555,13 @@ impl<'a> Subject<'a> {
         let (ffn, last) = (self.network.shape.ffn, self.last());
         let lines = Change { curve_c: vec![self.lines(last, true)], ..Change::default() };
         self.try_out(readings, "SiLU 4 by lines", &lines);
-        self.try_out(readings, "SiLU 4 by lines, their errors dealt", &Change { errors_c: vec![self.deal_errors(last, true)], ..lines });
-        let parabolas = Change { curve_c: vec![(last, Means::curves(&self.means.moments[last], 2))], ..Change::default() };
+        self.try_out(
+            readings,
+            "SiLU 4 by lines, their errors dealt",
+            &Change { errors_c: vec![self.deal_errors(last, true)], ..lines },
+        );
+        let parabolas =
+            Change { curve_c: vec![(last, Means::curves(&self.means.moments[last], 2))], ..Change::default() };
         self.try_out(readings, "SiLU 4 by parabolas", &parabolas);
         let parts = Additive::of(&self.means.inputs[last]);
         let others: Vec<usize> = (1..=FREQUENCIES).filter(|k| !self.used.contains(k)).collect();
@@ -444,7 +571,11 @@ impl<'a> Subject<'a> {
             ("one wave each", parts.in_one_wave().table()),
             ("all other waves alone", parts.in_waves(&others).table()),
         ] {
-            self.try_out(readings, &format!("last units read {name}"), &Change { input: vec![(last, table)], ..Change::default() });
+            self.try_out(
+                readings,
+                &format!("last units read {name}"),
+                &Change { input: vec![(last, table)], ..Change::default() },
+            );
         }
         let candidates = units_on_candidates(self.network);
         // Each unit's share of the scores that the units give together: its covariance with them.
@@ -455,13 +586,20 @@ impl<'a> Subject<'a> {
                 *score = row.iter().zip(fired).map(|(d, f)| d * f).sum();
             }
             for (u, sum) in useful.iter_mut().enumerate() {
-                *sum += f64::from(fired[u]) * scores.iter().zip(candidates.iter().skip(u).step_by(ffn)).map(|(s, d)| f64::from(s * d)).sum::<f64>();
+                *sum += f64::from(fired[u])
+                    * scores
+                        .iter()
+                        .zip(candidates.iter().skip(u).step_by(ffn))
+                        .map(|(s, d)| f64::from(s * d))
+                        .sum::<f64>();
             }
         }
         let mut order: Vec<usize> = (0..ffn).collect();
         order.sort_by(|&a, &b| useful[b].total_cmp(&useful[a]));
         let kept = |some: &[usize]| -> f64 {
-            let fixed: Vec<f32> = (0..ffn).map(|u| if some.contains(&u) { f32::NAN } else { self.means.moments[last][u].mean_output() as f32 }).collect();
+            let fixed: Vec<f32> = (0..ffn)
+                .map(|u| if some.contains(&u) { f32::NAN } else { self.means.moments[last][u].mean_output() as f32 })
+                .collect();
             self.run(&Change { fixed: vec![(last, true, fixed)], ..Change::default() }).0
         };
         let (mut low, mut high) = (0, ffn);
@@ -491,19 +629,41 @@ impl<'a> Subject<'a> {
         let inputs = Additive::of(&self.means.inputs[last]).in_waves(&self.used);
         // Both rows side by side, the one at b as often as there are values of c.
         let joint: Vec<f32> = at_b.iter().map(|v| v * (P as f32).sqrt()).collect();
-        let both: Vec<f32> = joint.chunks_exact(width).zip(at_c.chunks_exact(P * width)).flat_map(|(b, c)| b.iter().chain(c).copied()).collect();
+        let both: Vec<f32> = joint
+            .chunks_exact(width)
+            .zip(at_c.chunks_exact(P * width))
+            .flat_map(|(b, c)| b.iter().chain(c).copied())
+            .collect();
         let order = Spectrum::of(&both, Basis::Characters).order();
         let mut random = Random(self.seed ^ 0x72656d6f7661);
         let mut take = |name: &str, functions: &[Vec<f64>]| {
             let gone = |table: &[f32]| negated(projected(table, functions));
-            readings.put(format!("before block 4 without {name}: the share of x taken"), 100.0 * power(&gone(&both)) / power(&both));
-            let change = Change { shift_b: vec![(2 * last, gone(&at_b))], shift_c: vec![(2 * last, gone(&at_c))], ..Change::default() };
+            readings.put(
+                format!("before block 4 without {name}: the share of x taken"),
+                100.0 * power(&gone(&both)) / power(&both),
+            );
+            let change = Change {
+                shift_b: vec![(2 * last, gone(&at_b))],
+                shift_c: vec![(2 * last, gone(&at_c))],
+                ..Change::default()
+            };
             self.try_out(readings, &format!("before block 4 without {name}"), &change);
-            let linear = Change { softmax: vec![self.hold(last)], size: vec![(2 * last, self.means.sizes[2 * last][0] as f32)], ..change };
+            let linear = Change {
+                softmax: vec![self.hold(last)],
+                size: vec![(2 * last, self.means.sizes[2 * last][0] as f32)],
+                ..change
+            };
             self.try_out(readings, &format!("before block 4 without {name}, attention 4 linear"), &linear);
-            let mut parts = Additive { mean: inputs.mean.clone(), of_quotient: inputs.of_quotient.clone(), of_shift: inputs.of_shift.clone() };
+            let mut parts = Additive {
+                mean: inputs.mean.clone(),
+                of_quotient: inputs.of_quotient.clone(),
+                of_shift: inputs.of_shift.clone(),
+            };
             parts.of_quotient.iter_mut().zip(gone(&inputs.of_quotient)).for_each(|(a, b)| *a += b);
-            readings.put(format!("right: the formula without {name}"), 100.0 * right(&scores_of_units(self.network, &parts.table(), None)));
+            readings.put(
+                format!("right: the formula without {name}"),
+                100.0 * right(&scores_of_units(self.network, &parts.table(), None)),
+            );
         };
         take("the 24 strongest characters", &functions_of(Basis::Characters, &order[..24]));
         take("the 24 weakest characters", &functions_of(Basis::Characters, &order[24..]));
@@ -526,7 +686,10 @@ impl<'a> Subject<'a> {
         put("the network's own clock", &told_by(&clock(&self.means.scores)));
         let functions = functions_of(Basis::Waves, &self.used);
         let in_used = |clock: &[f64]| -> Vec<f64> {
-            projected(&clock.iter().map(|&v| v as f32).collect::<Vec<f32>>(), &functions).into_iter().map(f64::from).collect()
+            projected(&clock.iter().map(|&v| v as f32).collect::<Vec<f32>>(), &functions)
+                .into_iter()
+                .map(f64::from)
+                .collect()
         };
         put("the network's own clock in the used waves", &told_by(&in_used(&clock(&self.means.scores))));
         let parts = Additive::of(&self.means.inputs[last]);
@@ -535,11 +698,20 @@ impl<'a> Subject<'a> {
         let formula = scores_of_units(self.network, &waves.table(), None);
         put("units that read the used waves", &formula);
         let stream = Additive::of(&self.means.states[2 * last + 1]).in_waves(&self.used).table();
-        put("the stream and the units, both in the used waves", &scores_of_block(self.network, &stream, &waves.table()));
+        put(
+            "the stream and the units, both in the used waves",
+            &scores_of_block(self.network, &stream, &waves.table()),
+        );
         put("units that read one wave each", &scores_of_units(self.network, &parts.in_one_wave().table(), None));
         let parabolas = Means::curves(&self.means.moments[last], 2);
         put("clock of the units that read the used waves", &told_by(&in_used(&clock(&formula))));
-        let told = closed_form(&waves, &units_on_candidates(self.network), &parabolas, &self.used, self.means.sizes[2 * last + 1][0]);
+        let told = closed_form(
+            &waves,
+            &units_on_candidates(self.network),
+            &parabolas,
+            &self.used,
+            self.means.sizes[2 * last + 1][0],
+        );
         put("closed form: one amplitude a wave from the weights", &told_by(&told));
     }
 }
@@ -547,7 +719,13 @@ impl<'a> Subject<'a> {
 /// `Σ_j Re[G_j e^{i ω_j t}]` at each distance `t` of a candidate from `x + c`, `G_j = Σ_u s_u A_uj B_uj D_uj e^{i(δ − φ − θ)} / (2 ρ)`: unit `u`
 /// reads `A cos(ω_j x + φ) + B cos(ω_j c + θ)`, squares it with the coefficient `s_u` and gives candidate `q` `D cos(ω_j q + δ)`, `ρ` the root
 /// mean square of the write.
-pub fn closed_form(inputs: &Additive, candidates: &[f32], parabolas: &[[f32; 3]], used: &[usize], size: f64) -> Vec<f64> {
+pub fn closed_form(
+    inputs: &Additive,
+    candidates: &[f32],
+    parabolas: &[[f32; 3]],
+    used: &[usize],
+    size: f64,
+) -> Vec<f64> {
     let units = inputs.mean.len();
     let amplitude = |table: &[f32], u: usize, j: usize| -> [f64; 2] {
         let mut sum = [0.0; 2];
@@ -586,7 +764,8 @@ mod tests {
     fn the_closed_form_is_the_clock_of_units_that_square() {
         let used = [3, 10, 41];
         let (steps, units) = (8, 3 * 8 * 8);
-        let mut inputs = Additive { mean: vec![0.5; units], of_quotient: vec![0.0; P * units], of_shift: vec![0.0; P * units] };
+        let mut inputs =
+            Additive { mean: vec![0.5; units], of_quotient: vec![0.0; P * units], of_shift: vec![0.0; P * units] };
         let mut candidates = vec![0f32; P * units];
         for u in 0..units {
             let j = used[u / 64];
@@ -603,7 +782,10 @@ mod tests {
         // 64 units a wave, each 0.25 · 0.3 · 0.7 · 0.1 (i + 1) / (2 · 2).
         for (t, value) in told.iter().enumerate() {
             let exact: f64 = (0..3)
-                .map(|i| 64.0 * 0.25 * 0.3 * 0.7 * 0.1 * (i + 1) as f64 / 4.0 * (TAU * (used[i] * t % P) as f64 / P as f64).cos())
+                .map(|i| {
+                    64.0 * 0.25 * 0.3 * 0.7 * 0.1 * (i + 1) as f64 / 4.0
+                        * (TAU * (used[i] * t % P) as f64 / P as f64).cos()
+                })
                 .sum();
             assert!((value - exact).abs() < 1e-6, "{t}: {value} {exact}");
         }

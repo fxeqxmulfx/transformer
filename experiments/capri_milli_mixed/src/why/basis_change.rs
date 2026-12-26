@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 /// The value of an option, if given.
 fn option<T: std::str::FromStr>(args: &[String], name: &str, otherwise: T) -> Result<T> {
     match args.iter().position(|arg| arg == name) {
-        Some(at) => args.get(at + 1).and_then(|value| value.parse().ok()).ok_or_else(|| format!("{name} needs a value").into()),
+        Some(at) => {
+            args.get(at + 1).and_then(|value| value.parse().ok()).ok_or_else(|| format!("{name} needs a value").into())
+        }
         None => Ok(otherwise),
     }
 }
@@ -32,7 +34,9 @@ fn threads() -> usize {
 
 /// Takes one network apart.
 fn take_apart(args: &[String]) -> Result<()> {
-    let [dir, update, rest @ ..] = args else { return Err("usage: why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]".into()) };
+    let [dir, update, rest @ ..] = args else {
+        return Err("usage: why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]".into());
+    };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
     let (shape, seed) = shape_of(dir)?;
     let threads = option(rest, "--threads", threads())?;
@@ -57,7 +61,13 @@ fn take_apart(args: &[String]) -> Result<()> {
     println!("# {:.0} s", start.elapsed().as_secs_f64());
     let out: PathBuf = option(rest, "--out", PathBuf::new())?;
     if !out.as_os_str().is_empty() {
-        std::fs::write(out, format!("{}\n", json!({"run": dir.display().to_string(), "update": update, "seed": seed, "readings": readings.0})))?;
+        std::fs::write(
+            out,
+            format!(
+                "{}\n",
+                json!({"run": dir.display().to_string(), "update": update, "seed": seed, "readings": readings.0})
+            ),
+        )?;
     }
     Ok(())
 }
@@ -69,15 +79,27 @@ fn table(files: &[String]) -> Result<()> {
     for file in files {
         let value: Value = serde_json::from_str(&std::fs::read_to_string(file)?)?;
         let readings: Vec<(String, Option<f64>)> = serde_json::from_value(value["readings"].clone())?;
-        names.extend(readings.iter().map(|reading| reading.0.clone()).filter(|name| !names.contains(name)).collect::<Vec<_>>());
+        names.extend(
+            readings.iter().map(|reading| reading.0.clone()).filter(|name| !names.contains(name)).collect::<Vec<_>>(),
+        );
         all.push(readings);
     }
     for name in names {
-        let own: Vec<Option<f64>> = all.iter().map(|readings| readings.iter().find(|reading| reading.0 == name).and_then(|reading| reading.1)).collect();
+        let own: Vec<Option<f64>> = all
+            .iter()
+            .map(|readings| readings.iter().find(|reading| reading.0 == name).and_then(|reading| reading.1))
+            .collect();
         let mut sorted: Vec<f64> = own.iter().flatten().copied().collect();
         sorted.sort_by(f64::total_cmp);
         let middle = (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0;
-        let each: Vec<String> = own.iter().map(|value| value.map_or("-".into(), |value| format!("{value:.4}").trim_end_matches('0').trim_end_matches('.').to_string())).collect();
+        let each: Vec<String> = own
+            .iter()
+            .map(|value| {
+                value.map_or("-".into(), |value| {
+                    format!("{value:.4}").trim_end_matches('0').trim_end_matches('.').to_string()
+                })
+            })
+            .collect();
         println!("{name:78} {middle:9.3} [{:.3}, {:.3}]  {}", sorted[0], sorted[sorted.len() - 1], each.join(" "));
     }
     Ok(())

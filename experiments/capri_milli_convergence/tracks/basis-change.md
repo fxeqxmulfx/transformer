@@ -103,3 +103,14 @@ Block 4 drawn anew and trained alone for 5,000 updates, against the network trai
 
 19. All networks that had 90% of the other held-out triples before 10% of the hidden pairs are of the first kind: at least 6 waves used, and 1 to 9 characters for 90% of `x` after some write
     at `b`.
+
+## Fourth design, after prediction 18 had failed
+
+In all ten networks of the table stage the new block 4 learned the seen pairs (up to 99.5%) and no hidden ones (at most 1.4%) in 5,000 updates. So the front of that stage lacks something that the finished front has.
+What it lacks may be a code of `x`, or the waves of `c` and of the candidates in the table's rows.
+
+20. **The other summand renamed.** Finished networks, block 4 drawn anew, 5,000 updates, target `a / b + τ(c)`, `τ` a random permutation. If `x` is looked up by value and `c` and the
+    candidates come in waves from the rows, this fails where the renamed `x` succeeds: at most 10% of the hidden pairs in all ten.
+21. **What must change for the switch.** Six networks of the table stage 9,000 to 25,000 updates before the hidden pairs pass 10%: seeds 0 (50,000), 8 (100,000) and
+    100 (50,000), 106 (70,000), 107 (120,000), 108 (60,000) of the cohort. Trained on for 35,000 updates with a part held: nothing, the table's rows, blocks 1 to 3, block 4. Passing half of the
+    hidden pairs: nothing held, at least 5 of 6; the rows held, at most 1; block 4 held, at most 2; blocks 1 to 3 held, at least 4, in at most twice the time.
