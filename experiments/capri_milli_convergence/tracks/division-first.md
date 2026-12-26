@@ -10,7 +10,7 @@ Hypotheses A and B of [`task.md`](../task.md). The program is `capri-milli-mixed
 
 - **Two numbers are quick, three are slow (cause).** Shown `x` in the clear the network leaves after 500 updates, plain runs of the same 8 seeds after 17,000. Asked for `x` alone, it has it on pairs `(a, b)` never asked after about 3,000 (4 seeds). With a table of `(a, b)` *without a rule* in the place of `a / b` the
   whole task still stands still, for 8,250 to 9,250 updates against 11,000 to 26,750 (6 seeds, track `symmetry`).
-- **Characters in the table are enough (cause).** The table that a first phase on *any* division by the true logarithms leaves behind, put into a plain run in the middle of its standstill, ends it within 1,250 to 2,250 updates; the same rows dealt to other numbers do not in 7,000 (4 seeds each).
+- **Characters in the table are enough (cause).** The table that 5,000 updates on a division leave behind, even on the wrong one `a / b²`, put into a plain run in the middle of its standstill, ends it within 1,250 to 2,250 updates; the same rows dealt to other numbers do not in 7,000 (4 seeds each).
 - **They are not what a plain run waits for (cause).** With every character of the table held at the size that chance gives, 8 of 8 runs leave all the same, after 6,750 updates in the median against 5,250 of the controls. My sentence "the network waits for a character to grow in the table" is withdrawn.
 - **B is wrong for `b` (reading).** At the mark 0.4 no seed of 28 has `x` readable at `b` before the exit. Around it some function of `x` becomes readable at `c`, made there out of `a` and `b`. In 13 of 32 seeds that function is one bit, whether `x` is a square, and most of those then stand still a second time.
 
