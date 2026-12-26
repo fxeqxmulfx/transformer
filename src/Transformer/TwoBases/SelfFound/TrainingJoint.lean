@@ -18,13 +18,19 @@ character, wave or power is given.
 
 **What is false.** With weight decay not almost every start finds the two bases: a ball of starts
 around `0` ends in the network without weights (`joint_descent_empties` in `TrainingJointEmpty`).
+Nor does every other limit that is not a strict saddle have the two bases, or answer every question:
+from open sets of starts the run ends in local minima with a single wave, some with all answers
+right and a table in place of the characters, some with a part of the denominators only
+(`joint_descent_finds_right_answers` and `joint_descent_stops_at_a_part` in `JointMain`).
 
-**What is open.** Whether every other limit that is not a strict saddle has a single character in
-each unit, and from which starts a run finds the two bases. Two facts come near it. With the least
-widths, labels reproduced exactly force the characters (`two_bases_forced` in `ForcedBases`). With
-small weight decay every global minimum is close to a network with the two bases
-(`two_bases_of_small_decay` in `SizeSmallNetwork`). But a run may end in a local minimum that is not
-a global one, and nothing is proved here about which of them it reaches.
+**What is known of the two bases.** With small weight decay an open set of starts ends in a global
+minimum close to them (`joint_descent_can_end_in_two_bases` in `JointTwoBases`), and every run that
+comes close enough to the least loss stays there (`joint_descent_keeps_two_bases`). With the least
+widths, labels reproduced exactly force the characters (`two_bases_forced` in `ForcedBases`).
+
+**What is open.** All these starts lie near the ends. How many of the usual random starts find the
+two bases, and what a run ends with that is below the loss of a single wave
+(`joint_descent_keeps_many_units` in `JointLevel`) and not close to the least loss.
 -/
 
 @[expose] public section
@@ -144,8 +150,9 @@ lemma analyticOnNhd_jointError :
       square ((score question candidate).sub analyticOnNhd_const))
 
 /-- **All units at once, with weight decay: the run converges to a critical point**, from almost
-every start to one that is not a strict saddle. The network without weights is such a point
-(`joint_descent_empties`). Whether the others have a single character in every unit is open. -/
+every start to one that is not a strict saddle. The network without weights is such a limit
+(`joint_descent_empties`). So are networks with the two bases (`JointTwoBases`), and local minima
+with a single wave that need neither have the characters nor answer every question (`JointMain`). -/
 theorem joint_descent_converges {decay : ℝ} (decay_pos : 0 < decay) (level : ℝ) :
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest →
       (∀ start : AllWeights k l, jointLoss decay start ≤ level →

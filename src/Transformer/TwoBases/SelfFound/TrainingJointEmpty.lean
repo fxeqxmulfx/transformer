@@ -17,9 +17,11 @@ its derivative vanishes faster than the weights (`isFlatAtZero_jointError`). The
   run with a rate of at most `1 / decay` converges to `0`, the network whose scores are all `0`.
 
 So with weight decay it is false that almost every start finds the two bases when all units are
-trained at once: the starts that do not have positive measure. What is open is which of the other
-starts find them. The trainings of `TrainingTwoBases` have no such trap, for each round sets the
-functions of a unit to size `1`.
+trained at once: the starts that do not have positive measure. These are not the only ones:
+`JointMain` has starts of positive measure whose runs end with a single wave, and `JointTwoBases`
+has some that end with the two bases. What is open is where the usual random starts go. The
+trainings of `TrainingTwoBases` do not empty the network, for each round sets the functions of a
+unit to size `1`.
 -/
 
 @[expose] public section
