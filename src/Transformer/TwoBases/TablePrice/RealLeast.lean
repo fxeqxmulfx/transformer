@@ -7,10 +7,11 @@ public import Transformer.TwoBases.TablePrice.RecordedReal
 # The recorded splits with real weights: leading at the seen pairs costs almost a clock
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. `RecordedReal.lean` gives a
-hidden pair the weight `-9 / 20`, which is best against layers that do not lift the hidden answers.
-Of a layer about which nothing is known at the hidden pairs those weights prove less than the weight
-`0` there. This file mixes the weights that the kernel has checked with even ones until the hidden
-pairs have the weight `0`, up to `1 / 10000`. What is left of the extra weights is `0.6722` of them.
+hidden pair the weight `-9 / 20`, and so puts layers above the clock that do not lift the hidden
+answers. Of a layer about which nothing is known at the hidden pairs, such weights prove less than
+the weight `0` there. This file mixes the weights that the kernel has checked with even ones until
+the hidden pairs have the weight `0`, up to `1 / 10000`. What is left of the extra weights is
+`0.6722` of them.
 
 * `IsFaint.times`: extra weights are seen less by a unit when they are made smaller.
 * `recorded_real_least`: whatever a layer does at the hidden pairs, if its weights are real and it
@@ -121,7 +122,7 @@ lemma Certified.least {rows share : ℕ} {lists : Lists} (certified : Certified 
 
 /-- **Leading at the seen pairs alone costs almost a clock**: more than `0.994` clocks with real
 weights, on each recorded split and whatever the layer does at the hidden pairs. Whether some layer
-does it for less than one clock is not said, and no weights on the pairs alone can say it
+does it for less than one clock is not said, and weights on the pairs alone cannot exclude it
 (`pair_weights_below_clock`). -/
 theorem recorded_real_least (leads : layer.Leads (recordedSeen seed)) (real : layer.IsReal) :
     994 / 1000 * (realClockLayer (ZMod 97)).price < layer.price := by
