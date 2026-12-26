@@ -42,12 +42,17 @@ impl Uses {
 
     /// Adds the sum of `cotangent ⊗ input` over the uses to `gradient`, output by input.
     fn add_to(&self, gradient: &mut [f32], outputs: usize, inputs: usize) {
+        // As many uses at a time as the first cache holds.
+        const USES: usize = 48;
         let mut row = vec![0f32; inputs];
-        let mut column = vec![0f32; self.cotangents.len() / outputs];
-        for (output, gradient) in gradient.chunks_exact_mut(inputs).enumerate() {
-            column.iter_mut().zip(self.cotangents.chunks_exact(outputs)).for_each(|(value, all)| *value = all[output]);
-            product(&self.inputs, &column, &mut row);
-            gradient.iter_mut().zip(&row).for_each(|(sum, value)| *sum += value);
+        for (some, cotangents) in self.inputs.chunks(USES * inputs).zip(self.cotangents.chunks(USES * outputs)) {
+            let mut column = [0f32; USES];
+            let column = &mut column[..some.len() / inputs];
+            for (output, gradient) in gradient.chunks_exact_mut(inputs).enumerate() {
+                column.iter_mut().zip(cotangents.chunks_exact(outputs)).for_each(|(value, all)| *value = all[output]);
+                product(some, column, &mut row);
+                gradient.iter_mut().zip(&row).for_each(|(sum, value)| *sum += value);
+            }
         }
     }
 }
