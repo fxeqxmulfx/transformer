@@ -76,12 +76,12 @@ example : ∃ left right out : AddChar (ZMod 97) ℂ → ZMod 97 → ℂ, ∀ x 
     0 < lead left right out x y candidate := by
   obtain ⟨left, right, out, fits, attained⟩ := exists_clock_ninetySeven
   exact ⟨left, right, out, fun x y _ => lead_pos_of_seven_hidden
-    (seen := ((range 7).image fun n : ℕ => ((0 : ZMod 97), (n : ZMod 97)))ᶜ)
+    (seen := ((range 7).image fun index : ℕ => ((0 : ZMod 97), (index : ZMod 97)))ᶜ)
     (by rw [compl_compl]; exact card_image_le) (fitsSeen_of_fitsLabels fits _) attained.le x y⟩
 
 /-- Twenty pairs of the diagonal. -/
 def twentyPairs : Finset (ZMod 97 × ZMod 97) :=
-  (range 20).image fun n : ℕ => ((n : ZMod 97), (n : ZMod 97))
+  (range 20).image fun index : ℕ => ((index : ZMod 97), (index : ZMod 97))
 
 lemma few_twentyPairs (direction : Fin 3) (line : ZMod 97) :
     #(hiddenOn twentyPairsᶜ direction line) ≤ 3 := by
@@ -94,16 +94,16 @@ lemma few_twentyPairs (direction : Fin 3) (line : ZMod 97) :
   refine (card_le_one.mpr fun first first_mem second second_mem => ?_).trans (by norm_num)
   obtain ⟨first_pair, first_place⟩ := mem_filter.mp first_mem
   obtain ⟨second_pair, second_place⟩ := mem_filter.mp second_mem
-  obtain ⟨n, -, rfl⟩ := mem_image.mp first_pair
-  obtain ⟨m, -, rfl⟩ := mem_image.mp second_pair
+  obtain ⟨one, -, rfl⟩ := mem_image.mp first_pair
+  obtain ⟨other, -, rfl⟩ := mem_image.mp second_pair
   have together := first_place.trans second_place.symm
-  suffices equal : (n : ZMod 97) = m by rw [equal]
+  suffices equal : (one : ZMod 97) = other by rw [equal]
   fin_cases direction
   · exact together
   · exact together
-  · have sums : (n : ZMod 97) + n = m + m := together
+  · have sums : (one : ZMod 97) + one = other + other := together
     have none : (97 : ZMod 97) = 0 := by exact_mod_cast ZMod.natCast_self 97
-    linear_combination 49 * sums - (n - m : ZMod 97) * none
+    linear_combination 49 * sums - (one - other : ZMod 97) * none
 
 /-- The witness of `lead_pos_of_twenty_hidden`. -/
 example : ∃ left right out : AddChar (ZMod 97) ℂ → ZMod 97 → ℂ, ∀ x y candidate, candidate ≠ x + y →

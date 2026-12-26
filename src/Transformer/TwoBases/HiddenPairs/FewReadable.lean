@@ -118,7 +118,7 @@ theorem readable_of_seven (few : ∀ direction line, #(hiddenOn seen direction l
   norm_num
 
 /-- The witness: seven pairs of the row `0` are hidden. -/
-example : Readable ((range 7).image fun n : ℕ => ((0 : ZMod 97), (n : ZMod 97)))ᶜ
+example : Readable ((range 7).image fun index : ℕ => ((0 : ZMod 97), (index : ZMod 97)))ᶜ
     ((0 : ZMod 97), (0 : ZMod 97)) 45 :=
   readable_of_seven (fun direction line => (card_hiddenOn_le _ direction line).trans
     (by rw [compl_compl]; exact card_image_le))

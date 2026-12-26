@@ -135,13 +135,13 @@ example : ∃ left right out : AddChar (ZMod 97) ℂ → ZMod 97 → ℂ, ∀ x 
     0 < lead left right out x y candidate := by
   obtain ⟨left, right, out, fits, attained⟩ := exists_clock_ninetySeven
   exact ⟨left, right, out, fun x y _ => lead_pos_of_three_hidden_of_objective
-    (seen := ((range 3).image fun n : ℕ => ((n : ZMod 97), (n : ZMod 97)))ᶜ)
+    (seen := ((range 3).image fun index : ℕ => ((index : ZMod 97), (index : ZMod 97)))ᶜ)
     (by rw [compl_compl]; exact card_image_le) (by norm_num) le_rfl
     (by rw [misfit_eq_zero (fitsSeen_of_fitsLabels fits _), attained, zero_div, zero_add]) x y⟩
 
 /-- The witness of `exists_decay_of_seven_hidden`: seven pairs of the row `0` are hidden. -/
 example := exists_decay_of_seven_hidden
-  (seen := ((range 7).image fun n : ℕ => ((0 : ZMod 97), (n : ZMod 97)))ᶜ)
+  (seen := ((range 7).image fun index : ℕ => ((0 : ZMod 97), (index : ZMod 97)))ᶜ)
   (by rw [compl_compl]; exact card_image_le)
 
 /-- The witness of `exists_decay_of_twenty_hidden`: twenty pairs of the diagonal are hidden. -/
