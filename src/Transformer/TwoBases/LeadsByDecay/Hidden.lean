@@ -24,9 +24,11 @@ the clock made louder by the cube root leads by `1`.
 
 **What it does not say.** That such a cheaper layer exists, or that the layer of least weight decay for the
 seen pairs is right at the hidden ones. In the searches of
-`experiments/capri_milli_convergence/tracks/leads-by-decay.md` no layer with complex weights was cheaper than
-the best clock found when up to a half of the pairs was hidden at random. The theorem leaves the least layer a
-room of 3.6 percent below the clocks in which it may be right or wrong.
+`experiments/capri_milli_convergence/tracks/leads-by-decay.md` no layer with complex weights was cheaper than the
+best clock found with up to 12 of 25 pairs hidden at random modulo 5, 20 of 49 modulo 7 and 60 of 121 modulo 11;
+with 14 of 25 and with 25 of 49 one was, and it was wrong at hidden pairs. For the runs the theorem leaves the
+least layer a room of 3.6 percent below the clocks, in which it may be right or wrong. With real weights a
+cheaper layer that is wrong is proved to exist modulo 7 (`SevenWrong`).
 -/
 
 @[expose] public section
@@ -137,8 +139,8 @@ theorem exists_clock_of_right [DecidableEq G] {layer : Layer G} {seen : Finset (
 
 /-- **At most `500` pairs modulo 97 hidden.** A layer that leads by `1` at the other pairs and is right at the
 hidden ones has at least `0.964` of the weight decay of some clock that leads by `1` at every pair. So a layer
-that needs less than `0.964` of what every such clock needs is wrong at a hidden pair. That there is a layer
-like this is not said, and the searches found none. -/
+that needs less than `0.964` of what every such clock needs is wrong at a hidden pair. It is not said
+that there is a layer like this. -/
 theorem exists_clock_of_right_of_few_hidden {hidden : Finset (ZMod 97 × ZMod 97)} (few : #hidden ≤ 500)
     {layer : Layer (ZMod 97)} (leads : layer.Leads hiddenᶜ) (right : NotWrongOn layer hidden) :
     ∃ clock : Layer (ZMod 97), clock.IsClock ∧ clock.Leads univ ∧
@@ -163,7 +165,8 @@ theorem exists_clock_of_right_of_recorded {seed : ℕ} (recorded : seed < 10) {l
       964 / 1000 * clock.decay ≤ layer.decay :=
   exists_clock_of_right_of_few_hidden (card_drawnPairs recorded).le leads right
 
-/-! The witnesses: a table on `ZMod 3` whose units each reads one of three seen pairs, and the eight waves of `TablePrice.EightWaves` on the pairs of each recorded seed. -/
+/-! The witnesses: a table on `ZMod 3` whose units each read one of three seen pairs, and the eight waves of
+`TablePrice.EightWaves` on the pairs of each recorded seed. -/
 
 example : ∃ clock : Layer (ZMod 3), clock.IsClock ∧ clock.Leads univ ∧
     (#({(0, 1), (1, 1), (2, 0)} : Finset (ZMod 3 × ZMod 3)) / (Fintype.card (ZMod 3) : ℝ) ^ 2) ^
