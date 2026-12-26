@@ -10,9 +10,10 @@
 //! `DIR:UPDATE` or a file that `forge` wrote.
 //!
 //! `why table-ripening forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR |
-//! even STRENGTH SEED | clock DIR:UPDATE DIR:UPDATE | quotient W:V,W:V... SIZE]...`: writes the first table after these changes,
+//! even STRENGTH SEED | clock DIR:UPDATE DIR:UPDATE | quotient W:V,W:V... SIZE | shift D@DIR TABLE]...`: writes the first table after these changes,
 //! one after another. `clock` adds the second model's shape of the clock and takes the first's away, and `quotient` adds waves of `x` and `q` alone:
 //! what `refit` then asks for beside the table.
+//! `shift` takes the rows of the second table, moved from `(x, c, q)` to `(x, c + D, q + D)`, on the pairs that the run in `DIR` trains on.
 //!
 //! `why table-ripening refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]`: the model at `UPDATE` trained as `cause refit` does to give its own scores
 //! with the table of the second file in the place of that of the first, its own; without files, the control.
@@ -55,6 +56,7 @@ mod weights;
 
 use crate::Result;
 use crate::drift::opened;
+use crate::model::P;
 use forge::{BLOCKS, Work, block, blocks, forge, model_named, powers_of, refit, table_of};
 use kernite_cuda::Cuda;
 use readings::{Parts, means_of};
@@ -91,7 +93,7 @@ fn compare(keys: &[usize], names: &[String]) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let usage = "usage: why table-ripening read DIR OUT.jsonl STEP UPDATE... | compare KEYS TABLE... | \
                  forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR | even STRENGTH SEED | clock MODEL MODEL | \
-                 quotient W:V,W:V... SIZE]... | \
+                 quotient W:V,W:V... SIZE | shift D@DIR TABLE]... | \
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
@@ -118,6 +120,11 @@ pub fn run(args: &[String]) -> Result<()> {
                             Ok(Parts::new(&means_of(dir, update, 1)?.0.scores).shape)
                         };
                         Work::Clock(shape(&change[1])?, shape(&change[2])?)
+                    }
+                    "shift" => {
+                        // D: the pairs trained on are those of the run in DIR.
+                        let (by, run) = change[1].split_once('@').ok_or("table-ripening: shift takes D@DIR")?;
+                        Work::Shift(by.parse::<usize>()? % P, table_of(&change[2])?, readings::trained_pairs(Path::new(run))?)
                     }
                     "quotient" => {
                         let pair = |text: &str| -> Result<(usize, usize)> {

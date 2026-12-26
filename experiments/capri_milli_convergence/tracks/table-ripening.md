@@ -211,3 +211,35 @@ To the switch: the late model with the FFNs 1 to 3 of the early one, foretold ab
 above 22,000.
 
 Also eight orders of the batches for 8,000 updates from `E`: the mean of their weights has the road and an eighth of the wandering, for the next part.
+
+**What came of the seventh part.** The clock's share 2,000 updates after the change, seed 107; the untouched model has 5.5%:
+
+| Change of the FFNs 1 to 3 | Foretold | Came | Change | Foretold | Came |
+| --- | --- | ---: | --- | --- | ---: |
+| a quarter, a half, three quarters of the way to `L` | 6.5, 8.5, 11 | 6.1, 7.8, 11.2 | Up alone; Down alone | 8 each | 7.9; 7.6 |
+| all of it | 13.9 (known) | 13.9 | half of the units; the other half | 8 each | 7.4; 8.5 |
+| one and a half times, twice the way | above 16, above 18 | 21.3, 27.6 | `E + (E − W90)`, `E + (W90 − W70)`, `E − (W90 − W70)` | 6.5 to 8, above 6, below 5 | 6.3, 5.7, 6.0 |
+
+So there is a road from the early to the late model, no layer, no side and no half of the units has it alone, and it goes on past the late model. The run's own last steps do not point along it: they are mostly wandering.
+
+To the switch: the late model with the early FFNs waits 9,250 (foretold above 15,000: wrong), in seed 112 the early one with the late FFNs 12,750 and the late one with the early FFNs 14,500 (below 17,000 and above 22,000: the second wrong). So
+
+| FFNs 1 to 3, the rest | early, early | late, early | early, late | late, late |
+| --- | ---: | ---: | ---: | ---: |
+| seed 107 | 25,750 | 9,000 | 9,250 | 5,750 |
+| seed 112 | 31,500 | 12,750 | 14,500 | 10,250 |
+
+Either half of the network brings most of the age with it. The table's FFNs are not its only place.
+
+## Design, eighth part: an older model by hand, and is the age in the table at all?
+
+**A road without the late model.** Eight orders of the batches from `E` for 8,000 updates: the mean move of four of them has the cosine 0.84 to 0.87 with that of the other four in the three FFNs. `mean-on-f` is `E + f (mean − E)` in all weights, made of nothing
+later than 118,000 updates. The control `mean-apart` has the difference of the two means of four, 3.8 times, a move as long as that of `mean-on-2` in the FFNs without the road. Foretold waits, if every 8,000 on the road are worth 8,000 updates: `mean-on-1` 17,750, `mean-on-2` 9,750, `mean-on-3` below 5,000;
+`mean-apart` 22,000 or more. And `road-2`, twice the way to the late model in the FFNs alone, 3,000 to 6,000, and in all weights below 3,000.
+
+**The table moved by a symmetry.** `(x, c, q) → (x, c + 31, q + 31)` keeps every clock, every character of `x` and the power of every wave, and makes another table: moved so, the late one has the cosine 0.14 with the early model's own and 0.08 with the late one's, and
+the early one moved the same way 0.13 and 0.08. If the age is any property of the table by itself, the early model with the moved late table switches much sooner than with the moved early one: at most 0.6 of the wait. If it is only that the late table
+draws the weights to those of the late model, the two wait alike, within a fifth. I cannot tell which.
+
+**Three more seeds**, 123 (90,000 and 110,000, waits of the cohort 30,250 and 10,250), 128 (70,000 and 90,000; 28,500 and 8,500) and 129 (130,000 and 150,000; 26,250 and 6,250): the early model with the late FFNs 1 to 3 waits less than 0.6 of its own wait, the one with those of 20,000 updates before it more than 0.9, the late one
+with the early FFNs between 1 and 2 times its own, and twice the way less than the late one.

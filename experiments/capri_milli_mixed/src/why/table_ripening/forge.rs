@@ -58,6 +58,9 @@ pub(super) enum Work {
     Powers(Vec<usize>, Vec<f32>),
     /// These blocks times a number.
     Times(Vec<usize>, f64),
+    /// The rows of another table, each moved from the pair `(x, c)` and the candidate `q` to `(x, c + d)` and `q + d`, for the pairs trained on
+    /// whose row comes from one trained on; the other pairs keep theirs. The move keeps every clock, every character of `x` and the power of every wave.
+    Shift(usize, Vec<f32>, Vec<bool>),
     /// The clock's shape of the second scores is added and that of the first taken away.
     Clock(Vec<f64>, Vec<f64>),
     /// `cos (2π (w x − v q) / 97)` is added for each pair `(w, v)`, a function of `x` and `q` alone, all of them together of this root mean square.
@@ -121,6 +124,17 @@ pub(super) fn worked(table: &[f32], keys: &[usize], work: &[Work]) -> Vec<f32> {
                 let each = size * (2.0 / pairs.len() as f64).sqrt();
                 let wave = |x: usize, q: usize, &(w, v): &(usize, usize)| (TAU * ((w * x + (P - v) * q) % P) as f64 / P as f64).cos();
                 with(&waves, &|x, _, q| each * pairs.iter().map(|pair| wave(x, q, pair)).sum::<f64>())
+            }
+            Work::Shift(by, other, seen) => {
+                let own = waves.field();
+                let row = |pair: usize| -> Vec<f32> {
+                    let (x, c) = (pair / P, pair % P);
+                    let from = x * P + (c + P - by) % P;
+                    let shifted = |q: usize| other[from * P + (q + P - by) % P];
+                    if seen[pair] && seen[from] { (0..P).map(shifted).collect() } else { own[pair * P..][..P].to_vec() }
+                };
+                let moved: Vec<f32> = (0..P * P).flat_map(row).collect();
+                Waves::of(&moved).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l))))
             }
             Work::Even { strength, drawn } => evened(&waves, *strength, *drawn),
         };
@@ -245,6 +259,14 @@ mod tests {
         let change: Vec<f32> = added.iter().zip(&own).map(|(a, b)| a - b).collect();
         assert!((root_mean_square(&change) - 0.5).abs() < 1e-3);
         assert!((0..P).all(|c| (change[(4 * P + c) * P + 7] - change[4 * P * P + 7]).abs() < 1e-4));
+        // Moved with all pairs trained on, the table keeps the power of every wave; with none it stays.
+        let table = Waves::of(&own).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l)))).field();
+        let moved = worked(&own, &keys, &[Work::Shift(5, table.clone(), vec![true; P * P])]);
+        assert!((moved[(3 * P + 7) * P + 11] - table[(3 * P + 2) * P + 6]).abs() < 1e-5);
+        let powers = [&table, &moved].map(|one| Waves::of(one).powers());
+        assert!(powers[0].iter().zip(&powers[1]).all(|(a, b)| (a - b).abs() < 1e-3 * (1.0 + a)));
+        let stays = worked(&table, &keys, &[Work::Shift(5, other.clone(), vec![false; P * P])]);
+        assert!(stays.iter().zip(&table).all(|(a, b)| (a - b).abs() < 1e-5));
         // Evened, the characters are alike but for what goes into the other terms; drawn anew they are not.
         let log = logs();
         let peaked = with_characters(&own, &(0..49).map(|at| if at < 10 { 5.0 } else { 1.0 }).collect::<Vec<_>>(), &log);
