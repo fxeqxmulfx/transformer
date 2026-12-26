@@ -26,8 +26,9 @@ Every file of the recipe is in the box, with `bound = 128` and starts below `50`
   update of the seeds `2`, `5` and `7`. From there the penalty could fall by `72`, `136` and `90`,
   out of `332`, `383` and `391`. But nothing is recorded after them, so the condition holds between
   no two files of a run. None of the `992` files of the runs `s100` to `s131` has such a loss.
-* **Before the cooldown the answers of the ten seeds do not stay right.** In each of their `80`
-  files after `50000` to `400000` updates some seen triples are wrong, `5` at the least.
+* **Before the end the answers of the ten seeds do not stay right.** In each of their `80` files
+  after `50000` to `400000` updates some seen triples are wrong, `5` at the least. The cooldown
+  begins after `396942`.
 * **Where the condition does hold between files, answers are lost all the same.** This is the seed
   `9` of the ten runs with the rate `0.003` and the decay `0.1`; `activationRun_right_while_penalty`
   has the condition for them. The file after `300000` updates meets it with every later one, and
