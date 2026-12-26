@@ -148,7 +148,11 @@ theorem exists_real_clock_le [DecidableEq G] (odd : Odd (Fintype.card G)) {layer
           ‖volumeOf layer character‖ ^ (2 / 3 : ℝ))) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left (le_trans (by gcongr) below) root
 
-/-- For the table of all pairs modulo 97, which is no clock. -/
+/-- Any volumes of a real layer are such volumes. -/
+example := exists_real_clock_decay (by rw [ZMod.card]; decide)
+  (volumeOf_neg_of_real (isReal_tableLayer (univ : Finset (ZMod 97 × ZMod 97))))
+
+/-- For the table of all pairs modulo 97, with one unit for each pair. -/
 example := exists_real_clock_le (by rw [ZMod.card]; decide) (isReal_tableLayer (univ : Finset (ZMod 97 × ZMod 97)))
   (leads_tableLayer univ)
 

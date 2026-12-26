@@ -16,7 +16,7 @@ the waves of a clock, one complex number for each character.
 * `exists_least_clock`: **among all layers that lead by `1` at every pair, of any width, there is one of least
   weight decay, and it is a clock.**
 
-**What it does not say.** Which waves the least clock has. Modulo 7 it has all three pairs of them (`Seven`).
+**What it does not say.** Which waves the least clock has. Modulo 7 one with all three pairs of them is least (`Seven`).
 Modulo 97 the eight waves of `TablePrice.EightWaves` give a bound from above, and the least is not known. Nor
 is it said that every layer of least weight decay is a clock. The weights are complex, and no pair is hidden.
 -/

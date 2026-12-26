@@ -160,15 +160,13 @@ theorem three_units_le {first second third : k → ℂ}
   refine le_of_pow_le_pow_left₀ three_ne_zero (sum_nonneg fun j _ => by positivity) ?_
   rwa [mul_pow, rpow_third_cube (by norm_num), rpow_two_thirds_cube (norm_nonneg _)]
 
-/-- The three turned units of `TablePrice.FewWaves` attain it. -/
-example : ∑ turn, conj (thirdRoot turn) * thirdRoot turn * thirdRoot turn = 0 ∧
-    ∑ turn, thirdRoot turn * thirdRoot turn * thirdRoot turn = 3 := by
-  have three : (√3 : ℂ) * √3 = 3 := by
-    rw [← Complex.ofReal_mul, Real.mul_self_sqrt (by norm_num)]
-    norm_num
-  constructor <;>
-  · apply Complex.ext <;>
-      simp [Fin.sum_univ_three, thirdRoot, Complex.mul_re, Complex.mul_im] <;>
-      nlinarith [Real.mul_self_sqrt (show (0 : ℝ) ≤ 3 by norm_num)]
+/-- The three turned units of `TablePrice.FewWaves` cancel the three waves, and write the first one three times. They
+attain the bound: `3 ^ (1/3) · 3 ^ (2/3) = 3`. -/
+example : ∑ turn, thirdRoot turn * thirdRoot turn * thirdRoot turn = 3 ∧
+    (3 : ℝ) ^ (1 / 3 : ℝ) * ‖∑ turn, thirdRoot turn * thirdRoot turn * thirdRoot turn‖ ^ (2 / 3 : ℝ) ≤
+      ∑ turn, ‖thirdRoot turn * thirdRoot turn * thirdRoot turn‖ ^ (2 / 3 : ℝ) := by
+  have root := Real.mul_self_sqrt (show (0 : ℝ) ≤ 3 by norm_num)
+  refine ⟨?_, three_units_le ?_ ?_ ?_⟩ <;>
+  · apply Complex.ext <;> simp [Fin.sum_univ_three, thirdRoot, Complex.mul_re, Complex.mul_im] <;> nlinarith [root]
 
 end Transformer.TwoBases.LeadsByDecay

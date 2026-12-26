@@ -16,15 +16,15 @@ is `reading (k x) · reading (k c) · writing (k q)`: the same three functions, 
 * `sevenWrong_wrong`: at `(0, 0)` **every wrong answer leads the right one** by more than `1`.
 * `decay_sevenWrong`: its weight decay is `49.545312`.
 * `real_clock_beaten`: **every clock with real weights that leads at some pair has more**, by `Seven` at least
-  `49.66`. So a layer of least weight decay that leads at the 48 seen pairs is not a clock.
+  `49.66`. So no clock has the least weight decay of the layers with real weights that lead at the 48 seen pairs.
 
 Where it comes from: the search of `experiments/capri_milli_convergence/leads_by_decay` for the least weight
 decay with real weights ends at `49.472804`, at a layer of this shape, and the numbers here are rounded.
 
 **What it does not say.** That the layer of least weight decay is itself wrong at `(0, 0)`: the search says so,
-and no proof is given. That this happens modulo 97: there, and from 11 on, the search found with real weights
-only clocks as the cheapest. With complex weights it found none cheaper than the clock modulo 7 either. And
-nothing is said of where training ends.
+and no proof is given. That this happens modulo 97: from the order 11 on, with up to a tenth of the pairs hidden,
+the search found with real weights only clocks as the cheapest. With complex weights it found none cheaper than
+the clock modulo 7 either, with this pair hidden. And nothing is said of where training ends.
 -/
 
 @[expose] public section

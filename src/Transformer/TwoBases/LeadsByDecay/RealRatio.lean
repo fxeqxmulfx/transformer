@@ -158,6 +158,12 @@ theorem exists_least_real_clock (odd : Odd (Fintype.card G)) : ∃ least realLea
     fun clock first second third => above.trans (below first second third)⟩,
     above.antisymm (below real_clock real real_leads)⟩
 
+example := exists_real_clock_of_leads (by rw [ZMod.card]; decide)
+  (leads_tableLayer (univ : Finset (ZMod 97 × ZMod 97)))
+
+example := exists_clock_of_real_clock (by rw [ZMod.card]; decide) (isClock_realClockLayer (G := ZMod 97))
+  isReal_realClockLayer (leads_realClockLayer univ)
+
 example := exists_least_real_clock (G := ZMod 97) (by rw [ZMod.card]; decide)
 
 end Transformer.TwoBases.LeadsByDecay

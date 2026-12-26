@@ -137,8 +137,7 @@ lemma time_enough {time : ℝ} (late : 3000000 ≤ time) :
 
 /-- **No clock has the least cross-entropy with a small penalty**, modulo 7 with only the pair `(0, 0)` hidden and
 with real weights. For every small enough coefficient some layer has a smaller value than all clocks, and at the hidden
-pair every wrong answer has a larger score than the right one. That the layer has the least value is not said, and
-the coefficients of the proof are far smaller than any in use. -/
+pair every wrong answer beats the right one. That the layer has the least value is not said. -/
 theorem clocks_beaten_by_wrong_layer {coefficient : ℝ} (positive : 0 < coefficient)
     (small : coefficient ≤ Real.exp (-3000000)) : ∃ layer : Layer (ZMod 7), layer.IsReal ∧
       (∀ clock : Layer (ZMod 7), clock.IsReal → clock.IsClock →
