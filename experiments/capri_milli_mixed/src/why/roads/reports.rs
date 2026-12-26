@@ -26,6 +26,15 @@ const BEFORE: usize = 2;
 /// one below it by rote.
 pub const BY_ROTE: f64 = 0.35;
 
+/// The share right of the first report where the loss of the hidden pairs names the road.
+pub const EARLY: f64 = 0.04;
+/// The loss there that parts the roads, chosen on 193 runs that have both readings: the 78 that then left by a rule had 6.26 at
+/// most, the 115 by rote 6.52 at least. The gap is a thin one.
+pub const EARLY_CUT: f64 = 6.4;
+/// The loss of the hidden pairs that tells a rote road before the exit, once a character is known: of the runs above none that left by a
+/// rule had more than 6.22 from its first character on, and most by rote pass it within 250 updates of theirs.
+pub const TOLD: f64 = 7.5;
+
 /// One report: the shares answered and the mean losses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Report {
@@ -91,6 +100,16 @@ pub fn first(reports: &[Report], holds: impl Fn(&Report) -> bool) -> Option<Repo
 /// The report where the run leaves the standstill.
 pub fn leaving(reports: &[Report]) -> Option<Report> {
     first(reports, |report| report.others >= LEAVES)
+}
+
+/// The first report with [`EARLY`] of the held-out triples right.
+pub fn early(reports: &[Report]) -> Option<Report> {
+    first(reports, |report| report.others >= EARLY)
+}
+
+/// The first report that tells a rote road, at the exit or before it: a character is known and the hidden pairs have a loss of [`TOLD`].
+pub fn told(reports: &[Report]) -> Option<Report> {
+    first(reports, |report| report.others_loss < CHARACTER && report.hidden_loss >= TOLD)
 }
 
 /// How much of its training triples a run has by rote when a first character of `x` comes: the loss of the held-out

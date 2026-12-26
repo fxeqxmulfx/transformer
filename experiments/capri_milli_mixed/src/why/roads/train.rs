@@ -2,7 +2,7 @@
 //! standstill, its reports to `OUT/LABEL.log`. A run that has its log is done, and none starts later than `SECONDS`
 //! after the first, so that a plan can take several turns on the GPU.
 //!
-//! A line is `LABEL start=START split=SEED order=ORDER [data=DATA] [stop=exit|road|never] [limit=N]
+//! A line is `LABEL start=START split=SEED order=ORDER [data=DATA] [stop=exit|told|road|never] [limit=N]
 //! [save=N,N...,end]`:
 //!
 //! - `START` is `SOURCE`, then any of `~SIZE:DRAW`, every weight of the table and the matrices times `1 + SIZE · g`,
@@ -12,7 +12,8 @@
 //! - `split` is the seed of the halves and of their hidden pairs;
 //! - `ORDER` is `SEED`, what the batches are drawn by, then any of `@N:SEED`, another seed after update `N`;
 //! - `DATA` is what they are drawn from, `half` unless given, then any of `@N:DATA`; see [`Drawn`];
-//! - the run ends at its exit, or where the late rule names its road, or at `limit`, 60,000 unless given;
+//! - the run ends at its exit, with `told` also where a rote road is told before it, or where the late rule names its road, or at `limit`,
+//!   60,000 unless given;
 //! - `save` names updates to save the weights at, to `OUT/LABEL`, and `end` the last one.
 //!
 //! The recipe is that of the cohort, trained by the fused trainer, so that the run of one seed for all three is the
@@ -39,6 +40,8 @@ const LIMIT: usize = 60_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
     Exit,
+    /// Its exit, or before it the report that tells a rote road; see [`reports::told`].
+    Told,
     Road,
     Never,
 }
@@ -225,6 +228,7 @@ impl Planned {
                 ("order", value) => planned.orders = sequence(value, |seed| Ok(seed.parse()?))?,
                 ("data", value) => planned.data = sequence(value, Drawn::of)?,
                 ("stop", "exit") => planned.stop = Stop::Exit,
+                ("stop", "told") => planned.stop = Stop::Told,
                 ("stop", "road") => planned.stop = Stop::Road,
                 ("stop", "never") => planned.stop = Stop::Never,
                 ("limit", value) => planned.limit = value.parse()?,
@@ -302,6 +306,7 @@ fn trained(cuda: &Cuda, planned: &Planned, out: &Path) -> Result<String> {
         }
         let ended = match planned.stop {
             Stop::Exit => reports::leaving(&found).is_some(),
+            Stop::Told => reports::leaving(&found).or_else(|| reports::told(&found)).is_some(),
             Stop::Road => reports::without_table(&found).is_some(),
             Stop::Never => false,
         };

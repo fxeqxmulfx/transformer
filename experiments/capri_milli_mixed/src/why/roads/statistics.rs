@@ -42,6 +42,23 @@ pub fn chance_of_two_groups(share: f64, count: usize, draws: usize) -> f64 {
     (hits.count() + 1) as f64 / (draws + 1) as f64
 }
 
+/// Fisher's exact test, one-sided: the chance of `first` or more of `first_count` where `first + second` of `first_count + second_count`
+/// are dealt at random.
+pub fn fisher(first: usize, first_count: usize, second: usize, second_count: usize) -> f64 {
+    let choose = |count: usize, of: usize| (0..of).map(|i| (count - i) as f64 / (i + 1) as f64).product::<f64>();
+    let drawn = first + second;
+    let ways = |i: usize| choose(first_count, i) * choose(second_count, drawn - i);
+    let all = choose(first_count + second_count, drawn);
+    (first..=drawn.min(first_count)).filter(|i| drawn - i <= second_count).map(ways).sum::<f64>() / all
+}
+
+/// The sign test, one-sided: the chance of `more` or more heads of `more + less` coins.
+pub fn signs(more: usize, less: usize) -> f64 {
+    let count = more + less;
+    let choose = |of: usize| (0..of).map(|i| (count - i) as f64 / (i + 1) as f64).product::<f64>();
+    (more..=count).map(choose).sum::<f64>() / 2f64.powi(count as i32)
+}
+
 /// The chance that a value of `first` is below one of `second`, a tie counted half: 0.5 of two groups alike.
 pub fn below(first: &[f64], second: &[f64]) -> f64 {
     let wins: f64 = first
@@ -107,6 +124,14 @@ mod tests {
                 < 0.01
         );
         assert!(chance_of_two_groups(0.99, 10, 2000) < 0.01 && chance_of_two_groups(0.5, 10, 2000) > 0.99);
+    }
+
+    /// The tea of the lady: 4 of 4 against 0 of 4 is 1 in 70, 3 of 4 against 1 of 4 is 17 in 70.
+    #[test]
+    fn the_exact_tests_give_the_values_worked_out_by_hand() {
+        assert!((fisher(4, 4, 0, 4) - 1.0 / 70.0).abs() < 1e-12 && (fisher(3, 4, 1, 4) - 17.0 / 70.0).abs() < 1e-12);
+        assert!((fisher(0, 5, 3, 9) - 1.0).abs() < 1e-12);
+        assert!((signs(5, 0) - 1.0 / 32.0).abs() < 1e-12 && (signs(3, 1) - 5.0 / 16.0).abs() < 1e-12);
     }
 
     #[test]

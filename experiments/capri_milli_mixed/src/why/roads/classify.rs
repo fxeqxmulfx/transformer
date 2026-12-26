@@ -2,9 +2,10 @@
 //! two groups or lie along one scale. Three scales are asked: the loss of the hidden pairs at the exit, the time of
 //! the exit, and the log of the time to 10% of the hidden pairs over that to 90% of the others. Of each it prints the
 //! share of the variance between the two groups of the best cut and how often as many draws from a uniform
-//! distribution, the flattest with one mode, reach it.
+//! distribution, the flattest with one mode, reach it. The third has no value in a run that ends before 10% of its hidden
+//! pairs: it is given without those runs, and once more with them, as if the 10% came at their last report.
 
-use super::reports::{self, BY_ROTE, Exit, Report};
+use super::reports::{self, BY_ROTE, EARLY, EARLY_CUT, Exit, Report};
 use super::statistics::{below, chance_of_two_groups, deviation, mean, rank_correlation, two_groups};
 use crate::Result;
 use std::path::Path;
@@ -20,6 +21,9 @@ pub struct Reading {
     /// The first reports of 10% of the hidden pairs and of 90% of the others.
     hidden: Option<usize>,
     others: Option<usize>,
+    /// The last report, and the loss of the hidden pairs at the first with [`EARLY`] of the others.
+    last: usize,
+    early_loss: f64,
     without_table: Option<bool>,
 }
 
@@ -32,6 +36,8 @@ impl Reading {
             memory: reports::memory(reports),
             hidden: update(reports::first(reports, |report| report.hidden >= 0.10)),
             others: update(reports::first(reports, |report| report.others >= 0.90)),
+            last: reports.last()?.update,
+            early_loss: reports::early(reports)?.hidden_loss,
             without_table: reports::without_table(reports),
         })
     }
@@ -39,6 +45,11 @@ impl Reading {
     /// The log of the time to 10% of the hidden pairs over the time to 90% of the others.
     fn delay(&self) -> Option<f64> {
         Some((self.hidden? as f64 / self.others? as f64).ln())
+    }
+
+    /// The same, a hidden 10% that has not come put at the last report: the least that it can be.
+    fn delay_at_least(&self) -> Option<f64> {
+        Some((self.hidden.unwrap_or(self.last) as f64 / self.others? as f64).ln())
     }
 }
 
@@ -104,7 +115,10 @@ pub fn run(logs: &[String]) -> Result<()> {
         let found = reports::read(path)?;
         match Reading::new(label(path), &found) {
             Some(reading) => readings.push(reading),
-            None => still.push(format!("{} ({} updates)", label(path), found.last().map_or(0, |report| report.update))),
+            None => still.push(match reports::told(&found) {
+                Some(report) => format!("{} (by rote, told at {})", label(path), report.update),
+                None => format!("{} ({} updates)", label(path), found.last().map_or(0, |report| report.update)),
+            }),
         }
     }
     println!(
@@ -133,7 +147,7 @@ pub fn run(logs: &[String]) -> Result<()> {
         );
     }
     if !still.is_empty() {
-        println!("still standing at the end: {}", still.join(", "));
+        println!("no exit: {}", still.join(", "));
     }
     let of = |exit: Exit| readings.iter().filter(move |reading| reading.exit.exit() == exit);
     let (rule, rote) = (of(Exit::Rule).count(), of(Exit::Rote).count());
@@ -153,6 +167,20 @@ pub fn run(logs: &[String]) -> Result<()> {
     groups_of("hidden loss at the exit", &losses);
     groups_of("time of the exit, thousands", &times);
     groups_of("log of the hidden pairs' delay", &delays);
+    let delays: Vec<f64> = readings.iter().filter_map(Reading::delay_at_least).collect();
+    groups_of("the same, at least, with the runs that end before 10% of the hidden pairs", &delays);
+    let early = |exit: Exit| of(exit).map(|reading| reading.early_loss).collect::<Vec<_>>();
+    println!(
+        "hidden loss at the first report with {:.0}% of the others: by a rule {}, by rote {}; the cut {EARLY_CUT} names {} of {} as the exit does",
+        100.0 * EARLY,
+        range(&early(Exit::Rule)),
+        range(&early(Exit::Rote)),
+        readings
+            .iter()
+            .filter(|reading| (reading.early_loss < EARLY_CUT) == (reading.exit.exit() == Exit::Rule))
+            .count(),
+        readings.len()
+    );
     let exits = |exit: Exit| of(exit).map(|reading| reading.exit.update as f64 / 1000.0).collect::<Vec<_>>();
     if rule > 1 && rote > 1 {
         let (rule, rote) = (exits(Exit::Rule), exits(Exit::Rote));
