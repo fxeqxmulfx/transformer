@@ -1,11 +1,11 @@
 //! The track `characters` of `experiments/capri_milli_convergence`: which Dirichlet characters of the quotient
-//! `x = a / b` win at the position of `b`, and what chooses them.
+//! `x = a / b` win, at the position of `b` and at that of `c`, and what chooses them.
 //!
-//! - `why characters read OUT.jsonl DIR [UPDATE...]` reads saved models at the position of `b`, see [`reading`];
+//! - `why characters read OUT.jsonl DIR [UPDATE...]` reads saved models, see [`reading`];
 //! - `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]` changes characters of a table, see
 //!   [`planting`];
-//! - `why characters story READINGS.jsonl...` prints which characters came when, `why characters compare
-//!   UPDATE READINGS READINGS` how far two sets of runs have the same ones, see [`winners`].
+//! - `why characters story|census|compare b|c ...` prints which characters came when, what the first ones of an arm have in
+//!   common, and how far two arms have the same ones, see [`winners`].
 
 mod passes;
 mod planting;
@@ -15,11 +15,12 @@ mod winners;
 use crate::Result;
 
 pub fn run(args: &[String]) -> Result<()> {
-    let [command, rest @ ..] = args else { return Err("usage: why characters read|plant|story|compare ...".into()) };
+    let [command, rest @ ..] = args else { return Err("usage: why characters read|plant|story|census|compare ...".into()) };
     match command.as_str() {
         "read" => reading::read(rest),
         "plant" => planting::plant(rest),
         "story" => winners::story(rest),
+        "census" => winners::census(rest),
         "compare" => winners::compare(rest),
         other => Err(format!("why characters: no command {other}").into()),
     }
