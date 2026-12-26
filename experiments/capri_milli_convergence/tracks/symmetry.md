@@ -2,86 +2,145 @@
 
 Program: `../../capri_milli_mixed/src/why/symmetry.rs` and `symmetry/`. Hypothesis F of [`task.md`](../task.md).
 
-## Design (committed before any run on another rule)
+## Answer
+
+The same network and recipe on seven other rules `q = answer(x, c)`, `x = quotient(a, b)`, six seeds a rule. The standstill ends in every run, and the
+seen pairs are learned with structure or without, though with no group at all only half to 90% of them by the end of the runs. What hangs on the rule is whether the hidden pairs come, and when.
+
+- **The hidden pairs need a group in the second step.** With a random Latin square in the place of `+` the network learns the pairs it sees and
+  never gets more than 0.6% of the hidden ones right, in 12 of 12 runs. With a random quotient in front, where the comparison is clean, a group gives 90% of
+  the hidden pairs by 30,000 updates in 12 of 12 runs, the Latin square none by 40,000 in 6. The group need not be the sum: the dihedral group, which
+  is not cyclic and does not commute, does as well.
+- **They do not need the division.** With a random function of `(a, b)` in the place of `a / b` 90% of the hidden pairs are right after 13,750 to 29,500
+  updates. The plain rule has that by 60,000 in 10 of 42 runs and by 160,000 in 29.
+- **The table stage comes from the mismatch of the two steps.** Change nothing but the names of the quotient, so that a character of `a / b` is nearly a wave
+  (`log x + c`), and the hidden pairs come along with the others in 6 of 6 runs. Of the plain rule 8 of 42 do that, of random names 2 of 6.
+- **They do not need the field's own tie of `+` and `·`.** Random names of the quotient fare like the plain ones.
+
+So the plain rule converges because its second step is a group, and it is slow because its first step is another one. In the weights read, `a / b` brings the
+quotient to the last block in characters, a random function brings it in waves (a reading). F holds, and the symmetry it needs is that of `+` alone.
+
+**What failed:** a number from the rules alone, the largest first-order coupling `T` below, was to foretell the length of the standstill. It does not.
+
+## Design (committed before any run on another rule, `5fefff954`; random-dihedral and random-latin added after the first stage, `2637ab07f`)
 
 The network, the recipe, the 903,264 triples `(a, b, c)`, their halves, the 500 hidden pairs `(x, c)` and the batches stay as in the
-recipe of `task.md`; the answers change. So a run of seed `S` on another rule has the first weights, the triples and the order of the
-batches of the shared run `sS`, its control. Every rule has the form `q = answer(x, c)`, `x = quotient(a, b)`, and is drawn anew for
-every seed:
+recipe of `task.md`; the answers change. A run of seed `S` has the first weights, the triples and the order of the
+batches of the shared run `sS`, its control. (With a random quotient the hidden pairs are of its own `x`, so some triples trade places.) Every
+rule is drawn anew for every seed.
 
 | Rule | `x` | `q` | What it takes away |
 | --- | --- | --- | --- |
 | plain | `a / b` | `x + c` | nothing |
 | renamed | `a / b` | `name(x) + c`, a random permutation | the tie between multiplying and adding in the field. Both groups stay. |
 | logarithm | `a / b` | `log x + c`, `log 0 = 96` | the change of basis: a character of `a / b` is nearly a wave of `log x` |
-| dihedral | `a / b` | the product in the dihedral group of order 96, both sides under random names; 0 if `x` or `c` is 0 | the cyclic group. 97 is prime, so every group of order 97 is a renamed sum; other groups need 96 values, those that are not 0. |
 | latin | `a / b` | a random Latin square of `x` and `c` (Jacobson and Matthews) | the group of the second step |
 | random-quotient | random, 96 pairs `(a, b)` a value | `x + c` | the group of the first step |
+| random-dihedral | random | the product in the dihedral group of order 96, both sides under random names; 0 if `x` or `c` is 0 | the first group, and of the second that it commutes |
+| random-latin | random | a random Latin square | both groups |
 | random-function | `a / b` | random, 97 pairs `(x, c)` a value | even the Latin square |
 
-**Are the hidden answers fixed by the seen ones?** (`why symmetry rules 100 … 105`; every rule and seed.) Every pair `(a, b)` has at least 27 triples
-trained on and every row and column of the 97 × 97 pairs at least 83 of its 97 cells. Told the group and nothing of the names, one seen
-cell of a row fixes the row, so all 500 are fixed for plain, renamed, logarithm, dihedral and random-quotient. Of a random Latin square
-nothing but "no symbol twice in a row or a column" is left, and even that fixes 369 to 400 of the 500 at once and all 500 when each found one
-is filled in. So a failure on the Latin square's hidden pairs is no lack of information; it says that the network does not use that kind of it. Of the random
-function they are not fixed at all: whatever the network does, 1/97 is expected.
+97 is prime, so a group of order 97 is a renamed sum. Another one needs 96 values, those that are not 0. The dihedral group was first planned after `a / b`; the
+first stage showed that the controls themselves are too slow there to tell anything, and it went behind the random quotient.
 
-**A number from the rules alone.** Let one unit be a product `u(a) v(b) w(c) z(q)` of unit vectors. Near a start that knows nothing the loss falls with its
-size at the slope `T = Σ u v w z` over the triples. The largest `T`, found by climbing from 200 starts (`symmetry/coupling.rs`):
+**Are the hidden answers fixed by the seen ones?** (`why symmetry rules 100 … 105`, every rule and seed.) Every pair `(a, b)` has at least 27 triples
+trained on, every row and column of the 97 × 97 pairs at least 83 of its 97 cells. Told the group and nothing of the names, one seen
+cell fixes a row, so with a group all 500 are fixed. Of a random Latin square
+only "no symbol twice in a row or a column" is left, and even that fixes 369 to 400 of the 500 at once and all 500 when each found one
+is filled in. So the failure on the Latin square is no lack of information. The network does not use that kind of it: among the symbols that row and
+column leave open its best is right in 85 to 89% of the hidden triples, a guess in 86 to 90% (12 runs, all within 0.024 of the guess). Of the random function nothing fixes them, and 1/97 is expected of any learner.
 
-| Rule | largest `T`, six seeds |
-| --- | ---: |
-| plain | 9.85 in each of the 1,200 climbs |
-| random-quotient | 14.2 to 14.5 |
-| latin | 18.5 to 19.3 |
-| random-function | 14.4 to 19.7 |
-| renamed | 20.6 to 25.0 |
-| dihedral | 22.8 to 24.5 |
-| logarithm | 61.75 |
+**A number from the rules alone.** Let one unit be a product `u(a) v(b) w(c) z(q)` of unit vectors, `u` and `z` of mean 0. Near a start that knows nothing the loss falls with its
+size at the slope `T = Σ u v w z` over the triples. For the plain rule `T = Σ ûₖ v̂ₖ G(k, j) ŵⱼ ẑⱼ`, `G(k, j)` the Gauss sum of the
+character `k` with the wave `j`, all of size `√97`, so `T ≤ √97 = 9.85` by Cauchy and Schwarz. For any names of the quotient, the real character 48 of `x`
+has `Σⱼ |G|² = 97 · 96` over the 96 waves `j ≠ 0`, so one of them has `|G| ≥ √97`: the field's own names couple the least of all names. If the
+standstill were left along the best product, they would make it as long as names can. But `Σ |G|²` is the same for all names: if the network feels all products at once, names do not matter.
 
-The plain rule has the least of all names of the quotient. For it `T = Σ ûₖ v̂ₖ G(k, j) ŵⱼ ẑⱼ`, `G(k, j)` the Gauss sum of the
-character `k` with the wave `j`, all of size `√97`, so `T ≤ √97 = 9.85` by Cauchy and Schwarz. For any names, the real character 48 of `x`
-has `Σⱼ |G|² = 97 · 96` over the 96 waves `j ≠ 0`, so one of them has `|G| ≥ √97`. If the standstill is a saddle left along the
-best such product (hypothesis A), the field's own names make it as long as names can. But the sum of squares `Σ |G|²` is the same for all names: if
-the network feels all products at once, names do not matter.
+**Runs.** Seeds 100 to 105, 441,047 updates in the schedule, stopped at 60,000 (random-latin and random-function 40,000) or at the first report with 90% of the hidden
+pairs. `S`, the end of the standstill, is the first report above 4% of the other held-out triples, `H` above 90% of them; `P10` and `P90` are those above 10% and 90% of
+the hidden pairs. `L`, the first report with a training loss below 4.2, was chosen after seeing the logs: several runs first learn which half the answer
+is in (loss near `ln 97 − ln 2 = 3.88`, 2 to 4% right), so that `S` comes late.
 
-**Runs.** Seeds 100 to 105, to 60,000 updates of the schedule of 441,047, stopped at the first report with 90% of the hidden pairs right. `S` is the
-first report above 4% of the other held-out triples, the end of the standstill; `H` that above 90% of them; `P10` and `P90` those above 10% and 90%
-of the hidden pairs. Known of the plain rule when this was written (seeds 0 to 9 and 100 to 103): `S` 12,500 to 33,000, median 20,000; `H` by 60,000 in 9 of
-14; `P10` by 60,000 in 7 of 14. First stage: logarithm, renamed, latin, random-quotient; a random-quotient run that still stands at 40,000 ends there. Second
-stage, with what is left of 1.5 million updates: dihedral, then renamed and latin on to 120,000, then random-function to `H`.
+## Numbers
 
-## Predictions
+Medians of six seeds and their range, in thousands of updates; a dash is a run that did not get there. 1,602,250
+updates on the card.
 
-1. *logarithm*: `S` ≤ 5,000 in all six; no table stage, `P10` at most 1,000 updates after `H` in at least 5 of 6; `P90` by 60,000 in all six.
-2. *renamed*: `S` before the control's in at least 5 of 6, ratio of the medians 0.2 to 0.7. The hidden pairs fare as in the plain rule: `P10` by
-   60,000 in 2 to 5 of 6, by 120,000 in at least 4.
-3. *latin*: `S` before the control's in at least 5 of 6, ratio of the medians 0.2 to 0.8; `H` by 60,000 in at least 4 of 6; the hidden pairs never above
-   3% in a report; among the symbols that row and column leave, right no more often than a guess, within 0.1.
-4. *random-quotient*: the one I am least sure of. `S` in 10,000 to 40,000 where it comes; `H` by 60,000 in at most 2 of 6; no table stage: where the held-out
-   triples pass 10%, the hidden pairs have at least half of their accuracy in the last report. A table of `(a, b)` can hold the quotient in waves as easily as in any
-   other way, so nothing calls for a table of `(x, c)`.
-5. *dihedral*: as renamed, `S` before the control's in at least 5 of 6, `P10` by 60,000 in at least 2 of 6.
-6. *random-function*: `H` by 60,000 in at least 3 of 6, the hidden pairs never above 3%.
-7. The medians of `S` are in the order logarithm, then dihedral, renamed and latin, then plain. If all products count at once instead, renamed, latin and
-   plain have medians within 20% of each other.
-8. In the scores of the last state, the shape of the clock over the wrong candidates is at least 0.3 of the mean square for the renamed runs that got the hidden
-   pairs, in the rule's own names, and at most 0.02 under foreign ones; at most 0.01 for latin. Before the last block, at `b`, six characters
-   hold at least 0.6 of the function of `x` for renamed and latin, and six waves at least 0.5 for random-quotient.
+| Rule | `T` | `L` | `S` | `H` | `P10` | `P90` | Hidden pairs, highest report |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| plain, seeds 100 to 105, to 160 | 9.85 | 15.1 (11.5–27) | 17.8 (11.5–27.5) | 62.6 (40.8–124) | 62.3, 5 dashes | 65, 5 dashes | 100% once, else 1.0 to 7.8% |
+| plain, 42 seeds | 9.85 | 16 (10–33) | 18 (11.5–37.3) | 45.9 (20.5–124) | 12 of 42 by 60 | 10 of 42 by 60, 29 by 160 | |
+| renamed | 20.6–25.0 | 15.8 (14.8–21.3) | 17 (14.8–22) | 42.1 (31–60) | 27.5, 28.5, 34, 3 dashes | 36.8, 38.8, 4 dashes | 90%, 90%, 84%, else 0.5 to 1.3% |
+| logarithm | 61.75 | 11 (10–12.5) | 10.9 (10–12.5) | 19.4 (12.8–31.8) | 11.5 (10.8–14) | 20.5 (14–49.3) | 90% in all |
+| latin | 18.5–19.3 | 15.4 (10.8–35.5) | 22.6 (15.5–39) | 39.6 (35.5–58.5) | none | none | 0.26 to 0.56% |
+| random-quotient | 14.2–14.5 | 9 (8.8–9.5) | 9 (8.8–9.5) | 19.5 (12.5–23.5) | 12.3 (9.8–22) | 27.4 (13.8–29.5) | 90% in all |
+| random-dihedral | 18.7–19.7 | 7.4 (6.8–8.8) | 6.5 (6.5–8.3) | 18.9 (13.3–23.5) | 13.9 (9.3–20.8) | 21.6 (18.5–29.8) | 90% in all |
+| random-latin | 5.9 | 13.1 (12–16.8) | 13.9 (12.3–17.8) | 34.3, 5 dashes by 40 | none | none | 0.16 to 0.37% |
+| random-function | 14.4–19.7 | 1.4, from `c` alone | 1, from `c` alone; 10% at 25.1 (19.3–38.8) | 28.5, 29.3, 31.3, 3 dashes by 40 | none | none | 1.5 to 2.3% |
 
-## Second stage: changed after most of the first was seen
+At the end latin has 95 to 98% of the other held-out triples, random-latin 50 to 90%, random-function 85 to 98% and once 20%. (With the dihedral group 2% of the answers are 0 whatever `a` and `b`, so its `S` comes
+early.) Chance on the hidden pairs is 1.03%. On all 48,000 hidden triples random-function has 0.7 to 1.1% at the end, the Latin squares 0.00 to 0.26%. A likely reason: the answer of a hidden pair is
+the symbol that its row and its column have never shown. "No table stage" is `P10` at most 1,000 updates after `H`: logarithm 6 of 6, random-quotient 6 of 6, random-dihedral 6 of 6, renamed 2 of 6, plain 8 of 42.
+Exact tests, one-sided: `P90` by 60,000 in 6 of 6 against 10 of 42, p = 0.0007; no table stage in 6 of 6 against 8 of 42, p = 0.0002, and against 2 of 6 renamed runs, p = 0.03.
 
-Seen by now, of seeds 100 to 104: random-quotient and logarithm get the hidden pairs in every run, by 13,750 to 30,000 and by 14,000 to 49,250. Of the renamed
-runs one does by 60,000 and three do not, and of the controls one of six does by 160,000. Latin has all but a few of the seen pairs and none of the hidden ones.
+**Readings of the last states** (`why symmetry read`; the scores on all triples, shares of their mean square; checked against `analyze` and the shares of seed 4 in the README of `capri_milli_mixed`).
+The shape of the clock over the wrong candidates, in the names of the rule's own group, is 0.45 to 0.92 for logarithm, 0.74 to 0.85 for random-quotient, 0.35 to 0.43 for random-dihedral and
+0.41 to 0.69 for the renamed runs that got the hidden pairs. Under foreign names it is 0.002 at most for the Latin squares and 0.003 to 0.012 elsewhere.
 
-So with `a / b` in place the second step is hard to judge: most controls would need more than 160,000 updates too. The dihedral group after `a / b` would leave
-the same doubt. With a random quotient the sum is learned whole within 30,000 updates every time, which makes it the better place to change the second step. So the dihedral
-rule is not run; in its place come two rules with the quotient of random-quotient (the same draw for every seed is not kept, the law is):
+Before the last block, the state at `b` as a function of `x`: the share of its power in the six strongest waves of the rule's names, and in the six strongest characters. A
+function without structure has a little above 6/48 = 0.125 in either.
 
-9. *random-dihedral*, `x` random, then the dihedral group. If any group will do, `P90` by 60,000 in at least 5 of 6 and the median of `P90` below 55,000,
-   twice that of random-quotient so far.
-10. *random-latin*, `x` random, then a random Latin square, to 40,000 updates, past the `P90` of every random-quotient run. The training loss falls below 4.2 in at least 4 of 6; the
-   hidden pairs are never above 3%.
+| Rule | six waves | six characters |
+| --- | --- | --- |
+| plain, at 160,000 | 0.16 to 0.49 | 0.74 to 1.00 |
+| latin | 0.15 to 0.23 | 0.73 to 1.00 |
+| renamed, with a table stage | 0.21 to 0.36 | 0.56 to 0.94 |
+| renamed, without one (seeds 104, 105) | 0.55, 0.66 | 0.56, 0.45 |
+| logarithm | 0.66 to 0.98 | 0.95 to 1.00 |
+| random-quotient | 0.74 to 0.90, and 0.55 to 0.90 at update 10,000, 500 to 1,250 updates after `L` | 0.16 to 0.23 |
+| random-latin | 0.23 to 0.34 | 0.22 to 0.36 |
+| random-function | 0.14 to 0.31 | 0.70 to 0.99, and 0.34, 0.45 (seeds 104, 105) |
 
-Then random-function to 40,000, and latin on to 120,000 for seeds 100 and 101 if updates are left. A second mark of the standstill, chosen after seeing the logs: `L`, the first report
-with a training loss below 4.2. Several runs first learn half of the answer and stand again at a loss near `ln 97 − ln 2 = 3.88` with 2 to 4% right, so that `S` comes late.
+So with a random quotient the waves are there from the first moment on, and the clock's shape has 0.45 to 0.85 of the scores at update 10,000, while 15 to 51% of the
+held-out triples are right. That fits the story that characters are what the table is built on. It is a reading: which basis `x` comes in was not changed by itself, only the rules.
+
+## Predictions and what came
+
+1. *logarithm*: `S` ≤ 5,000 in all six: **failed**, 10,000 to 12,500. `P10` at most 1,000 after `H` in at least 5 of 6: held, 6. `P90` by 60,000 in all: held.
+2. *renamed*: `S` before the control's in at least 5 of 6, ratio of the medians 0.2 to 0.7: **failed**, 3 of 6 and 0.96. `P10` by 60,000 in 2 to 5 of 6: held, 3. By 120,000 in
+   at least 4: not run.
+3. *latin*: `S` before the control's in at least 5 of 6, ratio 0.2 to 0.8: **failed**, 2 of 6 and 1.27. `H` by 60,000 in at least 4: held, 6. Hidden pairs never above 3%: held. No better than a guess
+   among the symbols left, within 0.1: held, within 0.02.
+4. *random-quotient*: `S` in 10,000 to 40,000: **failed**, all six are earlier. `H` by 60,000 in at most 2 of 6: **failed**, 6. No table stage: held, 6. I had taken a random table of
+   9,312 pairs for the harder first step.
+5. *dihedral* after `a / b`: not run.
+6. *random-function*: `H` in at least 3 of 6, hidden pairs never above 3%: held, 3 by 40,000 already, and 2.3% (once, of 16,384 triples).
+7. Medians of `S` in the order logarithm, then renamed and latin, then plain: **failed**. The other way out, that all products count at once and renamed, latin and plain are within 20%: true of `L` (15.8, 15.4,
+   15.1), not of `S`. Over the seven rules run to the end `T` and the median `L` have a rank correlation of 0, where −1 was foretold.
+8. Clock's shape at least 0.3 for renamed runs with the hidden pairs, at most 0.02 under foreign names, at most 0.01 for latin: held. Six characters at least 0.6 at `b` for latin: held; for
+   renamed: **failed** in the two runs without a table stage. Six waves at least 0.5 for random-quotient: held.
+9. *random-dihedral*: `P90` by 60,000 in at least 5 of 6, median below 55,000: held, 6 and 21,600.
+10. *random-latin*: `L` by 40,000 in at least 4 of 6, hidden pairs never above 3%: held, 6 and 0.37%.
+
+## Limits
+
+- One shape, one recipe, one share of hidden pairs; six seeds a rule. A run is stopped at 90% of the hidden pairs, and nothing says that these rules keep them.
+- "Never" for the Latin squares means 60,000 and 40,000 updates of 441,047. After `a / b` that alone is weak, as 30 of 42 plain runs have not begun by 60,000 either; the
+  weight is on the random quotient, where every run with a group is through by 30,000. There the Latin runs know only half to 90% of their other held-out triples at the end.
+- A random quotient also takes away the numerator 0, whose answer `q = c` the plain rule teaches first. That this row makes the difference was not excluded for it; for the logarithm it stays and the table stage goes all the same.
+- Of the renamed runs three have no hidden pairs at 60,000. That they get them later, as the plain ones do, was not run.
+- One group besides the sum was tried.
+- `T` weighs one product at a time. What does order the standstills is open; the shortest are those with a random quotient and a group.
+
+## Commands
+
+```sh
+cd experiments/capri_milli_mixed; cargo build --release; cargo test --release symmetry
+cargo test --release a_run_is_the_recipe -- --ignored      # on the card: the plain rule is the recipe line by line, a run goes on bit for bit
+target/release/capri-milli-mixed why symmetry rules 100 101 102 103 104 105
+target/release/capri-milli-mixed why symmetry train --minutes 4.5 --cap 60000 RULE:SEED...    # again until all are done
+target/release/capri-milli-mixed why symmetry times RULE:SEED... LOG...
+target/release/capri-milli-mixed why symmetry read RULE:SEED... RULE:SEED=WEIGHTS...
+```
+
+Runs in `runs/why/symmetry/RULE/sSEED`, readings and the times of the plain runs beside them. Shared code: `Recipe::resume` in `src/recipe.rs`, a new method that nothing else calls.
