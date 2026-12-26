@@ -23,9 +23,9 @@ No batches are drawn here. Both updates see the gradient on all `903264` questio
 * `second_update_raises`: so the second update raises the loss at every small enough rate, and it is
   safe at none (`second_update_never_safe`). The first one lowered it.
 
-**What this does not say**: that this happens in a usual run, or that it lasts. The moments turn
-round after some updates, and the runs that were measured fall in most steps
-(`experiments/capri_milli_convergence/tracks/optimizer-steps.md`).
+**What this does not say**: that this happens in a usual run, or that it lasts. In the runs of
+`experiments/capri_milli_convergence/tracks/optimizer-steps.md` nearly all steps go down to first
+order.
 -/
 
 @[expose] public section
