@@ -3,81 +3,135 @@ module
 public import Transformer.TwoBases.SelfFound.SpeedBlindSecond
 
 /-!
-# The rates fit the blind start and all starts near it
+# A rate that fits a unit fits one with a smaller first function
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, here how many steps are needed, for the training of `Main` from `blindStart`.
+itself, here how many steps are needed, for the training of `Main` from `scaledBlindStart`.
 
-* `eventually_ratesFit`: the condition `RatesFit` of `two_bases_at_every_rate` holds near
-  `blindStart` for all rates `1 / (number + 1)` with `number ≥ 100000000`. So nothing that goes
-  wrong there comes from a rate that is too large.
-* `continuous_descentNetworkFor`: a training with given numbers of steps is continuous in the start.
-* `dense_units`: what holds for almost every start holds for some start near any given one.
+* `exists_room`: let a rate fit three squared sizes. Then it also fits two others with a first size
+  of `0`, or as small as one likes. The proof takes the least of the three sizes away from all
+  three: the sum falls and the differences stay.
+* `ratesFit_blindStart`: `blindStart` itself, written with whole numbers, is fitted by all rates
+  `1 / (number + 1)` with `number ≥ 100000000`.
 -/
 
 @[expose] public section
 
 namespace Transformer.TwoBases.SelfFound
 
-open Finset MeasureTheory Filter Topology
+open Finset Filter Topology
 open scoped ComplexConjugate
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
-variable {number : (Fin 97 → ℕ) × (Fin 97 → ℕ)}
+variable {number : (Fin 97 → ℕ) × (Fin 97 → ℕ)} {gain limit : ℝ} {sizes : ℝ × ℝ × ℝ}
 
-/-- A rate that fits a start with room to spare fits all starts near it. -/
-lemma eventually_fitsRate_near {A B C : Type*} [Fintype A] [Fintype B] [Fintype C]
-    {gain margin : ℝ} {number : ℕ} {start : ProductUnit A B C}
-    (small : 64 * gain * (totalSize start + margin) ^ 2 < number + 1)
-    (apart : ∀ role other, role ≠ other → gain * (totalSize start + margin) ^ 3 <
-      (number + 1) * |roleSize start role - roleSize start other|) :
-    ∀ᶠ near in 𝓝 start, FitsRate gain margin number near := by
-  have total : Continuous (totalSize : ProductUnit A B C → ℝ) :=
-    continuous_finsetSum _ fun role _ => continuous_roleSize role
-  have first : ∀ᶠ near in 𝓝 start, 64 * gain * (totalSize near + margin) ^ 2 < number + 1 :=
-    (by fun_prop : Continuous fun near : ProductUnit A B C =>
-      64 * gain * (totalSize near + margin) ^ 2).continuousAt.eventually_lt_const small
-  have second : ∀ᶠ near in 𝓝 start, ∀ role other, role ≠ other →
-      gain * (totalSize near + margin) ^ 3 <
-        (number + 1) * |roleSize near role - roleSize near other| := by
-    refine eventually_all.mpr fun role => eventually_all.mpr fun other => ?_
-    by_cases same : role = other
-    · exact Eventually.of_forall fun _ h => absurd same h
-    · have left : Continuous fun near : ProductUnit A B C =>
-          gain * (totalSize near + margin) ^ 3 := by fun_prop
-      have right : Continuous fun near : ProductUnit A B C =>
-          ((number : ℝ) + 1) * |roleSize near role - roleSize near other| :=
-        continuous_const.mul ((continuous_roleSize role).sub (continuous_roleSize other)).abs
-      exact (left.continuousAt.eventually_lt right.continuousAt (apart role other same)).mono
-        fun _ h _ => h
-  exact (first.and second).mono fun _ h => ⟨h.1.le, h.2⟩
+/-- The condition `FitsRate` with room to spare, for the three squared sizes and the rate
+`1 / limit`. -/
+def HasRoom (gain limit : ℝ) (sizes : ℝ × ℝ × ℝ) : Prop :=
+  64 * gain * (sizes.1 + sizes.2.1 + sizes.2.2 + 5) ^ 2 < limit ∧
+    gain * (sizes.1 + sizes.2.1 + sizes.2.2 + 5) ^ 3 < limit * |sizes.1 - sizes.2.1| ∧
+      gain * (sizes.1 + sizes.2.1 + sizes.2.2 + 5) ^ 3 < limit * |sizes.1 - sizes.2.2| ∧
+        gain * (sizes.1 + sizes.2.1 + sizes.2.2 + 5) ^ 3 < limit * |sizes.2.1 - sizes.2.2|
 
-/-- The units of `blindStart` have squared sizes between `0` and `96`, with differences of `1` or
-more. -/
-lemma eventually_fits {gain : ℝ} (gain_le : gain ≤ 96) {number : ℕ}
-    (large : 100000000 ≤ number) {A B C : Type*} [Fintype A] [Fintype B] [Fintype C]
-    {start : ProductUnit A B C} (total_le : totalSize start ≤ 101)
-    (apart : ∀ role other, role ≠ other → 1 ≤ |roleSize start role - roleSize start other|)
-    (room : gain * (totalSize start + 5) ^ 3 ≤ 100000000 ∨ ∀ role other, role ≠ other →
-      3 ≤ |roleSize start role - roleSize start other|) :
-    ∀ᶠ near in 𝓝 start, FitsRate gain 5 number near := by
-  have cast : (100000000 : ℝ) ≤ number := by exact_mod_cast large
-  have nonneg := totalSize_nonneg start
-  have square : (totalSize start + 5) ^ 2 ≤ 106 ^ 2 :=
-    pow_le_pow_left₀ (by linarith) (by linarith) 2
-  have cube : (totalSize start + 5) ^ 3 ≤ 106 ^ 3 :=
-    pow_le_pow_left₀ (by linarith) (by linarith) 3
-  refine eventually_fitsRate_near ?_ fun role other differ => ?_
-  · have := mul_le_mul gain_le square (sq_nonneg _) (by norm_num)
-    linarith
-  · obtain small | far := room
-    · have := mul_le_mul_of_nonneg_left (apart role other differ)
-        (show (0 : ℝ) ≤ number + 1 by positivity)
-      linarith
-    · have one := mul_le_mul gain_le cube (pow_nonneg (by linarith) 3) (by norm_num)
-      have two := mul_le_mul_of_nonneg_left (far role other differ)
-        (show (0 : ℝ) ≤ number + 1 by positivity)
-      linarith
+lemma HasRoom.eventually (room : HasRoom gain limit sizes) :
+    ∀ᶠ near in 𝓝 sizes, HasRoom gain limit near := by
+  have less {left right : ℝ × ℝ × ℝ → ℝ} (left_continuous : Continuous left)
+      (right_continuous : Continuous right) (now : left sizes < right sizes) :
+      ∀ᶠ near in 𝓝 sizes, left near < right near :=
+    left_continuous.continuousAt.eventually_lt right_continuous.continuousAt now
+  exact (less (by fun_prop) (by fun_prop) room.1).and ((less (by fun_prop) (by fun_prop)
+    room.2.1).and ((less (by fun_prop) (by fun_prop) room.2.2.1).and
+      (less (by fun_prop) (by fun_prop) room.2.2.2)))
+
+section Unit
+
+variable {A B C : Type*} [Fintype A] [Fintype B] [Fintype C] {one : ℕ} {start : ProductUnit A B C}
+
+/-- The three squared sizes of a unit as a triple. -/
+noncomputable def sizesOf (start : ProductUnit A B C) : ℝ × ℝ × ℝ :=
+  (roleSize start 0, roleSize start 1, roleSize start 2)
+
+lemma HasRoom.fits (room : HasRoom gain (one + 1) (sizesOf start)) : FitsRate gain 5 one start := by
+  obtain ⟨small, first, second, third⟩ := room
+  have total : totalSize start = roleSize start 0 + roleSize start 1 + roleSize start 2 := by
+    rw [totalSize, Fin.sum_univ_three]
+  refine ⟨by rw [total]; exact small.le, fun role other differ => ?_⟩
+  rw [total]
+  fin_cases role <;> fin_cases other <;> first
+    | exact absurd rfl differ
+    | assumption
+    | (rw [abs_sub_comm]; assumption)
+
+lemma HasRoom.eventually_fits (room : HasRoom gain (one + 1) (sizesOf start)) :
+    ∀ᶠ near in 𝓝 start, FitsRate gain 5 one near :=
+  (((continuous_roleSize 0).prodMk ((continuous_roleSize 1).prodMk (continuous_roleSize 2))).tendsto
+    start).eventually room.eventually |>.mono fun _ h => h.fits
+
+end Unit
+
+/-- **The least squared size can be taken away from all three.** -/
+lemma exists_room (gain_pos : 0 < gain) {least second third : ℝ} (least_nonneg : 0 ≤ least)
+    (second_ge : least ≤ second) (third_ge : least ≤ third)
+    (small : 64 * gain * (least + second + third + 5) ^ 2 ≤ limit)
+    (one : gain * (least + second + third + 5) ^ 3 < limit * |least - second|)
+    (two : gain * (least + second + third + 5) ^ 3 < limit * |least - third|)
+    (three : gain * (least + second + third + 5) ^ 3 < limit * |second - third|) :
+    ∃ first middle last : ℝ, 0 < first ∧ 0 < middle ∧ 0 < last ∧ first * middle * last ≤ 1 ∧
+      HasRoom gain limit (0, middle, last) ∧ HasRoom gain limit (first, middle, last) := by
+  have second_nonneg := least_nonneg.trans second_ge
+  have third_nonneg := least_nonneg.trans third_ge
+  have cube : gain * ((second - least) + (third - least) + 5) ^ 3 ≤
+      gain * (least + second + third + 5) ^ 3 := by gcongr <;> linarith
+  have cube_pos : 0 < gain * (least + second + third + 5) ^ 3 := by positivity
+  rw [abs_sub_comm, abs_of_nonneg (sub_nonneg.mpr second_ge)] at one
+  rw [abs_sub_comm, abs_of_nonneg (sub_nonneg.mpr third_ge)] at two
+  have limit_pos : 0 < limit :=
+    pos_of_mul_pos_left (cube_pos.trans one) (sub_nonneg.mpr second_ge)
+  have second_pos : 0 < second - least := pos_of_mul_pos_right (cube_pos.trans one) limit_pos.le
+  have third_pos : 0 < third - least := pos_of_mul_pos_right (cube_pos.trans two) limit_pos.le
+  have near : ∀ᶠ share in 𝓝 (1 : ℝ),
+      gain * (share * (second - least) + share * (third - least) + 5) ^ 3 <
+        limit * (share * (second - least)) ∧
+      gain * (share * (second - least) + share * (third - least) + 5) ^ 3 <
+        limit * (share * (third - least)) ∧
+      gain * (share * (second - least) + share * (third - least) + 5) ^ 3 <
+        limit * |share * (second - least) - share * (third - least)| := by
+    have less {left right : ℝ → ℝ} (left_continuous : Continuous left)
+        (right_continuous : Continuous right) (now : left 1 < right 1) :
+        ∀ᶠ share in 𝓝 (1 : ℝ), left share < right share :=
+      left_continuous.continuousAt.eventually_lt right_continuous.continuousAt now
+    refine (less (by fun_prop) (by fun_prop) ?_).and ((less (by fun_prop) (by fun_prop) ?_).and
+      (less (by fun_prop) (by fun_prop) ?_)) <;> simp only [one_mul]
+    · exact cube.trans_lt one
+    · exact cube.trans_lt two
+    · rw [sub_sub_sub_cancel_right]
+      exact cube.trans_lt three
+  obtain ⟨share, ⟨first_room, second_room, third_room⟩, share_pos, share_lt⟩ :=
+    ((near.filter_mono nhdsWithin_le_nhds).and (Ioo_mem_nhdsLT zero_lt_one)).exists
+  set middle := share * (second - least)
+  set last := share * (third - least)
+  have middle_pos : 0 < middle := mul_pos share_pos second_pos
+  have last_pos : 0 < last := mul_pos share_pos third_pos
+  have middle_lt : middle < second - least := mul_lt_of_lt_one_left second_pos share_lt
+  have last_lt : last < third - least := mul_lt_of_lt_one_left third_pos share_lt
+  have room : HasRoom gain limit (0, middle, last) := by
+    refine ⟨lt_of_lt_of_le ?_ small, ?_, ?_, ?_⟩ <;>
+      simp only [zero_add, zero_sub, abs_neg, abs_of_pos middle_pos, abs_of_pos last_pos]
+    · exact mul_lt_mul_of_pos_left (pow_lt_pow_left₀ (by linarith) (by positivity) two_ne_zero)
+        (by positivity)
+    · exact first_room
+    · exact second_room
+    · exact third_room
+  have open_room : ∀ᶠ first in 𝓝 (0 : ℝ), HasRoom gain limit (first, middle, last) :=
+    ((by fun_prop : Continuous fun first : ℝ => (first, middle, last)).tendsto 0).eventually
+      room.eventually
+  have light : ∀ᶠ first in 𝓝 (0 : ℝ), first * middle * last < 1 :=
+    (by fun_prop : Continuous fun first : ℝ => first * middle * last).continuousAt
+      |>.eventually_lt_const (by simp)
+  obtain ⟨first, ⟨own, less⟩, first_pos⟩ :=
+    (((open_room.and light).filter_mono nhdsWithin_le_nhds).and self_mem_nhdsWithin).exists
+      (f := 𝓝[>] (0 : ℝ))
+  exact ⟨first, middle, last, first_pos, middle_pos, last_pos, less.le, room, own⟩
 
 /-- The three squared sizes of the units of `blindStart`. -/
 lemma roleSize_blind : roleSize (blindFirst 0) = ![1, 2, 96] ∧
@@ -96,103 +150,38 @@ lemma roleSize_blind : roleSize (blindFirst 0) = ![1, 2, 96] ∧
   · simp only [roleSize, blindSecond, ite_true, one, two, size_offZero]
   · simp only [roleSize, blindSecond, ite_eq_right unit_ne, none, one, two]
 
-/-- **The rates fit `blindStart` and all starts near it.** -/
-theorem eventually_ratesFit (first_large : ∀ j, 100000000 ≤ number.1 j)
-    (second_large : ∀ unit, 100000000 ≤ number.2 unit) :
-    ∀ᶠ start in 𝓝 blindStart, RatesFit number start := by
+
+/-- **`blindStart` is fitted by all rates `1 / (number + 1)` with `number ≥ 100000000`.** -/
+theorem ratesFit_blindStart (first_large : ∀ j, 100000000 ≤ number.1 j)
+    (second_large : ∀ unit, 100000000 ≤ number.2 unit) : RatesFit number blindStart := by
   obtain ⟨one, two, three, four⟩ := roleSize_blind
-  have first (j : Fin 97) : ∀ᶠ near in 𝓝 (blindFirst j), FitsRate 1 5 (number.1 j) near := by
+  have fits {A B C : Type} [Fintype A] [Fintype B] [Fintype C] {start : ProductUnit A B C}
+      {gain first second third : ℝ} {some : ℕ} (large : 100000000 ≤ some)
+      (sizes : roleSize start = ![first, second, third])
+      (room : ∀ limit > (100000000 : ℝ), HasRoom gain limit (first, second, third)) :
+      FitsRate gain 5 some start := by
+    refine HasRoom.fits ?_
+    rw [sizesOf, sizes]
+    have : (100000000 : ℝ) ≤ some := by exact_mod_cast large
+    exact room _ (by linarith)
+  constructor
+  · intro j
     by_cases zero : j = 0
     · subst zero
-      have total : totalSize (blindFirst 0) = 99 := by
-        rw [totalSize, one]; norm_num [Fin.sum_univ_three]
-      refine eventually_fits (by norm_num) (first_large 0) (by rw [total]; norm_num)
-        (fun role other differ => ?_) (.inl (by rw [total]; norm_num))
-      rw [one]
-      fin_cases role <;> fin_cases other <;> first | exact absurd rfl differ | norm_num [abs]
-    · have total : totalSize (blindFirst j) = 3 := by
-        rw [totalSize, two j zero]; norm_num [Fin.sum_univ_three]
-      refine eventually_fits (by norm_num) (first_large j) (by rw [total]; norm_num)
-        (fun role other differ => ?_) (.inl (by rw [total]; norm_num))
-      rw [two j zero]
-      fin_cases role <;> fin_cases other <;> first | exact absurd rfl differ | norm_num [abs]
-  have second (unit : Fin 97) :
-      ∀ᶠ near in 𝓝 (blindSecond unit), FitsRate 96 5 (number.2 unit) near := by
+      exact fits (first_large 0) one fun limit large => by
+        refine ⟨?_, ?_, ?_, ?_⟩ <;> norm_num <;> linarith
+    · exact fits (first_large j) (two j zero) fun limit large => by
+        refine ⟨?_, ?_, ?_, ?_⟩ <;> norm_num <;> linarith
+  · intro unit
     by_cases zero : unit = 0
     · subst zero
-      have total : totalSize (blindSecond 0) = 101 := by
-        rw [totalSize, three]; norm_num [Fin.sum_univ_three]
-      have far (role other : Fin 3) (differ : role ≠ other) :
-          3 ≤ |roleSize (blindSecond 0) role - roleSize (blindSecond 0) other| := by
-        rw [three]
-        fin_cases role <;> fin_cases other <;> first | exact absurd rfl differ | norm_num [abs]
-      exact eventually_fits le_rfl (second_large 0) total.le
-        (fun role other differ => (by norm_num : (1 : ℝ) ≤ 3).trans (far role other differ))
-          (.inr far)
-    · have total : totalSize (blindSecond unit) = 5 := by
-        rw [totalSize, four unit zero]; norm_num [Fin.sum_univ_three]
-      refine eventually_fits le_rfl (second_large unit) (by rw [total]; norm_num)
-        (fun role other differ => ?_) (.inl (by rw [total]; norm_num))
-      rw [four unit zero]
-      fin_cases role <;> fin_cases other <;> first | exact absurd rfl differ | norm_num [abs]
-  have all_first : ∀ᶠ start in 𝓝 blindStart, ∀ j, FitsRate 1 5 (number.1 j) (start.1 j) :=
-    eventually_all.mpr fun j => (((continuous_apply j).comp continuous_fst).tendsto
-      blindStart).eventually (first j)
-  have all_second : ∀ᶠ start in 𝓝 blindStart, ∀ unit, FitsRate 96 5 (number.2 unit)
-      (start.2 unit) :=
-    eventually_all.mpr fun unit => (((continuous_apply unit).comp continuous_snd).tendsto
-      blindStart).eventually (second unit)
-  exact (all_first.and all_second).mono fun _ h => ⟨h.1, h.2⟩
+      exact fits (second_large 0) three fun limit large => by
+        refine ⟨?_, ?_, ?_, ?_⟩ <;> norm_num <;> linarith
+    · exact fits (second_large unit) (four unit zero) fun limit large => by
+        refine ⟨?_, ?_, ?_, ?_⟩ <;> norm_num <;> linarith
 
-/-- A training with given numbers of steps is continuous in the start. -/
-lemma continuous_descentNetworkFor (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
-    Continuous (descentNetworkFor number stop) := by
-  have first : Continuous fun start : ProductNetwork => trainedOnData numeratorInput quotientLabels
-      (descendFor number.1 stop.1 start.1) := by
-    have h := (continuous_trainedOnData quotientLabels number.1 stop.1).comp
-      ((continuous_const (y := numeratorInput)).prodMk
-        (continuous_fst : Continuous (Prod.fst : ProductNetwork → FirstLayer)))
-    rw [Function.comp_def] at h
-    exact h
-  have h := (continuous_trainedOnData allLabels number.2 stop.2).comp
-    ((continuous_firstOutput.comp first).prodMk
-      (continuous_snd : Continuous (Prod.snd : ProductNetwork → SecondLayer)))
-  rw [Function.comp_def] at h
-  exact first.prodMk h
-
-section Dense
-
-private lemma dense_starts {E F : Type*} [TopologicalSpace E] [MeasureSpace E]
-    [SigmaFinite (volume : Measure E)] [(volume : Measure E).IsOpenPosMeasure] [TopologicalSpace F]
-    [MeasureSpace F] [SigmaFinite (volume : Measure F)] [(volume : Measure F).IsOpenPosMeasure]
-    {width : ℕ} {good : (Fin width → E) × (Fin width → F) → Prop}
-    (all : ∀ᵐ start ∂(volume : Measure (Fin width → E)).prod (volume : Measure (Fin width → F)),
-      good start) : Dense {start | good start} :=
-  Measure.dense_of_ae all
-
-private lemma volume_unit_open {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z] :
-    (volume : Measure (ProductUnit X Y Z)).IsOpenPosMeasure := by
-  have pair : (volume : Measure ((Y → ℂ) × (Z → ℂ))).IsOpenPosMeasure := by
-    rw [Measure.volume_eq_prod]
-    infer_instance
-  rw [Measure.volume_eq_prod]
-  infer_instance
-
-/-- What holds for almost every start of two layers holds for a start near any given one. -/
-lemma dense_units {X Y Z U V W : Type*} [Fintype X] [Fintype Y] [Fintype Z] [Fintype U]
-    [Fintype V] [Fintype W] {width : ℕ}
-    {good : (Fin width → ProductUnit X Y Z) × (Fin width → ProductUnit U V W) → Prop}
-    (all : ∀ᵐ start ∂(volume : Measure (Fin width → ProductUnit X Y Z)).prod
-      (volume : Measure (Fin width → ProductUnit U V W)), good start) :
-    Dense {start | good start} := by
-  have first := volume_unit_open (X := X) (Y := Y) (Z := Z)
-  have second := volume_unit_open (X := U) (Y := V) (Z := W)
-  exact dense_starts all
-
-end Dense
-
-/-- All units at the rate `1 / 100000001`. -/
-example := eventually_ratesFit (number := (fun _ => 100000000, fun _ => 100000000))
-  (fun _ => le_rfl) fun _ => le_rfl
+/-- One rate for all units, `1 / 100000001`, fits `blindStart`. -/
+lemma ratesFit_oneRate : RatesFit (fun _ => 100000000, fun _ => 100000000) blindStart :=
+  ratesFit_blindStart (fun _ => le_rfl) fun _ => le_rfl
 
 end Transformer.TwoBases.SelfFound

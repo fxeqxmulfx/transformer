@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.SpeedBlindRates
+public import Transformer.TwoBases.SelfFound.SpeedBlindNear
 
 /-!
 # No number of steps is enough for almost every start
@@ -9,26 +9,27 @@ Source: the question whether a network that learns `a / b + c` modulo 97 finds i
 itself, here how many steps are needed, for the training of `Main`.
 
 `ae_right_from_some_step_on` of `SpeedLateNetwork` finds for almost every start a number of steps
-from which on every answer is right. Here the order of the two cannot be turned round. Let the rates
-be given, each `1 / (number + 1)` with `number ≥ 100000000`.
+from which on every answer is right. Here the order of the two cannot be turned round.
 
-* `blindStart_wrong`: from the start `blindStart` no training gives the right answers. After every
-  number of steps of every unit the score of `1` at the question `0 / 1 + 0` is larger than that of
-  the right answer `0`. The rates fit this start (`blindStart_never_right`), so the null set that
-  `two_bases_at_every_rate` leaves out is not empty.
-* `eventually_wrong`: let numbers of steps be given too, one for each unit. Then the rates fit all
-  starts near `blindStart`, and after these steps the network still gives a wrong answer.
-* `no_steps_for_almost_every_start`: these starts are no null set. So no number of steps does for
-  almost every start that the rates fit.
-* `no_continuous_number_of_steps`: neither does a number of steps that depends on the start, if it
-  does so continuously near `blindStart`, for example by a polynomial in the sizes of the units.
+* `blindStart_never_right`: from `blindStart` no training gives the right answers, at any rates and
+  after any numbers of steps. At the question `0 / 1 + 0` all answers but `1` keep the score `0`, so
+  the right answer `0` ties with `2`. The same holds when the functions of all units are scaled by
+  any real numbers (`scaledBlindStart_never_right`).
+* `exists_blind_start`: whatever the rates are, if they fit any start at all, they fit such a scaled
+  start. So the null set that `two_bases_at_every_rate` leaves out is not empty. After any given
+  numbers of steps the starts near this one still give a wrong answer.
+* `no_steps_for_almost_every_start`: these starts are no null set. So no numbers of steps are enough
+  for almost every start that the rates fit.
+* `no_continuous_number_of_steps`: let all `194` units take the same number of steps. Then neither
+  is a number enough that depends on the start, if it does so continuously wherever the rates fit,
+  for example by a formula in the sizes of the units and in their differences.
 
-For the rates there is such a formula, `RatesFit`, continuous wherever the three sizes of a unit
-differ. For the steps there is none. A count has to begin at an event in the run, as in
-`right_after_enough_steps`, or to give up a share of the starts.
+The rates have such a formula, `RatesFit`. For the steps there is none. A count has to begin at an
+event in the run, as in `right_after_enough_steps`, or to give up a share of the starts.
 
 **What is not said.** How large that share is for a given number of steps. A number that grows
-without bound near `blindStart` is not excluded.
+without bound near the blind starts is not excluded. Nor is it said that every start which waits
+long lies near a blind one.
 -/
 
 @[expose] public section
@@ -46,136 +47,154 @@ def zeroQuestion : Question := ((0, 1), 0)
 
 lemma answer_zeroQuestion : answer zeroQuestion = 0 := quotient_at_zero 1 0
 
-variable {number : (Fin 97 → ℕ) × (Fin 97 → ℕ)}
-
-/-- **From `blindStart` no training gives the right answers**: after every number of steps of every
-unit the wrong answer `1` to the question `0 / 1 + 0` has a larger score than the right answer `0`.
--/
-theorem blindStart_wrong (first_large : 192 ≤ number.1 0) (second_large : 73728 ≤ number.2 0)
-    (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
-    ((descentNetworkFor number stop blindStart).scores zeroQuestion (answer zeroQuestion)).re <
-      ((descentNetworkFor number stop blindStart).scores zeroQuestion 1).re := by
-  obtain ⟨scale, positive, le, writes⟩ := firstOutput_blind first_large stop.1
-  have cast : (73728 : ℝ) ≤ number.2 0 := by exact_mod_cast second_large
-  have right : size (blindSecond 0).2.1 ^ 2 = 1 := (size_single_sq 0 1).trans (by simp)
-  have out : size (blindSecond 0).2.2 ^ 2 = 4 := (size_single_sq 1 2).trans (by norm_num)
-  have left := size_readThrough_second le positive.le
-  have square : scale ^ 2 ≤ 1 := pow_le_one₀ positive.le le
+/-- **At the question `0 / 1 + 0` only the wrong answer `1` has a score**, at every choice of rates
+and after every number of steps. At rates that fit the start this score is positive. -/
+theorem scores_blind (scales : (Fin 97 → ℝ × ℝ × ℝ) × (Fin 97 → ℝ × ℝ × ℝ))
+    (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) : ∃ score : ℝ,
+      (RatesFit number (scaledBlindStart scales) →
+        0 < (scales.1 0).1 * (scales.1 0).2.1 * (scales.1 0).2.2 →
+          (scales.1 0).1 * (scales.1 0).2.1 * (scales.1 0).2.2 ≤ 1 →
+            0 < (scales.2 0).1 * (scales.2 0).2.1 * (scales.2 0).2.2 → 0 < score) ∧
+      ∀ candidate, (descentNetworkFor number stop (scaledBlindStart scales)).scores
+        zeroQuestion candidate = (score : ℂ) * if candidate = 1 then 1 else 0 := by
+  obtain ⟨scale, positive, writes⟩ := firstOutput_blind scales.1 number.1 stop.1
+  set product := (scales.1 0).1 * (scales.1 0).2.1 * (scales.1 0).2.2
   have other {unit : Fin 97} (unit_ne : unit ≠ 0) :
       blindSecond unit = (0, Pi.single 1 1, Pi.single 1 2) := ite_eq_right unit_ne
-  obtain ⟨scale', positive', -, sums⟩ := exists_sum_blind (width := 96) (start := blindSecond)
-    (number := number.2) (stop := stop.2) (isBlind_second (scale := scale))
+  obtain ⟨scale', positive', sums⟩ := exists_sum_blind (width := 96)
+    (isUnpulled_second (scale := scale * product))
     (fun unit unit_ne => by rw [other unit_ne]) (fun _ _ => gather_pullLeft_labels _ _)
     (fun unit unit_ne => by
       rw [other unit_ne, gather_zeroFeatures]
-      have zero : pullLeft (contribution (zeroFeatures scale) (blindSecond 0)) (Pi.single 1 1)
-          (Pi.single 1 2) = 0 := by
+      have zero : pullLeft (contribution (zeroFeatures (scale * product)) (blindSecond 0))
+          (Pi.single 1 1) (Pi.single 1 2) = 0 := by
         funext pair
         simp [pullLeft, contribution, blindSecond, Pi.single_apply, apply_ite]
       rw [zero]
       funext channel
       simp)
-    (by rw [right, out]; linarith) (by rw [out]; linarith) (by rw [right]; linarith)
-  have score (candidate : ZMod 97) :
-      (descentNetworkFor number stop blindStart).scores zeroQuestion candidate =
-        ((scale' * (192 * scale) : ℝ) : ℂ) * if candidate = 1 then 1 else 0 := by
-    have own := congrFun (congrFun (congrFun sums (0, 1)) 0) candidate
+    scales.2 number.2 stop.2
+  refine ⟨scale' * ((scales.2 0).1 * (scales.2 0).2.1 * (scales.2 0).2.2) *
+    (192 * (scale * product)), fun fits first_pos first_le second_pos => ?_, fun candidate => ?_⟩
+  · obtain ⟨scale_pos, scale_le⟩ := positive
+      ((fits.first 0).isGentle zero_le_one (by norm_num) zero_le_one (by norm_num))
+    have square : (scale * product) ^ 2 ≤ 1 :=
+      pow_le_one₀ (by positivity)
+        ((mul_le_mul scale_le first_le first_pos.le zero_le_one).trans_eq (one_mul 1))
+    have := (positive' ((fits.second 0).isGentle (by norm_num) (by norm_num) (by positivity)
+      (by linarith))).1
+    positivity
+  · have own := congrFun (congrFun (congrFun sums (0, 1)) 0) candidate
     rw [← writes] at own
     simp only [Finset.sum_apply] at own
     refine own.trans ?_
-    have reads : ∑ channel, (blindSecond 0).1 channel * firstOutput (trainedOnData numeratorInput
-        quotientLabels (descendFor number.1 stop.1 blindFirst)) (0, 1) channel = 96 * scale := by
-      have h := congrFun (readThrough_zeroFeatures (scale := scale)) (0, 1)
-      rw [writes]
-      refine h.trans ?_
-      simp [column, oddPair]
-    simp only [Pi.smul_apply, smul_eq_mul, contribution]
-    rw [reads]
-    simp only [blindSecond, ite_true, Pi.single_apply]
+    have reads := congrFun (readThrough_zeroFeatures (scale := scale * product)) (0, 1)
+    rw [← writes] at reads
+    have value : contribution (firstOutput (trainedOnData numeratorInput quotientLabels
+        (descendFor number.1 stop.1 fun j => faded (scales.1 j) (blindFirst j)))) (blindSecond 0)
+          (0, 1) 0 candidate = 96 * column (scale * product) (0, 1) *
+            (Pi.single 0 1 : ZMod 97 → ℂ) 0 * (Pi.single 1 2 : ZMod 97 → ℂ) candidate :=
+      congrArg (· * _ * _) reads
+    simp only [Pi.smul_apply, smul_eq_mul]
+    rw [value]
+    simp only [column, oddPair, ite_true, Pi.single_apply]
     split_ifs <;> push_cast <;> ring
-  rw [answer_zeroQuestion, score, score, ite_eq_right (by decide), ite_eq_left rfl, mul_zero,
-    mul_one, Complex.zero_re, Complex.ofReal_re]
-  positivity
 
-/-- **The null set of starts that `two_bases_at_every_rate` leaves out is not empty.** The rates fit
-`blindStart`, and no numbers of steps lead from it to the right answers. -/
-theorem blindStart_never_right (first_large : ∀ j, 100000000 ≤ number.1 j)
-    (second_large : ∀ unit, 100000000 ≤ number.2 unit) :
-    RatesFit number blindStart ∧
-      ∀ stop, ¬ (descentNetworkFor number stop blindStart).RightFirst := by
-  refine ⟨(eventually_ratesFit first_large second_large).self_of_nhds, fun stop right => ?_⟩
-  refine lt_asymm (blindStart_wrong ((by norm_num : 192 ≤ 100000000).trans (first_large 0))
-    ((by norm_num : 73728 ≤ 100000000).trans (second_large 0)) stop) (right zeroQuestion 1 ?_)
-  rw [answer_zeroQuestion]
-  decide
+/-- **From a blind start no training gives the right answers**, at any rates, after any numbers of
+steps and however the functions of the units are scaled. -/
+theorem scaledBlindStart_never_right (scales : (Fin 97 → ℝ × ℝ × ℝ) × (Fin 97 → ℝ × ℝ × ℝ))
+    (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
+    ¬ (descentNetworkFor number stop (scaledBlindStart scales)).RightFirst := by
+  intro right
+  obtain ⟨score, -, value⟩ := scores_blind scales number stop
+  have less := right zeroQuestion 2 (by rw [answer_zeroQuestion]; decide)
+  rw [answer_zeroQuestion, value, value, ite_eq_right (by decide), ite_eq_right (by decide)] at less
+  exact lt_irrefl _ less
 
-/-- **Whatever numbers of steps are given, the starts near `blindStart` are not trained by then**,
-though the rates fit them: the network gives a wrong answer. -/
-theorem eventually_wrong (first_large : ∀ j, 100000000 ≤ number.1 j)
-    (second_large : ∀ unit, 100000000 ≤ number.2 unit) (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
-    ∀ᶠ start in 𝓝 blindStart,
-      RatesFit number start ∧ ¬ (descentNetworkFor number stop start).RightFirst := by
-  have wrong := blindStart_wrong ((by norm_num : 192 ≤ 100000000).trans (first_large 0))
-    ((by norm_num : 73728 ≤ 100000000).trans (second_large 0)) stop
+/-- **From `blindStart` no training gives the right answers**, at any rates and after any numbers of
+steps. The start is written down with whole numbers. -/
+theorem blindStart_never_right (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
+    ¬ (descentNetworkFor number stop blindStart).RightFirst := by
+  rw [blindStart_eq]
+  exact scaledBlindStart_never_right _ number stop
+
+variable {number : (Fin 97 → ℕ) × (Fin 97 → ℕ)} {fitted : ProductNetwork}
+
+/-- **Rates that fit any start at all fit one that is never trained**: no numbers of steps lead from
+it to the right answers. Whatever numbers of steps are given, the starts near it are not trained by
+then either, though the rates fit them. -/
+theorem exists_blind_start (fits : RatesFit number fitted) : ∃ blind, RatesFit number blind ∧
+    (∀ stop, ¬ (descentNetworkFor number stop blind).RightFirst) ∧
+      ∀ stop, ∀ᶠ start in 𝓝 blind,
+        RatesFit number start ∧ ¬ (descentNetworkFor number stop start).RightFirst := by
+  obtain ⟨scales, first_pos, first_le, second_pos, near⟩ := exists_blind_fits fits
+  refine ⟨scaledBlindStart scales, near.self_of_nhds, scaledBlindStart_never_right scales number,
+    fun stop => ?_⟩
+  obtain ⟨score, positive, value⟩ := scores_blind scales number stop
+  have wrong : ((descentNetworkFor number stop (scaledBlindStart scales)).scores zeroQuestion
+      0).re < ((descentNetworkFor number stop (scaledBlindStart scales)).scores zeroQuestion
+        1).re := by
+    rw [value, value, ite_eq_right (by decide), ite_eq_left rfl, mul_zero, mul_one,
+      Complex.zero_re, Complex.ofReal_re]
+    exact positive near.self_of_nhds first_pos first_le second_pos
   have score (candidate : ZMod 97) : Continuous fun start : ProductNetwork =>
       ((descentNetworkFor number stop start).scores zeroQuestion candidate).re :=
     Complex.continuous_re.comp
       ((continuous_scores zeroQuestion candidate).comp (continuous_descentNetworkFor number stop))
-  filter_upwards [eventually_ratesFit first_large second_large,
-    (score _).continuousAt.eventually_lt (score 1).continuousAt wrong] with start fits larger
-  refine ⟨fits, fun right => lt_asymm larger (right zeroQuestion 1 ?_)⟩
-  rw [answer_zeroQuestion]
-  decide
+  filter_upwards [near, (score 0).continuousAt.eventually_lt (score 1).continuousAt wrong]
+    with start own larger
+  refine ⟨own, fun right => lt_asymm larger ?_⟩
+  have := right zeroQuestion 1 (by rw [answer_zeroQuestion]; decide)
+  rwa [answer_zeroQuestion] at this
 
-/-- **No number of steps is enough for almost every start** that the rates fit. For almost every
-start there is one, by `ae_right_from_some_step_on`. -/
-theorem no_steps_for_almost_every_start (first_large : ∀ j, 100000000 ≤ number.1 j)
-    (second_large : ∀ unit, 100000000 ≤ number.2 unit) (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
+/-- **No numbers of steps are enough for almost every start** that the rates fit, unless the rates
+fit no start at all. For almost every start there is one, by `ae_right_from_some_step_on`. -/
+theorem no_steps_for_almost_every_start (fits : RatesFit number fitted)
+    (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) :
     ¬ ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
       RatesFit number start → (descentNetworkFor number stop start).RightFirst := by
   intro all
-  have dense := dense_units all
-  obtain ⟨start, ⟨fits, wrong⟩, right⟩ :=
-    mem_closure_iff_nhds.mp (dense blindStart) _ (eventually_wrong first_large second_large stop)
-  exact wrong (right fits)
+  obtain ⟨blind, -, -, near⟩ := exists_blind_start fits
+  obtain ⟨start, ⟨own, wrong⟩, right⟩ :=
+    mem_closure_iff_nhds.mp (dense_units all blind) _ (near stop)
+  exact wrong (right own)
 
 /-- **No number of steps that depends continuously on the start is enough for almost every start**
-that the rates fit. It is enough to ask for this at `blindStart`. -/
-theorem no_continuous_number_of_steps (first_large : ∀ j, 100000000 ≤ number.1 j)
-    (second_large : ∀ unit, 100000000 ≤ number.2 unit) {enough : ProductNetwork → ℝ}
-    (continuous : ContinuousAt enough blindStart) :
+that the rates fit, when all `194` units take the same number of steps. Continuity is asked only
+where the rates fit, so the differences of the sizes may stand in a denominator. -/
+theorem no_continuous_number_of_steps (fits : RatesFit number fitted) {enough : ProductNetwork → ℝ}
+    (continuous : ∀ start, RatesFit number start → ContinuousAt enough start) :
     ¬ ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
       RatesFit number start → ∀ step : ℕ, enough start ≤ step →
         (descentNetworkFor number (fun _ => step, fun _ => step) start).RightFirst := by
   intro all
-  obtain ⟨step, large⟩ := exists_nat_gt (enough blindStart)
-  obtain ⟨start, ⟨⟨fits, wrong⟩, less⟩, right⟩ :=
-    mem_closure_iff_nhds.mp (dense_units all blindStart) _
-      ((eventually_wrong first_large second_large (fun _ => step, fun _ => step)).and
-        (continuous.eventually_lt_const large))
+  obtain ⟨blind, own, -, near⟩ := exists_blind_start fits
+  obtain ⟨step, large⟩ := exists_nat_gt (enough blind)
+  obtain ⟨start, ⟨⟨fits, wrong⟩, less⟩, right⟩ := mem_closure_iff_nhds.mp (dense_units all blind) _
+    ((near (fun _ => step, fun _ => step)).and
+      ((continuous blind own).eventually_lt_const large))
   exact wrong (right fits step less.le)
 
-/-- A multiple of the squared sum of all sizes is no such number. -/
-example := no_continuous_number_of_steps
-  (number := (fun _ => 100000000, fun _ => 100000000)) (fun _ => le_rfl) (fun _ => le_rfl)
-  (enough := fun start => 1000000 * (∑ j, totalSize (start.1 j) +
-    ∑ unit, totalSize (start.2 unit)) ^ 2) (by
-      unfold totalSize roleSize size
-      simp only [Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-      fun_prop)
-
 /-- All units at the rate `1 / 100000001`. -/
-example := blindStart_never_right (number := (fun _ => 100000000, fun _ => 100000000))
-  (fun _ => le_rfl) fun _ => le_rfl
+example := exists_blind_start ratesFit_oneRate
 
-/-- The same rates, and a thousand steps for each unit. -/
-example := eventually_wrong (number := (fun _ => 100000000, fun _ => 100000000))
-  (fun _ => le_rfl) (fun _ => le_rfl) (fun _ => 1000, fun _ => 1000)
+/-- The same rate, with a thousand steps for each unit. -/
+example := no_steps_for_almost_every_start ratesFit_oneRate (fun _ => 1000, fun _ => 1000)
 
-example := blindStart_wrong (number := (fun _ => 100000000, fun _ => 100000000))
-  (by norm_num) (by norm_num) (fun _ => 1000, fun _ => 1000)
-
-example := no_steps_for_almost_every_start (number := (fun _ => 100000000, fun _ => 100000000))
-  (fun _ => le_rfl) (fun _ => le_rfl) (fun _ => 1000, fun _ => 1000)
+/-- The cube of the size of a unit over the difference of two of its sizes is no such number. -/
+example := no_continuous_number_of_steps ratesFit_oneRate
+  (enough := fun start => 1000000 * (totalSize (start.1 0) + 5) ^ 3 /
+    |roleSize (start.1 0) 0 - roleSize (start.1 0) 1|) fun start fits => by
+      have own : Continuous fun start : ProductNetwork => start.1 0 :=
+        (continuous_apply 0).comp continuous_fst
+      have role (role : Fin 3) := (continuous_roleSize role).comp own
+      refine ContinuousAt.div (Continuous.continuousAt ?_)
+        ((role 0).sub (role 1)).abs.continuousAt fun zero => ?_
+      · exact continuous_const.mul (((continuous_finsetSum _ fun some _ => role some).add
+          continuous_const).pow 3)
+      · have apart := (fits.first 0).apart 0 1 (by decide)
+        rw [zero, mul_zero, one_mul] at apart
+        have := totalSize_nonneg (start.1 0)
+        exact absurd apart (not_lt.mpr (by positivity))
 
 end Transformer.TwoBases.SelfFound

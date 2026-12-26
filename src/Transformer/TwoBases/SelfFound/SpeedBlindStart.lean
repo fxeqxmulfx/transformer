@@ -15,7 +15,11 @@ the denominator that occurs is `1` at `b = 1` and `-1` at `b = -1`, the first la
 numerator `0` alone, and there the quotient does not depend on `b`. So its two values cancel in
 every gradient.
 
-`isBlind_first` is the first layer. The second one, which reads it, is in `SpeedBlindSecond`.
+`scaledBlindStart` is the same start with every function of every unit scaled by a real number of
+its own. The cancellation does not see the scales, so what is proved of one start holds for all of
+them.
+
+`isUnpulled_first` is the first layer. The second one, which reads it, is in `SpeedBlindSecond`.
 -/
 
 @[expose] public section
@@ -45,6 +49,14 @@ def blindSecond : SecondLayer := fun unit =>
 
 /-- The start of the network. -/
 def blindStart : ProductNetwork := (blindFirst, blindSecond)
+
+/-- The same start with every function of every unit scaled. -/
+noncomputable def scaledBlindStart (scales : (Fin 97 → ℝ × ℝ × ℝ) × (Fin 97 → ℝ × ℝ × ℝ)) :
+    ProductNetwork :=
+  (fun j => faded (scales.1 j) (blindFirst j), fun unit => faded (scales.2 unit) (blindSecond unit))
+
+lemma blindStart_eq : blindStart = scaledBlindStart (fun _ => (1, 1, 1), fun _ => (1, 1, 1)) := by
+  simp [blindStart, scaledBlindStart, faded]
 
 lemma one_ne_neg_one : (1 : (ZMod 97)ˣ) ≠ -1 := by decide
 
@@ -114,7 +126,7 @@ lemma pullLeft_quotient {out : ZMod 97 → ℂ} {inside outside : ℂ}
   rw [pullLeft, sum_congr rfl fun denominator _ => reads denominator, sum_oddPair_mul]
   rfl
 
-lemma isBlind_first : IsBlind numeratorInput quotientLabels 1 (blindFirst 0) where
+lemma isUnpulled_first : IsUnpulled numeratorInput quotientLabels 1 (blindFirst 0) where
   gram_nonneg := zero_le_one
   own := by rw [readThrough_numerator, gather_numerator, Complex.ofReal_one, one_smul]
   left := by
