@@ -131,3 +131,12 @@ value; the block makes the waves, whatever the names. Then the front of the tabl
 
 24. **Is `x` named before block 4?** Each pair `(a, b)` is given the value of `x` whose mean state over the seen pairs is nearest, at `b`, and at `c` in the mean over all `c`. Table stage, ten networks: at
     least 90% of the seen pairs get their own `x` at one of the two, at most 10% of the hidden pairs at either. Finals: at least 99% of the hidden pairs, at one of the two, in all ten.
+
+**Prediction 24 is void.** Its premise is a mistake of mine: the hidden pairs are pairs `(x, c)`, and every pair `(a, b)` is seen with half of the `c`. At the table stage `x` is known for all pairs `(a, b)` (the
+other held-out triples are right), so the front does not lack it there; the program `named` found this out at its first run. What the table-stage front has and the finished one has not is a table: 97% of the
+last units' input is a function of `(x, c)`, but only 48% is one of `x` plus one of `c`.
+
+25. **Is it the table in the front that keeps a new last block from the clock?** The ten table-stage networks of 18, block 4 drawn anew and trained alone for 5,000 updates (on the processor, `--processor`,
+    which gave the card's crossings 800, 1,200, never, never on renamed `c`, seed 0). The state at `c` before block 4, in the mean over `b`, is `m + f(x) + g(c) + i(x, c)`. *Additive*: `i(x, c)` taken away. *Dealt*, the
+    control of the same size: `i` of a pair drawn at random for each triple in its place. As it is, no network passed 1.4% of the hidden pairs. Additive: at least half of the hidden pairs in at
+    least 7 of 10. Dealt: in at least 5 of 10.
