@@ -84,3 +84,16 @@ from that commit (`git archive`, outside the repository) and runs seeds 0 to 9 o
 10. The old build again leaves by a rule in 2 to 6 of 10. If in none, the four recorded were chance or something of that day.
 11. If its roads are its seeds', they are seeds 1, 2, 5 and 7 again. I expect that they are not: at most 2 of the four again, and at least one
     of the other six.
+
+If a run of 1c leaves by a rule, the old build does the ten seeds a second time, its weights saved every 1,000 updates: then there are pairs of
+runs of one seed, one that left by a rule and one by rote, that differ by rounding alone.
+
+## Stage 2a, twins: design and predictions
+
+Written before any result of 1c. In place of the crossed design, which has no two roads to cross, the question before it: is anything about the
+exit decided by the first weights, the halves and the batches together? The recorded runs and those of 1b say hardly: their exits of one seed
+come at 12.75 and 30.5 (seed 8), 33.25 and 16.75 (seed 7), and the ranks of the ten correlate by about −0.1. But those are two builds. So each of the
+cohort's seeds 100 to 109 gets a twin by today's trainer, with its first weights shaken by `10⁻⁴` as in stage 2 (`roads-plans/twins.txt`).
+
+12. The twins' exits correlate by less than 0.4 in rank with the cohort's. All ten leave by rote.
+13. If so, no crossed design of the three can explain the time of the exit, whatever it is in: an effect of any of them would be shared by twins.
