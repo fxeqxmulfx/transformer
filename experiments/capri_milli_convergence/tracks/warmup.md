@@ -38,3 +38,35 @@ If 1 fails, the warmup of 1,000 is not what kept the v3 runs standing, and the a
 updates 250 to 20,000 between a run that stands and one of the same seed that leaves (size of the matrices, dead units, gains, the attention's
 weights, the spread of the table's rows); (c) one intervention on the best candidate, with a control that restarts from the same
 weights unchanged. The predictions of each are written here before its runs.
+
+## Design of stage 2a, before its runs and before any result of stage 1 (the queue for the card is long)
+
+What the recorded runs of the mixed recipe with warmup 4,410 say when they are counted by *leaves* (first 10% of the other held-out triples,
+before the cooldown at 396,942). Nothing here was run for this; the logs are of `runs/hidden-pairs` and `runs/seeds`.
+
+| Rate | Decay | Hidden pairs | Seeds that leave | First 10% at, thousands | `√(2 · rate · decay)` |
+| ---: | ---: | ---: | --- | --- | ---: |
+| 0.01 | 0 | 0 | 10 of 10 | 11–54.75 | 0 |
+| 0.01 | 0 | 500 | 5 of 10, the other five by rote | 14–37 | 0 |
+| 0.003 | 0 | 500 | 1 of 5, the other four by rote | 17.25 | 0 |
+| 0.01 | 0.01 | 500 | 10 of 10 | 12.75–33.25 | 0.014 |
+| 0.003 | 0.1 | 500 | 10 of 10 | 21–61.5 | 0.024 |
+| 0.01 | 0.1 | 500 | 0 of 5; three in the cooldown | – | 0.045 |
+| 0.01 | 1 | 500 | 0 of 1 | – | 0.14 |
+
+There are two ways not to leave. Without decay a run that fails learns its training triples *by rote*: at update 200,000 seed 0 answers 17% of
+them, while its loss on the held-out ones has risen from 4.53 to 5.7. With much decay it *stands*: the loss stays at 4.53, near the 4.517 of
+knowing only `a = 0`, for 390,000 updates, and three of five leave once the cooldown has lowered the rate.
+
+A matrix that a norm follows keeps, under a constant rate and decay, a size near which AdamW's step is about `√(2 · rate · decay)` of it (the noise
+of a step of size `rate` and the shrink `rate · decay` in balance). **Guess: a run stands when this relative step is above an edge between 0.024
+and 0.045, whichever of rate and decay sets it.** All with warmup 4,410, 500 hidden pairs, SiLU, seeds 100–102, stopped at 50,000:
+
+| Arm | Rate | Decay | `√(2 · rate · decay)` | Predicted to leave |
+| --- | ---: | ---: | ---: | --- |
+| `rate3e-2-decay1e-2` | 0.03 | 0.01 | 0.024 | at least 2 of 3 |
+| `rate1e-2-decay3e-2` | 0.01 | 0.03 | 0.024 | at least 2 of 3 |
+| `rate3e-2-decay3e-2` | 0.03 | 0.03 | 0.042 | 0 of 3 |
+
+If it is the violence of the start that keeps a run standing and not the balance, the first arm stands too: its rate climbs like that of a
+warmup of 1,470 at the rate 0.01.
