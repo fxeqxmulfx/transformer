@@ -9,17 +9,16 @@ public import Transformer.TwoBases.Cooldown.Recipe
 
 Source: `experiments/capri_milli_convergence/tracks/cooldown.md`, *With the numbers of the recipe*. A
 model of the 451,632 seen triples: each margin moves as a place near a minimum under normal draws, with
-a pull between `3 / 4` and `30`, and is `7 / 2` times its spread at the minimum, as this spread is after
-400,000 updates.
+a pull between `3 / 4` and `30`. **Its margin at the minimum is chosen by hand**: it is `7 / 2` times the
+spread that the triple has after 400,000 updates. So the number of wrong answers there is that of a normal
+draw at this height, and nothing about the networks.
 
-* `recipe_wrong_file`: after 400,000 updates between 100 and 1000 triples are wrong on the mean.
-* `recipe_wrong_end`: after the last update the probability that any is wrong is at most `10⁻⁶`.
-* `constant_wrong`: had the rate stayed at its peak, the mean number would stay between 100 and 1000 for
-  ever.
+* `recipe_wrong_file`: after 400,000 updates between 100 and 120 triples are wrong on the mean.
+* `recipe_wrong_end`: with the same margins, after the last update the probability that any is wrong is at
+  most `10⁻⁶`.
 
-So in this model nothing but the falling rate makes the last answers right. **It is a model with chosen
-margins.** The networks have margins of all sizes, and `count_alone_does_not_tell` says that the number
-of wrong answers does not tell them.
+`Constant` has the same triples at a constant rate. With margins that are not all alike the last number can
+be another (`count_alone_does_not_tell`).
 -/
 
 @[expose] public section
@@ -28,8 +27,10 @@ namespace Transformer.TwoBases.Cooldown
 
 open Finset MeasureTheory ProbabilityTheory Real
 
+lemma le_root : 2506 / 1000 ≤ √(2 * π) := le_sqrt_of_sq_le (by linarith [pi_gt_d4])
+
 /-- The chance to pass three and a half spreads. -/
-lemma tail_mem : 100 / 451632 ≤ tail (7 / 2) ∧ tail (7 / 2) ≤ 1000 / 451632 := by
+lemma tail_mem : 100 / 451632 ≤ tail (7 / 2) ∧ tail (7 / 2) ≤ 120 / 451632 := by
   have power : exp (-(7 / 2 : ℝ) ^ 2 / 2) = exp (-1) ^ 6 * exp (-(1 / 8)) := by
     rw [← exp_natCast_mul, ← exp_add]
     norm_num
@@ -47,13 +48,15 @@ lemma tail_mem : 100 / 451632 ≤ tail (7 / 2) ∧ tail (7 / 2) ≤ 1000 / 45163
     calc (100 : ℝ) / 451632 ≤ 7 / 2 / (1 + (7 / 2) ^ 2) *
           ((25068 / 10000)⁻¹ * (0.36787944116 ^ 6 * (-(1 / 8) + 1))) := by norm_num
       _ ≤ _ := by gcongr
-  · refine (tail_le_exp (by norm_num)).trans ?_
+  · refine (tail_le_density_div (by norm_num)).trans ?_
     have eighth : exp (-(1 / 8) : ℝ) ≤ 8 / 9 := by
       rw [exp_neg]
       refine inv_le_of_inv_le₀ (by norm_num) ?_
       linarith [add_one_le_exp (1 / 8 : ℝ)]
-    rw [power]
-    calc _ ≤ (0.3678794412 : ℝ) ^ 6 * (8 / 9) := by gcongr
+    rw [density_eq, power]
+    calc _ ≤ (2506 / 1000)⁻¹ * ((0.3678794412 : ℝ) ^ 6 * (8 / 9)) / (7 / 2) := by
+          gcongr
+          exact le_root
       _ ≤ _ := by norm_num
 
 /-- The chance to pass it once the mean square has fallen by the factor `4.6`. -/
@@ -73,11 +76,11 @@ variable {Triple Ω : Type*} [Fintype Triple] {space : MeasurableSpace Ω} {μ :
   {start : Triple → NNReal}
 
 /-- If every margin is `7 / 2` times its spread, the mean number of wrong answers is between 100 and
-1000. -/
+120. -/
 lemma sum_tail_mem_of_margin {spread : Triple → ℝ} (card : Fintype.card Triple = 451632)
     (positive : ∀ triple, 0 < spread triple) (margins : ∀ triple, margin triple = 7 / 2 * √(spread triple)) :
     100 ≤ ∑ triple, tail (margin triple / √(spread triple)) ∧
-      ∑ triple, tail (margin triple / √(spread triple)) ≤ 1000 := by
+      ∑ triple, tail (margin triple / √(spread triple)) ≤ 120 := by
   have each : ∀ triple, margin triple / √(spread triple) = 7 / 2 := fun triple => by
     rw [margins, mul_div_assoc, div_self (sqrt_pos.2 (positive triple)).ne', mul_one]
   simp only [each, sum_const, card_univ, card, nsmul_eq_mul]
@@ -110,16 +113,17 @@ lemma recipe_spread_pos (triple : Triple) :
 include card runs pull_mem kick_pos start_ge margins
 
 open scoped Classical in
-/-- **After 400,000 updates between 100 and 1000 of the 451,632 triples are wrong on the mean.** -/
+/-- **After 400,000 updates between 100 and 120 of the 451,632 triples are wrong on the mean.** This is
+`451632 * tail (7 / 2)`, by the choice of the margins. -/
 theorem recipe_wrong_file :
     100 ≤ ∫ ω, (#{triple | margin triple + place triple 3058 ω ≤ 0} : ℝ) ∂μ ∧
-      ∫ ω, (#{triple | margin triple + place triple 3058 ω ≤ 0} : ℝ) ∂μ ≤ 1000 := by
+      ∫ ω, (#{triple | margin triple + place triple 3058 ω ≤ 0} : ℝ) ∂μ ≤ 120 := by
   rw [integral_card_wrong runs (recipe_spread_pos pull_mem kick_pos start_ge)]
   exact sum_tail_mem_of_margin card (recipe_spread_pos pull_mem kick_pos start_ge) margins
 
 omit [IsProbabilityMeasure μ] in
-/-- **After the last update no answer is wrong, but for a probability of at most `10⁻⁶`.** The margins at
-the minimum have not changed. -/
+/-- **After the last update no answer is wrong, but for a probability of at most `10⁻⁶`.** The margins are
+those of `recipe_wrong_file`: `7 / 2` times the spread after 400,000 updates. -/
 theorem recipe_wrong_end (start_le : ∀ triple, start triple ≤
       kick triple ^ 2 * cooling (1 / 100) 44105 0 / (pull triple * (1 - pull triple * (1 / 100)))) :
     μ.real {ω | ∃ triple, margin triple + place triple 44105 ω ≤ 0} ≤ 1 / 10 ^ 6 := by
@@ -149,33 +153,5 @@ theorem recipe_wrong_end (start_le : ∀ triple, start triple ≤
   linarith
 
 end Cooldown
-
-open scoped Classical in
-/-- **At the constant peak rate the wrong answers stay.** The same margins, `7 / 2` times the spread, and
-a start at rest: after every update between 100 and 1000 triples are wrong on the mean. -/
-theorem constant_wrong (card : Fintype.card Triple = 451632)
-    (runs : ∀ triple, IsNormalRun μ (noise triple) (fun _ => 1 / 100) (pull triple) (kick triple)
-      (start triple) (place triple)) (pull_mem : ∀ triple, 3 / 4 ≤ pull triple ∧ pull triple ≤ 30)
-    (kick_pos : ∀ triple, 0 < kick triple) (at_rest : ∀ triple, (start triple : ℝ) =
-      kick triple ^ 2 * (1 / 100) / (pull triple * (2 - 1 / 100 * pull triple)))
-    (margins : ∀ triple, margin triple = 7 / 2 * √(start triple)) (time : ℕ) :
-    100 ≤ ∫ ω, (#{triple | margin triple + place triple time ω ≤ 0} : ℝ) ∂μ ∧
-      ∫ ω, (#{triple | margin triple + place triple time ω ≤ 0} : ℝ) ∂μ ≤ 1000 := by
-  have steady : ∀ triple, meanSquare (fun _ => 1 / 100) (pull triple) (kick triple) (start triple) time =
-      start triple := fun triple => by
-    have pull_ge := (pull_mem triple).1
-    have pull_le := (pull_mem triple).2
-    rw [at_rest]
-    exact meanSquare_const (by linarith) (by linarith) time
-  have positive : ∀ triple, 0 < meanSquare (fun _ => 1 / 100) (pull triple) (kick triple)
-      (start triple) time := fun triple => by
-    have pull_ge := (pull_mem triple).1
-    have := kick_pos triple
-    have room : 0 < 2 - 1 / 100 * pull triple := by linarith [(pull_mem triple).2]
-    have pull_pos : 0 < pull triple := by linarith
-    rw [steady, at_rest]
-    positivity
-  rw [integral_card_wrong runs positive]
-  exact sum_tail_mem_of_margin card positive fun triple => by rw [margins, steady]
 
 end Transformer.TwoBases.Cooldown

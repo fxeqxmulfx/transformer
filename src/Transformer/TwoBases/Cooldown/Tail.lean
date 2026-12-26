@@ -9,7 +9,8 @@ public import Transformer.Modes.Section4_Tail
 Source: `experiments/capri_milli_convergence/tracks/cooldown.md`, *The chance of a wrong answer*.
 `tail height` is the probability that a standard normal draw is at least `height`.
 
-* `mul_density_le_tail`: Mills' bound from below. That from above is `Modes.gaussianReal_Ici_le`.
+* `mul_density_le_tail`, `tail_le_density_div`: Mills' bounds, from below and from above. `tail_le_exp` is a
+  weaker one from above that holds at `0` too.
 
 `TailPower` compares two heights.
 -/
@@ -41,6 +42,13 @@ lemma hasDerivAt_density (height : ℝ) : HasDerivAt density (-height * density 
     ring
   convert (inner.exp.const_mul (√(2 * π))⁻¹) using 1
   ring
+
+lemma density_le_exp (height : ℝ) : density height ≤ exp (-height ^ 2 / 2) := by
+  have constant : (√(2 * π))⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by
+    rw [one_le_sqrt]
+    linarith [pi_gt_three])
+  rw [density_eq]
+  exact mul_le_of_le_one_left (exp_pos _).le constant
 
 lemma continuous_density : Continuous density :=
   continuous_iff_continuousAt.2 fun height => (hasDerivAt_density height).continuousAt
@@ -130,16 +138,41 @@ theorem mul_density_le_tail (height : ℝ) :
       · have part : place / (1 + place ^ 2) ≤ 1 := by
           rw [div_le_one (by positivity)]
           nlinarith [sq_nonneg (place - 1)]
-        have constant : (√(2 * π))⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by
-          rw [one_le_sqrt]
-          linarith [pi_gt_three])
-        rw [density_eq]
-        exact mul_le_of_le_one_left (by positivity) part |>.trans
-          (mul_le_of_le_one_left (exp_pos _).le constant)
+        exact (mul_le_of_le_one_left (density_pos place).le part).trans (density_le_exp place)
       · exact tendsto_exp_quadratic
     simpa using tendsto_tail.sub small
   have := falls.le_of_tendsto vanishes height
   exact sub_nonneg.1 this
+
+/-- **Mills' bound from above.** -/
+theorem tail_le_density_div {height : ℝ} (positive : 0 < height) :
+    tail height ≤ density height / height := by
+  set gap : ℝ → ℝ := fun place => density place / place - tail place with gap_def
+  have slope : ∀ place, 0 < place → HasDerivAt gap (-(density place / place ^ 2)) place :=
+    fun place place_pos => by
+      refine HasDerivAt.congr_deriv (f := gap) (((hasDerivAt_density place).div (hasDerivAt_id place)
+        place_pos.ne').sub (hasDerivAt_tail place)) ?_
+      simp only [id]
+      field_simp
+      ring
+  have falls : AntitoneOn gap (Set.Ioi 0) := antitoneOn_of_deriv_nonpos (convex_Ioi 0)
+    (fun place member => (slope place member).continuousAt.continuousWithinAt)
+    (fun place member => (slope place (by simpa using member)).differentiableAt.differentiableWithinAt)
+    fun place member => by
+      rw [(slope place (by simpa using member)).deriv, neg_nonpos]
+      have := (density_pos place).le
+      positivity
+  have vanishes : Tendsto gap atTop (𝓝 0) := by
+    have small : Tendsto (fun place => density place / place) atTop (𝓝 0) := by
+      refine squeeze_zero' ((eventually_gt_atTop 0).mono fun place place_pos => ?_)
+        ((eventually_ge_atTop 1).mono fun place place_ge => ?_)
+        (g := fun place => exp (-place ^ 2 / 2)) tendsto_exp_quadratic
+      · have := (density_pos place).le
+        positivity
+      · exact (div_le_self (density_pos place).le place_ge).trans (density_le_exp place)
+    simpa using small.sub tendsto_tail
+  exact sub_nonneg.1 (le_of_tendsto vanishes ((eventually_ge_atTop height).mono fun later after =>
+    falls (Set.mem_Ioi.2 positive) (Set.mem_Ioi.2 (positive.trans_le after)) after))
 
 lemma tail_pos (height : ℝ) : 0 < tail height := by
   have further := mul_density_le_tail (max height 1)

@@ -1,14 +1,15 @@
 module
 
 public import Transformer.TwoBases.Cooldown.CountAlone
-public import Transformer.TwoBases.Cooldown.RecipeCount
+public import Transformer.TwoBases.Cooldown.Rest
+public import Transformer.TwoBases.Cooldown.Start
 
 /-!
 # Closed cases of the other theorems
 
 Source: `experiments/capri_milli_convergence/tracks/cooldown.md`. `BowlExample` has the case of AdamW with
-coins for the batches. Here are the numbers alone, the runs with normal draws, and the model of the
-451,632 triples with the numbers of the recipe, whose pulls are the whole numbers from `1` to `10`.
+coins for the batches, and `RecipeExample` the model of the 451,632 triples. Here are the numbers alone and
+the runs with normal draws.
 -/
 
 @[expose] public section
@@ -95,6 +96,15 @@ example := meanSquare_end_le_of_stall (peak := 1 / 100) (pull := 10) (kick := 1)
 example := half_le_meanSquare_end (peak := 1 / 100) (pull := 1 / 2000) (kick := 1) (start := 1)
   (length := 44105) (by norm_num) (by norm_num) (by norm_num) zero_le_one (by norm_num)
 
+/-- A start at the minimum itself, and one a hundred times above the rest of the peak. -/
+example := le_meanSquare_end_of_nonneg (peak := 1 / 100) (pull := 10) (kick := 1) (start := 0)
+  (stall := 1000) (length := 10000) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  (by norm_num) le_rfl
+
+example := meanSquare_end_le_add_start (peak := 1 / 100) (pull := 10) (kick := 1) (start := 1 / 20)
+  (stall := 1000) (length := 10000) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  (by norm_num) (by norm_num)
+
 /-- The rate `0.0099` of the update 400,000, as the program has it. -/
 example := recipe_rate_eq (time := 3057) (by norm_num)
 
@@ -103,6 +113,10 @@ example := recipe_fall (pull := 1) (kick := 1) (start := 1 ^ 2 * cooling (1 / 10
     have := cooling_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 100) 44105 0
     norm_num
     linarith)
+
+/-- The pull `3` and the kick `2`, from the rest of the rate `0.01`. -/
+example := recipe_file_mem (pull := 3) (kick := 2)
+  (start := 2 ^ 2 * (1 / 100) / (3 * (2 - 1 / 100 * 3))) (by norm_num) (by norm_num) rfl
 
 /-! ### Normal draws -/
 
@@ -116,70 +130,16 @@ example (margin : ℝ) := (isNormalRun_normalPlace (cooling (1 / 100) 44105) 1 1
 /-- Half of the spread at the height `1`: the fourth power of the chance, doubled, is a lower bound. -/
 example : (2 * tail 1) ^ ((2 : ℝ) ^ 2) ≤ 2 * tail (2 * 1) := tail_rpow_le zero_le_one one_le_two
 
+example : tail (7 / 2) ≤ density (7 / 2) / (7 / 2) := tail_le_density_div (by norm_num)
+
 example := sum_tail_mem (height := fun triple : Fin 3 => (triple : ℝ)) (fun _ => by positivity)
   (one_le_two : (1 : ℝ) ≤ 2)
 
+/-- Half of four triples: all margins are `0`, and two answers stay wrong on the mean. -/
+example : ∑ _triple : Fin 4, tail (3 * 0) = (Fintype.card (Fin 4) : ℝ) / 2 :=
+  sum_tail_eq_of_half (height := fun _ => 0) (fun _ => le_rfl) (by norm_num [tail_zero]) (by norm_num)
+
 /-- The 111 wrong triples of the seed `0` after 400,000 updates. -/
 example := count_alone_does_not_tell (count := 451632) (wrong := 111) (by norm_num) (by norm_num)
-
-/-! ### The seen triples -/
-
-/-- The rest of the first rate of the cooldown for the pull `1 + triple % 10`. -/
-noncomputable def exampleStart (triple : Fin 451632) : NNReal :=
-  Real.toNNReal (1 ^ 2 * cooling (1 / 100) 44105 0 / (2 * (1 + (triple % 10 : ℕ))))
-
-lemma coe_exampleStart (triple : Fin 451632) : (exampleStart triple : ℝ) =
-    1 ^ 2 * cooling (1 / 100) 44105 0 / (2 * (1 + (triple % 10 : ℕ))) :=
-  Real.coe_toNNReal _ (div_nonneg (mul_nonneg (by norm_num) (cooling_nonneg (by norm_num) _ _))
-    (by positivity))
-
-lemma example_pull_mem (triple : Fin 451632) : (3 : ℝ) / 4 ≤ 1 + (triple % 10 : ℕ) ∧
-    (1 : ℝ) + (triple % 10 : ℕ) ≤ 30 := by
-  have : ((triple % 10 : ℕ) : ℝ) ≤ 9 := by exact_mod_cast (by lia : (triple % 10 : ℕ) ≤ 9)
-  constructor <;> linarith [(Nat.cast_nonneg (triple % 10 : ℕ) : (0 : ℝ) ≤ _)]
-
-lemma exampleStart_le (triple : Fin 451632) : (exampleStart triple : ℝ) ≤ 1 ^ 2 *
-    cooling (1 / 100) 44105 0 / ((1 + (triple % 10 : ℕ)) * (1 - (1 + (triple % 10 : ℕ)) * (1 / 100))) := by
-  have rate_nonneg := cooling_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 100) 44105 0
-  obtain ⟨low, high⟩ := example_pull_mem triple
-  rw [coe_exampleStart]
-  refine div_le_div_of_nonneg_left (by positivity) (mul_pos (by linarith) (by linarith)) ?_
-  nlinarith
-
-/-- All triples hang on the same draws, each with a pull of its own. -/
-example := recipe_wrong_file (Fintype.card_fin 451632)
-  (fun triple : Fin 451632 => isNormalRun_normalPlace (cooling (1 / 100) 44105)
-    (1 + (triple % 10 : ℕ)) 1 (exampleStart triple)) example_pull_mem (fun _ => one_pos)
-  (fun triple => (coe_exampleStart triple).ge) fun _ => rfl
-
-example := recipe_wrong_end (Fintype.card_fin 451632)
-  (fun triple : Fin 451632 => isNormalRun_normalPlace (cooling (1 / 100) 44105)
-    (1 + (triple % 10 : ℕ)) 1 (exampleStart triple)) example_pull_mem (fun _ => one_pos)
-  (fun triple => (coe_exampleStart triple).ge) (fun _ => rfl) exampleStart_le
-
-/-- The same for the constant peak rate, with the pull `1`. -/
-example := constant_wrong (Fintype.card_fin 451632)
-  (fun _ : Fin 451632 => isNormalRun_normalPlace (fun _ => 1 / 100) 1 1
-    (Real.toNNReal (1 ^ 2 * (1 / 100) / (1 * (2 - 1 / 100 * 1))))) (fun _ => by norm_num)
-  (fun _ => one_pos) (fun _ => Real.coe_toNNReal _ (by norm_num)) fun _ => rfl
-
-/-- The mean number of wrong answers of these triples between the two files, by `card_wrong_mem`. -/
-example := card_wrong_mem (first := 3058) (later := 44105) (scale := 57)
-  (margin := fun _ : Fin 451632 => 1)
-  (fun triple : Fin 451632 => isNormalRun_normalPlace (cooling (1 / 100) 44105)
-    (1 + (triple % 10 : ℕ)) 1 (exampleStart triple)) (fun _ => zero_le_one) (by norm_num)
-  (recipe_spread_pos example_pull_mem (fun _ => one_pos) fun triple => (coe_exampleStart triple).ge)
-  (fun triple => by
-    have := (recipe_fall (example_pull_mem triple).1 (example_pull_mem triple).2
-      (coe_exampleStart triple).ge (exampleStart_le triple)).1
-    have positive := meanSquare_nonneg (rate := cooling (1 / 100) 44105)
-      (pull := 1 + (triple % 10 : ℕ)) (kick := 1) (exampleStart triple).coe_nonneg 44105
-    linarith)
-  fun triple => by
-    have := (recipe_fall (example_pull_mem triple).1 (example_pull_mem triple).2
-      (coe_exampleStart triple).ge (exampleStart_le triple)).2
-    have positive := meanSquare_nonneg (rate := cooling (1 / 100) 44105)
-      (pull := 1 + (triple % 10 : ℕ)) (kick := 1) (exampleStart triple).coe_nonneg 44105
-    linarith
 
 end Transformer.TwoBases.Cooldown

@@ -13,10 +13,13 @@ and `30`.
 * `recipe_rate_eq`: these are the rates of the program.
 * `recipe_fall`: from the weights after 400,000 updates to the last ones the mean square falls by a
   factor between `4.6` and `3200`. The start may be anything between the rest of the first rate and about
-  twice that.
+  twice that. From the rest itself the recursion gives `30` for the pull `3 / 4` and `406` for `30`, so both
+  bounds are loose.
 
-The pulls are of the size that the program `cooldown` computes from the weights after 400,000 updates by a
-linear theory. That the network has such pulls is not proved.
+The program `cooldown` reads pulls from the weights after 400,000 updates, 64 margins of each seed, by a
+linear theory. In every seed the middle one is between `3 / 4` and `30`: they go from `1.3` to `12.4`. Not
+all pulls are: about a tenth of those of seed 7 are above `32`, and a tenth of those of seed 0 below `0.76`.
+That the network has such pulls is not proved, and the spreads of the same theory are too large.
 -/
 
 @[expose] public section
@@ -73,7 +76,10 @@ lemma exists_recipe_stall {pull : ℝ} (pull_ge : 3 / 4 ≤ pull) (pull_le : pul
     norm_num at form this
     linarith
 
-/-- **How far the spread falls between the last two weight files.** -/
+/-- **How far the spread falls between the last two weight files**, in the model: for a pull between `3 / 4`
+and `30` the mean square after 3,058 updates of the cooldown is between `4.6` and `3200` times that after its
+last. The start is between `kick ^ 2 * rate / (2 * pull)`, with the first rate of the cooldown, and this
+number times `2 / (1 - pull / 100)`. -/
 theorem recipe_fall {pull kick start : ℝ} (pull_ge : 3 / 4 ≤ pull) (pull_le : pull ≤ 30)
     (start_ge : kick ^ 2 * cooling (1 / 100) 44105 0 / (2 * pull) ≤ start)
     (start_le : start ≤ kick ^ 2 * cooling (1 / 100) 44105 0 / (pull * (1 - pull * (1 / 100)))) :

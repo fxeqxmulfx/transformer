@@ -16,7 +16,9 @@ its own. The directions may hang together in any way: what is counted is a mean.
   at least `N / 2 * (2 * wrong / N) ^ (scale ^ 2)` and at most `wrong`.
 * `card_wrong_mem`: the same for two updates of runs whose spreads fall by at most that factor.
 
-`CountAlone` has two cases at the ends of this range.
+With 5 to 6,164 wrong of the 451,632 triples, as in the recorded networks, and the falls of `recipe_fall`
+the lower bound is far below `10⁻⁹⁰`. So it says no more than that the later number is somewhere between `0`
+and the first. `CountAlone` shows that both ends occur.
 -/
 
 @[expose] public section
@@ -87,6 +89,17 @@ theorem sum_tail_mem [Nonempty Triple] {height : Triple → ℝ} (height_nonneg 
   · exact sum_le_sum fun triple _ =>
       tail_antitone (le_mul_of_one_le_left (height_nonneg triple) scale_ge)
 
+/-- At exactly half of the triples the two bounds meet: every margin is `0`, and the number stays. -/
+lemma sum_tail_eq_of_half [Nonempty Triple] {height : Triple → ℝ}
+    (height_nonneg : ∀ triple, 0 ≤ height triple)
+    (half : ∑ triple, tail (height triple) = Fintype.card Triple / 2) {scale : ℝ} (scale_ge : 1 ≤ scale) :
+    ∑ triple, tail (scale * height triple) = Fintype.card Triple / 2 := by
+  have count_pos : (0 : ℝ) < Fintype.card Triple := by exact_mod_cast Fintype.card_pos
+  have both := sum_tail_mem height_nonneg scale_ge
+  have whole : 2 * ((Fintype.card Triple : ℝ) / 2) / Fintype.card Triple = 1 := by field_simp
+  rw [half, whole, Real.one_rpow, mul_one] at both
+  exact le_antisymm both.2 both.1
+
 section Runs
 
 variable {Ω : Type*} {space : MeasurableSpace Ω} {μ : Measure Ω} [IsProbabilityMeasure μ]
@@ -96,7 +109,8 @@ variable {Ω : Type*} {space : MeasurableSpace Ω} {μ : Measure Ω} [IsProbabil
 open scoped Classical in
 /-- **The mean number of wrong answers at a later update, from that at an earlier one.** No margin at the
 minimum is negative, and between the two updates every mean square falls, by the factor `scale ^ 2` at
-most. -/
+most. The upper bound is the first number itself. The lower one is a power of its share among all triples:
+for the falls of the recipe's cooldown (`recipe_fall`) it is next to `0`. -/
 theorem card_wrong_mem [Nonempty Triple]
     (runs : ∀ triple, IsNormalRun μ (noise triple) rate (pull triple) (kick triple) (start triple)
       (place triple)) (margin_nonneg : ∀ triple, 0 ≤ margin triple) {first later : ℕ} {scale : ℝ}
