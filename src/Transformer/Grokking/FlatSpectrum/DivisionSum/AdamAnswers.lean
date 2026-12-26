@@ -28,9 +28,21 @@ the full gradient of the squared loss over a learnable set `Ω` of questions.
 The decay is small in two ways: `ε decay < threshold`, the strength of the nuclear norm in the
 objective, and `decay < threshold · ε`, which keeps the limits away from the wall `decay |θ| = 1` of
 the penalty. The threshold depends on `Ω` alone. It exists by compactness, and its value is not
-computed. For `ε = 10⁻⁸` the second condition is far below the decay `1` of the experiments, about
-which nothing is proved here; nor is anything for widths below `98`, for minibatches, for a rate that
-is not small, or for a model that is not a product of two factors.
+computed.
+
+The recorded constants, `ε = 10⁻⁸` with a decay of `1`, `0.01` or `10⁻⁴`, do not meet the second
+condition: every threshold with the property is below `31`, so at this `ε` the decay has to be below
+`3.1 · 10⁻⁷` (`AdamConstants`). The threshold that the proof takes is far smaller, at most
+`1 / (320 · 903264) < 3.5 · 10⁻⁹`, and the two conditions together force `decay < threshold`
+whatever `ε` is.
+
+The loss here is half the sum of the squared errors over `Ω`, where the programs take a mean. For
+AdamW with `ε > 0` that is another run and not only another rate; `AdamMeanLoss` has the theorem for
+the mean, with `count · ε` in the place of `ε` in both conditions. Every number is decayed, as in
+openai/grok and not as in Capri-Milli.
+
+Nothing is proved here for widths below `98`, for minibatches, for a rate that is not small, for the
+cross-entropy of the programs, or for a model that is not a product of two factors.
 -/
 
 @[expose] public section
@@ -107,14 +119,18 @@ lemma lossField_coordsLoss_fitLoss (Ω : Set Question) {k : Type u} [Fintype k] 
     (continuous_mask_sub Ω answerKernel) (analyticAt_fitLoss Ω answerKernel)]
 
 /-- **Full-batch AdamW learns to answer every question of `a / b + c` modulo 97.** Let `Ω` be a
-learnable set of questions. There is a `threshold > 0`, which depends on `Ω` alone, with the following
-property. Let `ε > 0` and `decay > 0` with `ε decay < threshold` and `decay < threshold · ε`, let the
-width be at least `98`, let `0 ≤ β₁, β₂ < 1`, take any warmup and any box `|x i| ≤ size` with
-`decay · size < 1`. Then there is a `rateBound > 0` such that for every constant rate below it (after
-the warmup), almost every start in the box has a run of AdamW on the squared loss over `Ω` that
-converges, and its limit answers all `903264` questions, those outside `Ω` included. From some step
-on the model answers them all. "Almost every" refers to the Lebesgue measure on the real and
-imaginary parts of the entries of both factors. -/
+learnable set of questions. There is a `threshold > 0`, which depends on `Ω` alone, with the
+following property. Let `ε > 0` and `decay > 0` with `ε decay < threshold` and
+`decay < threshold · ε`, let the width be at least `98`, let `0 ≤ β₁, β₂ < 1`, take any warmup and
+any box `|x i| ≤ size` with `decay · size < 1`. Then there is a `rateBound > 0`, which depends on
+all of these, such that for every constant rate below it (after the warmup), almost every start in
+the box has a run of AdamW on half the sum of the squared errors over `Ω` that converges, and its
+limit answers all `903264` questions, those outside `Ω` included. From some step on the model
+answers them all. "Almost every" refers to the Lebesgue measure on the real and imaginary parts of
+the entries of both factors.
+
+Not promised: a value of `threshold` or `rateBound`, or a number of steps; anything at the recorded
+constants, which fail `decay < threshold · ε` (`AdamConstants`, `AdamLargeDecay`). -/
 theorem Learnable.exists_adamW_answers {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ eps decay : ℝ, 0 < eps → 0 < decay → eps * decay < threshold →
       decay < threshold * eps → ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
