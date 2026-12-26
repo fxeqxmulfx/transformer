@@ -172,3 +172,5 @@ cohort's median there is 19.1 thousand to 10% of the held-out triples.
 
 - **N8** batch 4,096 and decay 0.02: median 9.6 thousand (6.4 to 14.3). If the batch does not matter: 23.5, as at decay 0.02.
 - **N9** batch 1,024 and decay 0.005, 80,000 updates at most: median 38 thousand (25.5 to 57). If the batch does not matter: 23.75, as at decay 0.005. A run by rote counts as one that stays.
+- **N10**, before its runs (N8: 9.5, N9: 46.75 thousand, both held): batch 8,192 and decay 0.04, seeds 100 to 107, 20,000 updates at most: median 4.8 thousand (3.2 to 7.2). If the batch does not matter: 44, as at
+  decay 0.04, so none by 20,000.
