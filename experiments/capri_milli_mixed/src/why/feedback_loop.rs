@@ -89,9 +89,7 @@ impl Condition {
             _ => return Err(format!("why feedback-loop: {text} is not KIND:SIZE:LENGTH[:SPRING]").into()),
         };
         let condition = Self { kind: kind.into(), size: size.parse()?, length: length.parse()?, spring };
-        if !KINDS.contains(&kind)
-            || !condition.length.is_multiple_of(CHUNK)
-        {
+        if !KINDS.contains(&kind) || !condition.length.is_multiple_of(CHUNK) {
             return Err(format!("why feedback-loop: no condition {text}").into());
         }
         Ok(condition)
