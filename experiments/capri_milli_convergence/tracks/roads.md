@@ -173,3 +173,31 @@ cargo test --release why::roads
 
 `train` repeats the cohort's seed 100 bit for bit, and `recipe --from` too (`again`, `check`). `lent` comes before `again-on-four` and `parts-on-four`. 1,474,750 updates on the card. The design of every stage as it was committed before its
 runs, with the words of each prediction, is in this file's history, `c099bba36` to `2c77095bd`.
+
+## After the review: design and predictions, before the runs
+
+The review reran and reread the track. What I checked myself first, on the processor: its counts, losses, waves and exact tests come out (`classify`, `repeats`, `chance`, `bases`). Three things were found on the way:
+
+- `foretelling`'s repeats end at 4% right, before the exit of this track. On all 193 runs that have both readings the hidden pairs' loss there names the road too: 6.26 at most in the 78 by a rule, 6.52 at least in the 115 by rote. By the cut
+  6.4 the repeats of a cohort seed with other batches go by a rule in 3 of 26 from 5,000, 2 of 10 from 7,500 and 1 of 46 from 10,000 (ten of these 46 with their own batches), those from 5,000 with their own in 0 of 10, and those from 0 in 0 of 10.
+- The swap of the triples does not leave a lasting shock behind. Within 250 updates the *known* triples are forgotten (`s115`: their loss goes from 4.28 to 4.51, 6% right to 2%) and the held-out loss falls from 4.80 to 4.52: the network is
+  back in the plain standstill.
+- With the early rows put into it, the late model gets the *same* wave again: 4 in `s115`, 46 in `s122`.
+
+Runs, at most 300,000 updates in all. A run ends at its exit, or where a rote road is told before it: a character known and a hidden loss of 7.5, which none of those 78 passed (6.22 at most).
+
+| Plan | Runs | What it decides |
+| --- | ---: | --- |
+| `shock` | 12 | the shock without the loss of the triples: every weight of the six late models times `1 + 0.25 g`, two draws. That raises the loss on the known triples by 0.35 to 0.72, the swap by 0.30 to 0.61 (`losses`); they stay in training |
+| `planted` | 6 | waves without a memory: `clock-waves`' runs with four waves planted in the first rows, from their 10,000 on 1.86 times as many triples |
+| `loan-control` | 6 | the review's loans on six new seeds, 3 of 6 by a rule, had no control with the same reset and batches |
+| `after` | 6 | whether the memory is still needed once the wave stands: others in place of the known triples from the exit on, 4,000 updates |
+| `rows` | 4 | the late model with early rows in the four seeds that had not had it |
+| `halves` | 12 | parts of equal size, 131,072 weights: early queries and keys, or early values and outputs, in the late model; the FFNs have as many |
+
+28. `shock`: by a rule in 10 of 12 or more, and in both draws in 5 of 6 seeds or more. If 4 seeds or more go by rote the shock explains the swap.
+29. `planted`: 4 of 6 or more by a rule, with a memory below 0.03. At 1 or none the planted waves need the memory too. At 2 or 3 it takes the same six on the half as a control.
+30. `loan-control`: at most 1 of 6 by a rule.
+31. `after`: all six go on by the rule: 4,000 updates later the hidden pairs' loss is lower than at the swap, and below 4.5.
+32. `rows`: 4 of 4 by a rule, 3 or more with the wave that the run has without the exchange (13, 18, 40, 7).
+33. `halves`: with early values and outputs at most 2 of 6 by a rule, with early queries and keys 4 of 6 or more. If both leave 3 or more, the attentions carried the road only by being twice as many weights.

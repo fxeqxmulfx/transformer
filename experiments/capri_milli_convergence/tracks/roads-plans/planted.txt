@@ -1,0 +1,7 @@
+# Four additive waves planted in the first rows (track clock-waves, start-strong), and from 10,000 on no memory of single triples: 1.86 times as many of them.
+planted-102 start=runs/why/clock-waves/runs/start-strong-s102@10000 split=102 order=102 data=all stop=told limit=26000 save=end
+planted-103 start=runs/why/clock-waves/runs/start-strong-s103@10000 split=103 order=103 data=all stop=told limit=26000 save=end
+planted-104 start=runs/why/clock-waves/runs/start-strong-s104@10000 split=104 order=104 data=all stop=told limit=26000 save=end
+planted-107 start=runs/why/clock-waves/runs/start-strong-s107@10000 split=107 order=107 data=all stop=told limit=26000 save=end
+planted-109 start=runs/why/clock-waves/runs/start-strong-s109@10000 split=109 order=109 data=all stop=told limit=26000 save=end
+planted-110 start=runs/why/clock-waves/runs/start-strong-s110@10000 split=110 order=110 data=all stop=told limit=26000 save=end

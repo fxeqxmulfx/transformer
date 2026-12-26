@@ -1,0 +1,7 @@
+# From the exit by a rule on, others in place of the triples that the run knows.
+after-115 start=runs/why/roads/erase/half-115-27500-115@29000 split=115 order=115 data=others stop=never limit=33000 save=end
+after-122 start=runs/why/roads/erase/half-122-25000-122@26750 split=122 order=122 data=others stop=never limit=30750 save=end
+after-101 start=runs/why/roads/again-on-four/half-101-18500@20750 split=101 order=101 data=others stop=never limit=24750 save=end
+after-102 start=runs/why/roads/again-on-four/half-102-24500@27000 split=102 order=102 data=others stop=never limit=31000 save=end
+after-105 start=runs/why/roads/again-on-four/half-105-23000@25500 split=105 order=105 data=others stop=never limit=29500 save=end
+after-109 start=runs/why/roads/again-on-four/half-109-15500@17750 split=109 order=109 data=others stop=never limit=21750 save=end
