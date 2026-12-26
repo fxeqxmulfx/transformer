@@ -104,3 +104,8 @@ late, and rate 0.01 with decay 0.1, at 10, stands. So the edge would be between 
 
 By the same guess `cycle` with 2,048 windows should leave sooner than the control, against S3, which stays as it was written.
 Of 128 windows two seeds only are run, up to 60,000, as 512 already stand.
+
+**Cut for the budget**, written when the second design's runs and the switch with 8,192 windows were in and nothing else: `cycle` is run on seeds 102 to
+104 alone in the standstill, and not in the table stage; 128 windows are not run in the later stages; the runs of the table stage are given up after 25,000 updates,
+32,768 windows after 8,000 and on seeds 100 and 106 alone. In place of the control's second order stands the shared run itself from the same model, which
+has the batches of its seed and its moments.
