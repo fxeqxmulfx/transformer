@@ -13,18 +13,24 @@ product units: the numbers of `DecayObjective`. The sum in question is half the 
 pairs, over all candidates, plus `decay` times the squares of all weights.
 
 * `lead_pos_of_few_hidden_of_objective`: at most a tenth of each row, column and answer is hidden, in any
-  finite abelian group, and `750 · decay · |G| ^ (4/3) ≤ 1`.
+  finite abelian group, `decay` is positive, and `750 · decay · |G| ^ (4/3) ≤ 1`.
 * `lead_pos_of_evenlyHidden_of_objective`: 500 pairs modulo 97 with the counts of `EvenlyHidden`, and
-  `decay ≤ 1 / 700000`.
+  `0 < decay ≤ 1 / 700000`.
 * `lead_pos_of_recorded_of_objective`: **the 500 pairs of each of the ten recorded seeds, with the same
   bound.**
 * `lead_pos_of_recorded_of_minimum`: so every global minimum of the sum, at any width of at least `97`
   units, answers all 9409 pairs right. There is one at every positive `decay` (`exists_minimum_seen`).
 
+The `decay` has to be positive. At `0` every layer that fits the seen pairs is a global minimum, also one that
+is silent at the hidden ones.
+
 **What it does not say.** That gradient descent or AdamW reaches a global minimum. The bounds are what the
 proof gives and not the largest that are true. The coefficient is not to be compared with the `0.01` of the
 runs: that one is taken off the weights by AdamW, beside a mean cross-entropy, in another network. Here the
 errors are added up over the `8909` seen pairs. For their mean over the pairs the bound is `1.6 / 10 ^ 10`.
+The minimum is over complex weights. No real layer that fits the seen pairs has as little weight decay as the
+clock (`DecayReal`), so a least layer among the real ones need not be as good as the clock for this sum, and the
+theorems say nothing of it.
 -/
 
 @[expose] public section
@@ -43,7 +49,7 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {seen : Finset
 
 /-- **With at most a tenth of each line hidden a small weight decay answers every pair right**: a layer that
 is no worse than the clock for half the misfit of the seen pairs plus `decay` times the squares of all
-weights. -/
+weights, with `0 < decay` and `750 · decay · |G| ^ (4/3) ≤ 1`. -/
 theorem lead_pos_of_few_hidden_of_objective
     (few : ∀ direction line, 10 * #(hiddenOn seen direction line) ≤ Fintype.card G)
     (decay_pos : 0 < decay) (decay_small : 750 * (decay * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ)) ≤ 1)
@@ -99,7 +105,9 @@ lemma power_ninetySeven : (97 : ℝ) ^ (4 / 3 : ℝ) ≤ 44572 / 100 := by
   rw [rpow_four_thirds (by norm_num)]
   linarith
 
-/-- **A weight decay of at most `1 / 700000` answers 500 evenly hidden pairs modulo 97 right.** -/
+/-- **A positive weight decay of at most `1 / 700000` answers 500 evenly hidden pairs modulo 97 right**, in a
+layer that is no worse than the clock for half the misfit of the seen pairs plus `decay` times the squares of
+all weights. -/
 theorem lead_pos_of_evenlyHidden_of_objective (even : EvenlyHidden seen) (decay_pos : 0 < decay)
     (decay_small : decay ≤ 1 / 700000)
     (objective : misfit seen left right out / 2 + decay * weightDecay left right out ≤
@@ -121,7 +129,7 @@ theorem lead_pos_of_evenlyHidden_of_objective (even : EvenlyHidden seen) (decay_
 /-- **The 500 pairs that a recorded run hides are answered right with a small weight decay.** A layer of
 any number of product units with complex weights, given `x = a / b` and `c`, is no worse than the clock for
 half the squared errors on the `8909` pairs that the seed leaves plus `decay` times the squares of all
-weights, and `decay ≤ 1 / 700000`. Then all 9409 pairs are answered right. -/
+weights, and `0 < decay ≤ 1 / 700000`. Then all 9409 pairs are answered right. -/
 theorem lead_pos_of_recorded_of_objective (recorded : seed < 10) (decay_pos : 0 < decay)
     (decay_small : decay ≤ 1 / 700000)
     (objective : misfit (drawnPairs seed)ᶜ left right out / 2 + decay * weightDecay left right out ≤

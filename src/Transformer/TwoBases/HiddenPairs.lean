@@ -65,15 +65,19 @@ clock has `3 |G| ^ (4/3)`.
   pairs has less weight decay than the clock, and one with no more is made of single characters and
   answers every hidden pair.** So the condition is the same as for the cost.
 * `DecayLeastSets`: this for the sets above, among them the `500` pairs of each of the ten recorded seeds.
-* `VolumeNear`, `DecayDisturbed`, `DecayChange`, `DecayNear`, `DecayObjective`, `DecayObjectiveSets`: the
-  same without an exact fit, for a layer that is no worse than the clock for half the squared errors of the
-  seen pairs plus a small coefficient times the weight decay. **So every global minimum of this sum, with
-  at least `97` units, answers the `500` recorded hidden pairs right**, when the coefficient is at most
-  `1 / 700000`. This needs a `Trade` for each hidden pair, as with the cost, so `HiddenLine` is not covered.
+* `VolumeNear`, `DecayDisturbed`, `DecayChange`, `DecayNear`, `DecayObjective`, `DecayObjectiveSets`: right
+  answers without an exact fit, for a layer that is no worse than the clock for half the squared errors of the
+  seen pairs plus a small positive coefficient times the weight decay. **So every global minimum of this sum,
+  with at least `97` units, answers the `500` recorded hidden pairs right**, when the coefficient is positive
+  and at most `1 / 700000`. This needs a `Trade` for each hidden pair, as with the cost, so `HiddenLine` is not
+  covered.
 * `DecayClock`: as the coefficient goes to zero these minima come close to the clock in every weight. This
   needs no `Trade`, and has no number.
-* `DecayLeads`: the bound is for scores that are the labels. With as much weight decay a layer can lead by
-  `1` at the seen pairs and be wrong at `100` hidden ones, for a lead is cheaper than the labels.
+* `DecayLeads`, `DecayLeadsRecorded`: the bound is for scores that are the labels. With less weight decay than
+  the clock of the labels has, a layer can lead by `1` at all pairs that a recorded run sees and be wrong at
+  `100` of the `500` hidden ones, for a lead is cheaper than the labels. It is not the least layer for leads.
+* `DecayReal`: with real weights, as the runs have them, every layer that fits the seen pairs has more weight
+  decay than the complex clock. So these theorems do not say which real layer has the least.
 
 Older and weaker, by the cost and by the number of the hidden pairs alone:
 
@@ -93,7 +97,9 @@ With very few seen pairs on a line:
 ends. The loss for the weight decay is the squared error against the labels. For a cross-entropy, which asks
 for leads, the layer of least weight decay is not known, even with every pair seen. The hypothesis on the
 size does the work: the runs of the recorded seeds without weight decay hide the same pairs and answer them
-as by guessing (`RecordedRuns`). It is about one operation with `a / b` given and about complex weights. For
-two layers that have to find `a / b` themselves nothing is proved about hidden pairs. The network with
-attention and rectified units is not covered.
+as by guessing (`RecordedRuns`). It is about one operation with `a / b` given and about complex weights. With
+real weights and hidden pairs nothing here says that a clock is the cheapest layer. With every pair seen
+`TablePrice.isLeast_real_of_all_seen` says it for the cost, among the layers that lead by `1`. For two layers
+that have to find `a / b` themselves nothing is proved about hidden pairs. The network with attention and
+rectified units is not covered.
 -/

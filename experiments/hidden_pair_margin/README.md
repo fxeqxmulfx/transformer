@@ -156,12 +156,19 @@ That norm is not the weight decay of a trained network, which counts the squares
 squares the result for the least norm holds on the same sets: with at most `p/10` hidden pairs on each
 line, or the 500 of each of the seeds 0 to 9, no network of these units that fits the seen pairs has less weight
 decay than the clock, `3 p^(4/3)`, and one with no more gives every hidden pair its label (`DecayLeastSets`). An
-exact fit is not needed. At `p` = 97, with at least 97 units and a coefficient of at most 1/700000, every global
-minimum of half the squared errors of the seen pairs plus that coefficient times the squares of all weights
-answers all pairs right (`DecayObjectiveSets`). This is for scores that are the labels, `1` and `0`. For the largest
-margin at a given weight decay nothing is proved: a lead of 1 costs much less than the labels, so with the weight
-decay of the clock of the labels a network can lead at all seen pairs and be wrong at 100 hidden ones
-(`DecayLeads`).
+exact fit is not needed. At `p` = 97, with at least 97 units and a positive coefficient of at most 1/700000, every
+global minimum of half the squared errors of the seen pairs plus that coefficient times the squares of all weights
+answers all pairs right (`DecayObjectiveSets`). The weights are complex. With real ones every network of these
+units that fits the seen pairs has more weight decay than `3 p^(4/3)` for odd `p`, and which has the least is not
+known (`DecayReal`).
+
+This is for scores that are the labels, `1` and `0`, and not for the largest margin at a given weight decay. A lead
+of 1 costs much less than the labels. At `p` = 97 a clock of eight waves gives every pair this lead with 689.6 or
+less, where the clock of the labels has 1337. A clock that gives it needs at least 288.9
+(`TablePrice.le_decay_of_isClock`). Which network has the largest margin at a given weight decay is not known, with
+or without hidden pairs. With less weight decay than the clock of the labels has, a network can lead by 1 at all
+the pairs that one of the seeds 0 to 9 sees and be wrong at 100 of the 500 hidden ones (`DecayLeadsRecorded`). It
+does not have the least, for the eight waves alone need less.
 
 These are statements about networks of small norm, and none says that training reaches one. The ten seeds of
 `capri_milli_mixed` were also trained at the rate 0.01 without any weight decay, on the same seen pairs, and
