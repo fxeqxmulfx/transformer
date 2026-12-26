@@ -107,7 +107,8 @@ lemma eq_or_mul_legendre {character another : MulChar (ZMod 97) ℂ}
 
 /-- **What the waves of the squares leave: two characters at most.** A function of the denominator
 that each square turns by a constant is a character times a constant plus its product with the
-Legendre symbol times another. All mixtures of the two are possible (`sharedLines_mixed`). -/
+Legendre symbol times another. The mixtures of `sharedLines_mixed` are such functions, in any real
+proportion. -/
 theorem two_characters_of_squares {function : (ZMod 97)ˣ → ℂ}
     (turned : ∀ r ∈ squares, ∃ factor, ∀ b, function (r * b) = factor * function b) :
     ∃ character : MulChar (ZMod 97) ℂ, ∃ own other : ℂ, ∀ b, function b =
@@ -148,8 +149,9 @@ theorem two_characters_of_squares {function : (ZMod 97)ˣ → ℂ}
   simp only [none, mul_zero, zero_mul]
 
 /-- The even mixtures are turned by the squares and are such sums. -/
-example (i : (ZMod 97)ˣ) := two_characters_of_squares (function := mixedLine √(1 / 2) √(1 / 2) i)
-  fun r member => ⟨_, (sharedLines_mixed half_add_half).turned i r member⟩
+example (i : (ZMod 97)ˣ) := two_characters_of_squares
+  (function := mixedLine (fun _ => √(1 / 2)) (fun _ => √(1 / 2)) i)
+  fun r member => ⟨_, (sharedLines_mixed proportions_even).turned i r member⟩
 
 /-- An even mixture serves the waves `ψ (x)` and `ψ (u ^ 2 * x)` equally well and has a share of two
 characters, which agree at `u ^ 2`. -/
@@ -165,10 +167,10 @@ example (i u : (ZMod 97)ˣ) : characterOf i ((u * u : (ZMod 97)ˣ) : ZMod 97) =
     exact zero_ne_one h
   have differs := mul_legendre_ne (characterOf i)
   refine agree_of_two_waves stdAddChar_ne (ratio := u * u)
-    (denominator := mixedLine √(1 / 2) √(1 / 2) i)
+    (denominator := mixedLine (fun _ => √(1 / 2)) (fun _ => √(1 / 2)) i)
     (factor := characterOf i ((u * u : (ZMod 97)ˣ) : ZMod 97)) ?_ ?_ ?_
   · rw [partner_mulShift]
-    simp only [(sharedLines_mixed half_add_half).turned i _ member]
+    simp only [(sharedLines_mixed proportions_even).turned i _ member]
     ext a
     simp only [partner, PiLp.smul_apply, smul_eq_mul, map_mul, mul_sum]
     exact sum_congr rfl fun b _ => by ring

@@ -95,30 +95,33 @@ theorem SharedLines.exists_character {waves : Finset (ZMod 97)ˣ}
   rw [MulChar.ofUnitHom_coe, MonoidHom.coe_toHomUnits, mul_comm, h]
   rfl
 
+local notation "evenLine" => mixedLine (fun _ => √(1 / 2)) fun _ => √(1 / 2)
+
 /-- **For `48` waves this is false**: the waves of the squares share the even mixtures of two
 characters (`mixedLine`), and none of these is a multiple of a character. -/
 theorem exists_shared_not_character : ∃ (waves : Finset (ZMod 97)ˣ)
     (line turn : (ZMod 97)ˣ → (ZMod 97)ˣ → ℂ), waves.card = 48 ∧ SharedLines waves line turn ∧
       ∀ i, ¬∃ character : MulChar (ZMod 97) ℂ, ∃ scale, ∀ b : (ZMod 97)ˣ,
         line i b = scale * character (b : ZMod 97) := by
-  refine ⟨squares, mixedLine √(1 / 2) √(1 / 2), _, card_squares,
-    sharedLines_mixed half_add_half, ?_⟩
+  refine ⟨squares, evenLine, _, card_squares,
+    sharedLines_mixed proportions_even, ?_⟩
   rintro i ⟨character, scale, values⟩
   have unimodular (b : (ZMod 97)ˣ) : character (b : ZMod 97) * conj (character (b : ZMod 97)) =
       1 := by
     rw [conj_character, ← MulChar.mul_apply, mul_inv_cancel, MulChar.one_apply_coe]
-  have part := norm_sq_mixedLine_le √(1 / 2) √(1 / 2) i character
+  have part := norm_sq_mixedLine_le (fun _ => √(1 / 2)) (fun _ => √(1 / 2)) i character
+  beta_reduce at part
   rw [max_self, Real.sq_sqrt (by norm_num)] at part
-  have own := (sharedLines_mixed half_add_half).orthonormal i i
-  have first : ∑ b, mixedLine √(1 / 2) √(1 / 2) i b * conj (character (b : ZMod 97)) =
+  have own := (sharedLines_mixed proportions_even).orthonormal i i
+  have first : ∑ b, evenLine i b * conj (character (b : ZMod 97)) =
       96 * scale := by
     simp only [values, mul_assoc, unimodular, mul_one, sum_const, card_univ, card_nonzero,
       nsmul_eq_mul]
     norm_num
-  have second : ∑ b, mixedLine √(1 / 2) √(1 / 2) i b * conj (mixedLine √(1 / 2) √(1 / 2) i b) =
+  have second : ∑ b, evenLine i b * conj (evenLine i b) =
       96 * (scale * conj scale) := by
-    have term (b : (ZMod 97)ˣ) : mixedLine √(1 / 2) √(1 / 2) i b *
-        conj (mixedLine √(1 / 2) √(1 / 2) i b) = scale * conj scale := by
+    have term (b : (ZMod 97)ˣ) : evenLine i b *
+        conj (evenLine i b) = scale * conj scale := by
       rw [values, map_mul]
       linear_combination scale * conj scale * unimodular b
     simp only [term, sum_const, card_univ, card_nonzero, nsmul_eq_mul]

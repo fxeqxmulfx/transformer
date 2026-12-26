@@ -16,17 +16,18 @@ which loss must each living unit of the first layer be near one Dirichlet charac
 
 * `squares_end_with_any_mixture` (`EndsAnyMixture`): with the waves of the `48` squares each unit of
   the first layer may mix two characters, one and its product with the Legendre symbol, in any
-  proportion. Open sets of starts lead to local minima with every such mixture, and all of them have
-  the same loss. The pure characters are one of the mixtures, and the loss does not prefer them.
+  proportion, for each of the `48` pairs its own. Open sets of starts lead to local minima with
+  every such choice, and all of them have the same loss. The pure characters are one of the
+  mixtures, and the loss does not prefer them.
 * `joint_descent_ends_at_half_the_loss`: the even mixtures. No unit has more than a half and a bit
   of one character, all answers are right by more than a third of what the labels ask for, and the
   loss is at most `228144 + 833 * decay`, against `451632` without weights. So at widths of at least
   `96` and `48` a level that asks for one character in each unit lies at most there, and one that
   does so for all small weight decays lies at most at `228144`.
-* `joint_descent_ends_with_any_waves`: with the pure characters runs end at every set
-  of waves. So a loss near `4656 * (97 - n)` is a possible end for every `n` from `1` to `96`.
-* `two_characters_of_squares` (`EndsAgree`): the waves of the squares allow no other units than such
-  mixtures. No table is behind these ends.
+* `joint_descent_ends_with_any_waves`: with the pure characters runs end at every set of waves. So a
+  loss near `4656 * (97 - n)` is a possible end for every `n` from `1` to `96`.
+* `two_characters_of_squares` (`EndsAgree`): a unit that serves all waves of the squares holds two
+  such characters at most. No table is behind these ends.
 * `SharedLines.exists_character` (`EndsForced`): with more than `48` waves the functions that serve
   all of them are characters. So this construction gives nothing below `228144`.
 * `characters_of_low_loss` (`EndsExplicit`): at widths of exactly `97` and `97` and a tiny weight
@@ -87,7 +88,8 @@ theorem joint_descent_ends_at_half_the_loss (firstWidth : 96 ≤ Fintype.card k)
             (48 + tolerance) * size (denominators limit j) ^ 2 := by
   obtain ⟨value, floor, ceiling, mixtures⟩ :=
     squares_end_with_any_mixture (k := k) (l := l) firstWidth secondWidth decay_pos decay_le
-  obtain ⟨largest, largest_pos, runs⟩ := mixtures _ _ half_add_half
+  obtain ⟨largest, largest_pos, runs⟩ := mixtures _ _ proportions_even (1 / 2)
+    fun _ => ⟨(Real.sq_sqrt (by norm_num)).le, (Real.sq_sqrt (by norm_num)).le⟩
   refine ⟨largest, largest_pos, fun rate rate_pos rate_lt tolerance tolerance_pos => ?_⟩
   obtain ⟨starts, starts_open, positive, ends⟩ := runs rate rate_pos rate_lt
     (min tolerance (1 / 2)) (lt_min tolerance_pos (by norm_num))
@@ -96,11 +98,11 @@ theorem joint_descent_ends_at_half_the_loss (firstWidth : 96 ≤ Fintype.card k)
   have small : min tolerance (1 / 2) < 1 := (min_le_right _ _).trans_lt (by norm_num)
   refine ⟨limit, tends, least, floor.trans_eq same.symm, same.trans_le ceiling, lead, ?_, ?_,
     fun j character => (share j character).trans ?_⟩
-  · rw [linesHeld.ncard_living small fun character => exists_one_le_norm_mixture half_add_half _,
+  · rw [linesHeld.ncard_living small fun character =>
+      exists_one_le_norm_mixture proportions_even _,
       ← Nat.card_congr characterOf, Nat.card_eq_fintype_card, card_nonzero]
   · rw [wavesHeld.ncard_living small, card_squares]
   · refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg _)
-    rw [max_self, Real.sq_sqrt (by norm_num)]
     linarith [min_le_left tolerance (1 / 2)]
 
 /-- The least widths and weight decay `1`: the loss at the end is between `228144` and `228977`. -/

@@ -43,7 +43,7 @@ lemma spareSquare_nonneg (weights : AllWeights k l) : 0 ≤ spareSquare place re
 of `97` times the number of waves. The sizes `first` and `second` of the functions and the loss
 `value` depend on the waves and the weight decay and not on the lines: the loss does not prefer the
 characters to other lines that these waves share. Near the network the loss is at least its value
-there plus a quarter of the weight decay of all other units. -/
+there plus `decay / 4` times the squares of the weights of all other units. -/
 theorem exists_sharedNetwork_minimum [Nonempty waves] {decay root : ℝ} (decay_pos : 0 < decay)
     (root_pos : 0 < root) (root_eq : root ^ 6 = 97 * waves.card)
     (small : decay * (√(864 * waves.card) * root) < 4000 * waves.card) :

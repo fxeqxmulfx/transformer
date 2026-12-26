@@ -10,7 +10,7 @@ Source: the question below which loss a run on `a / b + c` modulo 97 must end wi
 characters (`EndsMain`).
 
 * `Balanced`: what is asked of the tables, of the strengths and of the first layer. All of it is
-  true at a network at rest and stays true near it (`EndsRest`).
+  true at weights with even tables and stays true near them (`EndsRest`).
 * `Balanced.le_cost`: then the error at the waves and the weight decay are together at least a
   function of one number, the level of the mean table.
 -/
@@ -28,8 +28,8 @@ attribute [local instance] fact97
 variable {waves : Finset (ZMod 97)ˣ} {table : waves → Matrix (ZMod 97)ˣ (ZMod 97)ˣ ℂ}
   {strength : waves → ℝ}
 
-/-- **What is asked near a network at rest.** `cost` is a 288th part of the weight decay of the
-first layer and `level` the third root of the mean diagonal of the mean table. -/
+/-- **What is asked near weights with even tables.** `cost` is a 288th part of the weight decay of
+the first layer and `level` the third root of the mean diagonal of the mean table. -/
 structure Balanced (table : waves → Matrix (ZMod 97)ˣ (ZMod 97)ˣ ℂ) (strength : waves → ℝ)
     (cost level root decay : ℝ) : Prop where
   strength_pos : ∀ r, 0 < strength r

@@ -125,7 +125,7 @@ says what is possible, and not what is usual.
   by more than a third of what the labels ask for, and no unit of the first layer is near one
   Dirichlet character (`joint_descent_ends_at_half_the_loss`). They have the waves of the 48 squares
   modulo 97. These waves cannot tell a character from its product with the Legendre symbol, and each
-  unit of the first layer mixes the two evenly. Runs end with any proportion of them, chosen
+  unit of the first layer mixes the two evenly. Runs end with any proportions of them, chosen
   beforehand, and always at the same loss, with the pure characters too
   (`squares_end_with_any_mixture`). Units that serve all of these waves can hold nothing else
   (`two_characters_of_squares`).

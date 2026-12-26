@@ -85,7 +85,7 @@ of at least 96 and 48. Open sets of starts lead to local minima with 48 waves, a
 `49 / 97 = 0.505` as the decay goes to zero, and no unit of the first layer with much more than half of one character. The 48
 waves are those of the squares. Their ratios are squares again, so these waves cannot tell a character from its product with
 the Legendre symbol, and a unit can mix the two. It is a mixture of two characters and not a table, and the loss does not
-prefer any proportion: runs end with every one of them, the pure characters too, at exactly the same loss
+prefer any proportion: runs end with every choice of them, the pure characters too, at exactly the same loss
 (`squares_end_with_any_mixture`). A unit that serves all of these waves can hold nothing else (`two_characters_of_squares`).
 
 These starts lie near the ends. Do random starts come there? Modulo 5 and 7 the same mechanism needs fewer waves: `1` and
@@ -119,11 +119,11 @@ of the 9 runs of the table with units that are not pure, every such unit has ove
 in two frequencies that lie half of the cycle apart. A table, or a mixture of other characters, would break it.
 
 It held in all 9 runs, for all 28 such units: each has two frequencies that lie half of the cycle apart, with the whole
-square to three digits. The proportions run from `0.52 : 0.48` to `0.82 : 0.18`, so they are not the even mixtures of
-`joint_descent_ends_at_half_the_loss` but any of `squares_end_with_any_mixture`. That theorem is about 97 and leaves out the
-constant wave, so this is a comparison. The units come in pairs, as in the theorem: one has `0.571` of a character and `0.429`
-of its partner, another the reverse. The 6 mixed runs modulo 5 end at the loss
-0.403479 of the empty network, the same six digits as 7 runs whose units are pure. The last line of each run shows this:
+square to three digits. The proportions run from `0.52 : 0.48` to `0.82 : 0.18` and differ from pair to pair in one run, so
+they are not the even mixtures of `joint_descent_ends_at_half_the_loss` but such as `squares_end_with_any_mixture` allows.
+That theorem is about 97 and leaves out the constant wave, so this is a comparison. The units come in pairs, as in the
+theorem: one has `0.571` of a character and `0.429` of its partner, another the reverse. The 6 mixed runs modulo 5 end at the
+loss 0.403479 of the empty network, the same six digits as 7 runs whose units are pure. The last line of each run shows this:
 
 ```sh
 cargo run --release -- 5 10 3 0.01 0.8 60000 random 6 22 | grep mixed

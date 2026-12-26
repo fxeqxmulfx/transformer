@@ -17,6 +17,7 @@ characters (`EndsMain`).
   two of them is a square again.
 * `characterOf`: the `96` Dirichlet characters, numbered by the nonzero residues.
 * `sharedLines_characters`: the characters are lines that any waves share.
+* `side`: a sign for each character, the opposite one for its product with the Legendre symbol.
 -/
 
 @[expose] public section
@@ -108,6 +109,34 @@ theorem sharedLines_characters (waves : Finset (ZMod 97)ˣ) :
   turned j r _ b := by
     rw [Units.val_mul, map_mul]
     ring
+
+/-- One of the two signs, the other one for a character times the Legendre symbol. -/
+noncomputable def side (character : MulChar (ZMod 97) ℂ) : ℂ :=
+  if characterOf.symm.trans (Fintype.equivFin _) character <
+    characterOf.symm.trans (Fintype.equivFin _) (character * legendre) then 1 else -1
+
+lemma side_mul_self (character : MulChar (ZMod 97) ℂ) : side character * side character = 1 := by
+  unfold side
+  split_ifs <;> norm_num
+
+lemma mul_legendre_ne (character : MulChar (ZMod 97) ℂ) : character * legendre ≠ character :=
+  fun same => legendre_ne (mul_eq_left.mp same)
+
+lemma side_mul_legendre (character : MulChar (ZMod 97) ℂ) :
+    side (character * legendre) = -side character := by
+  have back : character * legendre * legendre = character := by
+    rw [mul_assoc, legendre_mul_self, mul_one]
+  have differs := (characterOf.symm.trans (Fintype.equivFin _)).injective.ne
+    (mul_legendre_ne character)
+  unfold side
+  rw [back]
+  rcases lt_or_gt_of_ne differs with less | more
+  · rw [ite_eq_left less, ite_eq_right less.not_gt, neg_neg]
+  · rw [ite_eq_right more.not_gt, ite_eq_left more]
+
+lemma side_conj (character : MulChar (ZMod 97) ℂ) : conj (side character) = side character := by
+  unfold side
+  split_ifs <;> simp
 
 /-- The characters make the wave `ψ (a / b)`. -/
 example (a : ZMod 97) (b : (ZMod 97)ˣ) :=

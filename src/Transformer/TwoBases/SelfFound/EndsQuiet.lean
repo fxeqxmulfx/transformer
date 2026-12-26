@@ -14,7 +14,7 @@ this for one living unit in the second layer.
 * `norm_jointScores_sub_kept_le`: without some units the scores change by at most a cube of what is
   taken away.
 * `eventually_kept_le`: so near a network in which these units have no weights the loss is at least
-  that of the kept weights plus a quarter of the weight decay of what is taken away.
+  that of the kept weights plus `decay / 4` times the squares of what is taken away.
 -/
 
 @[expose] public section
@@ -94,7 +94,9 @@ lemma norm_jointScores_sub_kept_le {weights : AllWeights k l} {most : ℝ} (most
   push_cast
   ring
 
-/-- **Units without weights stay without a say.** -/
+/-- **Units without weights stay without a say.** Let the units outside of `first` and `second` have
+no weights at `point`. Near it, taking their weights away lowers the loss by at least `decay / 4`
+times the squares of these weights. -/
 theorem eventually_kept_le {point : AllWeights k l} (quiet : kept first second point = point)
     {decay : ℝ} (decay_pos : 0 < decay) : ∀ᶠ weights in 𝓝 point,
       jointLoss decay (kept first second weights) +
