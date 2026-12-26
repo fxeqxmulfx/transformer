@@ -1,7 +1,7 @@
 //! What a network trained on a rule has made of it: the answers on the whole table, how much of its scores is a clock of the
 //! rule's own group, and in which basis it holds the quotient where the last block reads it.
 
-use super::rules::{Rule, Table, left};
+use super::rules::{Table, left};
 use super::training::{directory, left_state, shape};
 use super::{HIDDEN, named, side_by_side};
 use crate::Result;
@@ -67,7 +67,8 @@ fn clock(table: &Table, mean: &[f64], total: f64, distance: impl Fn(usize, usize
     let level = sums.iter().sum::<f64>() / count;
     let others = (sums[1..].iter().sum::<f64>()) / (count - counts[0]);
     let spike = counts[0] * (sums[0] / counts[0] - level).powi(2) + (count - counts[0]) * (others - level).powi(2);
-    let shape: f64 = (1..P).filter(|&at| counts[at] > 0.0).map(|at| counts[at] * (sums[at] / counts[at] - others).powi(2)).sum();
+    let shape: f64 =
+        (1..P).filter(|&at| counts[at] > 0.0).map(|at| counts[at] * (sums[at] / counts[at] - others).powi(2)).sum();
     // Each cell stands for its 96 pairs (a, b).
     let each = (P - 1) as f64 / total;
     (spike * each, shape * each)
@@ -110,7 +111,9 @@ fn strongest(of: &[Vec<f64>], turn: impl Fn(usize) -> Option<usize>, period: usi
     let places: Vec<(usize, usize)> = (0..of.len()).filter_map(|value| Some((value, turn(value)?))).collect();
     let width = of[0].len();
     let mut level = vec![0.0; width];
-    places.iter().for_each(|&(value, _)| level.iter_mut().zip(&of[value]).for_each(|(m, x)| *m += x / places.len() as f64));
+    places
+        .iter()
+        .for_each(|&(value, _)| level.iter_mut().zip(&of[value]).for_each(|(m, x)| *m += x / places.len() as f64));
     let mut powers: Vec<f64> = (1..=period / 2)
         .map(|frequency| {
             let (mut real, mut imaginary) = (vec![0.0; width], vec![0.0; width]);
@@ -182,7 +185,9 @@ fn among_the_left(table: &Table, scores: &[f32], hidden: &[[u32; 4]]) -> (f64, f
 
 pub fn read(args: &[String]) -> Result<()> {
     let cuda = Cuda::new()?;
-    println!("run | update | right: seen, other held-out, hidden | hidden among the symbols left, a guess | shares: of (x, c, q), simple, spike, shape, foreign shape | x at b after blocks 1, 2, 3: share, six waves, six characters");
+    println!(
+        "run | update | right: seen, other held-out, hidden | hidden among the symbols left, a guess | shares: of (x, c, q), simple, spike, shape, foreign shape | x at b after blocks 1, 2, 3: share, six waves, six characters"
+    );
     for name in args {
         let (rule, seed) = named(name)?;
         let table = Table::new(rule, seed);
@@ -200,11 +205,19 @@ pub fn read(args: &[String]) -> Result<()> {
         let (left, guess) = among_the_left(&table, &scores, &data.hidden);
         let of = shares(&table, &scores, seed);
         let wide: Vec<f64> = weights.iter().map(|&weight| f64::from(weight)).collect();
-        let at_b = [1, 2, 3].map(|blocks| quotient_at_b(&table, &wide, blocks).map(|share| format!("{share:.3}")).join(" "));
+        let at_b =
+            [1, 2, 3].map(|blocks| quotient_at_b(&table, &wide, blocks).map(|share| format!("{share:.3}")).join(" "));
         println!(
             "{name} | {update} | {:.4}, {:.4}, {:.4} | {left:.4}, {guess:.4} | {:.3}, {:.3}, {:.3}, {:.3}, {:.4} | {}",
-            right(&data.seen), right(others), right(&data.hidden),
-            of.of_quotient, of.simple, of.spike, of.shape, of.foreign, at_b.join("; "),
+            right(&data.seen),
+            right(others),
+            right(&data.hidden),
+            of.of_quotient,
+            of.simple,
+            of.spike,
+            of.shape,
+            of.foreign,
+            at_b.join("; "),
         );
     }
     Ok(())
@@ -212,6 +225,7 @@ pub fn read(args: &[String]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::rules::Rule;
     use super::*;
 
     /// Scores made of known parts give the parts' shares: a wave of the distance in the rule's group, a spike and a part of `a`.
@@ -219,7 +233,9 @@ mod tests {
     fn the_shares_are_those_put_in() {
         for rule in [Rule::Plain, Rule::Renamed, Rule::Dihedral, Rule::Latin] {
             let table = Table::new(rule, 5);
-            let wave = |right: usize, q: usize| table.distance(right, q).map_or(0.0, |at| (TAU * 7.0 * at as f64 / P as f64).cos());
+            let wave = |right: usize, q: usize| {
+                table.distance(right, q).map_or(0.0, |at| (TAU * 7.0 * at as f64 / P as f64).cos())
+            };
             let scores: Vec<f32> = triples()
                 .iter()
                 .flat_map(|&[a, b, c]| {

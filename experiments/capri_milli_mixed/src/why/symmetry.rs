@@ -60,7 +60,9 @@ fn side_by_side<I: Sync, T: Send>(items: &[I], work: impl Fn(&I) -> T + Sync) ->
 fn check(args: &[String]) -> Result<()> {
     let seeds: Vec<u64> = args.iter().map(|seed| seed.parse()).collect::<std::result::Result<_, _>>()?;
     let runs: Vec<(Rule, u64)> = RULES.iter().flat_map(|&rule| seeds.iter().map(move |&seed| (rule, seed))).collect();
-    println!("rule seed | least seen triples of a pair (a, b) | least seen cells of a row, a column | hidden pairs fixed by row and column at once, in turn, symbols left | most right from c alone | coupling: largest, median climb");
+    println!(
+        "rule seed | least seen triples of a pair (a, b) | least seen cells of a row, a column | hidden pairs fixed by row and column at once, in turn, symbols left | most right from c alone | coupling: largest, median climb"
+    );
     let lines = side_by_side(&runs, |&(rule, seed)| {
         let table = Table::new(rule, seed);
         let data = table.halves(seed, HIDDEN);
@@ -88,8 +90,15 @@ fn check(args: &[String]) -> Result<()> {
         climbs.sort_by(f64::total_cmp);
         format!(
             "{} {seed} | {} | {}, {} | {}, {}, {:.2} | {from_shift:.4} | {:.2}, {:.2}",
-            rule.name(), least(&of_pairs), least(&rows), least(&columns), fixed.now, fixed.propagated, fixed.candidates,
-            climbs[climbs.len() - 1], climbs[climbs.len() / 2],
+            rule.name(),
+            least(&of_pairs),
+            least(&rows),
+            least(&columns),
+            fixed.now,
+            fixed.propagated,
+            fixed.candidates,
+            climbs[climbs.len() - 1],
+            climbs[climbs.len() / 2],
         )
     });
     lines.iter().for_each(|line| println!("{line}"));

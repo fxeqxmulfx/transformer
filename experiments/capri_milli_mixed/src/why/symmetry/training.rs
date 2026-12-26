@@ -157,9 +157,12 @@ fn train_one(cuda: &Cuda, rule: Rule, seed: u64, ends: &Ends, until: Instant) ->
         let train = trained.go_on()?;
         let [(sl, sa), (hl, ha), (pl, pa)] = trained.report()?;
         let (update, seconds) = (trained.update, begun.elapsed().as_secs_f64());
-        append("train.log", &format!(
-            "{update:6}  train {train:.4}  seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}  pairs {pl:.4} acc {pa:.4}  {seconds:6.1} s\n"
-        ))?;
+        append(
+            "train.log",
+            &format!(
+                "{update:6}  train {train:.4}  seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}  pairs {pl:.4} acc {pa:.4}  {seconds:6.1} s\n"
+            ),
+        )?;
         left_standstill |= ha >= STANDING;
         let reason = if pa >= ends.hidden {
             Some("hidden")
@@ -224,9 +227,15 @@ fn reports(log: &str) -> impl Iterator<Item = (usize, [f64; 4])> {
 
 /// `times RULE:SEED|LOG...`: the first reports above the accuracies named, and the last report.
 pub fn times(args: &[String]) -> Result<()> {
-    println!("run | training loss below 4.2 | other held-out triples 4%, 10%, 90% | hidden pairs 10%, 50%, 90% | last report: update, seen, held-out, hidden | highest hidden");
+    println!(
+        "run | training loss below 4.2 | other held-out triples 4%, 10%, 90% | hidden pairs 10%, 50%, 90% | last report: update, seen, held-out, hidden | highest hidden"
+    );
     for name in args {
-        let path = if name.ends_with(".log") { PathBuf::from(name) } else { directory(named(name)?.0, named(name)?.1).join("train.log") };
+        let path = if name.ends_with(".log") {
+            PathBuf::from(name)
+        } else {
+            directory(named(name)?.0, named(name)?.1).join("train.log")
+        };
         let log = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let all: Vec<(usize, [f64; 4])> = reports(&log).collect();
         let first = |set: usize, share: f64| {
@@ -239,7 +248,15 @@ pub fn times(args: &[String]) -> Result<()> {
         let highest = all.iter().map(|(_, right)| right[2]).fold(0.0, f64::max);
         println!(
             "{name} | {falls} | {}, {}, {} | {}, {}, {} | {last}, {:.4}, {:.4}, {:.4} | {highest:.4}",
-            first(1, 0.04), first(1, 0.1), first(1, 0.9), first(2, 0.1), first(2, 0.5), first(2, 0.9), right[0], right[1], right[2],
+            first(1, 0.04),
+            first(1, 0.1),
+            first(1, 0.9),
+            first(2, 0.1),
+            first(2, 0.5),
+            first(2, 0.9),
+            right[0],
+            right[1],
+            right[2],
         );
     }
     Ok(())
@@ -264,7 +281,10 @@ mod tests {
             whole.go_on()?;
             let right = whole.report()?.map(|(_, right)| format!("{right:.4}"));
             let (update, shares) = recorded.next().ok_or("the log is short")?;
-            assert_eq!((update, [shares[0], shares[1], shares[2]].map(|share| format!("{share:.4}"))), (whole.update, right));
+            assert_eq!(
+                (update, [shares[0], shares[1], shares[2]].map(|share| format!("{share:.4}"))),
+                (whole.update, right)
+            );
             if turn == 1 {
                 left = Some((whole.update, whole.state()?));
             }

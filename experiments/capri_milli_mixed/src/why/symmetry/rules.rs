@@ -360,7 +360,10 @@ mod tests {
             let mut hidden = vec![0; P * P];
             data.hidden.iter().for_each(|row| hidden[table.cell(row)] += 1);
             assert_eq!(hidden.iter().filter(|&&count| count == P - 1).count(), 500, "{rule:?}");
-            assert_eq!((data.seen.len(), data.held.len(), data.hidden.len()), (crate::data::HALF, crate::data::HALF, 48_000));
+            assert_eq!(
+                (data.seen.len(), data.held.len(), data.hidden.len()),
+                (crate::data::HALF, crate::data::HALF, 48_000)
+            );
             assert!(data.seen.iter().all(|row| hidden[table.cell(row)] == 0));
             if !rule.has_random_quotient() {
                 assert!(data.seen.iter().zip(&recorded.seen).all(|(row, other)| row[..3] == other[..3]));

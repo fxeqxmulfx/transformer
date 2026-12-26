@@ -7,9 +7,9 @@
 //! wave reaches it. Any other names of the quotients leave `Σⱼ |G(48, j)|² = 97 · 96` over the 96 waves, so that some wave
 //! has `√97` or more with the real character 48: the field's own names couple the least of all.
 
+use super::rules::Table;
 use crate::data::Random;
 use crate::model::P;
-use crate::why::symmetry::rules::{Rule, Table};
 
 /// Divides by the length; a vector of zeros stays.
 fn unit(mut values: Vec<f64>) -> Vec<f64> {
@@ -75,6 +75,7 @@ pub fn climbs(table: &Table, starts: usize, seed: u64) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::rules::Rule;
     use super::*;
 
     /// The derived bound of the plain rule is reached and not passed, other names couple more, and by the logarithm
