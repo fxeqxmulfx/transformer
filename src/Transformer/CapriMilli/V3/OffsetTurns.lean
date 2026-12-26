@@ -19,10 +19,11 @@ checkpoints with the same logits for all windows, equal to it in all other numbe
 this band is as large as one likes (`exists_same_logits_offset_ge`).
 
 What this means for training. The decay does not see the offsets, so the energy
-`meanLoss + ε Σ h`, which AdamW lowers, has the same copies: no set of all weights below a level of
-the energy is bounded (`not_isBounded_energy_le`). The second case of the convergence theorems, *or
-an offset or a gain reaches `bound`*, can therefore not be excluded by the height of the energy far
-away. It says nothing about whether a run goes there: between two copies the energy may be high.
+`meanLoss + ε Σ h`, which AdamW lowers, has the same copies: the set of all weights below a level of
+the energy is empty or unbounded (`not_isBounded_energy_le`). The second case of the convergence
+theorems, *or an offset or a gain reaches `bound`*, can therefore not be excluded by the height of
+the energy far away. It says nothing about whether a run goes there: between two copies the energy
+may be high.
 -/
 
 @[expose] public section

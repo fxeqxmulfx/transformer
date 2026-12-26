@@ -32,9 +32,10 @@ the energy is high where an offset or a gain is `bound` is not known for any `bo
 it is false once such an initial point exists (`OffsetFaces`): the initial point has a copy with the
 same energy and an offset of `bound`. For `bound = k log(10000) / 16`, `k = 2, …, 15`, at the
 trained shape the copy exchanges two bands `k` apart in the queries and keys of every block and head
-(`not_faces_exchange`). For `bound = log(1 + 2 π m)`, `m = 1, 2, …`, it lets the first band turn by
-`m` full turns more at each position (`not_faces_turns`). So the condition is false for arbitrarily
-large bounds (`exists_not_faces`).
+(`eventually_not_faces_exchange`). For `bound = log(1 + 2 π m)`, `m = 1, 2, …`, it lets the first
+band turn by `m` full turns more at each position (`eventually_not_faces_turns`). Both hold for an
+interval around each of these bounds too. So the condition is false for arbitrarily large bounds
+(`exists_not_faces`).
 
 The run is that of openai/grok, whose update `t` has the rate `(t - 1) / warmup` of the peak while
 it warms up; `RightSchedule` has the theorem for every schedule of small rates. The recorded runs
