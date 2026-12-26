@@ -17,18 +17,16 @@ carry weights that are `Balanced` and `Steady` with `spread ≤ √2 - 1`.
 * `le_weightDecay_of_fitsSeen`: **every layer that fits the seen pairs, of any width, has a weight decay of
   at least `3 |G| ^ (4/3)`**, as if every pair were seen (`SelfFound.least_decay`).
 * `fitsLabels_of_least_weightDecay`: **a layer that fits the seen pairs with this weight decay reproduces
-  the labels of all pairs**, the hidden ones included.
+  the labels of all pairs**, the hidden ones included, when `spread < √2 - 1`.
 * `exists_character_of_least_weightDecay`: and each of its units is zero or a single character.
 * `isLeast_weightDecay`: the bound is attained when there are at least `|G|` units.
 
 **Why.** Pairs with one answer are added up with the balanced weights. On the hidden pairs these are `0`,
 so what comes out is known: `|G|` times the identity. A unit reads there at most `√|G|` times the product
 of its sizes, as in `Least`, and `DecayVolume` bounds the volume of such a table by the weight decay.
-`DecayCost` has the bound without weights, `3 ∑ (n z) ^ (1/3)`, which is lower but asks nothing of the
-hidden pairs.
 
-**What it does not say.** That training finds such a layer. It is about layers that fit the seen labels
-exactly and about units that multiply three complex functions, of `a / b`, of `c` and of the candidate.
+**What it does not say.** That training finds such a layer. It is about exact fits of the labels and about
+units that multiply three complex functions, of `a / b`, of `c` and of the candidate.
 -/
 
 @[expose] public section
@@ -58,17 +56,24 @@ lemma size_le_of_meets {function : G → ℂ} {bound : ℝ} (bound_nonneg : 0 �
   · rwa [← none]
   · exact le_of_mul_le_mul_right itself some_size
 
-/-- What a unit reads with balanced and steady weights is at most `√|G|` times its sizes. -/
+/-- With balanced and steady weights a unit reads at most `√|G|` times its sizes. -/
 lemma size_weightedMeeting_le (balanced : Balanced seen weight) (spread_nonneg : 0 ≤ spread)
     (small : spread ^ 2 + 2 * spread ≤ 1) (steady : Steady spread weight) (left right : G → ℂ) :
     size (weightedMeeting weight left right) ≤ √(Fintype.card G) * (size left * size right) :=
   size_le_of_meets (mul_nonneg (Real.sqrt_nonneg _) (mul_nonneg (zero_le_size _) (zero_le_size _)))
-    fun other => by
-      rw [← weightedPairing_eq]
-      exact (norm_weightedPairing_le balanced spread_nonneg small steady left right other).trans_eq
-        (by ring)
+    fun other => weightedPairing_eq weight left right other ▸
+      (norm_weightedPairing_le balanced spread_nonneg small steady left right other).trans_eq (by ring)
 
 variable [DecidableEq G]
+
+omit [DecidableEq G] in
+/-- Weighted readings times what the units write are weighted scores. -/
+lemma sum_weightedMeeting_mul (numbers : G → G → ℝ) (left right out : k → G → ℂ) (answer candidate : G) :
+    ∑ j, weightedMeeting numbers (left j) (right j) answer * out j candidate =
+      ∑ x, (numbers x (answer - x) : ℂ) * unitScores left right out x (answer - x) candidate := by
+  simp only [weightedMeeting, unitScores, sum_mul, mul_sum]
+  rw [sum_comm]
+  exact sum_congr rfl fun x _ => sum_congr rfl fun j _ => by ring
 
 /-- **What the units read and write is known from the seen pairs**: `|G|` at the right answer and `0`
 at every other candidate. -/
@@ -76,11 +81,6 @@ lemma readTable_of_fits (balanced : Balanced seen weight) (fits : FitsSeen seen 
     readTable (fun j => weightedMeeting weight (left j) (right j)) out =
       ((Fintype.card G : ℝ) : ℂ) • 1 := by
   ext answer candidate
-  have gathered : readTable (fun j => weightedMeeting weight (left j) (right j)) out answer candidate =
-      ∑ x, (weight x (answer - x) : ℂ) * unitScores left right out x (answer - x) candidate := by
-    simp only [readTable, Matrix.of_apply, weightedMeeting, unitScores, sum_mul, mul_sum]
-    rw [sum_comm]
-    exact sum_congr rfl fun x _ => sum_congr rfl fun j _ => by ring
   have known (x : G) : (weight x (answer - x) : ℂ) * unitScores left right out x (answer - x) candidate =
       weight x (answer - x) * if answer = candidate then 1 else 0 := by
     by_cases mem : (x, answer - x) ∈ seen
@@ -89,8 +89,8 @@ lemma readTable_of_fits (balanced : Balanced seen weight) (fits : FitsSeen seen 
     · rw [balanced.hidden _ _ mem, Complex.ofReal_zero, zero_mul, zero_mul]
   have total : ∑ x, (weight x (answer - x) : ℂ) = (Fintype.card G : ℝ) := by
     exact_mod_cast balanced.answer answer
-  rw [gathered, sum_congr rfl fun x _ => known x, ← sum_mul, total, Matrix.smul_apply, Matrix.one_apply,
-    smul_eq_mul]
+  rw [readTable, Matrix.of_apply, sum_weightedMeeting_mul, sum_congr rfl fun x _ => known x, ← sum_mul,
+    total, Matrix.smul_apply, Matrix.one_apply, smul_eq_mul]
 
 lemma volume_of_fitsSeen (balanced : Balanced seen weight) (fits : FitsSeen seen left right out) :
     volume (readTable (fun j => weightedMeeting weight (left j) (right j)) out) =
@@ -161,7 +161,7 @@ theorem isLeast_weightDecay (balanced : Balanced seen weight) (spread_nonneg : 0
 /-! The witness: modulo 11 the pair `(0, 0)` is hidden, and the layer is the clock with units of three
 equal sizes. It attains the bounds of `DecayVolume` and `DecayAttained` as well. -/
 
-example : ∃ (left right out : Fin 11 → ZMod 11 → ℂ) (reads : Fin 11 → ZMod 11 → ℂ),
+example : ∃ left right out reads : Fin 11 → ZMod 11 → ℂ,
     volume (readTable reads out) = (Fintype.card (ZMod 11) *
       (weightDecay left right out / (3 * Fintype.card (ZMod 11))) ^ 3) ^ Fintype.card (ZMod 11) ∧
     (∀ j, size (left j) ≠ 0 →
@@ -169,18 +169,17 @@ example : ∃ (left right out : Fin 11 → ZMod 11 → ℂ) (reads : Fin 11 → 
     cost left right out ≤ √(Fintype.card (ZMod 11)) * Fintype.card (ZMod 11) ∧
     FitsLabels left right out ∧ ∀ j, left j = 0 ∨ ∃ character : AddChar (ZMod 11) ℂ,
       ∀ x, left j x = left j 0 * character x := by
-  obtain ⟨left, right, out, fits, attained⟩ :=
-    exists_least_decay (G := ZMod 11) (k := Fin 11) (by simp)
+  obtain ⟨left, right, out, fits, attained⟩ := exists_least_decay (G := ZMod 11) (k := Fin 11) (by simp)
   obtain ⟨weight, balanced, -, steady⟩ := exists_balanced_of_few_hidden few_hidden_eleven
   have seen_fits := fitsSeen_of_fitsLabels fits {((0 : ZMod 11), (0 : ZMod 11))}ᶜ
-  have bounded (j : Fin 11) := size_weightedMeeting_le balanced (by norm_num) (by norm_num) steady
-    (left j) (right j)
+  have bounded (j : Fin 11) :=
+    size_weightedMeeting_le balanced (by norm_num) (by norm_num) steady (left j) (right j)
   have known := volume_of_fitsSeen balanced seen_fits
   have card_pos : (0 : ℝ) < Fintype.card (ZMod 11) := Nat.cast_pos.mpr Fintype.card_pos
-  have cube := rpow_third_cube card_pos.le
   have rate : Fintype.card (ZMod 11) * (weightDecay left right out / (3 * Fintype.card (ZMod 11))) ^ 3 =
       (Fintype.card (ZMod 11) : ℝ) ^ 2 := by
-    rw [attained, rpow_four_thirds card_pos, ← mul_assoc, mul_div_cancel_left₀ _ (by positivity), cube, sq]
+    rw [attained, rpow_four_thirds card_pos, ← mul_assoc, mul_div_cancel_left₀ _ (by positivity),
+      rpow_third_cube card_pos.le, sq]
   refine ⟨left, right, out, _, le_antisymm (volume_readTable_le bounded) (by rw [known, rate]),
     (sizes_of_volume bounded (by rw [attained]; positivity) (by rw [known, rate])).1,
     cost_le_of_volume bounded attained known.ge,

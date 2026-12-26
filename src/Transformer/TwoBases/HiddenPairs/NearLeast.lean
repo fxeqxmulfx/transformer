@@ -85,6 +85,45 @@ lemma sum_sq_le_of_steadyTogether (balanced : Balanced seen weight)
   · exact ⟨weights (lines 0 fun x => (sum_onLine_zero _ x).trans_le (rows x).1),
       lines 0 fun x => (sum_onLine_zero _ x).trans_le (rows x).2⟩
 
+omit [AddCommGroup G] [Fintype G] [DecidableEq G] in
+/-- A multiple of at most the size `part` that turns a number to the positive reals. -/
+lemma exists_phase (part_nonneg : 0 ≤ part) (wrong : ℂ) :
+    ∃ scale : ℂ, ‖scale‖ ≤ part ∧ scale * wrong = (part * ‖wrong‖ : ℝ) := by
+  by_cases zero : wrong = 0
+  · exact ⟨0, by simpa using part_nonneg, by simp [zero]⟩
+  · have norm_ne : (‖wrong‖ : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (norm_ne_zero_iff.mpr zero)
+    refine ⟨part * (conj wrong / ‖wrong‖), ?_, ?_⟩
+    · rw [norm_mul, norm_div, RCLike.norm_conj, Complex.norm_real, Complex.norm_real, norm_norm,
+        div_self (norm_ne_zero_iff.mpr zero), mul_one, Real.norm_of_nonneg part_nonneg]
+    · rw [mul_assoc, div_mul_eq_mul_div, Complex.conj_mul']
+      push_cast
+      field_simp
+
+/-- What the errors of the seen pairs add to the disturbed sum. -/
+lemma norm_seenPart_le (balanced : Balanced seen weight) (spread_nonneg : 0 ≤ spread)
+    (reach_nonneg : 0 ≤ reach) {scale : ℂ}
+    (small : (spread + ‖scale‖ * reach) ^ 2 + 2 * (spread + ‖scale‖ * reach) ≤ 1)
+    (steady : SteadyTogether spread reach weight trade) (left right out : k → G → ℂ) (shift : G) :
+    ‖seenPart seen weight trade scale left right out shift‖ ≤
+      √2 * Fintype.card G * √(misfit seen left right out) := by
+  have card_nonneg : (0 : ℝ) ≤ Fintype.card G := Nat.cast_nonneg _
+  obtain ⟨weights, trades⟩ := sum_sq_le_of_steadyTogether balanced steady
+  have first := norm_sum_mul_error_le weight seen left right out (fun index => index.1 + index.2)
+    (bound := (1 + spread) * Fintype.card G) (by positivity) (weights.trans (by
+      rw [mul_pow]
+      exact mul_le_mul_of_nonneg_right (by nlinarith) (sq_nonneg _)))
+  have second := norm_sum_mul_error_le trade seen left right out
+    (fun index => index.1 + index.2 + shift) (bound := reach * Fintype.card G) (by positivity)
+    (trades.trans_eq (mul_pow _ _ _).symm)
+  have root : 1 + (spread + ‖scale‖ * reach) ≤ √2 := Real.le_sqrt_of_sq_le (by linarith)
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_mul]
+  calc _ ≤ (1 + spread) * Fintype.card G * √(misfit seen left right out) +
+        ‖scale‖ * (reach * Fintype.card G * √(misfit seen left right out)) := by gcongr
+    _ = (1 + (spread + ‖scale‖ * reach)) * Fintype.card G * √(misfit seen left right out) := by
+        ring
+    _ ≤ _ := by gcongr
+
 /-- **The error at a hidden pair, from the cost and the misfit.** -/
 theorem mul_norm_error_le (balanced : Balanced seen weight) (traded : Trade seen pair trade)
     (outside : pair ∉ seen) (spread_nonneg : 0 ≤ spread) (reach_nonneg : 0 ≤ reach)
@@ -95,18 +134,7 @@ theorem mul_norm_error_le (balanced : Balanced seen weight) (traded : Trade seen
       √(Fintype.card G) * cost left right out - Fintype.card G ^ 2 +
         √2 * Fintype.card G * √(misfit seen left right out) := by
   set wrong := error left right out pair.1 pair.2 (pair.1 + pair.2 + shift)
-  have card_nonneg : (0 : ℝ) ≤ Fintype.card G := Nat.cast_nonneg _
-  obtain ⟨scale, scale_norm, scale_mul⟩ :
-      ∃ scale : ℂ, ‖scale‖ ≤ part ∧ scale * wrong = (part * ‖wrong‖ : ℝ) := by
-    by_cases zero : wrong = 0
-    · exact ⟨0, by simpa using part_nonneg, by simp [zero]⟩
-    · have norm_ne : (‖wrong‖ : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (norm_ne_zero_iff.mpr zero)
-      refine ⟨part * (conj wrong / ‖wrong‖), ?_, ?_⟩
-      · rw [norm_mul, norm_div, RCLike.norm_conj, Complex.norm_real, Complex.norm_real, norm_norm,
-          div_self (norm_ne_zero_iff.mpr zero), mul_one, Real.norm_of_nonneg part_nonneg]
-      · rw [mul_assoc, div_mul_eq_mul_div, Complex.conj_mul']
-        push_cast
-        field_simp
+  obtain ⟨scale, scale_norm, scale_mul⟩ := exists_phase part_nonneg wrong
   have level : spread + ‖scale‖ * reach ≤ spread + part * reach := by gcongr
   have level_nonneg : 0 ≤ spread + ‖scale‖ * reach := by positivity
   have small_scale : (spread + ‖scale‖ * reach) ^ 2 + 2 * (spread + ‖scale‖ * reach) ≤ 1 := by
@@ -120,24 +148,8 @@ theorem mul_norm_error_le (balanced : Balanced seen weight) (traded : Trade seen
     rw [cost, mul_sum]
     exact sum_le_sum fun j _ => norm_disturbed_le balanced traded.toZeroSums spread_nonneg
       reach_nonneg small_scale steady _ _ _ _
-  obtain ⟨weights, trades⟩ := sum_sq_le_of_steadyTogether balanced steady
-  have rest : ‖seenPart seen weight trade scale left right out shift‖ ≤
-      √2 * Fintype.card G * √(misfit seen left right out) := by
-    have first := norm_sum_mul_error_le weight seen left right out (fun index => index.1 + index.2)
-      (bound := (1 + spread) * Fintype.card G) (by positivity) (weights.trans (by
-        rw [mul_pow]
-        exact mul_le_mul_of_nonneg_right (by nlinarith) (sq_nonneg _)))
-    have second := norm_sum_mul_error_le trade seen left right out
-      (fun index => index.1 + index.2 + shift) (bound := reach * Fintype.card G) (by positivity)
-      (trades.trans_eq (mul_pow _ _ _).symm)
-    have root : 1 + (spread + ‖scale‖ * reach) ≤ √2 := Real.le_sqrt_of_sq_le (by linarith)
-    refine (norm_add_le _ _).trans ?_
-    rw [norm_mul]
-    calc _ ≤ (1 + spread) * Fintype.card G * √(misfit seen left right out) +
-          ‖scale‖ * (reach * Fintype.card G * √(misfit seen left right out)) := by gcongr
-      _ = (1 + (spread + ‖scale‖ * reach)) * Fintype.card G * √(misfit seen left right out) := by
-          ring
-      _ ≤ _ := by gcongr
+  have rest := norm_seenPart_le balanced spread_nonneg reach_nonneg small_scale steady left right out
+    shift
   have main : (Fintype.card G : ℝ) ^ 2 + part * ‖wrong‖ ≤
       ‖(Fintype.card G : ℂ) ^ 2 + (part * ‖wrong‖ : ℝ)‖ := by
     refine le_of_eq_of_le ?_ (Complex.re_le_norm _)

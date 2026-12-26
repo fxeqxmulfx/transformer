@@ -30,16 +30,6 @@ open Transformer.TwoBases.SelfFound
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {seen : Finset (G × G)}
 
-/-- One error at a seen pair is at most the root of the misfit. -/
-lemma norm_error_le_sqrt_misfit {k : Type*} [Fintype k] (left right out : k → G → ℂ)
-    {pair : G × G} (mem : pair ∈ seen) (candidate : G) :
-    ‖error left right out pair.1 pair.2 candidate‖ ≤ √(misfit seen left right out) := by
-  refine Real.le_sqrt_of_sq_le ?_
-  refine (single_le_sum (f := fun z => ‖error left right out pair.1 pair.2 z‖ ^ 2)
-    (fun _ _ => sq_nonneg _) (mem_univ candidate)).trans ?_
-  exact single_le_sum (f := fun pair : G × G => ∑ z, ‖error left right out pair.1 pair.2 z‖ ^ 2)
-    (fun _ _ => sum_nonneg fun _ _ => sq_nonneg _) mem
-
 /-- **Right answers from the sum of loss and weight decay**, with the conditions as numbers. -/
 theorem lead_pos_of_objective {factor target decay : ℝ} (factor_pos : 0 < factor)
     (few : ∀ z, 10 * #(hiddenOn seen 2 z) ≤ Fintype.card G)
