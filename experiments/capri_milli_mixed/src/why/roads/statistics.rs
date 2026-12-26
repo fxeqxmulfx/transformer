@@ -1,4 +1,4 @@
-//! The statistics of the track, each exact or by draws of [`Random`], so that they come out the same every time.
+//! The statistics of the track, by formula or by draws of [`Random`], so that they come out the same every time.
 
 use crate::data::Random;
 
@@ -87,22 +87,6 @@ pub fn rank_correlation(first: &[f64], second: &[f64]) -> f64 {
     product / (square(&first, a) * square(&second, b)).sqrt()
 }
 
-/// The chance, two-sided, that `differences`, each with its sign drawn by a coin, have a mean as far from 0 as theirs:
-/// over every choice of signs up to 20 of them that are not 0, and else over `2²⁰` drawn ones.
-pub fn sign_flips(differences: &[f64]) -> f64 {
-    let moved: Vec<f64> = differences.iter().copied().filter(|difference| *difference != 0.0).collect();
-    let seen = moved.iter().sum::<f64>().abs() - 1e-9;
-    let sum = |signs: u64| -> f64 {
-        moved.iter().enumerate().map(|(at, value)| if signs >> at & 1 == 1 { -value } else { *value }).sum()
-    };
-    if moved.len() <= 20 {
-        let all = 1u64 << moved.len();
-        return (0..all).filter(|&signs| sum(signs).abs() >= seen).count() as f64 / all as f64;
-    }
-    let (mut random, draws) = (Random(0x726f616473000002), 1 << 20);
-    ((0..draws).filter(|_| sum(random.next()).abs() >= seen).count() + 1) as f64 / (draws + 1) as f64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,15 +110,11 @@ mod tests {
     }
 
     #[test]
-    fn ranks_and_signs_give_the_values_worked_out_by_hand() {
+    fn ranks_give_the_values_worked_out_by_hand() {
         assert_eq!(below(&[1.0, 2.0], &[3.0, 4.0]), 1.0);
         assert_eq!(below(&[1.0, 3.0], &[1.0, 2.0]), 0.375);
         assert!((rank_correlation(&[1.0, 2.0, 3.0], &[1.0, 4.0, 9.0]) - 1.0).abs() < 1e-12);
         assert!((rank_correlation(&[1.0, 2.0, 3.0], &[1.0, 3.0, 2.0]) - 0.5).abs() < 1e-12);
-        // Of 2⁵ signs only the two of one kind reach a sum of 5.
-        assert_eq!(sign_flips(&[1.0; 5]), 2.0 / 32.0);
-        assert_eq!(sign_flips(&[1.0, -1.0, 0.0]), 1.0);
-        assert_eq!(sign_flips(&[]), 1.0);
         assert!((mean(&[1.0, 3.0]) - 2.0).abs() < 1e-12 && (deviation(&[1.0, 3.0]) - 2f64.sqrt()).abs() < 1e-12);
     }
 }
