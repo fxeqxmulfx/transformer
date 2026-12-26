@@ -59,3 +59,12 @@ does nothing, the two runs of a pair could change places.
 7. The first weights have an effect of +0.4, the halves +0.3, the batches +0.1, each ± 0.2.
 8. Hypothesis D holds if the first weights' effect is at least 0.5, with a chance below 0.05, and at least twice that of each other factor.
    After 7 I expect that it fails by the size.
+
+## Stage 1b, the ten recorded seeds again: design and predictions
+
+Written after the first seven seeds of the cohort were in, all of which left by rote (chance 0.6⁷ = 3% if 4 of 10 leave by a rule). The recorded
+ten were trained by the recipe trainer of an earlier build, the cohort by the fused trainer. Both take the same first weights, halves and
+batches of a seed and differ in rounding alone. So seeds 0 to 9 are trained to their exits by the fused trainer (`roads-plans/again.txt`).
+
+9. If the first weights, the halves and the batches decide, at least 8 of the 10 keep their road. If rounding does, the roads of the two sets
+   are no more alike than those of strangers. I expect 7 of 10, so something in between.
