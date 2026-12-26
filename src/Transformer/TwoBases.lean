@@ -5,6 +5,7 @@ public import Transformer.TwoBases.Clocks
 public import Transformer.TwoBases.ConditionHiddenQuestions
 public import Transformer.TwoBases.ConditionShareLimits
 public import Transformer.TwoBases.ConditionSharp
+public import Transformer.TwoBases.Cooldown
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
 public import Transformer.TwoBases.HiddenPairs
@@ -130,6 +131,9 @@ What tells the standstill at 2/97 of the answers from progress, and how long gra
 product network stays there, is in `Standstill`. How long AdamW waits, in a model of one mode whose
 slope is small beside the noise of the batches, is in `AdaptiveStandstill`. With the numbers fitted to
 them the recorded networks do not follow that model at other decays and batches.
+
+What the falling rate of the last updates does near a minimum, in a model that keeps the noise of the
+batches, is in `Cooldown`.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
