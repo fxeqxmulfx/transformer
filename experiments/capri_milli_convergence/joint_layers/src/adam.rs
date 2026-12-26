@@ -23,6 +23,8 @@
 //! rate taken over the largest rate at which a step in this direction is safe, `safe rate` this largest rate, both over the
 //! steps that go down.
 //!
+//! The last line of a run is about all its steps and names the first twenty safe ones, counted from 0.
+//!
 //! With `guarded` instead of `adam` every step takes the largest safe rate if `RATE` is above it, and none if the step is not
 //! down. So `safe_run_stays_right` holds for the whole run, up to rounding.
 
@@ -250,6 +252,7 @@ pub fn run(residues: &Residues, plan: &Plan, seed: u64) {
     let (mut value, mut error, mut gradient) = loss(residues, &weights, plan.decay);
     let level = right_level(prime, plan.decay);
     let (mut tally, mut whole, mut report) = (Tally::default(), Tally::default(), 0);
+    let mut safe_steps = Vec::new();
     for step in 0..=plan.steps {
         if step == report || step == plan.steps {
             report = (2 * report).max(1);
@@ -307,8 +310,12 @@ pub fn run(residues: &Residues, plan: &Plan, seed: u64) {
                 tally.rates.push(safe_rate);
             }
         }
+        if safe {
+            safe_steps.push(step);
+        }
     }
-    println!("seed {seed} whole run {}", whole.described());
+    let named: Vec<String> = safe_steps.iter().take(20).map(|step| step.to_string()).collect();
+    println!("seed {seed} whole run {}; the first safe steps {}", whole.described(), named.join(" "));
 }
 
 #[cfg(test)]
