@@ -13,6 +13,10 @@ use std::path::Path;
 /// The readout from which a character counts as readable.
 const READABLE: f64 = 0.4;
 
+/// A stricter mark than [`LEFT`], set after two runs that are asked something at `b` had passed that one by drift, without
+/// leaving: what they know at `b` answers a few windows more, `c = 0` say, and their standstill is lower.
+const CLEAR: f64 = 4.35;
+
 /// The reports of a log: the update, and the loss and the accuracy on the held-out triples.
 pub(super) struct Report {
     update: usize,
@@ -40,7 +44,7 @@ fn first_phase(log: &str) -> usize {
     words.and_then(|(_, rest)| rest.split(' ').next()?.parse().ok()).unwrap_or(0)
 }
 
-/// The updates after the first phase until the first report below [`LEFT`], until 4% and until half of the answers right.
+/// The updates after the first phase until the first report below [`LEFT`], below [`CLEAR`] and with half of the answers right.
 fn exits(directory: &Path) -> Result<([Option<usize>; 3], usize)> {
     let log = std::fs::read_to_string(directory.join("train.log"))?;
     let (first, reports) = (first_phase(&log), reports(&log));
@@ -48,7 +52,7 @@ fn exits(directory: &Path) -> Result<([Option<usize>; 3], usize)> {
         reports.iter().find(|one| one.update > first && test(one)).map(|one| one.update - first)
     };
     let last = reports.last().map_or(0, |one| one.update - first);
-    Ok(([of(&|one| one.loss < LEFT), of(&|one| one.accuracy >= 0.04), of(&|one| one.accuracy >= 0.5)], last))
+    Ok(([of(&|one| one.loss < LEFT), of(&|one| one.loss < CLEAR), of(&|one| one.accuracy >= 0.5)], last))
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -62,42 +66,38 @@ pub(super) fn run_exits(args: &[String]) -> Result<()> {
     let [plain, root, arms @ ..] = args else {
         return Err("usage: why division-first exits PLAIN ROOT ARM...".into());
     };
-    let told = |at: Option<usize>| at.map_or("-".to_string(), |at| at.to_string());
     for arm in arms {
         let mut seeds: Vec<u64> = std::fs::read_dir(Path::new(root).join(arm))?
             .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_prefix('s')?.parse().ok())
             .collect();
         seeds.sort_unstable();
-        let (mut ratios, mut waits, mut stuck) = (Vec::new(), Vec::new(), 0);
         println!("{arm}");
-        for seed in seeds {
-            let ([left, passed, half], last) = exits(&Path::new(root).join(arm).join(format!("s{seed}")))?;
-            let of_plain = exits(&Path::new(plain).join(format!("s{seed}"))).ok().and_then(|(exits, _)| exits[0]);
-            // A run that never left counts as if it had at its end, a lower bound.
-            let wait = left.unwrap_or(last) as f64;
-            stuck += usize::from(left.is_none());
-            waits.push(wait);
-            let ratio = of_plain.map(|plain| wait / plain as f64);
-            ratios.extend(ratio);
+        for (mark, name) in [(0, LEFT), (1, CLEAR)] {
+            let (mut waits, mut ratios, mut told) = (Vec::new(), Vec::new(), Vec::new());
+            for seed in &seeds {
+                let (exits_of_arm, last) = exits(&Path::new(root).join(arm).join(format!("s{seed}")))?;
+                // A run that never passed the mark counts as if it had at its end, a lower bound.
+                let wait = exits_of_arm[mark].unwrap_or(last) as f64;
+                let bound = if exits_of_arm[mark].is_none() { ">" } else { "" };
+                waits.push(wait);
+                let of_plain =
+                    exits(&Path::new(plain).join(format!("s{seed}"))).ok().and_then(|(exits, _)| exits[mark]);
+                let ratio = of_plain.map(|plain| wait / plain as f64);
+                ratios.extend(ratio);
+                let ratio = ratio.map_or("-".to_string(), |ratio| format!("{ratio:.2}"));
+                told.push(format!("s{seed} {bound}{wait} ({ratio})"));
+            }
+            let summary = |values: &[f64], digits: usize| {
+                let (low, high) =
+                    values.iter().fold((f64::MAX, f64::MIN), |(low, high), &one| (low.min(one), high.max(one)));
+                format!("{:.digits$}, {low:.digits$} to {high:.digits$}", median(values))
+            };
             println!(
-                "  s{seed}  left {:>6}  4% {:>6}  half {:>6}  plain {:>6}  ratio {}{}",
-                told(left),
-                told(passed),
-                told(half),
-                told(of_plain),
-                if left.is_none() { ">" } else { "" },
-                ratio.map_or("-".to_string(), |ratio| format!("{ratio:.2}"))
+                "  below {name}: median {}; over the plain run's {}",
+                summary(&waits, 0),
+                if ratios.is_empty() { "-".to_string() } else { summary(&ratios, 2) }
             );
-        }
-        let range = |values: &[f64]| {
-            let ends = values.iter().fold((f64::MAX, f64::MIN), |(low, high), &one| (low.min(one), high.max(one)));
-            (median(values), ends.0, ends.1)
-        };
-        let (wait, shortest, longest) = range(&waits);
-        println!("  {} runs, {stuck} never left; median wait {wait:.0}, {shortest:.0} to {longest:.0}", waits.len());
-        if !ratios.is_empty() {
-            let (ratio, least, most) = range(&ratios);
-            println!("  median ratio {ratio:.2}, {least:.2} to {most:.2}");
+            println!("    {}", told.join("  "));
         }
     }
     Ok(())
@@ -193,7 +193,7 @@ pub(super) fn run_order(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
 
-    const LOG: &str = "# arm then-sum, seed 3, first phase 500 updates, cap 40000\n   250  train 9.0  seen 1.0 acc 0.5  held-out 4.0000 acc 0.5000  pairs 1.0 acc 0.1  beside 1 acc 1  0.2 s\n   750  train 9.0  seen 1.0 acc 0.5  held-out 4.6000 acc 0.0200  pairs 1.0 acc 0.1  0.2 s\n  1000  train 9.0  seen 1.0 acc 0.5  held-out 4.4000 acc 0.0300  pairs 1.0 acc 0.1  0.2 s\n  1250  train 9.0  seen 1.0 acc 0.5  held-out 3.0000 acc 0.2000  pairs 1.0 acc 0.1  0.2 s\n";
+    const LOG: &str = "# arm then-sum, seed 3, first phase 500 updates, cap 40000\n   250  train 9.0  seen 1.0 acc 0.5  held-out 4.0000 acc 0.5000  pairs 1.0 acc 0.1  beside 1 acc 1  0.2 s\n   750  train 9.0  seen 1.0 acc 0.5  held-out 4.6000 acc 0.0200  pairs 1.0 acc 0.1  0.2 s\n  1000  train 9.0  seen 1.0 acc 0.5  held-out 4.4000 acc 0.0300  pairs 1.0 acc 0.1  0.2 s\n  1250  train 9.0  seen 1.0 acc 0.5  held-out 3.0000 acc 0.5000  pairs 1.0 acc 0.1  0.2 s\n";
 
     /// The exit is counted from the end of the first phase, and the reports of that phase are none.
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         let directory = std::env::temp_dir().join("division-first-exits-test");
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("train.log"), LOG).unwrap();
-        assert_eq!(exits(&directory).unwrap(), ([Some(500), Some(750), None], 750));
+        assert_eq!(exits(&directory).unwrap(), ([Some(500), Some(750), Some(750)], 750));
         assert_eq!(reports(LOG).len(), 4);
         assert_eq!((median(&[3.0, 1.0, 2.0]), median(&[4.0, 1.0, 2.0, 3.0])), (2.0, 2.5));
         std::fs::remove_dir_all(&directory).unwrap();
