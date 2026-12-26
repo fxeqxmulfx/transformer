@@ -158,3 +158,18 @@ cargo test --release why::characters
 
 Each run's own command is in its `command.txt`. C7 and C8 start from files put together of the first 97 · 128 weights, the table, of one model and the rest of another, named by the update that the schedule should begin at. Checks: the
 spectra on a pure character and a pure wave; the fast forward pass against `model::trace`; the spectra and shares of `x` against the recorded `analyze` of seed 0, equal to 6 digits; an untouched run of mine equal to the cohort's bit for bit at update 2,000.
+
+## After the review: design and predictions, before the runs
+
+The review's own numbers are known (planting at update 10,000 at 0.15 of all power 6 of 8 at `c`, 7 of 8 with seed 105 at `b`; at 0.08, 4 and 5 of 7; without the function of `x` at `b` less than half of the first good answers in 11 of 32
+seeds, and in 7 of 8 at update 160,000; race32 and race24 on new seeds 5 of 6 each). At most 300,000 updates. From here on a run counts as won by the character that leads first at `any` place: at `c`, or at `b` with 0.02 of the variance there if none leads at `c`.
+
+- **C9, planting at 10,000 by the share of the whole rows** (`plant ... whole:S`), seeds 108 to 112, characters 5, 19, 23, 37, 41, to 15,000; 50,000 updates. Foretold: 0.15 wins at least 4 of 5; 0.08 wins 3 to 5 of 5. With two or less at 0.08 age costs
+  something at an equal share: at update 0 that share won 10 of 10.
+- **C10, races of the middle orders** at 0.10 each in the first table, seeds 100 to 105 and rivals 1, 17, 31, 47, 13, 29 of order 96 as in C6, to 5,000; 90,000 updates. Order 8: 36, 12, 36, 12, 12, 36. Order 16: 18, 30, 42, 18, 6, 30. Order 32: 9, 15, 21, 27, 33, 3 (none twice or three
+  times its rival, or a rival's multiple). Foretold: order 8 leads first in 4 to 6 of 6, orders 16 and 32 in 2 to 4 of 6 each. The guess on multiples that fall back asks for a fall with the order; five or more of six at all three would say that any common divisor helps.
+- **C11, character 48 taken out of the first table** (factor 0), seeds 105 to 111, to 20,000, saved every 2,500; 140,000 updates. In 41 runs that start from a table with it (31 of the cohort, 5 pushed, 5 with noise) it leads first in 23. Foretold: here in 2 to 6 of 7. None of 7 (0.003 by
+  0.56 a run) would say that the first table has to have it. The winners at 20,000 agree with those of the untouched run by 0.25 or less, the first leader in at most 4 of 7. With the 5 pushed runs and the 5 with noise these are 17 pairs of runs with one start, one half and one order
+  of the batches: their agreement is what the three explain *together*, so that no one of them can explain more. That stands in for the arms `--start`, `--split` and `--order`.
+- **R10, does an answer need `x` at `b`?** (`needs`), all 32 seeds, at the first good answers, at 50,000 and at 160,000. Foretold: the review's counts at the first (17, 4, 11) come out within 2; without the function of `x` at `b` less than half are kept in at least 14 of 32 at 50,000 and at least
+  26 of 32 at 160,000.
