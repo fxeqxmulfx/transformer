@@ -4,8 +4,9 @@ public import Transformer.TwoBases.TwoRoads.BesideLearnt
 public import Transformer.TwoBases.TwoRoads.CosineCharacter
 public import Transformer.TwoBases.TwoRoads.Costs
 public import Transformer.TwoBases.TwoRoads.CutRows
+public import Transformer.TwoBases.TwoRoads.DecayPrice
 public import Transformer.TwoBases.TwoRoads.OtherWay
-public import Transformer.TwoBases.TwoRoads.PriceReal
+public import Transformer.TwoBases.TwoRoads.RealPrices
 public import Transformer.TwoBases.TwoRoads.RoteReal
 public import Transformer.TwoBases.TwoRoads.StandstillState
 
@@ -21,8 +22,15 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
   of the 9,409 sums. A unit of the other road is a table of the 9,312 divisions times a row of `c`
   times a row of the candidate. Real weights, squared error, all questions.
 * `Meeting`, `MeetingBound`: the two halves meet in the quotient, and are of one size.
-* `Price`, `PriceCommon`, `PriceReal`: with complex weights the whole task costs exactly the same
-  on both roads, and with real ones no less.
+* `Price`, `PriceCommon`, `DecayPrice`: with complex weights the whole task costs exactly the same
+  on both roads, in the size of the products and in weight decay.
+* `LeastRoads`, `LeastLoss`: with complex weights, all questions and any weight decay up to `100`
+  each road alone, learnt to its end, is a least loss of the network, and both losses are equal.
+* `PriceReal`, `RealPrices`: with real weights nothing is cheaper than these bounds, and in the size
+  of the products the common road is cheaper than the other by about one part in 320. That is the
+  Legendre symbol.
+* `CappedSums`, `HeightSums`, `Heights`, `QuotientTable`, `KeptFamilies`, `KeptLabels`,
+  `ComplexRoads`, `TableDistance`, `RealCosts`, `Phases`, `CheapCommon`: the tools for these.
 * `Slopes`, `Legendre`, `Sine`: with real weights the steepest unit of the common road is `√2` times
   as steep at the standstill as that of the other. It reads the Legendre symbol, the one real
   character that is not constant, and does not divide.
@@ -55,6 +63,8 @@ standstill is given and the roads learn what it misses. In `Rote` and in the pri
 labels there is no guess, and one road or both have to give the labels.
 
 **What is not here.** The share of 30 to 2 is not derived: that takes random starts, and here every
-start is on a line. How the triples known by rote help a wave is not explained, only that it is not
+start is on a line. The costs do not give it either: they are equal or nearly so, and they are of
+the end of a road. With real weights it is open which road needs the lower weight decay, and what
+the least loss is. How the triples known by rote help a wave is not explained, only that it is not
 by taking away an even share of what is left to learn.
 -/
