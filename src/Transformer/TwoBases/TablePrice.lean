@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.TablePrice.ClockHeight
 public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
 public import Transformer.TwoBases.TablePrice.RealWitnesses
