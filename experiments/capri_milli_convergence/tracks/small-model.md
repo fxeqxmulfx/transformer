@@ -162,3 +162,13 @@ and at 10 and 17 none of 12 leaves in 6,000. A fall, a least time and a wall, as
   never (12,800). Within a factor 1.6; a weaker guess, as the number of tries and the least useful size change with `p`.
 - **A6**, before its run: A2's control (`p` = 11, AdamW, rate 0.01, batch 64, starts 0.1, 12 seeds) with decay 0 in place of 0.02: at most 3 of 12 have half of the hidden pairs right by 20,000 updates;
   with decay 0.02 all 12 had by 3,000.
+
+## The rule of the batch in the network, with nothing fitted, before its runs
+
+Known by now: N1 failed (decay 0.0025: 1 of 4 leaves, at 20.75 thousand; the other three learn their training triples by rote, 10% of them by 60,000, while the held-out loss rises to 5.15), N2 failed (decay
+0.04: 32, 45, 42.75 thousand and one that stays), N3 held (batch 512: none of 6, the cohort's same seeds all). The fitted numbers of (3) are therefore not to be trusted, but its form has a rule without them, N6's:
+`updates(k · batch, k · rate · decay) = updates(batch, rate · decay) / k`, the warmup scaled too. `recipe` with the same number of epochs scales the warmup by itself. Seeds 100 to 107; the
+cohort's median there is 19.1 thousand to 10% of the held-out triples.
+
+- **N8** batch 4,096 and decay 0.02: median 9.6 thousand (6.4 to 14.3). If the batch does not matter: 23.5, as at decay 0.02.
+- **N9** batch 1,024 and decay 0.005, 80,000 updates at most: median 38 thousand (25.5 to 57). If the batch does not matter: 23.75, as at decay 0.005. A run by rote counts as one that stays.
