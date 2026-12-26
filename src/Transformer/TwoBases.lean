@@ -36,6 +36,7 @@ public import Transformer.TwoBases.SelfFedWallShare
 public import Transformer.TwoBases.SelfFedWallWait
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Standstill
+public import Transformer.TwoBases.TableAtRest
 public import Transformer.TwoBases.TablePrice
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
