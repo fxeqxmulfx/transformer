@@ -9,6 +9,7 @@ public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
 public import Transformer.TwoBases.HiddenPairs
 public import Transformer.TwoBases.HiddenScale
+public import Transformer.TwoBases.LeadsByDecay
 public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
