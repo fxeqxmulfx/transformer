@@ -6,13 +6,14 @@
 //! `c`; these need no GPU.
 //!
 //! `why standstill edit DIR:UPDATE OUT lift|character:INDEX|joint FACTOR...`: the model with its lift, one character's part of it, or the
-//! mean square of what the scores have of `a` and `b` jointly, `FACTOR` times as large, to `OUT/FACTOR`, and a sham whose matrices move as far, to
+//! mean square of what the scores have of `a` and `b` jointly, `FACTOR` times as large, or with `to-VALUE` that large, to `OUT/FACTOR`, and a
+//! sham whose matrices move as far, to
 //! `OUT/sham-FACTOR`; see `editing.rs`.
 //!
-//! `why standstill exits OUT.jsonl UNTIL EVERY AFTER half|whole|first:COUNT DIR:UPDATE:ORDER,ORDER...`...: trains on from each model, on
+//! `why standstill exits OUT.jsonl UNTIL EVERY AFTER SETTINGS DIR:UPDATE:ORDER,ORDER...`...: trains on from each model, on
 //! the batches of each order, `own` for those of the recorded run, until `AFTER` updates past the first report whose held-out loss is
-//! under 4.3, or to `UNTIL`, and reads the lift every `EVERY` updates, a multiple of 250, or never if 0; see `training.rs`. It draws
-//! from the triples of the recorded half, from every triple of the pairs that are not hidden, or from the first `COUNT` of the half.
+//! under 4.3, or to `UNTIL`, and reads the lift every `EVERY` updates, a multiple of 250, or never if 0; see `training.rs`. It trains
+//! as the recorded run did, or as `SETTINGS` say, see [`Settings`]. `sizes OUT.jsonl DIR:UPDATE,...` reads the size of every matrix.
 //!
 //! `why standstill push OUT.jsonl DIR:UPDATE,UPDATE...`...: how fast the loss makes the lift grow; see `pushing.rs`.
 
@@ -25,7 +26,7 @@ use crate::Result;
 use crate::analysis::{hidden_of, shape_of};
 use crate::data::Divide;
 use crate::drift::saved;
-use crate::model::P;
+use crate::model::{P, Shape};
 use editing::Bench;
 use kernite_cuda::Cuda;
 use serde_json::{Value, json};
@@ -66,6 +67,7 @@ fn appended(out: &str) -> Result<std::fs::File> {
 #[derive(Clone, Copy)]
 enum Read {
     Lift,
+    Sizes,
     /// The state at `b`, or at `c` of one shift.
     State(Option<u32>),
     /// The lift over so many shifts `c`, on the processor.
@@ -84,6 +86,7 @@ fn read(out: &str, models: &[String], what: Read) -> Result<()> {
             let weights = saved(dir, shape, update)?;
             let mut line = match (&cuda, what) {
                 (Some(cuda), _) => Bench { cuda, shape, kinds: kinds.clone() }.survey(&weights)?.value(),
+                (None, Read::Sizes) => sizes(shape, &weights),
                 (None, Read::State(shift)) => reading::state(&weights, shape, shift, threads()),
                 (None, Read::Slowly(count)) => {
                     let shifts: Vec<usize> = (0..count).map(|at| (2 * at + 1) * P / (2 * count)).collect();
@@ -120,7 +123,11 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
     let mut file = appended(&format!("{out}/edits.jsonl"))?;
     let start = aim.value(&survey);
     for factor in factors {
-        let edited = way.reach(&on, &weights, &aim, [start, start * factor.parse::<f64>()?])?;
+        let target = match factor.strip_prefix("to-") {
+            Some(value) => value.parse()?,
+            None => start * factor.parse::<f64>()?,
+        };
+        let edited = way.reach(&on, &weights, &aim, [start, target])?;
         let other = editing::moved(&weights, &sham, edited.length);
         let of_sham = on.survey(&other)?.value();
         let line = json!({"model": model, "what": what, "factor": factor, "before": survey.value(), "slope": way.slope,
@@ -132,20 +139,53 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The triples of a run: `half` for those of the recorded one, `whole` for every triple of the pairs that are not hidden, or
-/// `first:COUNT` for the first of the half.
-fn trained_on(data: Divide, which: &str) -> Result<Divide> {
-    let Divide { mut seen, held, pairs, hidden } = data;
-    match which.strip_prefix("first:") {
-        Some(count) => seen.truncate(count.parse()?),
-        None if which == "whole" => seen.extend_from_slice(&held[..held.len() - hidden.len()]),
-        None if which == "half" => {}
-        None => return Err(format!("why standstill: no triples {which}").into()),
-    }
-    Ok(Divide { seen, held, pairs, hidden })
+/// How runs differ from the recorded one: `half` for none of it, or by commas `whole` for training on every triple of the pairs that
+/// are not hidden, `first:COUNT` for the first of the half alone, `rate:FACTOR` for that many times the rate, and `scale:FACTOR` for
+/// starting from that many times each matrix whose scale the scores do not see, all but Up: the same scores, under smaller steps.
+#[derive(Default)]
+struct Settings {
+    whole: bool,
+    first: Option<usize>,
+    rate: Option<f64>,
+    scale: Option<f32>,
 }
 
-fn exits(out: &str, [until, every, after]: [usize; 3], which: &str, models: &[String]) -> Result<()> {
+impl Settings {
+    fn named(text: &str) -> Result<Self> {
+        let mut out = Self::default();
+        for one in text.split(',') {
+            match one.split_once(':') {
+                None if one == "half" => {}
+                None if one == "whole" => out.whole = true,
+                Some(("first", count)) => out.first = Some(count.parse()?),
+                Some(("rate", factor)) => out.rate = Some(factor.parse()?),
+                Some(("scale", factor)) => out.scale = Some(factor.parse()?),
+                _ => return Err(format!("why standstill: no setting {one}").into()),
+            }
+        }
+        Ok(out)
+    }
+
+    fn triples(&self, data: Divide) -> Divide {
+        let Divide { mut seen, held, pairs, hidden } = data;
+        if self.whole {
+            seen.extend_from_slice(&held[..held.len() - hidden.len()]);
+        }
+        seen.truncate(self.first.unwrap_or(usize::MAX));
+        Divide { seen, held, pairs, hidden }
+    }
+
+    fn weights(&self, shape: Shape, mut weights: Vec<f32>) -> Vec<f32> {
+        let scale = self.scale.unwrap_or(1.0);
+        let up = |at: usize| (0..shape.layers).any(|l| (shape.up(l)..shape.down(l)).contains(&at));
+        let seen_scale = |at: &usize| *at < shape.gains() && !up(*at);
+        (0..weights.len()).filter(seen_scale).for_each(|at| weights[at] *= scale);
+        weights
+    }
+}
+
+fn exits(out: &str, [until, every, after]: [usize; 3], settings: &str, models: &[String]) -> Result<()> {
+    let with = Settings::named(settings)?;
     let cuda = Cuda::new()?;
     let mut file = appended(out)?;
     for model in models {
@@ -154,18 +194,36 @@ fn exits(out: &str, [until, every, after]: [usize; 3], which: &str, models: &[St
         let (dir, update) = parted(&one)?;
         let (shape, seed) = shape_of(dir)?;
         let from: usize = update.parse()?;
-        let (weights, data) = (saved(dir, shape, from)?, trained_on(Divide::hiding(seed, hidden_of(dir)?), which)?);
+        let weights = with.weights(shape, saved(dir, shape, from)?);
+        let data = with.triples(Divide::hiding(seed, hidden_of(dir)?));
         for order in orders.split(',') {
             let order = if order == "own" { seed } else { order.parse()? };
-            let course = training::Course { from, order, until, every, after };
+            let course = training::Course { from, order, until, every, after, rate: 1e-2 * with.rate.unwrap_or(1.0) };
             let mut line: Value = training::train(&cuda, shape, &weights, &data, &course)?;
-            (line["dir"], line["seed"], line["from"], line["order"], line["triples"]) =
-                (dir.to_string_lossy().into(), seed.into(), from.into(), order.into(), which.into());
-            println!("{} from {from}, order {order}, {which}: left at {}", dir.display(), line["left"]);
+            (line["dir"], line["seed"], line["from"], line["order"], line["settings"]) =
+                (dir.to_string_lossy().into(), seed.into(), from.into(), order.into(), settings.into());
+            println!("{} from {from}, order {order}, {settings}: left at {}", dir.display(), line["left"]);
             writeln!(file, "{line}")?;
         }
     }
     Ok(())
+}
+
+/// The root mean square of each matrix, the gains of the attention and the offsets of its turns.
+fn sizes(shape: Shape, weights: &[f32]) -> Value {
+    let size = |range: std::ops::Range<usize>| {
+        let count = range.len() as f64;
+        (weights[range].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / count).sqrt()
+    };
+    let names = ["query", "key", "value", "out", "up", "down"];
+    let mut ranges = editing::matrices(shape).into_iter();
+    let table = ranges.next().map(size);
+    let blocks: Vec<Value> = (0..shape.layers)
+        .map(|_| {
+            names.iter().zip(ranges.by_ref()).map(|(name, range)| (name.to_string(), json!(size(range)))).collect()
+        })
+        .collect();
+    json!({"table": table, "blocks": blocks, "gains": weights[shape.gains()..shape.offsets()], "offsets": weights[shape.offsets()..]})
 }
 
 fn push(out: &str, models: &[String]) -> Result<()> {
@@ -178,6 +236,7 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["read", out, _, ..] => read(out, &args[2..], Read::Lift),
         ["read-slowly", count, out, _, ..] => read(out, &args[3..], Read::Slowly(count.parse()?)),
+        ["sizes", out, _, ..] => read(out, &args[2..], Read::Sizes),
         ["at-b", out, _, ..] => read(out, &args[2..], Read::State(None)),
         ["at-c", shift, out, _, ..] => read(out, &args[3..], Read::State(Some(shift.parse()?))),
         ["edit", model, out, what, _, ..] => edit(model, out, what, &args[4..]),
@@ -186,9 +245,9 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(
-            "usage: why standstill read|at-b|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
+            "usage: why standstill read|at-b|sizes|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
                   edit DIR:UPDATE OUT lift|character:INDEX|joint FACTOR... | \
-                  exits OUT.jsonl UNTIL EVERY AFTER half|whole|first:COUNT DIR:UPDATE:ORDER,..."
+                  exits OUT.jsonl UNTIL EVERY AFTER SETTINGS DIR:UPDATE:ORDER,..."
                 .into(),
         ),
     }

@@ -26,6 +26,8 @@ pub struct Course {
     pub every: usize,
     /// Updates that it goes on after it has left.
     pub after: usize,
+    /// The rate at its peak.
+    pub rate: f64,
 }
 
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
@@ -37,7 +39,7 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
         updates: SCHEDULE,
         longer: 0,
         warmup: None,
-        rate: 1e-2,
+        rate: course.rate,
         decay: 1e-2,
         decay_until: usize::MAX,
         then: Then::Nothing,
