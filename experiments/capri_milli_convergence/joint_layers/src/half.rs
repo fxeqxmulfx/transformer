@@ -100,7 +100,7 @@ fn inner(first: &Weights, second: &Weights) -> f64 {
 }
 
 /// Gradient descent as in `run`, until the gradient is next to nothing. The weights and their loss.
-fn descend(residues: &Residues, mut weights: Weights, decay: f64) -> (Weights, f64) {
+pub fn descend(residues: &Residues, mut weights: Weights, decay: f64) -> (Weights, f64) {
     let floor = (residues.prime * residues.prime * (residues.prime - 1)) as f64 * 1e-19;
     let (mut value, _, mut gradient) = loss(residues, &weights, decay);
     let mut rate = 1e-4;

@@ -97,7 +97,7 @@ track. The clocks of the ten and of the 19 are compared, so that the own clock i
 ## The outcome of the second reading
 
 `cargo run --release -- link UNITS... -- CLOCKS...` ranks the own clock of each network among all clocks of the call. The last column is what the own clock gives, over the mean of all
-clocks. `Chance` is the part of 100,000 random assignments of the clocks to the networks with a mean rank at least as high. It is not corrected for the number of readings.
+clocks of the call, its own included. `Chance` is the part of 100,000 random assignments of the clocks to the networks with a mean rank at least as high. It is not corrected for the number of readings.
 
 | Units | Clocks | Reading | Mean rank | Chance | Own over mean |
 | --- | --- | --- | --- | --- | --- |
@@ -107,24 +107,27 @@ clocks. `Chance` is the part of 100,000 random assignments of the clocks to the 
 | | | 5. characters | **0.75** | 0.002 | 1.17 |
 | | the same ten | 5. characters | 0.71 | 0.007 | 1.13 |
 | **16 seeds, 40,000 updates** | all 29, at the end | 4. mixtures | **0.57** | 0.14 | 1.06 |
-| | | 5. characters | **0.68** | 0.006 | 1.23 on their 16 clocks |
+| | | 5. characters | **0.68** | 0.006 | 1.26 |
+| | their own 16 | 5. characters | 0.65 | 0.013 | 1.23 |
 | the same 16, 160,000 updates | all 29 | 5. characters | 0.67 | 0.007 | |
 
 *Prediction 7* fails as it was written: the mixtures miss 0.6 by a little, and the mean rank of the pair with the Legendre symbol among pairings of the same parity is 0.52, which is chance.
 So the excess of this pair in the 19 seeds did not come again, and neither did a clear link of the mixtures. One of the three links did, that of the single characters:
-the units at `b` hold the characters `χ` for which `mean_W(χ²)` is large at the waves `W` of their own clock, 13% to 17% more so than at the clocks of other networks.
+the units at `b` hold the characters `χ` for which `mean_W(χ²)` is large at the waves `W` of their own clock. In the ten seeds their own clock gives 1.13 times the mean of the ten and 1.17 times that of all 29.
 
 *Prediction 8* fails too. The link of the characters is there after 40,000 updates, when less than 2% of the hidden pairs are right, and is not weaker than at the end. So it is no effect of the right answers.
-Either the clock takes waves that suit the characters that are there, or both follow something earlier. This reading does not tell which.
+Either the clock takes waves that suit the characters that are there, or both follow something earlier. This reading does not tell which. The 16 are among the 19 networks in which
+the link was first found, so this is no independent repetition. The ten seeds are.
 
 **Is that the formula?** The formula says that a unit with one real character serves the waves `W` with `½ (1 ± |mean_W(χ²)|)`, so the direction of the link is the one that it asks for. But it is a
 correlation over 29 networks, its size is small, and an explanation by the additive waves that stand at `b` was not excluded: the control `Waves`, the mean of `|mean_W(χ)|²`, has the ranks 0.67 in the 19 seeds,
-0.63 in the ten and 0.51 after 40,000 updates.
+0.63 in the ten and 0.51 after 40,000 updates. At the end the own clock gives as much of an excess in it as in the characters, 1.25 times the mean in the 19 and 1.16 in the ten.
 
-**Do the theorems say anything about these units?** No. They are about products of a function of `a` and one of `b`, and these units are none. That is why prediction 6 failed: over all 96 waves the mean service is the
-share of a unit's variance that is a function of `a / b`. For a real product this is at most a half, unless the product holds the trivial character or the Legendre symbol (`real_unit_of_all_waves`). But a unit with `SiLU` can write
-a real function of `a / b` such as `Re χ(a / b)` and have the whole. The means over the units of a network run from 0.01 to 1.06 at the waves of the 19 clocks and at the waves outside of them. Even if the units were products,
-the blur of the clocks, 0.52 to 0.98 in the 19 seeds and 0.63 to 0.89 in the ten, is above that half.
+**Do the theorems say anything about these units?** They are about products of a function of `a` and one of `b`. A real product has over all 96 waves a mean service of at most a half, unless it holds the trivial character or the Legendre symbol
+(`real_unit_of_all_waves`), and over the waves of a clock at most `(1 + blur) / 2`, unless it holds a character that these do not tell from its conjugate (`meanService_le_of_told`). A unit with `SiLU` can write a real function
+of `a / b` such as `Re χ(a / b)` and have the mean service 1. That is one reason why prediction 6 failed. The means over the units of a network run from 0.01 to 1.06 at the waves of the 19 clocks and at the waves outside of them, and not all are
+large: 0.12 in seed 128, 0.11 and 0.14 in the seeds 8 and 6 of the ten, 0.01 in seed 122 outside of its clock. So the mean service alone does not tell which units are products. The third reading measures it.
+For units that are none the theorems say nothing, and could not: the function `ψ(a / b)` has the mean service 1 over all 96 waves and holds all characters evenly (`products_are_needed`).
 
 **One clock on the squares.** Of the 29 clocks one has waves whose ratios generate the squares only: seed 2 of the ten, with 15, 17, 30 and 37, the only clock for which the theorems allow two characters in a unit.
 There the pair with the Legendre symbol holds 0.356 of a unit, above each of the 1,000 random pairings of the same parity, whose mean is 0.321. No other of the ten seeds has that. Among the 19 seeds, 113
@@ -173,15 +176,15 @@ cargo run --release -- products RUN/weights-160000.f32 ...
 | 8 | 8, 7, 8, 8 | 0.59, 0.86, 0.88, 0.75 | 0.356, 1.487, 0.013, 1.543 | 0.022, 0.004, 0.000, 0.056 | 0.45, 0.03, 1.00, 0.15 |
 
 Predictions 9 and 10 hold. Of 11 the group and the blur hold for all but one blur, 0.59, and the last part fails: with 8 units the bound says something for two seeds of four. So for these networks `characters_of_layer`
-is no empty statement: it leaves at most 4% of the denominators outside of one character for each unit with 97 units in the second layer and at most 8% with 20, each unit with its path size. The rest that is there is 5 to 20 times
-smaller. In each of these networks a few units serve their waves badly and mix characters, and the mean over the units allows for them.
+is no empty statement: it leaves at most 4% of the denominators outside of one character for each unit with 97 units in the second layer and at most 8% with 20, each unit with its path size. The rest that is there is at least
+five times smaller. In nine of the 12 networks a few units serve their waves badly and mix characters, and the mean over the units allows for them.
 
 **The units at `b` of the recorded networks.** The last column is the part of the weight on units of which one product has 90% or more.
 
 | | Function of `a / b` | Best product | Best product beside sums | On products |
 | --- | --- | --- | --- | --- |
 | Least and largest of the 29 networks | 0.04, 0.91 | 0.16, 0.94 | 0.12, 0.94 | 0.00, 0.81 |
-| Median | 0.61 | 0.42 | 0.38 | 0.01 |
+| Median | 0.60 | 0.42 | 0.33 | 0.01 |
 
 *Predictions 12 and 13 fail.* The mean share of the best product is above 0.5 in 10 of 29 networks and beside sums in 9, and 9 networks have 5% of the weight or more on units of which one product has 90%. In seed 123 this is
 0.81 of the weight and in seed 6 of the ten 0.68. So it was wrong to say of all these units that they are no products. Most are not, and some networks have many that nearly are.
@@ -198,10 +201,40 @@ cargo run --release -- theorems FOLDER RUN/weights-160000.f32 ...
 15. *All 48 waves.* The share that it promises to one character with its conjugate is at least 0.2 in the mean in at least 15 of 29 networks.
 16. *The waves of the clock.* The service of the best product is above the blur for less than 0.2 of the weight in at least 25 of 29.
 
+## The outcome of the fourth reading
+
+The theorem promises no more than there is, for all units and both sets of waves, as it must (14). All numbers are means over the units of a network, for its best products.
+
+| | Mean service | Weight with a service above the blur | Share promised to one character with its conjugate | Share that is there |
+| --- | --- | --- | --- | --- |
+| All 48 waves, least, median and largest of 29 | 0.01, 0.28, 0.73 | 1 | 0.00, 0.20, 0.75 | 0.15, 0.67, 0.88 |
+| The waves of the clock | 0.03, 0.27, 0.74 | 0.00, 0.04, 0.81 | 0.00, 0.01, 0.60 | the same three |
+
+15 holds by the least margin: the promised share is 0.2 or more in 15 of 29 networks, in one of them 0.200. 16 fails by one network: the service is above the blur of the clock for 0.2 of the weight or more in the seeds 3, 6, 8 and 9 of the
+ten and in seed 123, so in 5 and not in at most 4.
+
+So the theorem can be used on the products in the recorded units, with a loss: in the median it promises 0.20 of the 0.67 that are there, and at the waves of the clock next to nothing in most networks, because so few waves blur the characters too much.
+
+## The excess by the scores, and a fifth reading
+
+The numbers of the third reading for the networks that multiply their inputs were made with one reader for each wave, the largest unit of the second layer that has it. So the excess depended on this choice, and for real weights, where three units of the second
+layer share a wave and its mirror image, it could not be small. Now the theorems compare the path sizes with what the *scores* have of the waves (`delivered`), whatever the units of the second layer are. The waves are those of which the scores have at least half of
+what the labels have. The table of the third reading is made anew with this, for the same networks.
+
+New: real weights, which stay real. In trials modulo 13, with weight decay 0.01, 6,000 steps and the seeds 1 to 4, I saw all answers right, a bound of `real_pairs_of_layer` above 1 with 24 and 12 units, where not all waves came, and between 0.42 and 0.82 with 39 and
+24 units, where all came. The rest that was there was 0.01 to 0.08. Predictions for the prime 97, 160 units in each layer, the seeds 40 to 43:
+
+```sh
+cargo run --release -- served-real 97 160 160 0.01 0.8 6000 40 41 42 43
+```
+
+17. All answers are right in at least 3 of 4, and the blur is at most 0.05.
+18. The bound of `real_pairs_of_layer` is below 1 in at least 3 of 4, and the rest that is there below 0.1 in 4 of 4.
+
 ## What is proved
 
-All in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound), for one unit `f(a) g(b)` with complex values and any nonempty set `W` of nonzero waves modulo 97. `blur W` is the largest `|mean_W(χ)|` of
-a character that is not constant on `W`; it is below 1.
+All in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound), for the network that multiplies its inputs, one unit `f(a) g(b)` with complex values and any nonempty set `W` of nonzero waves modulo 97.
+`blur W` is the largest `|mean_W(χ)|` of a character that is not constant on `W`. It is below 1. It speaks only of characters that differ at some ratio of `W`: for one wave it is 0, and one wave tells no two characters apart.
 
 | Theorem | Says |
 | --- | --- |
@@ -213,43 +246,57 @@ a character that is not constant on `W`; it is below 1.
 | `two_characters_of_service`, `squares_need_two` | For the squares `χ` and `χ L` together have the share `service²`, and one of them may have only a half |
 | `equal_service_is_not_enough` | A unit that is 1 at one pair `(a, b)` serves all waves equally, by 1/97, and holds all 96 characters evenly |
 | `real_unit_of_service`, `real_unit_of_all_waves` | With real values: the characters agree with their own conjugates at the ratios, or `(service - blur) / (1 - blur) ≤ ½` and a class and its conjugate share the unit |
-| `characters_of_small_excess` | From the weights alone, without a hypothesis on the service: all but `4 excess / (path size · (1 - blur))` of `g`, where the excess is what the path sizes of the layer have over the least that deliver as much |
-| `excess_shared`, `characters_of_shared` | At the local minima of `EndsMinimum` the excess is 0, so each unit of them holds only characters that agree at the ratios |
+| `meanService_le_of_told`, `sampleReal_reaches` | A real unit whose characters the waves tell from their conjugates has at most the service `(1 + blur) / 2`. Four waves with the blur ½ and a unit that serves each of them with ¾ reach this |
+| `characters_of_layer` | From the weights, without a hypothesis on the service: the rests outside of the classes, each times the path size of its unit, add up to at most `4 excess / (1 - blur)`. The excess is what the path sizes of the layer have over the least that deliver as much |
+| `real_pairs_of_layer` | The same for real weights, with the most that a real unit can serve in the excess, `8` in place of `4`, a class with its conjugate, and only for units with at most ¼ of characters that agree with their conjugates |
+| `excess_shared` | At the networks `sharedNetwork` of `EndsMinimum` the excess is 0 |
+| `characters_of_shared` | Each unit of these networks holds only characters that agree at the ratios. This follows from their construction |
+| `products_are_needed` | A function of `a` and `b` that is no product can have the mean service 1 over all waves and hold all characters evenly |
+
+`characters_of_layer` is empty for real weights if the waves tell the characters of the units from their conjugates: the excess is too large there. The excess depends on the weights by the path sizes only: `delivered` is computed from the scores.
+It is 0 only if each unit is taken alike for all waves.
 
 The question that this track was given asked about a unit that serves its waves *equally* well. That is not enough, as `equal_service_is_not_enough` shows: it has to serve them *well*.
 
 ## The end with the squares and the constant wave
 
 `joint_descent_ends_at_half_the_loss` gives ends at 4656 · 49 = 228,144. With the constant wave besides the 48 squares the loss without weight decay is 4656 · 48 = 223,488, just below a half. It needs one unit more
-in each layer, with constant functions. Is it a local minimum? This is not proved. Numerically it is one:
+in each layer, with constant functions. Is it a local minimum? This is not proved. In runs it behaved as one, at 97 with one weight decay only:
 
 ```sh
 cd experiments/capri_milli_convergence/joint_layers
 cargo run --release -- half constant 7 1 3000 4
-cargo run --release -- half constant 97 50 600 1
+cargo run --release -- half constant 97 50 4000 1
 ```
 
 The program goes down to the critical point next to this network, looks for the smallest second derivative there, and moves all weights by random steps of the lengths 0.1, 0.3, 1 and 3 before it goes down again.
 
 | Prime | Weight decay | Loss at the critical point | Smallest second derivative found, beside the largest | Runs that came back to the same loss |
 | --- | --- | --- | --- | --- |
-| 5 | 0.05 and 0.5 | 20.869 and 28.625 | 0.0004 of 72, 0.00004 of 71 | 32 of 32 |
-| 7 | 0.1 and 1 | 65.671 and 89.487 | 0.0004 of 135, 0.000004 of 131 | 32 of 32 |
+| 5 | 0.05 and 0.5 | 20.869 and 28.625 | 0.0007 of 72, 0.0001 of 71 | 32 of 32 |
+| 7 | 0.1 and 1 | 65.671 and 89.487 | 0.0005 of 135, 0.00001 of 131 | 32 of 32 |
 | 13 | 0.3 and 3 | 485.857 and 645.038 | 0.002 of 402, 0.0001 of 391 | 32 of 32 |
-| 17 | 5 | 1506.777 | 0.0001 of 620 | 16 of 16 |
-| 97 | 50 | 265,561.920 | 0.27 of 11,945, after 600 steps and still falling | 4 of 4 |
+| 17 | 5 | 1506.777 | 0.00004 of 620 | 16 of 16 |
+| 97 | 50 | 265,561.920 | 0.00007 of 11,945, after 4,000 steps | 4 of 4 |
 
 No negative second derivative was found and no run ended lower. At the small primes the program counts the right answers at the end of each run, and all are right. All second derivatives of the
 symmetries are 0, so a smallest one near 0 is what a minimum has here. The power iteration comes from above and proves nothing, and the widths have no room beside the network.
 
-**Why this is not proved.** `exists_sharedNetwork_minimum` bounds the weights of the first layer by the volume of its tables over the 96 denominators, and this volume does not see a 97th unit. So
-the constant unit has to be taken out first, and it does not come out freely. It is larger than the others: without weight decay its functions have the square `9312^(1/6) = 4.59`, those of the 96 others 3.24. If
-it writes a little to the channel of a wave and turns its numerators a little to that wave, the wave gains up to `√(4.59 / 3.24) = 1.19` times what the weight decay asks for both moves. So the weight decay alone
-does not hold this unit in place. What holds it is an error: the reader of the wave then sees a constant that it should not see. The lower bound `le_jointLoss_of_waves`, on which the proof stands, leaves such errors out. A
-proof would have to carry them along, and that is a new argument and not an instance of the old one.
+**What holds the constant unit.** It is larger than the others: without weight decay its functions have the square `9312^(1/6) = 4.59`, those of the 96 others `4656^(1/6) / √2 = 2.89`. If it writes a little to the channel of a wave and
+turns its numerators a little to that wave, the wave gains up to `√(4.59 / 2.89) = 1.26` times what the weight decay asks for both moves. So these two moves alone would pay. They leave errors, for the reader of the wave then sees a constant and that of the
+constant sees the wave. But the unit with the trivial character has the same function of `b`, and can take both errors away if it turns towards the constant unit. This exchange changes no score to first order. It costs weight decay after all, though little.
+By hand, to second order and for a small decay: let `F` be the size of the three functions of the constant unit and `x F` that of the trivial one, `x² = 2.89 / 4.59 = 2^(-2/3)`. Move the numerators and the writes of the trivial unit by `t` along those of the constant one,
+and those of the constant unit by `-x² t` along those of the trivial one. The mixed terms `x F · x F · t` and `-F · F · x² t` cancel. The constant unit has the product `F³`, and gets `x F t²` more from the trivial one, the share `x t² / F²`. The trivial unit
+has `x³ F³` and gets `F x⁴ t²`, the same share. Each unit may shrink until its product is back, which takes `2/3` of this share off the squares of its functions, `3 F²` and `3 x² F²`: together `2 (x + x³) t²`. The moves cost `2 (1 + x⁴) t²`. What is left,
+`2 (1 + x⁴ - x - x³) t² = 2 (1 - x)(1 - x³) t²`, is above 0, and over the squared length of the move it makes a second derivative of `1 - (x + x³) / (1 + x⁴) = 0.074` times the decay. A test of `half.rs` finds the same number modulo 7.
+
+**Why this is not proved.** `exists_sharedNetwork_minimum` bounds the weights of the first layer by the volume of its tables over the 96 denominators. This volume does not see a 97th unit, and the lower bound `le_jointLoss_of_waves` leaves out
+the errors that tie the constant unit to the others. A proof would have to carry these errors along, and to get by with the 7% of the weight decay that the exchange leaves, for all mixtures of the characters. That is a new argument and not an instance of the old one.
 
 ## Open
 
 - Is the end with the squares and the constant wave a local minimum, and are there others with units of more than one character below it?
 - Why do the characters at `b` go with the waves of the own clock before the answers are right? A test would set the waves: train on from one network with the readout of another clock, and see whether the characters follow.
-- The theorems are about products `f(a) g(b)`. For units that write a real function of `a / b` the service formula stays, with the Gauss sums in the place of the numerators, but this was not worked out.
+- Do real networks of units that multiply end with a small `realExcess`? The runs above have complex weights.
+- The theorems are about products `f(a) g(b)`. For units that write a real function of `a / b` the service formula stays, but the moduli of the holdings no longer add up to at most 1, and
+  no bound of this kind can hold (`products_are_needed`). What a unit with `SiLU` can hold needs another idea.

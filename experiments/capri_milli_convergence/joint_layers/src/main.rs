@@ -1,11 +1,11 @@
 //! Where gradient descent on both layers at once ends.
 //!
-//!     joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...
+//!     joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|real|table SEED...
 //!
 //! Every weight is drawn from a complex normal law, so that the square of each of the six functions of a unit is `SIZE²` on
-//! average. With `random` that is the start. With `table` the draws are added to the network of the theorems of `JointMain`:
-//! one wave in the first unit of the second layer, and a unit of the first layer for each denominator. Each step goes against
-//! the gradient of the loss on all questions; its rate is halved until the loss falls by at least half of the rate times the
+//! average. With `random` that is the start, with `real` its weights are real. With `table` the draws are added to the
+//! network of the theorems of `JointMain`: one wave in the first unit of the second layer, and a unit of the first layer for
+//! each denominator. Each step goes against the gradient of the loss on all questions; its rate is halved until the loss falls by at least half of the rate times the
 //! squared gradient, and grows by a tenth after each step.
 //!
 //! `joint-layers rates` and `joint-layers allowed` print the rates that the theorems allow beside those that a run takes, see
@@ -60,6 +60,16 @@ pub fn start(prime: usize, first_width: usize, second_width: usize, size: f64, s
         draw(second_width, prime),
         draw(second_width, prime),
     ]
+}
+
+/// The same with real weights of the same mean squares.
+pub fn real_start(prime: usize, first_width: usize, second_width: usize, size: f64, seed: u64) -> Weights {
+    let mut weights = start(prime, first_width, second_width, size, seed);
+    for part in &mut weights {
+        part.real.iter_mut().for_each(|value| *value *= 2f64.sqrt());
+        part.imaginary.fill(0.0);
+    }
+    weights
 }
 
 /// Adds the first wave with a table of all denominators. The product of the six scales of a line is `√prime`.
@@ -165,12 +175,13 @@ fn run(
     decay: f64,
     size: f64,
     steps: usize,
-    table: bool,
+    kind: &str,
     seed: u64,
 ) -> Weights {
     let prime = residues.prime;
-    let mut weights = start(prime, widths.0, widths.1, size, seed);
-    if table {
+    let draw = if kind == "real" { real_start } else { start };
+    let mut weights = draw(prime, widths.0, widths.1, size, seed);
+    if kind == "table" {
         add_table(residues, &mut weights);
     }
     let (mut value, mut error, mut gradient) = loss(residues, &weights, decay);
@@ -229,14 +240,16 @@ fn main() {
         let decay = decay.parse().expect("a number");
         return half::run(*kind == "constant", whole(prime), decay, whole(turns), whole(seeds) as u64);
     }
-    if arguments.first().is_some_and(|first| ["rates", "allowed", "served"].contains(&first.as_str())) {
+    if arguments.first().is_some_and(|first| ["rates", "allowed", "served", "served-real"].contains(&first.as_str())) {
         let first = arguments.remove(0);
         arguments.insert(arguments.len().min(6), first);
     }
-    if arguments.len() < 8 || !["random", "table", "rates", "allowed", "served"].contains(&arguments[6].as_str()) {
-        eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
+    if arguments.len() < 8
+        || !["random", "real", "table", "rates", "allowed", "served", "served-real"].contains(&arguments[6].as_str())
+    {
+        eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|real|table SEED...");
         eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
-        eprintln!("joint-layers served PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers served|served-real PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
         eprintln!("joint-layers half squares|constant PRIME DECAY TURNS SEEDS");
         std::process::exit(2);
     }
@@ -253,15 +266,17 @@ fn main() {
                 word @ ("rates" | "allowed") => {
                     rates::run(residues, widths, number(3), number(4), whole(5), seed, word == "allowed")
                 }
-                "served" => {
-                    let weights = run(residues, widths, number(3), number(4), whole(5), false, seed);
+                word @ ("served" | "served-real") => {
+                    let real = word == "served-real";
+                    let kind = if real { "real" } else { "random" };
+                    let weights = run(residues, widths, number(3), number(4), whole(5), kind, seed);
                     match served::read(residues, &weights) {
-                        Some(reading) => println!("seed {seed} served: {}", reading.describe()),
-                        None => println!("seed {seed} served: no unit of the second layer has one wave"),
+                        Some(reading) => println!("seed {seed} served: {}", reading.describe(real)),
+                        None => println!("seed {seed} served: the scores have half of no wave"),
                     }
                 }
-                start => {
-                    run(residues, widths, number(3), number(4), whole(5), start == "table", seed);
+                kind => {
+                    run(residues, widths, number(3), number(4), whole(5), kind, seed);
                 }
             });
         }
