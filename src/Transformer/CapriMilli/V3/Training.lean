@@ -36,8 +36,11 @@ variable {shape : Shape}
 noncomputable def programRate (rate : ℝ) (warmup step : ℕ) : ℝ :=
   if step < warmup then (step : ℝ) / warmup * rate else rate
 
-/-- The constants of the division runs at a peak rate, `0.003` in the program: `β₁ = 0.9`,
-`β₂ = 0.98`, `ε = 10⁻⁸`, decay `0.01`, and a warmup of `1000` of `100000` updates. -/
+/-- The constants of the recorded division runs of `100000` updates, at a peak rate: `β₁ = 0.9`,
+`β₂ = 0.98`, `ε = 10⁻⁸`, decay `0.01` and a warmup of `1000` updates. The runs had the rate `0.003`
+or `0.01`. The program's defaults are the rate `0.003` and the decay `10⁻⁴`, and its warmup is a
+hundredth of the updates (`programWarmup` in `V3.StaysSchedule`): `4410` in the runs of `441047`
+updates with hidden pairs. -/
 noncomputable def trainedHyper (rate : ℝ) : Hyper :=
   ⟨rate, 1000, 9 / 10, 49 / 50, 1 / 10 ^ 8, 1 / 100⟩
 

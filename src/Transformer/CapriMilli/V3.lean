@@ -57,4 +57,42 @@ is in real arithmetic.
   some bounds of the offsets a wall without holes contradicts the rest of its conditions.
 * `V3.Activation`, `V3.ActivationTraining`: the network with any analytic activation, SiLU among
   them, and the theorems of `V3.Convergence` and `V3.StaysRight` for it.
+
+**The statements beside the program.** A second reader compared the files with `struct Reference`
+and `train_division` of v3 and with `Layout`, `wsd`, `finish_backward`, `adamw` and `initial` of v2,
+term by term. These agree with the program, but for its arithmetic (FP32, BF16):
+
+* the forward pass: the normalized rows of the table, for the lookup and for the readout; each norm
+  `v / √(mean square + ε)`, with `ε = 10⁻⁵` for the rows and both writes and `2⁻²³` for each head of
+  the queries and of the keys; the angle `t · 10000 ^ (-2 band / headWidth) · exp(offset band)`, and
+  band `b` turned with `b + bands`; the factor `gain · ln(t + e) / √headWidth` and the causal
+  softmax; `γ = 1 / √(2 L R)` at both writes; the loss at the position of `c` over 97 classes;
+* the update: the decay by `1 - rate · decay` of the table and the matrices only; the gradient of
+  the offsets, and nothing else, over `max 1` of its norm; both moments, their corrections, and `ε`
+  outside of the root; the warmup `t / warmup`; the cooldown (`scheduleRate`);
+* the law of the start: the variance `1 / width`, and `1 / units` for `Down`
+  (`Wide.programVariance`), offsets `0` and gains `1`.
+
+These differ, and a reader of a theorem has to look which one it has:
+
+* *The activation.* The recorded runs of v3 have the bound `c = 6.07676355567`, the file has `6`
+  now; the theorems take any `c`, or any `c > 0`. The ten seeds of
+  `experiments/capri_milli_convergence/task.md` have SiLU, which is no `c`. For them there are, in
+  this folder and in `Wide`, only `V3.ActivationTraining` and `Wide.JointTrapSilu`.
+* *The warmup.* `V3.ExistsTraining`, `V3.StaysLimit`, `V3.RightRegion`, `V3.RightTable` and
+  `V3.RightAnswers` have the rate `(t - 1) / warmup` of openai/grok, and no cooldown. The program's
+  is in `V3.Convergence`, `V3.StaysRuns`, `V3.StaysSchedule` and `V3.RightProgram`.
+* *The split and the batch.* `seen` is any set of triples, and every update sees all of it. The
+  program has a random half, `451632` of `903264`, and draws `2048` windows from it with replacement
+  for an update; the theorems with `Finset.univ`, all of `Wide` among them, need the whole table.
+  What a theorem says of right answers it says of the triples of `seen`, unless it names all.
+* *The rate.* Every bound of the rate here is positive and not computed; the runs had `0.003` or
+  `0.01`. Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`) reach them.
+* *A right answer* is here a strictly largest logit; the program takes the first of the largest. So
+  what is right here is right there, and where all logits are equal, as at the limits of the trap in
+  `Wide`, no triple is right here, and the `9312` of `903264` with the answer `0` are right there.
+
+None of the theorems says that a run from a random start finds right answers. `Convergence` ends at
+a critical point, which may answer nothing; `Stays*` keeps answers that are already right for the
+seen triples; the starts of `Exists*` and `Right*` answer everything right before the first update.
 -/

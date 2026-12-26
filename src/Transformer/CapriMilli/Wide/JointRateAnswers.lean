@@ -22,7 +22,7 @@ What is chosen by hand and is not the recorded training (`experiments/capri_mill
   at most some number over the square of the number of units. The program has `1 / 128` for all;
 * the widths. The proof asks for more than `10¹⁶` channels, and for a number of units that depends
   on the number of channels and is not computed. The recorded network has `128` of each;
-* one block and one pass; the recorded networks have four blocks and one to ten passes;
+* one block and one pass; the recorded network of this task has four blocks and one pass;
 * the step is plain gradient descent on all questions, with the weight decay in the loss, in real
   arithmetic; the program runs AdamW on drawn batches of its training half.
 

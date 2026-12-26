@@ -59,6 +59,16 @@ independent last features and a wrong answer (`JointSilent.lean` has one without
 features); and nothing about questions held out of the training. With a unit for each question the
 matrix `Down` can store the table, so none of this explains how the recorded network learns.
 
+**Beside the program.** A second reader compared the main theorems with
+`experiments/capri_milli_v3/capri_milli_v3.cu` and `experiments/capri_milli_v2/capri_milli_v2.cu`.
+The forward pass is the program's (`CapriMilli.V3.Defs`), the loss is its mean cross-entropy, over
+all `903264` triples where the program has half of them, and the law of the start has its variances
+where a theorem says so (`programVariance`). In the theorems in which training succeeds from a
+random start the rest is not the program's: gradient descent in place of AdamW, many more units,
+and a start or a timetable that is chosen by hand. The theorems on failure in
+`JointTrapProgram.lean` and `JointTrapSilu.lean` have its AdamW, its start, its shape and its rates;
+from the program they differ by the full table at each update, real arithmetic and no cooldown.
+
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
 of `CapriMilli.V3`.
 -/
