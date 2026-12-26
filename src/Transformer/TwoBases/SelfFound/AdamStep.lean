@@ -121,8 +121,8 @@ example (weights : AllWeights (Fin 97) (Fin 97)) : ‖weights‖ ^ 2 =
     ∑ part, toParts weights part ^ 2 := by
   rw [← norm_sq_fromParts, fromParts_toParts]
 
-/-- The run of the constants of the recorded runs, on all questions, from the network whose weights
-are all `1`. -/
+/-- A run on all questions from the network whose weights are all `1`, with the moments, `eps`, the
+weight decay and the largest rate of the recorded runs, here from the first update on. -/
 example := path_step (k := Fin 97) (l := Fin 97) (isMinibatchPath_scheduledAdamRun
   (fun _ => 1 / 100) (fun _ => 1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
     (fun _ => wholeSlope (1 / 100)) fun _ => 1) 5
