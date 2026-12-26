@@ -16,8 +16,8 @@ two write opposite functions. If the layer is at rest, the fall from there is of
 * `falls_from_box`: from a layer at rest with such a box loss plus decay falls, along a way through
   the layers, at least as a positive multiple of the square of the way's parameter.
 
-That gradient descent leaves such a layer from almost every start near it is not shown here, nor how
-long it takes.
+That from almost every start gradient flow does not end at such a layer is `AlmostNever.lean`. How long
+it stays near one is not said.
 -/
 
 @[expose] public section
@@ -93,7 +93,7 @@ with a velocity, and on which loss plus decay is lower by at least `fall` times 
 parameter, for all small values of it, with a positive `fall`.
 
 So the second derivative of loss plus decay is negative in some direction: the layer is at a strict
-saddle. How fast a descent leaves it is not said. -/
+saddle (`HasBox.isStrictSaddle`). How fast a descent leaves it is not said. -/
 theorem falls_from_box (smooth : ContDiffAt ℝ 2 loss (layerScores weights)) (decays : 0 < decay)
     (rest : IsRestPoint loss decay weights) {first second third fourth : k} (apart : first ≠ second)
     (same : weights.2.2 first = weights.2.2 second) (third_left : weights.1 third = weights.1 first)

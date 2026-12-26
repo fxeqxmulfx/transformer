@@ -19,7 +19,10 @@ guessed to be a local minimum of loss plus decay. Here it is a layer with a unit
   any loss with a derivative and any decay but zero.
 
 So the silent units beside a table are not its only way out (`Beside.lean`): it can turn its own.
-How far down that way leads is not said here.
+How far down that way leads is not said here. Nor does it say whether the table is at rest. Under the
+cross-entropy one whose units read one pair each is not (`NotAtRest.lean`), and then it is no local
+minimum for a plainer reason. Under the squared error the plain table is at rest at the right height
+(`SquaredTable.lean`), and there this is what decides.
 -/
 
 @[expose] public section
@@ -128,8 +131,9 @@ its answer and another elsewhere, not both zero. What the units read may be anyt
 `x` alone and on `c` alone. The loss may be any function of the scores with a derivative at the
 table, and the decay any number but zero.
 
-The way down turns two units with one answer into one another. That the descent from there ends at a
-clock is not said, nor that a table of other units is no local minimum. -/
+The way down turns two units with one answer into one another. Whether the table is at rest under the
+loss is not said, so it need not be a saddle. A table at rest whose units write differently from pair
+to pair is not covered, nor is it said where a descent from there ends. -/
 theorem pairTable_not_isLocalMin [Nontrivial G] (odd : Odd (Fintype.card G))
     {seen : Finset (G × G)} (few : 4 * #seenᶜ < Fintype.card (G × G)) (reads others : G → G → ℝ)
     {top bottom : ℝ} (peaked : top ≠ 0 ∨ bottom ≠ 0) {loss : Scores G → ℝ} {decay : ℝ}
@@ -157,11 +161,19 @@ theorem pairTable_not_isLocalMin [Nontrivial G] (odd : Odd (Fintype.card G))
     rwa [show x + step + c - (x + c) = step by abel] at h)] at elsewhere
   rcases peaked with h | h <;> exact h (by linarith)
 
-/-- The table of three numbers with every pair seen, for a loss that asks for nothing. -/
-example : ¬IsLocalMin (objective (fun _ => 0) 1)
+/-- The table of three numbers with every pair seen, for a loss that asks for one score to be `1`. -/
+example : ¬IsLocalMin (objective (fun scores => (scores 0 0 0 - 1) ^ 2) 1)
     (pairTable (univ : Finset (ZMod 3 × ZMod 3)) (peak 1 0) (peak 1 0) (peak 1 0)) := by
   have : Fact (1 < 3) := ⟨by norm_num⟩
   exact pairTable_not_isLocalMin (by rw [ZMod.card]; decide) (by simp) _ _ (.inl one_ne_zero)
-    one_ne_zero (differentiableAt_const _)
+    one_ne_zero (by fun_prop)
+
+/-- A box of four units by themselves, for two numbers: the third reads as the first of `x` and as the
+second of `c`, and it alone writes at the candidate `1`. -/
+example : ¬IsLocalMin (objective (fun scores => (scores 0 0 0 - 1) ^ 2) 1)
+    ((![![1, 0], ![0, 1], ![1, 0], ![0, 1]], ![![1, 0], ![0, 1], ![0, 1], ![1, 0]],
+      ![![1, 0], ![1, 0], ![0, 1], ![0, 0]]) : Weights (Fin 4) (Fin 2)) :=
+  box_not_isLocalMin (first := 0) (second := 1) (third := 2) (fourth := 3) (by fun_prop) one_ne_zero
+    (by decide) rfl rfl rfl rfl rfl ⟨1, by simp⟩
 
 end Transformer.TwoBases.TableAtRest

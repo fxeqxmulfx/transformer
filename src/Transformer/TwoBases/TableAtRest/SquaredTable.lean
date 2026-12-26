@@ -6,14 +6,19 @@ public import Transformer.TwoBases.TableAtRest.Saddle
 # The plain table at rest under the squared error is a strict saddle
 
 Source: `experiments/capri_milli_convergence/task.md`, *What is known*, 2 and 3. Under the
-cross-entropy the plain table of one unit for each seen pair is not quite at rest: each unit is
-pushed down where it would lift a wrong candidate of another pair. Under half the squared error
-against the labels it is at rest at the right height, and one can say what kind of rest it is.
+cross-entropy the plain table of one unit for each seen pair is not at rest (`NotAtRest.lean`): each
+unit is pushed down where it would lift a wrong candidate of another pair. Under half the squared
+error against the labels it is at rest at the right height, with any pairs hidden, and one can say
+what kind of rest it is.
 
 * `seenSquares`: half the squared error on the seen pairs.
 * `plainTable`: the unit of `(x, c)` reads this pair at the size `height` and writes its answer at
   that size, so its score is `height ^ 3`.
-* `plainTable_isRestPoint`: it is at rest when `height * (1 - height ^ 3)` is the decay.
+* `plainTable_isRestPoint`: it is at rest when `height * (1 - height ^ 3)` is the decay. Below `0.472`
+  each decay has two such heights. Loss plus decay of the plain table is `N / 2` times
+  `(1 - height ^ 3) ^ 2 + 3 * decay * height ^ 2`, whose second derivative at rest has the sign of
+  `4 * height ^ 3 - 1`. So among the plain tables the larger height is a minimum and the smaller one a
+  maximum. The table that stands is the one of the larger height, above `0.63`.
 * `plainTable_falls`: with fewer than a quarter of the pairs hidden it is a strict saddle there.
 -/
 
@@ -117,8 +122,9 @@ theorem plainTable_isRestPoint (seen : Finset (G × G)) {height decay : ℝ}
 differentiable way that starts at it, on which the sum falls at least as a positive multiple of the
 square of the parameter. The group has odd order and fewer than a quarter of the pairs are hidden.
 
-It is about the squared error. For the cross-entropy `pairTable_not_isLocalMin` says less: the plain
-table is no local minimum. Where the way ends is not said. -/
+It is about the squared error, and holds at both heights that belong to a decay. Under the
+cross-entropy the plain table is not at rest, and what is known of the one that is stands in
+`TableDescent.lean`. Where the way ends is not said. -/
 theorem plainTable_falls [Nontrivial G] (odd : Odd (Fintype.card G)) {seen : Finset (G × G)}
     (few : 4 * #seenᶜ < Fintype.card (G × G)) {height decay : ℝ} (decays : 0 < decay)
     (balance : height * (1 - height ^ 3) = decay) :
@@ -142,11 +148,18 @@ theorem plainTable_falls [Nontrivial G] (odd : Odd (Fintype.card G)) {seen : Fin
   rw [ite_eq_right (box_answers_ne odd moves x c), add_zero]
   exact some
 
-/-- On the split of seed 4: the height `1 / 2` at the decay `7 / 16`. -/
+/-- On the split of seed 4, at the larger of the two heights: `9 / 10` at the decay `0.2439`. -/
 example := by
   have : Fact (1 < 97) := ⟨by norm_num⟩
   exact plainTable_falls TablePrice.odd_card (seen := TablePrice.recordedSeen 4)
     (by rw [(TablePrice.recorded_spread 4).1, Fintype.card_prod, ZMod.card]; norm_num)
-    (height := 1 / 2) (decay := 7 / 16) (by norm_num) (by norm_num)
+    (height := 9 / 10) (decay := 2439 / 10000) (by norm_num) (by norm_num)
+
+/-- The box of four units of the plain table of three numbers at rest, by itself. -/
+example := falls_from_box (contDiff_seenSquares (univ : Finset (ZMod 3 × ZMod 3))).contDiffAt
+  (show (0 : ℝ) < 2439 / 10000 by norm_num) (plainTable_isRestPoint univ (height := 9 / 10) (by norm_num))
+  (first := ⟨(0, 0), mem_univ _⟩) (second := ⟨(1, 2), mem_univ _⟩) (third := ⟨(0, 2), mem_univ _⟩)
+  (fourth := ⟨(1, 0), mem_univ _⟩) (by decide) rfl rfl rfl rfl rfl
+  ⟨2, by simp [plainTable, pairTable, peak, show (2 : ZMod 3) ≠ 1 by decide]⟩
 
 end Transformer.TwoBases.TableAtRest
