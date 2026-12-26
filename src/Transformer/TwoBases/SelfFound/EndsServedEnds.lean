@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.EndsServedCost
+public import Transformer.TwoBases.SelfFound.EndsServedLayer
 public import Transformer.TwoBases.SelfFound.EndsSharedDecay
 
 /-!
@@ -10,8 +10,12 @@ Source: the question what the waves of an end say of the characters in its first
 (`EndsServed`), for the local minima of `EndsMinimum`.
 
 * `excess_shared`: the first layer of a `sharedNetwork` delivers its waves with the least path size,
-  whatever its lines are, and `pathSize_shared` is the path size of each of its units.
-* `characters_of_shared`: so `characters_of_no_excess` speaks of every unit of these ends.
+  whatever its lines are, and `pathSize_shared` is the path size of each of its units. So
+  `characters_of_layer` can be used at weights of the size of a whole network, and its right side
+  is `0` there.
+* `characters_of_shared`: each unit holds only characters that agree at all ratios of the waves.
+  This is no fruit of the excess. It follows from `characters_agree` and the definition of
+  `SharedLines`, by which each wave turns each line by a constant.
 -/
 
 @[expose] public section
@@ -95,8 +99,8 @@ theorem excess_shared [Nonempty waves] (lines : SharedLines waves line turn)
         first_shared_eq_zero place reader line turn first second outside (.inl a)
       rw [pathSize, empty]
       simp [size]
-  have whole : delivered reader network = ((waves.card * (9312 * (second * first ^ 3 *
-      ((√waves.card)⁻¹ * (√97)⁻¹))) : ℝ) : ℂ) := by
+  have whole : delivered reader network = waves.card * (9312 * (second * first ^ 3 *
+      ((√waves.card)⁻¹ * (√97)⁻¹))) := by
     have own (r : waves) : ∑ pair : Pair, layerRead network (reader r) pair *
         conj (waveAt r (pair.1 / (pair.2 : ZMod 97))) =
           ((9312 * (second * first ^ 3 * ((√waves.card)⁻¹ * (√97)⁻¹)) : ℝ) : ℂ) := by
@@ -112,12 +116,9 @@ theorem excess_shared [Nonempty waves] (lines : SharedLines waves line turn)
       rw [sum_pair_waves, ite_eq_left rfl]
       push_cast
       ring
-    rw [delivered, sum_congr rfl fun r _ => own r, sum_const, card_univ, Fintype.card_coe,
-      nsmul_eq_mul]
-    push_cast
-    ring
-  rw [excess, paths, whole, Complex.norm_real, Real.norm_of_nonneg (by positivity),
-    Real.sqrt_mul (by norm_num)]
+    rw [delivered, sum_congr rfl fun r _ => by rw [own r, Complex.norm_real,
+      Real.norm_of_nonneg (by positivity)], sum_const, card_univ, Fintype.card_coe, nsmul_eq_mul]
+  rw [excess, paths, whole, Real.sqrt_mul (by norm_num)]
   have wave_root : √(waves.card : ℝ) ^ 2 = waves.card := Real.sq_sqrt card_pos.le
   have root : √(97 : ℝ) ^ 2 = 97 := Real.sq_sqrt (by norm_num)
   have wave_root_ne : √(waves.card : ℝ) ≠ 0 := (Real.sqrt_pos.mpr card_pos).ne'
@@ -126,17 +127,28 @@ theorem excess_shared [Nonempty waves] (lines : SharedLines waves line turn)
   rw [wave_root, root]
   ring
 
-/-- **Every unit of the known ends holds characters that agree at all ratios of the waves.** The
-lines are those of `EndsMinimum`, at sizes that are not zero. -/
-theorem characters_of_shared [Nonempty waves] (lines : SharedLines waves line turn)
-    (first_pos : 0 < first) (second_pos : 0 < second) (i : (ZMod 97)ˣ)
+omit [Fintype k] in
+/-- **Every unit of the networks `sharedNetwork` holds characters that agree at all ratios of the
+waves.** These are the networks at which `exists_sharedNetwork_minimum` has its local minima.
+
+**What it does not say.** This is by construction: `SharedLines` asks that each wave turns each line
+by a constant, and `characters_agree` does the rest. It speaks of these networks themselves, not of
+the points near them at which a run can end, nor of other local minima. -/
+theorem characters_of_shared (lines : SharedLines waves line turn) (i : (ZMod 97)ˣ)
     {character another : MulChar (ZMod 97) ℂ}
     (share : characterPart (denominators network (place i)) character ≠ 0)
     (also : characterPart (denominators network (place i)) another ≠ 0) :
-    AgreeOn waves character another :=
-  characters_of_no_excess reader network (nonempty_coe_sort.mp inferInstance)
-    (excess_shared place reader lines first_pos.le second_pos.le)
-      (by rw [pathSize_shared place reader lines first_pos.le second_pos.le]; positivity) share also
+    AgreeOn waves character another := by
+  have value : denominators network (place i) = fun b => (first : ℂ) * line i b :=
+    funext fun b => denominators_shared place reader line turn first second i b
+  rw [value] at share also
+  refine fun r hr s hs => characters_agree (r := r / s) ⟨turn i r * conj (turn i s), fun b => ?_⟩
+    (right_ne_zero_of_mul share) (right_ne_zero_of_mul also)
+  have one := lines.turned i r hr (s⁻¹ * b)
+  have two := lines.turned i s hs (s⁻¹ * b)
+  rw [mul_inv_cancel_left] at two
+  rw [div_eq_mul_inv, mul_assoc, one, two]
+  linear_combination -(first * turn i r * line i (s⁻¹ * b)) * lines.conj_turn_mul i hs
 
 /-- The waves of the squares with the even mixtures of two characters: no excess, and `96` units
 with the path size `1`, as `characters_of_small_excess` and `characters_of_no_excess` ask. -/
@@ -153,5 +165,23 @@ example : squares.Nonempty ∧ ∀ weights, weights = sharedNetwork (Function.Em
   exact ⟨excess_shared _ _ lines zero_le_one zero_le_one, fun j =>
     (pathSize_shared (Function.Embedding.refl _) _ lines zero_le_one zero_le_one j).trans
       (by norm_num)⟩
+
+/-- A unit of this network has a share of a character and of its product with the Legendre symbol,
+which agree at the ratios of the squares by `characters_of_shared`. -/
+example (i : (ZMod 97)ˣ) : AgreeOn squares (characterOf i) (characterOf i * legendre) := by
+  classical
+  have whole : (√96 : ℝ) ≠ 0 := by positivity
+  have sign : side (characterOf i) ≠ 0 := fun zero => by
+    have h := side_mul_self (characterOf i)
+    rw [zero, zero_mul] at h
+    exact zero_ne_one h
+  have differs := mul_legendre_ne (characterOf i)
+  refine characters_of_shared (place := Function.Embedding.refl (ZMod 97)ˣ)
+    (reader := Function.Embedding.refl squares) (first := 1) (second := 1)
+      (sharedLines_mixed proportions_even) i ?_ ?_ <;>
+    simp only [characterPart, denominators_shared, Complex.ofReal_one, one_mul,
+      sum_mixedLine_conj]
+  · simp [differs, whole]
+  · simp [differs.symm, whole, sign]
 
 end Transformer.TwoBases.SelfFound
