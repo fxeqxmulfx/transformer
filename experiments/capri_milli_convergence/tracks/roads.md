@@ -216,3 +216,8 @@ Written after `planted-control` (71,500 updates): 34 held, 5 of 6 by a rule. **3
 within 250 updates of the swap. `s107` and `s110` went back to the plain standstill and left 8,500 to 9,000 updates later, when the memory of the *new* triples had grown to 0.27 and 0.18. Is it that memory, or only the time? `planted-again`, 24,000 updates:
 
 36. The same two from the same weights of 15,000 on all triples, where no memory grows: neither has left by a rule at 27,000.
+
+**36 failed:** both leave by a rule, `s107` at 20,750 and `s110` at 23,000, with no memory of anything. So the memory of the new triples was not what the runs on the others waited for, and from 15,000 on planted waves do without one, where from 10,000 on the same
+data none of six did. The other two seeds that still stood at 15,000 make the set whole, at most 10,000 updates:
+
+37. `s102` and `s104` from 15,000 on all triples: both by a rule.
