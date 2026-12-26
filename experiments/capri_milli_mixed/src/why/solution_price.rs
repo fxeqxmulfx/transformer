@@ -120,7 +120,8 @@ fn train(dir: &Path, update: usize, out: &Path, length: usize, count: usize, coo
     let mut done = 0;
     while done < length {
         let now = EVERY.min(length - done);
-        let (tokens, targets, mut hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), update + done, now);
+        let (tokens, targets, mut hyper) =
+            run.windows(data.seen.len(), |i| asked(data.seen[i], false), update + done, now);
         if cool {
             cooled(&mut hyper, done, length);
         }
@@ -131,7 +132,14 @@ fn train(dir: &Path, update: usize, out: &Path, length: usize, count: usize, coo
         let [seen, held, pairs] = report(&mut model, &data, SAMPLE)?;
         println!(
             "{:6}  train {loss:.5}  seen {:.4} acc {:.4}  held-out {:.4} acc {:.4}  pairs {:.4} acc {:.4}  {:6.1} s",
-            update + done, seen.0, seen.1, held.0, held.1, pairs.0, pairs.1, start.elapsed().as_secs_f64()
+            update + done,
+            seen.0,
+            seen.1,
+            held.0,
+            held.1,
+            pairs.0,
+            pairs.1,
+            start.elapsed().as_secs_f64()
         );
         right = if pairs.1 >= 0.99 { right + 1 } else { 0 };
         if before[2].1 < 0.5 && right == SURE {
@@ -244,7 +252,9 @@ fn whole_pairs(seen: &[Row]) -> Vec<Row> {
 /// of the loss when the division makes no error of its own.
 fn averaged_loss(scores: &[f32], rows: &[Row]) -> f64 {
     let each = P - 1;
-    let mean = |scores: &[f32]| (0..P).map(move |q| (0..each).map(|at| scores[at * P + q]).sum::<f32>() / each as f32).collect::<Vec<_>>();
+    let mean = |scores: &[f32]| {
+        (0..P).map(move |q| (0..each).map(|at| scores[at * P + q]).sum::<f32>() / each as f32).collect::<Vec<_>>()
+    };
     let means: Vec<f32> = scores.chunks(each * P).flat_map(mean).collect();
     let answers: Vec<Row> = rows.iter().step_by(each).copied().collect();
     loss_at(&means, &answers, 1.0)
@@ -437,8 +447,8 @@ mod tests {
         (scores[1], scores[P + 2], scores[P + 5]) = (3.0, 1.0, 2.0);
         assert_eq!(margins(&scores, &rows), vec![-1.0, 3.0]);
         let others = (P - 1) as f64;
-        let want = ((1.0 + others * (-6.0f64).exp()).ln()
-            + (4.0f64.exp() + 2.0f64.exp() + others - 1.0).ln() - 2.0) / 2.0;
+        let want =
+            ((1.0 + others * (-6.0f64).exp()).ln() + (4.0f64.exp() + 2.0f64.exp() + others - 1.0).ln() - 2.0) / 2.0;
         assert!((loss_at(&scores, &rows, 2.0) - want).abs() < 1e-9);
     }
 
@@ -480,10 +490,20 @@ mod tests {
     #[test]
     fn a_log_is_read_by_its_stands() {
         let line = |update: usize, loss: f64, seen: f64, pairs: f64| {
-            format!("{update:6}  train {loss:.4}  seen 0.1 acc {seen:.4}  held-out 0.1 acc 0.9  pairs 1.0 acc {pairs:.4}  1.0 s\n")
+            format!(
+                "{update:6}  train {loss:.4}  seen 0.1 acc {seen:.4}  held-out 0.1 acc 0.9  pairs 1.0 acc {pairs:.4}  1.0 s\n"
+            )
         };
-        let log = ["# a head\n".to_string(), line(250, 9.0, 0.99, 0.0), line(500, 0.2, 0.96, 0.01), line(750, 0.4, 0.97, 0.05),
-            line(1000, 0.3, 0.9, 0.05), line(1250, 0.1, 0.99, 0.6), line(1500, 0.02, 1.0, 1.0)].concat();
+        let log = [
+            "# a head\n".to_string(),
+            line(250, 9.0, 0.99, 0.0),
+            line(500, 0.2, 0.96, 0.01),
+            line(750, 0.4, 0.97, 0.05),
+            line(1000, 0.3, 0.9, 0.05),
+            line(1250, 0.1, 0.99, 0.6),
+            line(1500, 0.02, 1.0, 1.0),
+        ]
+        .concat();
         let out = rested(&log, 250, 2000);
         assert!(out.starts_with("table 0.30000 ± 0.10000 of 2  clock 0.02000 ± 0.00000 of 1"), "{out}");
         assert!(out.contains("10% 1250 50% 1250 99% 1500"), "{out}");
