@@ -61,6 +61,12 @@ impl Waves {
         Self { frequencies, turns }
     }
 
+    /// Every frequency: all functions of the distance but the constant ones. The clock in a profile is then all that it has beside
+    /// the background, and the background the middle cosine of all, as most frequencies are not the clock's.
+    pub fn all() -> Self {
+        Self::new((1..=FREQUENCIES).collect())
+    }
+
     /// The `count` frequencies of `profile` whose cosines stand furthest above the background, the largest first.
     pub fn of(profile: &Profile, count: usize) -> Self {
         let amplitudes = amplitudes(profile);
@@ -85,10 +91,11 @@ impl Waves {
         self.sum(&self.frequencies.iter().map(|&frequency| all[frequency - 1]).collect::<Vec<_>>())
     }
 
-    /// The background of `profile`: the middle cosine of the frequencies that are not the clock's.
+    /// The background of `profile`: the middle cosine of the frequencies that are not the clock's, or of all if all are.
     pub fn background(&self, profile: &Profile) -> f64 {
         let all = amplitudes(profile);
-        let others = (1..=FREQUENCIES).filter(|frequency| !self.frequencies.contains(frequency));
+        let every = self.frequencies.len() == FREQUENCIES;
+        let others = (1..=FREQUENCIES).filter(|frequency| every || !self.frequencies.contains(frequency));
         let mut cosines: Vec<f64> = others.map(|frequency| all[frequency - 1][0]).collect();
         cosines.sort_by(f64::total_cmp);
         let middle = cosines.len() / 2;
@@ -139,6 +146,16 @@ fn summed(rows: &[f32]) -> Profile {
         let mut part = [0f32; P];
         some.as_chunks::<P>().0.iter().for_each(|row| part.iter_mut().zip(row).for_each(|(sum, value)| *sum += value));
         sums.iter_mut().zip(part).for_each(|(sum, one)| *sum += f64::from(one));
+    }
+    sums
+}
+
+/// The sum of the rows, each with its distances shuffled by the order of its answer.
+fn summed_by(rows: &[f32], answers: &[u32], shuffles: &[usize]) -> Profile {
+    let mut sums = [0f64; P];
+    for (row, &answer) in rows.chunks(P).zip(answers) {
+        let order = &shuffles[answer as usize * P..][..P];
+        row.iter().zip(order).for_each(|(&value, &to)| sums[to] += f64::from(value));
     }
     sums
 }
@@ -223,8 +240,10 @@ pub enum Shown {
     Beside(Profile),
     /// The same as [`Shown::Beside`] for the clock's own push too: a burden that all of the network sees alike.
     Burden(Profile),
-    /// The clock as it is, which a spring of this strength pulls to this clock.
+    /// The clock as it is, which a spring of this strength pulls to this clock. With [`Waves::all`] no clock can grow beside it.
     Held(Profile, f64),
+    /// The same spring on the scores by shuffled candidates: it puts these numbers there, which are no clock, and holds them.
+    HeldBeside(Profile, f64),
     /// The clock as it is and the answer's score higher by this number: less work and no clock.
     Lead(f64),
 }
@@ -239,16 +258,18 @@ pub struct Cut {
     pub clock: Profile,
 }
 
-/// A shuffle of the candidates for each answer, `97 × 97`, by distances: a bijection of the 97 distances for each.
+/// A shuffle of the candidates for each answer, `97 × 97`, by distances: a bijection of the 97 distances for each. It is a
+/// Latin square, `α(d) + β(s)` of two random orders: over the answers every distance goes to every place once. So
+/// numbers put on shuffled candidates have the mean 0 at each distance and hold no part of any clock, nor of the spike.
 pub fn shuffles(seed: u64) -> Vec<usize> {
     let mut random = crate::data::Random(seed ^ 0x6375742073687566);
-    (0..P)
-        .flat_map(|_| {
-            let mut order: Vec<usize> = (0..P).collect();
-            random.shuffle(&mut order);
-            order
-        })
-        .collect()
+    let mut order = || {
+        let mut order: Vec<usize> = (0..P).collect();
+        random.shuffle(&mut order);
+        order
+    };
+    let (of_distance, of_answer) = (order(), order());
+    of_answer.iter().flat_map(|by| of_distance.iter().map(move |at| (at + by) % P)).collect()
 }
 
 fn narrow(profile: &Profile) -> [f32; P] {
@@ -274,8 +295,12 @@ fn joined(windows: usize, [one, other]: [&Profile; 2]) -> Profile {
 pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], answers: &[u32]) -> Cut {
     let windows = answers.len();
     let turned = in_halves(windows, |half| {
-        let rows = turned(&scores[half.start * P..half.end * P], &answers[half]);
-        let sums = summed(&rows);
+        let rows = turned(&scores[half.start * P..half.end * P], &answers[half.clone()]);
+        let sums = if matches!(shown, Shown::HeldBeside(..)) {
+            summed_by(&rows, &answers[half], shuffles)
+        } else {
+            summed(&rows)
+        };
         (rows, sums)
     });
     let clock = waves.clock(&joined(windows, [&turned[0].1, &turned[1].1]));
@@ -286,7 +311,7 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
     };
     // The offsets that the clock's own push does not see: none, one for all rows, or one for each answer.
     let offsets = match shown {
-        Shown::Own | Shown::Held(..) => Vec::new(),
+        Shown::Own | Shown::Held(..) | Shown::HeldBeside(..) => Vec::new(),
         Shown::Clock(to) => vec![narrow(&change(to))],
         Shown::Lead(lead) => vec![std::array::from_fn(|at| if at == 0 { *lead as f32 } else { 0.0 })],
         Shown::Shuffled(to) => on_shuffled(change(to)),
@@ -305,19 +330,21 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
         let (own_sums, sums) = (summed(&own), summed(&out));
         (out, [own_loss, loss], std::array::from_fn(|at| own_sums[at] - sums[at]))
     });
-    let push = match shown {
-        Shown::Held(to, strength) => change(to).map(|value| -strength * value),
-        Shown::Burden(_) => [0.0; P],
-        _ => waves.projected(&joined(windows, [&residuals[0].2, &residuals[1].2])),
+    let pull = |to: &Profile, strength: f64| change(to).map(|value| -strength * value);
+    // One push for all rows, or one for each answer.
+    let pushes = match shown {
+        Shown::Held(to, strength) => vec![narrow(&pull(to, *strength))],
+        Shown::HeldBeside(to, strength) => on_shuffled(pull(to, *strength)),
+        Shown::Own | Shown::Burden(_) => vec![[0.0; P]],
+        _ => vec![narrow(&waves.projected(&joined(windows, [&residuals[0].2, &residuals[1].2])))],
     };
-    let push = narrow(&push);
     let scale = 1.0 / windows as f32;
     let cotangents = in_halves(windows, |half| {
         let mut out = residuals[usize::from(half.start > 0)].0.clone();
-        out.as_chunks_mut::<P>()
-            .0
-            .iter_mut()
-            .for_each(|row| (0..P).for_each(|at| row[at] = (row[at] + push[at]) * scale));
+        for (row, &answer) in out.as_chunks_mut::<P>().0.iter_mut().zip(&answers[half.clone()]) {
+            let push = if pushes.len() == 1 { &pushes[0] } else { &pushes[answer as usize] };
+            (0..P).for_each(|at| row[at] = (row[at] + push[at]) * scale);
+        }
         turned_back(&out, &answers[half])
     });
     let loss = |at: usize| (residuals[0].1[at] + residuals[1].1[at]) / windows as f64;
@@ -449,7 +476,7 @@ mod tests {
         }
     }
 
-    /// The shuffled offset has the size of the clock's in every row, and its mean over the answers is small.
+    /// The shuffled offset has the size of the clock's in every row, and its mean over the answers is none.
     #[test]
     fn the_shuffles_keep_the_size() {
         let (_, clock) = known();
@@ -461,7 +488,32 @@ mod tests {
             assert_eq!(sorted, (0..P).collect::<Vec<_>>());
             (0..P).for_each(|at| mean[at] += clock[order[at]] / P as f64);
         }
-        assert!(size(&mean) < 0.2 * size(&clock), "{} {}", size(&mean), size(&clock));
+        assert!(size(&mean) < 1e-12 * size(&clock).max(1.0), "{}", size(&mean));
+    }
+
+    /// The spring on all frequencies finds the whole clock beside the spike, and the one on shuffled candidates finds what is there.
+    #[test]
+    fn the_springs_see_what_they_hold() {
+        let (_, clock) = known();
+        let (mut scores, answers) = scores(2048, &clock, 5.0, 1.0);
+        let (all, orders) = (Waves::all(), shuffles(7));
+        let held = cut(&all, &Shown::Held([0.0; P], 0.5), &[], &scores, &answers);
+        let worst = |a: &Profile, b: &Profile| (0..P).map(|at| (a[at] - b[at]).abs()).fold(0.0, f64::max);
+        // The noise of a distance is 1 / √2048 = 0.022.
+        assert!(worst(&held.clock, &clock) < 0.11, "{}", worst(&held.clock, &clock));
+        let beside = |scores: &[f32], to: Profile| cut(&all, &Shown::HeldBeside(to, 0.5), &orders, scores, &answers);
+        assert!(size(&beside(&scores, clock).clock) < 0.15, "{}", size(&beside(&scores, clock).clock));
+        for (row, &answer) in scores.chunks_mut(P).zip(&answers) {
+            let order = &orders[answer as usize * P..][..P];
+            (0..P).for_each(|at| row[(at + answer as usize) % P] += clock[order[at]] as f32);
+        }
+        let found = beside(&scores, [0.0; P]);
+        assert!(worst(&found.clock, &clock) < 0.25, "{}", worst(&found.clock, &clock));
+        // Its push goes against what is there: along the numbers added the scores fall.
+        let own = cut(&all, &Shown::Own, &[], &scores, &answers);
+        let push: Vec<f32> = found.cotangents.iter().zip(&own.cotangents).map(|(a, b)| a - b).collect();
+        let along = summed_by(&turned(&push, &answers), &answers, &orders);
+        assert!((0..P).all(|at| (along[at] - 0.5 * found.clock[at]).abs() < 1e-4));
     }
 
     /// A burden is the plain gradient of the scores with the numbers added.

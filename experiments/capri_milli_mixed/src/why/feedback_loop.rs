@@ -14,7 +14,10 @@
 //! - `shuffled`: the scores that it sees are changed by the same numbers, on shuffled candidates.
 //! - `beside`: it sees the clock as it is and `SIZE` times the reference beside it, on shuffled candidates, whatever the clock does.
 //! - `burden`: the same for the clock's own push too.
-//! - `held`: a spring in the loss holds the network's clock itself at `SIZE` times the reference.
+//! - `held`: a spring in the loss holds the network's clock itself, at all 48 frequencies, at `SIZE` times the reference.
+//! - `heldbeside`: such a spring puts the reference's numbers, `SIZE` times, into the scores on shuffled candidates and holds them.
+//!
+//! `KIND:SIZE:LENGTH:SPRING` gives the spring's strength.
 //! - `lead`: it sees the answer's score higher by `SIZE`.
 //!
 //! A line of `OUT.jsonl` for each run has the reports, every 250 updates, and the updates at which the hidden pairs pass 10% and
@@ -24,9 +27,12 @@
 //! `why feedback-loop speed DIR UPDATE`: updates a second of the plain trainer and under the cut.
 //!
 //! `why feedback-loop outcome OUT.jsonl...`: the ripening rates of the cuts; see `feedback_loop/outcome.rs`.
+//!
+//! `why feedback-loop waves DIR:UPDATE...`: every frequency of the clock of saved models; see `feedback_loop/waves.rs`.
 
 mod cut;
 mod outcome;
+mod waves;
 
 use crate::Result;
 use crate::Run;
@@ -51,28 +57,36 @@ const REFERENCE: usize = 65_536;
 const SCORED: usize = 4096;
 /// The clock's frequencies that are followed.
 const FOLLOWED: usize = 8;
-/// The strength of the spring of `held`.
-const SPRING: f64 = 0.5;
+/// The strength of the springs unless a condition gives one.
+const SPRING: f64 = 0.05;
 
 #[derive(Clone, PartialEq, Debug)]
 struct Condition {
     kind: String,
     size: f64,
     length: usize,
+    /// The strength of the spring of `held` and `heldbeside`.
+    spring: f64,
 }
 
 impl Condition {
     fn read(text: &str) -> Result<Self> {
-        let [kind, size, length] = text.split(':').collect::<Vec<_>>()[..] else {
-            return Err(format!("why feedback-loop: {text} is not KIND:SIZE:LENGTH").into());
+        let (kind, size, length, spring) = match text.split(':').collect::<Vec<_>>()[..] {
+            [kind, size, length] => (kind, size, length, SPRING),
+            [kind, size, length, spring] => (kind, size, length, spring.parse()?),
+            _ => return Err(format!("why feedback-loop: {text} is not KIND:SIZE:LENGTH[:SPRING]").into()),
         };
-        let condition = Self { kind: kind.into(), size: size.parse()?, length: length.parse()? };
-        if !["own", "clock", "shuffled", "beside", "burden", "held", "lead"].contains(&kind)
+        let condition = Self { kind: kind.into(), size: size.parse()?, length: length.parse()?, spring };
+        if !["own", "clock", "shuffled", "beside", "burden", "held", "heldbeside", "lead"].contains(&kind)
             || !condition.length.is_multiple_of(CHUNK)
         {
             return Err(format!("why feedback-loop: no condition {text}").into());
         }
         Ok(condition)
+    }
+
+    fn springs(&self) -> bool {
+        self.kind.starts_with("held")
     }
 
     fn shown(&self, reference: &Profile) -> Shown {
@@ -82,7 +96,8 @@ impl Condition {
             "shuffled" => Shown::Shuffled(clock),
             "beside" => Shown::Beside(clock),
             "burden" => Shown::Burden(clock),
-            "held" => Shown::Held(clock, SPRING),
+            "held" => Shown::Held(clock, self.spring),
+            "heldbeside" => Shown::HeldBeside(clock, self.spring),
             "lead" => Shown::Lead(self.size),
             _ => Shown::Own,
         }
@@ -106,8 +121,9 @@ fn right(rows: &[f32]) -> f64 {
 struct Report {
     seen: f64,
     hidden: f64,
-    /// The root mean square of the clock, and its amplitudes at the frequencies followed.
+    /// The root mean square of the clock at the frequencies followed and at all, and the amplitudes of all.
     clock: f64,
+    whole: f64,
     amplitudes: Vec<f64>,
     /// The spike of the seen triples, `97 / 2` times the background.
     spike: f64,
@@ -123,12 +139,14 @@ fn report(model: &mut Recipe, waves: &Waves, data: &Divide) -> Result<Report> {
     let mean = cut::profile(&seen);
     let square = |rows: &[f32]| rows.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>() / rows.len() as f64;
     let amplitudes = cut::amplitudes(&mean);
-    let background = waves.background(&mean);
+    let (all, background) = (Waves::all(), waves.background(&mean));
+    let middle = all.background(&mean);
     Ok(Report {
         seen: right(&seen),
         hidden: right(&hidden),
         clock: cut::size(&waves.clock(&mean)),
-        amplitudes: waves.frequencies.iter().map(|&frequency| amplitudes[frequency - 1][0] - background).collect(),
+        whole: cut::size(&all.clock(&mean)),
+        amplitudes: amplitudes.iter().map(|both| both[0] - middle).collect(),
         spike: background * P as f64 / 2.0,
         rest: (square(&seen) - cut::size(&mean).powi(2)).max(0.0).sqrt(),
         leads: [mean[0], cut::profile(&hidden)[0]],
@@ -138,8 +156,8 @@ fn report(model: &mut Recipe, waves: &Waves, data: &Divide) -> Result<Report> {
 impl Report {
     fn line(&self) -> String {
         format!(
-            "seen {:.4}  hidden {:.4}  clock {:.3}  spike {:.2}  rest {:.3}  leads {:.2} {:.2}",
-            self.seen, self.hidden, self.clock, self.spike, self.rest, self.leads[0], self.leads[1]
+            "seen {:.4}  hidden {:.4}  clock {:.3} of {:.3}  spike {:.2}  rest {:.3}  leads {:.2} {:.2}",
+            self.seen, self.hidden, self.clock, self.whole, self.spike, self.rest, self.leads[0], self.leads[1]
         )
     }
 
@@ -157,6 +175,7 @@ impl Report {
             short(losses[0]),
             short(losses[1]),
             short(losses[2]),
+            short(self.whole),
             self.amplitudes.iter().map(|&value| short(value)).collect::<Vec<_>>()
         ])
     }
@@ -179,6 +198,8 @@ struct Runs<'a> {
     data: &'a Divide,
     waves: Waves,
     reference: Profile,
+    /// The clock at all frequencies, for the springs.
+    whole: Profile,
     weights: Vec<f32>,
     update: usize,
     order: u64,
@@ -192,7 +213,14 @@ impl Runs<'_> {
 
     /// The updates `done + 1` to `done + CHUNK` after the model at the start, under `shown` if given: the losses of the scores
     /// as they are and as shown, and under a cut the size of the clock in the batches.
-    fn train(&self, model: &mut Recipe, done: usize, shown: Option<&Shown>, shuffles: &[usize]) -> Result<[f64; 3]> {
+    fn train(
+        &self,
+        model: &mut Recipe,
+        done: usize,
+        shown: Option<&Shown>,
+        shuffles: &[usize],
+        springs: bool,
+    ) -> Result<[f64; 3]> {
         let run = Run { order: self.order, ..self.with.run };
         self.with.load(model, &run, self.update, done, CHUNK)?;
         let Some(shown) = shown else {
@@ -200,13 +228,15 @@ impl Runs<'_> {
             let loss = model.train_loss()? / (CHUNK * WINDOWS) as f64;
             return Ok([loss, loss, 0.0]);
         };
+        let all = Waves::all();
+        let waves = if springs { &all } else { &self.waves };
         let mut means = [0.0; 3];
         for slot in 0..CHUNK {
             let step = (self.update + done + slot) as u64;
             let drawn = |window| crate::data::drawn(self.order, step, WINDOWS, window, self.data.seen.len());
             let answers: Vec<u32> = (0..WINDOWS).map(|window| self.data.seen[drawn(window)][3]).collect();
             model.update_by(slot, |scores| {
-                let one = cut::cut(&self.waves, shown, shuffles, scores, &answers);
+                let one = cut::cut(waves, shown, shuffles, scores, &answers);
                 let values = [one.losses[0], one.losses[1], cut::size(&one.clock)];
                 means.iter_mut().zip(values).for_each(|(sum, value)| *sum += value / CHUNK as f64);
                 one.cotangents
@@ -219,7 +249,8 @@ impl Runs<'_> {
     fn run(&self, condition: &Condition, limit: usize, save: Option<&Path>) -> Result<Value> {
         let start = Instant::now();
         let mut model = self.model()?;
-        let (shown, shuffles) = (condition.shown(&self.reference), cut::shuffles(self.order));
+        let reference = if condition.springs() { &self.whole } else { &self.reference };
+        let (shown, shuffles) = (condition.shown(reference), cut::shuffles(self.order));
         let (mut reports, mut lines) = (Vec::new(), Vec::new());
         let mut losses = [0.0; 3];
         let mut done = 0;
@@ -230,6 +261,15 @@ impl Runs<'_> {
             }
             reports.push([done as f64, one.hidden]);
             lines.push(one.json(done, losses));
+            if done == condition.length && condition.kind == "held" {
+                let wanted = cut::amplitudes(&reference.map(|value| condition.size * value));
+                let off = |(one, wanted): (&f64, &[f64; 2])| (one - wanted[0]).abs();
+                let off = one.amplitudes.iter().zip(&wanted).map(off).fold(0.0, f64::max);
+                println!(
+                    "the clock's amplitudes are off by at most {off:.3} at the end of the spring {}",
+                    condition.spring
+                );
+            }
             if done == condition.length
                 && let Some(out) = save
             {
@@ -241,7 +281,13 @@ impl Runs<'_> {
             if done >= limit || (done >= condition.length && one.hidden >= 0.5) {
                 break;
             }
-            losses = self.train(&mut model, done, (done < condition.length).then_some(&shown), &shuffles)?;
+            losses = self.train(
+                &mut model,
+                done,
+                (done < condition.length).then_some(&shown),
+                &shuffles,
+                condition.springs(),
+            )?;
             done += CHUNK;
         }
         let [tenth, half] = [0.1, 0.5].map(|level| crossing(&reports, level));
@@ -254,7 +300,7 @@ impl Runs<'_> {
             start.elapsed().as_secs_f64()
         );
         Ok(json!({"model": self.on.dir, "update": self.update, "order": self.order, "kind": condition.kind,
-            "size": condition.size, "length": condition.length, "limit": limit, "tenth": tenth, "half": half, "wait": wait,
+            "size": condition.size, "spring": condition.spring, "length": condition.length, "limit": limit, "tenth": tenth, "half": half, "wait": wait,
             "frequencies": self.waves.frequencies, "reference": cut::size(&self.reference), "updates": done, "reports": lines}))
     }
 }
@@ -279,7 +325,8 @@ fn runs<'a>(on: &'a Readings<'a>, with: &'a Training, data: &'a Divide, update: 
     };
     println!("{}", order_of[..12].iter().map(shown).collect::<String>());
     println!("the last {}", order_of[45..].iter().map(shown).collect::<String>());
-    Ok(Runs { on, with, data, waves, reference, weights, update, order })
+    let whole = Waves::all().clock(&mean);
+    Ok(Runs { on, with, data, waves, reference, whole, weights, update, order })
 }
 
 fn speed(runs: &Runs) -> Result<()> {
@@ -287,19 +334,21 @@ fn speed(runs: &Runs) -> Result<()> {
     let shown = Shown::Clock([0.0; P]);
     for (name, shown) in [("plain", None), ("cut", Some(&shown)), ("plain", None), ("cut", Some(&shown))] {
         let start = Instant::now();
-        (0..4).try_for_each(|chunk| runs.train(&mut model, chunk * CHUNK, shown, &[]).map(|_| ()))?;
+        (0..4).try_for_each(|chunk| runs.train(&mut model, chunk * CHUNK, shown, &[], false).map(|_| ()))?;
         println!("{name}: {:.0} updates a second", (4 * CHUNK) as f64 / start.elapsed().as_secs_f64());
     }
     Ok(())
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    if let [mode, files @ ..] = args
-        && mode == "outcome"
-    {
-        return outcome::outcome(files);
+    if let [mode, files @ ..] = args {
+        match mode.as_str() {
+            "outcome" => return outcome::outcome(files),
+            "waves" => return waves::waves(files),
+            _ => {}
+        }
     }
-    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] KIND:SIZE:LENGTH... | speed DIR UPDATE | outcome OUT.jsonl...";
+    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] KIND:SIZE:LENGTH... | speed DIR UPDATE | outcome OUT.jsonl... | waves DIR:UPDATE...";
     let [mode, dir, update, rest @ ..] = args else { return Err(usage.into()) };
     let cuda = Cuda::new()?;
     let (on, with) = opened(&cuda, Path::new(dir), RATE, DECAY)?;
@@ -348,7 +397,7 @@ mod tests {
 
     #[test]
     fn a_condition_is_read() {
-        let condition = Condition { kind: "clock".into(), size: 0.5, length: 1000 };
+        let condition = Condition { kind: "clock".into(), size: 0.5, length: 1000, spring: SPRING };
         assert_eq!(Condition::read("clock:0.5:1000").unwrap(), condition);
         assert!(Condition::read("clock:0.5:100").is_err() && Condition::read("clocks:1:250").is_err());
     }

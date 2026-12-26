@@ -72,3 +72,24 @@ refuted as it is written. In between, the loop does a part. After seed 106 I exp
 **A second change of the control**, after seed 106 alone had run `beside:1` (the hidden pairs passed 10% at 11,410, 590 before its end: `ρ` = 1.70). The numbers beside the clock are a burden that only the table
 is asked to undo, so the clock's own push sees the table's answer to them as an error, and grows: 1.1 after 2,000 updates, natural 0.6. That is arm 2 again and no control. `burden:1` adds the same numbers
 for the clock's push too. Then the whole network sees one loss, whose scores are off by a change of the clock's size in a random direction. I expect `ρ` = 1, from 0.8 to 1.2. `beside:1` stays for three models.
+
+## The cut leaks, found after eight runs under it, and what replaces it
+
+`clock:0:24000` in seed 106 gave the wait foretold, 8,002, which would have been the end of G. But the weights saved at the end of the cut, read at all 48 frequencies (`why feedback-loop waves`), hold a clock
+at frequencies that the cut does not cover: amplitudes 0.86 at 27, 0.58 at 38, 0.35 at 48, 0.33 at 11, while 26, held, is at 0.26. At the start 26 had 0.56 and nothing else over 0.3; after 12,000
+updates of the cut the new ones are at 0.31, 0.27 and 0.21. So the network grew a second clock beside the hole, and the table saw that one. The runs under `clock:0` show that the ripening goes on
+without the clock of the start, not that it goes on without a clock.
+
+**The clamp.** `held:κ` is the plain loss and a spring, `λ/2` times the squared distance of the batch's clock from `κ` times the clock of the start, at all 48 frequencies, cosine and sine. The
+background, the middle cosine of all 48, stays free, as a table needs a spike. Nothing is shown to anyone but the scores as they are, and in them no clock can grow at any frequency. As the network's
+clock went to the clock shown within 2,000 updates, this is the same cut made whole. `λ` is the least of 0.01, 0.03, 0.1 and 0.3 that holds every amplitude to 0.08 in seed 100 after 1,500 updates of `held:0`
+and `held:2`, chosen before any wait is seen.
+
+**Its control.** `heldbeside:1` has the same spring on the scores by shuffled candidates, `α(d) + β(s)` for each answer `s`, a Latin square, so that nothing on it is a part of a clock or a spike. It puts numbers of the size of
+the start's clock there and holds them: a constraint of the same kind, strength and size in a random direction, with the clock left free.
+
+**Runs.** The same six models, by the rule above: seed 8 of `hidden-pairs` from 100,000, and of the cohort 106 from 70,000, 107 from 120,000, 111 from 50,000, 112 from 80,000 and 119 from 50,000. Each: natural, `held:0` for 4,000, 12,000 and 24,000, `held:1`, `held:2` and
+`heldbeside:1` for 12,000. The natural wait is the mean of the run of order 1001 and of the saved run itself.
+
+**Predictions for `held`.** The rule for the rate within the cut stands as above, now for `held:0`: below 0.25 G holds, above 0.5 it is refuted. Now I do not know: the new clock may have been what ripened the table. My
+guess is 0.4, with even odds on either side of 0.375. The hidden pairs' answers tell the two apart as well: if the table alone ripens, the mean score of their answers rises in `held:0`. `heldbeside:1`: `ρ` from 0.7 to 1.2.
