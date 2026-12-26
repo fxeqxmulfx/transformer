@@ -82,3 +82,38 @@ it knows the answer besides, one triple in 97.) That is why the loss on the hidd
 So 4% of the held-out triples is not the end of the standstill in the cells with many hidden pairs. I call the standstill over at **four times
 `97 / M`** plus the 1% of `a = 0`: 5.4%, 9.2% and 17.5%. `c24` has whole columns taken away, so its hint is only that of its own 121 hidden pairs: 24 values of
 `c` with all `x`. It and `h7057-t12` have the same triples, the same pairs and the same `n`, and differ in the hint and in the shape of the set.
+
+## Second stage, written after `h4704-t25`, `h7057-t25`, `c24` and `h0` of seed 100, before any other run
+
+What those four showed, one seed each: `c24` leaves the standstill at 2,500 updates, where the eleven seeds of the cohort done by then need 11,500 to 36,500, and its
+clock's shape is half of the scores at 2,750: it never has a table stage. `h0` stands still for all of 80,000 updates. `h4704-t25` learns 29% of
+its triples by rote and nothing else, `h7057-t25` a table of its 2,352 pairs. Predictions 4 and 5 have failed, and 3 for half of the pairs.
+
+**The guess now: what a data set hints at.** On the whole table neither `(a, b)` nor `c` alone says anything about `q`: only the three
+together do, which is a saddle without a first step. A data set with pairs missing breaks that.
+
+- With `C` of the 97 values of `c`, `(a, b)` alone says that `q` is in `x + S`, `S` the values of `c`, worth `ln (97 / C)`: 1.40 for 24. To take it, the
+  network must divide, and what it writes is a function of `q − x`, one for all `x`: the beginning of a clock.
+- With `X` of the values of `x`, `c` alone says that `q` is in `c + X`. That is a function of `q − c`, but no hint to divide.
+- With pairs hidden at random the hints are other functions for each `x` and each `c`: a table, and the beginning of one.
+
+| Cell, 48 triples a pair, 5.2% of its pairs hidden | Limit | Seeds |
+| --- | ---: | --- |
+| `c3`, `c6`, `c12`: that many values of `c` | 15,000 | 101, 102 |
+| `c24` again | 10,000 | 101, 102 |
+| `c48` | 15,000 | 101, 102 |
+| `c72` | 25,000 | 101, 102 |
+| `c88` | 40,000 | 101, 102 |
+| `x24`: 24 values of `x` | 25,000 | 101, 102 |
+| `h0` again: no hidden pairs | 50,000 | 101, 102, 103 |
+| `c24-then-all`: `c24` for 10,000 updates, then the plain recipe's data up to 40,000 | 40,000 | 101, 102 |
+
+The controls of `c24-then-all` are `cohort/s101` and `s102`, which have not passed 10% of the hidden pairs by 160,000.
+
+6. `c24` leaves before 5,000 updates and has half of its scores in the clock's shape at 10,000, on both seeds.
+7. The time to leave grows with `C`: `c48` before 5,000, `c72` before 10,000, `c88` before 20,000. All of `C` ≥ 12 have a clock of more than
+   half of the scores at the end and more than half of the hidden pairs.
+8. `c3`: less than half of its hidden pairs. (Three permutations are a cheap table.) No expectation for `c6`.
+9. `x24` leaves later than 5,000 updates, as nothing hints at the division.
+10. `h0` never leaves in 50,000 updates, on all three seeds.
+11. `c24-then-all` passes 90% of the hidden pairs within 10,000 updates of the change, on both seeds.
