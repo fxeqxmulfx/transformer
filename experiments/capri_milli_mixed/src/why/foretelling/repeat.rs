@@ -85,18 +85,46 @@ pub fn start(shape: Shape, seed: u64, dir: &std::path::Path, update: usize) -> R
     if update == 0 { Ok(data::initial(seed as u32, shape)) } else { crate::drift::saved(dir, shape, update) }
 }
 
-/// The reports of the run of `model` until `event`, or until `last`, each with the characters of the table's rows.
-pub fn repeat(model: &mut Recipe, run: &Run, shape: Shape, data: &Divide, event: Event, last: usize) -> Result<Vec<(Report, Vec<f64>)>> {
+/// The mean SSMax gain of each block.
+pub fn gains(weights: &[f32], shape: Shape) -> Vec<f64> {
+    let blocks = weights[shape.gains()..shape.offsets()].chunks(shape.heads);
+    blocks.map(|heads| heads.iter().map(|&gain| f64::from(gain)).sum::<f64>() / shape.heads as f64).collect()
+}
+
+/// The weights with every gain of block `block` times `factor`.
+pub fn geared(weights: &[f32], shape: Shape, block: usize, factor: f32) -> Vec<f32> {
+    let mut weights = weights.to_vec();
+    weights[shape.gains() + block * shape.heads..][..shape.heads].iter_mut().for_each(|gain| *gain *= factor);
+    weights
+}
+
+/// The reports of the run of `model` until `event`, or until `last`, each with the characters of the table's rows and the blocks' gains.
+pub fn repeat(model: &mut Recipe, run: &Run, shape: Shape, data: &Divide, event: Event, last: usize) -> Result<Vec<(Report, Vec<f64>, Vec<f64>)>> {
     let mut reports = Vec::new();
     let mut update = run.from;
     while update < last {
         train(model, run, data, update, EVERY)?;
         update += EVERY;
         let one = report(model, data, update)?;
-        reports.push((one, rows_by_character(&model.weights()?, shape)));
+        let weights = model.weights()?;
+        reports.push((one, rows_by_character(&weights, shape), gains(&weights, shape)));
         if event.came(&one) {
             break;
         }
     }
     Ok(reports)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_geared_block_has_its_gains_alone_changed() {
+        let shape = Shape::new(32, 2, 48, 3);
+        let weights = data::initial(5, shape);
+        let after = geared(&weights, shape, 1, 1.5);
+        assert_eq!(gains(&after, shape), [1.0, 1.5, 1.0]);
+        assert_eq!(weights.iter().zip(&after).filter(|(one, other)| one != other).count(), shape.heads);
+    }
 }

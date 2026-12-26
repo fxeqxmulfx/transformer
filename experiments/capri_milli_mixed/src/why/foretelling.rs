@@ -7,6 +7,8 @@
 //! `why foretelling read OUT DIR UPDATE...`: what `reading.rs` reads of the models that `recipe --save DIR` wrote, on the processor
 //! alone, a line of JSON each added to `OUT/NAME.jsonl`, `NAME` the last part of `DIR`. Updates that are there already are left out.
 //!
+//! `why foretelling flows OUT DIR UPDATE...`: the same of what the states know of the operands, `reading::flows`.
+//!
 //! `why foretelling show OUT DIR...`: the features of `features.rs` of each update read, a line each.
 //!
 //! `why foretelling fit OUT RUNS exit|character|switch FROM-TO FROM-TO`: the fitted foretellers of `tell.rs`, fitted to the first
@@ -25,9 +27,10 @@
 //! `why foretelling part RUNS exit|character LENGTH FITTING.jsonl TESTING.jsonl`: the end of the standstill told by how fast the characters of the rows
 //! part in the first `LENGTH` updates of the repeats, by a line fitted to those of the first file and asked of those of the second.
 //!
-//! `why foretelling repeat OUT.jsonl exit|switch LAST ORDER... -- DIR:UPDATE...`: each saved model trained on as the cohort was, on the
+//! `why foretelling repeat OUT.jsonl exit|switch LAST [gear BLOCK FACTOR] ORDER... -- DIR:UPDATE...`: each saved model trained on as the cohort was, on the
 //! batches of each `ORDER`, until the event or update `LAST`; the order `own` is that of the run itself. At update 0 the moments
-//! are 0 in the run too, so its own order must give the run back.
+//! are 0 in the run too, so its own order must give the run back. With `gear BLOCK FACTOR` before the orders the SSMax gains of a block are first
+//! multiplied by a factor.
 
 mod decided;
 mod features;
@@ -43,6 +46,7 @@ mod tell;
 use crate::Result;
 use crate::analysis::{hidden_of, shape_of};
 use crate::data::Divide;
+use crate::model::Shape;
 use kernite_cuda::Cuda;
 use record::{OUT, SWITCHED, first, reports};
 use repeat::Event;
@@ -86,7 +90,7 @@ fn times(dirs: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn read(out: &str, dir: &str, updates: &[String]) -> Result<()> {
+fn read(out: &str, dir: &str, updates: &[String], of: impl Fn(&[f32], Shape, usize) -> Value) -> Result<()> {
     let dir = Path::new(dir);
     let shape = shape_of(dir)?.0;
     let path = Path::new(out).join(format!("{}.jsonl", name_of(dir)));
@@ -95,13 +99,18 @@ fn read(out: &str, dir: &str, updates: &[String]) -> Result<()> {
     for update in updates {
         let update: usize = update.parse()?;
         if !there.contains(&json!(update)) {
-            writeln!(file, "{}", reading::read(&reading::weights_at(dir, shape, update)?, shape, update))?;
+            writeln!(file, "{}", of(&reading::weights_at(dir, shape, update)?, shape, update))?;
         }
     }
     Ok(())
 }
 
 fn repeats(out: &str, event: &str, last: &str, rest: &[String]) -> Result<()> {
+    // `gear BLOCK FACTOR` before the orders changes the gains of a block of every model.
+    let (gear, rest) = match rest {
+        [word, block, factor, rest @ ..] if word == "gear" => (Some((block.parse::<usize>()?, factor.parse::<f32>()?)), rest),
+        _ => (None, rest),
+    };
     let (event, last) = (Event::named(event)?, last.parse::<usize>()?);
     let at = rest.iter().position(|word| word == "--").ok_or("why foretelling repeat: no -- before the models")?;
     let cuda = Cuda::new()?;
@@ -116,16 +125,20 @@ fn repeats(out: &str, event: &str, last: &str, rest: &[String]) -> Result<()> {
         for order in &rest[..at] {
             let order = if order == "own" { seed } else { order.parse::<u64>()? + 1000 * seed };
             let run = repeat::cohort_run(seed, order, update);
-            let mut recipe = repeat::model(&cuda, shape, &repeat::start(shape, seed, dir, update)?)?;
+            let start = repeat::start(shape, seed, dir, update)?;
+            let start = gear.map_or(start.clone(), |(block, factor)| repeat::geared(&start, shape, block, factor));
+            let mut recipe = repeat::model(&cuda, shape, &start)?;
             let reports = repeat::repeat(&mut recipe, &run, shape, &data, event, last)?;
-            let again = reports.last().filter(|(report, _)| event.came(report)).map(|(report, _)| report.update);
+            let again = reports.last().filter(|(report, ..)| event.came(report)).map(|(report, ..)| report.update);
             let same = reports.iter().zip(original.iter().skip_while(|report| report.update <= update));
-            let same = same.take_while(|((one, _), other)| one == *other).count();
+            let same = same.take_while(|((one, ..), other)| one == *other).count();
             println!("{} from {update}, order {order}: {event:?} at {again:?}, of the run at {came:?}; {same} of {} reports the same", name_of(dir), reports.len());
             writeln!(file, "{}", json!({"run": name_of(dir), "from": update, "order": order, "event": format!("{event:?}"),
-                "original": came, "again": again, "last": reports.last().map(|(report, _)| report.update), "same": same,
-                "reports": reports.iter().map(|(report, _)| json!([report.update, report.losses, report.right])).collect::<Vec<_>>(),
-                "rows": reports.iter().map(|(_, rows)| rows.iter().map(|share| (share * 1e6).round() / 1e6).collect::<Vec<_>>()).collect::<Vec<_>>()}))?;
+                "original": came, "again": again, "last": reports.last().map(|(report, ..)| report.update), "same": same,
+                "gear": gear.map(|(block, factor)| json!([block, factor])),
+                "gains": reports.iter().map(|(.., gains)| gains.iter().map(|gain| (gain * 1e3).round() / 1e3).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                "reports": reports.iter().map(|(report, ..)| json!([report.update, report.losses, report.right])).collect::<Vec<_>>(),
+                "rows": reports.iter().map(|(_, rows, _)| rows.iter().map(|share| (share * 1e6).round() / 1e6).collect::<Vec<_>>()).collect::<Vec<_>>()}))?;
         }
     }
     Ok(())
@@ -168,11 +181,11 @@ fn precursors(dir: &str, updates: &[String]) -> Result<()> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | show OUT DIR... | \
+    let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | flows OUT DIR UPDATE... | show OUT DIR... | \
                  fit OUT RUNS exit|character|switch FROM-TO FROM-TO | \
                  decided RUNS exit|character|switch REPEATS.jsonl... | \
                  imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL] | \
-                 repeat OUT.jsonl exit|switch LAST ORDER... -- DIR:UPDATE...";
+                 repeat OUT.jsonl exit|switch LAST [gear BLOCK FACTOR] ORDER... -- DIR:UPDATE...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("fit", [readings, runs, event, fitting, testing]) => {
@@ -196,7 +209,8 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ("show", [readings, dirs @ ..]) => dirs.iter().try_for_each(|dir| show(readings, dir)),
         ("times", dirs) => times(dirs),
-        ("read", [out, dir, updates @ ..]) => read(out, dir, updates),
+        ("read", [out, dir, updates @ ..]) => read(out, dir, updates, reading::read),
+        ("flows", [out, dir, updates @ ..]) => read(out, dir, updates, reading::flows),
         ("repeat", [out, event, last, rest @ ..]) => repeats(out, event, last, rest),
         _ => Err(usage.into()),
     }

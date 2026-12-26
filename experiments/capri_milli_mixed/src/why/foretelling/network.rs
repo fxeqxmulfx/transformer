@@ -110,8 +110,14 @@ impl Network {
 
     /// The position after `earlier`, which holds the number `token`.
     pub fn read(&self, token: usize, earlier: &[&Position]) -> Position {
+        self.read_through(token, earlier, |_| ())
+    }
+
+    /// The same, with each state on the way shown to `seen`: the row, then the state after every write.
+    pub fn read_through(&self, token: usize, earlier: &[&Position], mut seen: impl FnMut(&[f32])) -> Position {
         let (position, head, gamma) = (earlier.len(), self.shape.head(), self.shape.gamma() as f32);
         let mut state = self.rows[token].clone();
+        seen(&state);
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         for (layer, block) in self.blocks.iter().enumerate() {
             let query = self.turned(block.query.times(&state), position);
@@ -139,6 +145,7 @@ impl Network {
             let mut write = block.out.times(&mixed);
             normalize(&mut write, ROW_EPS);
             state.iter_mut().zip(&write).for_each(|(sum, &value)| *sum += gamma * value);
+            seen(&state);
             let mut units = block.up.times(&state);
             match self.shape.activation {
                 Activation::Silu => units.iter_mut().for_each(|unit| *unit /= 1.0 + (-*unit).exp()),
@@ -147,6 +154,7 @@ impl Network {
             let mut write = block.down.times(&units);
             normalize(&mut write, ROW_EPS);
             state.iter_mut().zip(&write).for_each(|(sum, &value)| *sum += gamma * value);
+            seen(&state);
         }
         Position { keys, values, state }
     }

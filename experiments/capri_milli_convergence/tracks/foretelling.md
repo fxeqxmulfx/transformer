@@ -106,3 +106,16 @@ more than the law of the share.
 
 **Predictions.** On the testing seeds the parting of the characters explains 0.3 of `ln C` after 1,000 updates and the growth of one character 0.2; no fitted reading of the weights at
 10,000 explains more than 0.3, although a repeat does 0.6. For the switch at 50,000 the law of the share orders 80% of the pairs, the largest character 80%.
+
+**Fourth amendment: a second look for what the weights hold at 10,000**, committed before the weights of the testing seeds are read. (The exits of `s116` to `s124` and of their
+repeats have been seen by now; the repeats agree with the runs as in the fitting seeds.)
+
+A repeat tells `C` well and none of the 17 readings does. So `why foretelling flows` read some 90 more quantities at 5,000 to 12,500 updates on the 16 fitting seeds: what the
+states at `b` and `c` know of each operand and of their pairs, every gain and every offset. One stands out at all four times, the **mean SSMax gain of block 0**, which sets
+how sharply its attention tells apart what it looks at: the correlation of its logarithm with `ln C` is −0.65, −0.61, −0.68 and −0.65, the slope at 10,000 is −1.55. It
+grows from 2.4 at 5,000 to 4.0 at 12,500 in the mean. The largest of 90 correlations over 16 seeds is about 0.6 by chance, so this needs its test:
+
+- *Reading*: over the testing seeds the correlation at 10,000 is −0.4 or stronger, and the line `ln C = 2.86 − 1.55 (ln gain − ln 3.52)` of the fitting seeds explains 0.25 or more.
+- *Cause*: the gains of block 0 times 1.4, or divided by it, in the models of `s100` to `s109` at 10,000, then trained as the repeats of order 1, which are the control. If the
+  gain carries the time, the slope says that `C` comes at 0.6 of its time (so within 2,000 updates or so of the change) or at 1.7 times. **I predict** the same signs and less than
+  half of the size, a median of 0.85 and 1.2, as a gain that was changed by hand will go back. If both medians are within 0.95 and 1.05 the gain only goes along with the cause.

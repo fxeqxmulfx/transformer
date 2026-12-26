@@ -301,6 +301,80 @@ pub fn precursors(weights: &[f32], shape: Shape) -> [Vec<f64>; 5] {
     [rows_by_character(weights, shape), of(&at_numerator), of(&means[0]), of(&means[1]), of(&means[2])]
 }
 
+/// How much of a table of vectors over a grid of `sides` depends on which of its coordinates: the share of its variance that each set of
+/// coordinates has beyond the sets inside it, `shares[mask]`, `mask` with bit `i` set for coordinate `i`. The functional ANOVA of a balanced table.
+pub fn anova(table: &[Vec<f32>], sides: &[usize]) -> Vec<f64> {
+    let (width, sets) = (table[0].len(), 1usize << sides.len());
+    // The place of an entry among the means over the coordinates outside `mask`.
+    let place = |mut at: usize, mask: usize| {
+        let mut place = 0;
+        for (coordinate, side) in sides.iter().enumerate().rev() {
+            if mask >> coordinate & 1 == 1 {
+                place = place * side + at % side;
+            }
+            at /= side;
+        }
+        place
+    };
+    // The mean square of the means that keep the coordinates of `mask` is the sum of the parts of all sets inside it.
+    let squares: Vec<f64> = (0..sets)
+        .map(|mask| {
+            let kept: usize = sides.iter().enumerate().filter(|(at, _)| mask >> at & 1 == 1).map(|(_, side)| side).product();
+            let mut means = vec![0.0; kept * width];
+            for (at, row) in table.iter().enumerate() {
+                let from = place(at, mask) * width;
+                means[from..from + width].iter_mut().zip(row).for_each(|(sum, &value)| *sum += f64::from(value));
+            }
+            let count = (table.len() / kept) as f64;
+            means.iter().map(|sum| (sum / count).powi(2)).sum::<f64>() / kept as f64
+        })
+        .collect();
+    let mut parts = vec![0.0; sets];
+    for mask in 0..sets {
+        let inside: f64 = (0..mask).filter(|other| other & mask == *other).map(|other| parts[other]).sum();
+        parts[mask] = squares[mask] - inside;
+    }
+    let variance: f64 = parts[1..].iter().sum();
+    parts.iter().map(|part| part / variance).collect()
+}
+
+/// What the states know of the operands: at `b`, for the row and after every write, the shares of the variance over the pairs `a, b ≠ 0` that are of `a` alone, of
+/// `b` alone and of both, and the share that is a function of `x`; at `c` after the last write and in the scores the shares of every set of `a`, `b` and `c` over a grid
+/// of 16 values of each.
+pub fn flows(weights: &[f32], shape: Shape, update: usize) -> Value {
+    const SIDE: usize = 16;
+    let network = Network::new(weights, shape);
+    let firsts: Vec<Position> = (0..P).map(|a| network.read(a, &[])).collect();
+    let states = in_parallel(ORDER * ORDER, |at| {
+        let mut states = Vec::new();
+        network.read_through(at % ORDER + 1, &[&firsts[at / ORDER + 1]], |state| states.push(state.to_vec()));
+        states
+    });
+    let at_denominator = in_parallel(2 * shape.layers + 1, |write| {
+        let table: Vec<Vec<f32>> = states.iter().map(|states| states[write].clone()).collect();
+        let shares = anova(&table, &[ORDER, ORDER]);
+        // The mean over the pairs of each quotient, by putting `x` in the place of `a`.
+        let by_quotient: Vec<Vec<f32>> = (0..ORDER * ORDER)
+            .map(|at| {
+                let (x, b) = (at / ORDER + 1, at % ORDER + 1);
+                table[(x * b % P - 1) * ORDER + b - 1].clone()
+            })
+            .collect();
+        json!([shares[1], shares[2], shares[3], anova(&by_quotient, &[ORDER, ORDER])[1]])
+    });
+    let numbers: Vec<usize> = (0..SIDE).map(|at| 1 + 6 * at).collect();
+    let last = in_parallel(SIDE * SIDE, |at| {
+        let (a, b) = (numbers[at / SIDE], numbers[at % SIDE]);
+        let second = network.read(b, &[&firsts[a]]);
+        numbers.iter().map(|&c| network.read(c, &[&firsts[a], &second]).state).collect::<Vec<_>>()
+    })
+    .concat();
+    let scores: Vec<Vec<f32>> = last.iter().map(|state| network.scores(state)).collect();
+    let (gains, offsets) = (&weights[shape.gains()..shape.offsets()], &weights[shape.offsets()..]);
+    json!({"update": update, "atDenominator": at_denominator, "atShift": anova(&last, &[SIDE; 3]), "scores": anova(&scores, &[SIDE; 3]),
+        "gains": gains, "offsets": offsets})
+}
+
 /// The weights that `recipe --save` wrote.
 pub fn weights_at(dir: &std::path::Path, shape: Shape, update: usize) -> Result<Vec<f32>> {
     crate::drift::saved(dir, shape, update)
@@ -344,6 +418,17 @@ mod tests {
         // The clock's value at the answer, 2, is its spike; the rest is the shape.
         let spike = 4.0 * (1.0 + 1.0 / 96.0) / 97.0;
         close(scores.shape, 2.0 - spike, 0.02);
+    }
+
+    /// `u(i) + v(j) + w(i) z(j)` on a grid of 6 by 8, each factor of mean 0.
+    #[test]
+    fn the_parts_of_a_grid_come_back() {
+        let wave = |at: usize, side: usize| (TAU * at as f64 / side as f64).cos();
+        let entry = |i: usize, j: usize| 3.0 * wave(i, 6) + 2.0 * wave(j, 8) + 2.0 * wave(2 * i, 6) * wave(j, 8) + 5.0;
+        let table: Vec<Vec<f32>> = (0..48).map(|at| vec![entry(at / 8, at % 8) as f32]).collect();
+        let shares = anova(&table, &[6, 8]);
+        // The mean squares are 9 / 2, 4 / 2 and 4 / 4.
+        [(1, 4.5), (2, 2.0), (3, 1.0)].iter().for_each(|&(mask, part)| assert!((shares[mask] - part / 7.5).abs() < 1e-6));
     }
 
     /// A state at `b` that is one character of `x` in two channels, and as much again of a function of `b` in a third.
