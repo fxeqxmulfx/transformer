@@ -416,7 +416,9 @@ pub fn run(args: &[String]) -> Result<()> {
         [what, seed, counts @ ..] if what == "alone" => {
             for count in counts {
                 let [shift, numerator, denominator] = alone(&Divide::hiding(seed.parse()?, count.parse()?).seen);
-                println!("{count} pairs hidden: {shift:.4} nats of the answer from c, {numerator:.4} from a, {denominator:.4} from b");
+                println!(
+                    "{count} pairs hidden: {shift:.4} nats of the answer from c, {numerator:.4} from a, {denominator:.4} from b"
+                );
             }
             Ok(())
         }
