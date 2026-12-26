@@ -1,12 +1,12 @@
 module
 
-public import Transformer.CapriMilli.V3.BlindStream
+public import Transformer.CapriMilli.V3.BlindLogits
 public import Transformer.CapriMilli.V3.StaysRight
 public import Transformer.TwoBases.Standstill.Count
 public import Transformer.TwoBases.Standstill.Slope
 
 /-!
-# At the standstill Capri-Milli v3 has no slope toward the quotient
+# Where the attentions read only whether a number is `0`, the gradient is that of random answers
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis A: "The standstill is a saddle.
 The answer hangs on `a`, `b` and `c` together, so near the start no single one of the network's
@@ -14,22 +14,21 @@ parts has a slope to follow." The network is that of `experiments/capri_milli_v3
 `struct Reference`, in real arithmetic, of any shape, and the loss is over all 903,264 questions.
 
 `OnlyZeroRead` holds at a checkpoint where the attentions can find out of a number only whether it
-is `0` (`BlindStream`). `BlindWitness` has such checkpoints, also ones that do tell `a = 0` from the
-rest.
+is `0` (`BlindLogits`). One such checkpoint of the recorded shape answers 18,624 questions right, as
+the standstill does, and has a loss within `1 / 200` of the bound below (`BlindGuessAnswers`).
 
 * `gradient_meanLoss_of_onlyZeroRead`: there the gradient of the loss, in all weights together, is
   the gradient of the loss with labels drawn from the guess of the standstill: `c` for `a = 0`, and
-  any other number at random for `a ≠ 0` (`guessedMeanLoss`). Nothing in it comes from the quotient.
-  So where training on that guess rests, training on the task rests.
+  any other number at random for `a ≠ 0` (`guessedMeanLoss`). It need not be `0`. But where training
+  on that guess rests, training on the task rests.
 * `floor_lt_meanLoss_of_onlyZeroRead`: the loss there is above `96 / 97 · log 96`.
 * `card_largestLogit_le_of_onlyZeroRead`: at most 18,624 answers are right, 2/97 of all.
 
-**What this does not say.** It is about one checkpoint and the first derivative
-(`BlindOrder` has a third one). How long training
-stays near such a checkpoint is not said. The recorded runs see a random half of the questions, on
-which the sums are only nearly `0`, in batches of 2,048, and AdamW divides the slope by its own
-size. That the recorded networks of the standstill come near to `OnlyZeroRead` was not measured
-here.
+**What this does not say.** It is about the first derivative, at a checkpoint that meets the
+condition exactly. The second derivative can feel the right answers (`BlindLossCurve`). No theorem
+and no measurement here says that the recorded networks of the standstill come near to the
+condition. They see a random half of the questions, on which the sums are only nearly `0`, in
+batches of 2,048, and AdamW divides the slope by its own size.
 -/
 
 @[expose] public section
@@ -75,7 +74,8 @@ theorem residueScores_eq (read : OnlyZeroRead (WithLp.ofLp point)) (activationBo
   refine (splits_logits read activationBound question.2 (residueToken candidate)).same _ _ _ _ ?_
   by_cases zero : question.1.1 = 0 <;> simp [Alike, zero]
 
-/-- **When the weights begin to move, the change of the logits lacks the quotient.** -/
+/-- **When the weights begin to move, the change of the logits never uses `a`, `b` and `c`
+together.** -/
 theorem lacksJointUse_fderiv (read : OnlyZeroRead (WithLp.ofLp point)) (activationBound : ℝ)
     (direction : EuclideanSpace ℝ (Coordinate (divisionShape shape))) :
     LacksJointUse fun question candidate => fderiv ℝ (fun other =>
@@ -108,7 +108,7 @@ lemma differentiableAt_residueScores (activationBound : ℝ) (question : Questio
     (Landscape.Neural.analyticAt_parameter · point) (questionTokens question) 2
       (residueToken candidate)).differentiableAt
 
-/-- **The gradient of the training loss holds nothing of the quotient.** At a checkpoint of
+/-- **The gradient of the training loss is that of random answers.** At a checkpoint of
 Capri-Milli v3, of any shape, whose attentions read of a number only whether it is `0`, the gradient
 of the loss over all questions, in all weights together, is the gradient of the loss with labels
 drawn at random from the guess of the standstill. So to first order the network cannot tell
@@ -133,15 +133,22 @@ theorem gradient_meanLoss_of_onlyZeroRead (read : OnlyZeroRead (WithLp.ofLp poin
   rw [gradient, gradient, split,
     (smooth.hasFDerivAt.fun_add (still.mul_const (903264 : ℝ)⁻¹)).fderiv, smul_zero, add_zero]
 
-/-- **The loss of such a checkpoint is above that of the standstill.** -/
+/-- Such a checkpoint scores without `a`, `b` and `c` together. -/
+lemma lacksJointUse_residueScores (read : OnlyZeroRead (WithLp.ofLp point))
+    (activationBound : ℝ) :
+    LacksJointUse (residueScores (shape := shape) activationBound (WithLp.ofLp point)) :=
+  ⟨0, fun numerator summand => residueScores activationBound
+    (WithLp.ofLp point) ((if numerator = 0 then 0 else 1, 1), summand), 0,
+      fun question candidate => by
+        simpa using residueScores_eq read activationBound question candidate⟩
+
+/-- **The loss of such a checkpoint is above `96 / 97 · log 96`**, the least one without `a`, `b`
+and `c` together. -/
 theorem floor_lt_meanLoss_of_onlyZeroRead (read : OnlyZeroRead (WithLp.ofLp point))
     (activationBound : ℝ) :
     96 / 97 * Real.log 96 < meanLoss (shape := shape) activationBound univ point := by
   rw [meanLoss_univ_eq]
-  refine floor_lt_taskLoss ⟨0, fun numerator summand => residueScores activationBound
-    (WithLp.ofLp point) ((if numerator = 0 then 0 else 1, 1), summand), 0,
-      fun question candidate => ?_⟩
-  simpa using residueScores_eq read activationBound question candidate
+  exact floor_lt_taskLoss (lacksJointUse_residueScores read activationBound)
 
 open scoped Classical in
 /-- **Such a checkpoint answers at most 2/97 of the questions right**, 18,624 of 903,264. -/

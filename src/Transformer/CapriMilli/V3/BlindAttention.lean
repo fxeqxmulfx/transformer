@@ -4,7 +4,7 @@ public import Transformer.CapriMilli.V3.Analytic
 public import Transformer.CapriMilli.V3.BlindDense
 
 /-!
-# An attention that reads only whether a number is `0` gives no quotient at first
+# An attention that does not read what tells the numbers apart joins nothing at first
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis A, for the attention of
 `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`.

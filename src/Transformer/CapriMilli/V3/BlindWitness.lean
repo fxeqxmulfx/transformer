@@ -13,7 +13,9 @@ Source: `experiments/capri_milli_convergence/task.md`, *The standstill*, for the
 * `onlyZeroRead_of_channel`: checkpoints whose attentions do tell `0` from the other numbers, by one
   channel that they read alone.
 
-The witnesses of `BlindLoss` are of both kinds, at the shape that was trained.
+The two witnesses of `BlindLoss` in this file, at the shape that was trained, are the simplest of
+each kind and answer next to nothing: many rows of their tables are equal. `BlindGuess` has one with
+the answers of the standstill.
 -/
 
 @[expose] public section
