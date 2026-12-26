@@ -1,11 +1,11 @@
-//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--save FROM:TO:EVERY] [--label L]`: the
+//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--label L]`: the
 //! plain recipe of `capri_milli_convergence` (4 blocks, 2,048 windows an update, rate and decay 0.01, 500 pairs `(x, c)` hidden,
 //! the schedule of 441,047 updates) with other windows. The first weights, the halves and the triples drawn for each
 //! update are those of `recipe --seed SEED`, and the arm `plain` is that run bit for bit.
 //!
 //! A run stops `--tail` updates (2,000) after it left the standstill, the first report with a held-out loss below
-//! [`LEFT`], or at `--cap` (40,000). `--first` is the length of the first phase of the arms that have one (5,000). `--save` keeps the weights
-//! at the updates `FROM`, `FROM + EVERY`, ... to `TO`.
+//! [`LEFT`], or at `--cap` (40,000). `--first` is the length of the first phase of the arms that have one (5,000). The last weights
+//! are saved, and with `--around` those of every `EVERY` updates from `SPAN` before the exit on.
 
 use super::reading::quotient;
 use crate::data::{Divide, Random, Row, initial, inverses};
@@ -123,19 +123,12 @@ struct Options {
     cap: usize,
     tail: usize,
     first: usize,
-    save: Option<[usize; 3]>,
+    around: Option<[usize; 2]>,
     label: Option<String>,
 }
 
-impl Options {
-    fn saves(&self, update: usize) -> bool {
-        self.save
-            .is_some_and(|[from, to, every]| (from..=to).contains(&update) && (update - from).is_multiple_of(every))
-    }
-}
-
-fn save(directory: &Path, update: usize, model: &Recipe) -> Result<()> {
-    let bytes: Vec<u8> = model.weights()?.iter().flat_map(|weight| weight.to_le_bytes()).collect();
+fn save(directory: &Path, update: usize, weights: &[f32]) -> Result<()> {
+    let bytes: Vec<u8> = weights.iter().flat_map(|weight| weight.to_le_bytes()).collect();
     Ok(std::fs::write(directory.join(format!("weights-{update}.f32")), bytes)?)
 }
 
@@ -183,9 +176,8 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
     let mut log = format!("# arm {}, seed {seed}, first phase {first} updates, cap {}\n", arm.name, options.cap);
     let (mut left, mut passed, mut half) = (None::<usize>, None::<usize>, None::<usize>);
     let (start, mut update) = (Instant::now(), 0);
-    if options.saves(0) {
-        save(directory, 0, &model)?;
-    }
+    // The models of the last `SPAN` updates before the exit, and of all after it.
+    let mut kept: Vec<(usize, Vec<f32>)> = Vec::new();
     while update < options.cap && left.is_none_or(|left| update < left + options.tail) {
         let make = arm.first.filter(|_| update < first).unwrap_or(arm.then);
         let (tokens, targets, hyper) =
@@ -194,8 +186,8 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
         for slot in 0..EVERY {
             model.update(slot)?;
             update += 1;
-            if options.saves(update) {
-                save(directory, update, &model)?;
+            if options.around.is_some_and(|[_, every]| update.is_multiple_of(every)) {
+                kept.push((update, model.weights()?));
             }
         }
         let train = model.train_loss()? / (EVERY * BATCH) as f64;
@@ -215,8 +207,14 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
             passed = passed.or((held >= 0.04).then_some(update));
             half = half.or((held >= 0.5).then_some(update));
         }
+        if let (Some([span, _]), None) = (options.around, left) {
+            kept.retain(|(at, _)| at + span >= update);
+        }
     }
     let told = |at: Option<usize>| at.map_or("never".to_string(), |at| at.to_string());
+    kept.retain(|(at, _)| *at != update);
+    kept.push((update, model.weights()?));
+    kept.iter().try_for_each(|(at, weights)| save(directory, *at, weights))?;
     let line = format!(
         "{} seed {seed} first {first} left {} passed {} half {} ran {update}",
         arm.name,
@@ -231,11 +229,11 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
 
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [name, seeds, rest @ ..] = args else {
-        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--save FROM:TO:EVERY] [--label L]".into());
+        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--label L]".into());
     };
     let known = || ARMS.map(|arm| arm.name).join(", ");
     let arm = ARMS.iter().find(|arm| arm.name == name).ok_or_else(|| format!("no arm {name}: {}", known()))?;
-    let mut options = Options { cap: 40_000, tail: 2_000, first: 5_000, save: None, label: None };
+    let mut options = Options { cap: 40_000, tail: 2_000, first: 5_000, around: None, label: None };
     for pair in rest.chunks(2) {
         let [option, value] = pair else { return Err(format!("{} needs a value", pair[0]).into()) };
         match option.as_str() {
@@ -243,9 +241,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             "--tail" => options.tail = value.parse()?,
             "--first" => options.first = value.parse()?,
             "--label" => options.label = Some(value.clone()),
-            "--save" => {
+            "--around" => {
                 let numbers: Vec<usize> = value.split(':').map(str::parse).collect::<std::result::Result<_, _>>()?;
-                options.save = Some(numbers.try_into().map_err(|_| "--save takes FROM:TO:EVERY")?);
+                options.around = Some(numbers.try_into().map_err(|_| "--around takes SPAN:EVERY")?);
             }
             other => return Err(format!("unknown option {other}").into()),
         }

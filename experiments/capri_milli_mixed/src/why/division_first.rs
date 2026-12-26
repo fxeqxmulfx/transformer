@@ -3,11 +3,13 @@
 //!
 //! - `read` asks saved models whether `a / b` is in their states, see `reading.rs`;
 //! - `train` runs the recipe with other windows, in which the quotient is given, asked for, withheld or wrong, see
-//!   `training.rs`.
+//!   `training.rs`;
+//! - `exits` and `order` make the tables of the notes from the logs and the readings, see `tables.rs`.
 
 mod network;
 mod reading;
 mod shares;
+mod tables;
 mod training;
 
 use crate::Result;
@@ -16,6 +18,8 @@ pub fn run(args: &[String]) -> Result<()> {
     match args {
         [command, rest @ ..] if command == "read" => reading::run(rest),
         [command, rest @ ..] if command == "train" => training::run(rest),
-        _ => Err("usage: why division-first read|train ...".into()),
+        [command, rest @ ..] if command == "exits" => tables::run_exits(rest),
+        [command, rest @ ..] if command == "order" => tables::run_order(rest),
+        _ => Err("usage: why division-first read|train|exits|order ...".into()),
     }
 }
