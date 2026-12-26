@@ -170,3 +170,26 @@ $B why foretelling switch $F/readings $R 116-131 30000 40000 50000 70000 100000
 # The recorded ten: `both` holds links to the readings and the runs of `s100` to `s115` and of `s0` to `s9`, which are in runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500.
 $B why foretelling switch $F/both/readings $F/both/runs 0-9 50000 100000
 ```
+
+## Amendment after the review, written before the runs and readings that it names
+
+**Known when this was written:** all of the above, the review's own numbers, and the readings of the cohort's rows at 7,500 to 15,000. Not looked at: the rows of the repeats at
+10,000 and 12,500 against the repeats' own `C`, and every run below.
+
+**R1, the leading character of the rows as a foreteller, on runs that it was not tried on.** The review found, after the results, that `ln` of the largest *excess* of a character of
+the rows, its share less the share at random (1/96 for 48, 2/96 for the others), tells `C` at 12,500 on `s116` to `s131`. Here the line is fitted to the runs `s100` to
+`s115` and asked of the repeats from 0 and from 5,000, whose times have next to nothing to do with those of their runs. *Foretold:* at 12,500, on the 16 repeats of `s116` to `s131` from 5,000 and
+on the 10 of `s100` to `s109`, `R²` 0.3 or more and ranks 0.6 or more in each; at 10,000 ranks below 0.45 in each.
+
+**R2, a cause: is the time in the leading character?** From the weights at 12,500, on the run's own batches, until `C`, with the part of the table's rows in their leading character *larger* (1.5 times), *smaller* (1/1.5) and with *noise*
+as large as the first change in its place; rows keep their sizes. Seeds: those with a leading excess of 0.006 or more at 12,500 and a `C` of 14,500 to 18,500: `s102`, `s105`,
+`s106`, `s109`, `s116`, `s117`, `s120`, `s124`, `s128`, `s129`, `s130`, `s131`. If all that grows were in the rows, smaller would come `4 ln 1.5 / λ` after larger, `λ` the rate at which the excess
+grows in the arm with noise: some 1,600 to 2,700 updates. *Foretold:* smaller less larger 1,000 or more in the mean, the interval above 0, and at least half of what the rate says; the arm with
+noise lies between the two and within 400 of the run in the mean. If the interval holds 0, the character in the rows is a sign of the time and not what sets it.
+
+**R3, a cause: is the time already in the winner at 10,000, where no reading shows it?** From the weights at 10,000, on the run's own batches, until `C`, with the part of the rows in the *winner* (the leading character of the run at its first
+saved update from `C` on, so chosen by hindsight) taken out, and as a control of the same size with the character taken out whose share is nearest to the winner's. Seeds: `s116`, `s117`, `s120`, `s123`, `s124`, `s125`, `s128` to `s131`,
+the testing seeds with a `C` of 14,500 to 17,000, then `s102` and `s109` if the updates suffice. *Foretold:* without the winner `C` comes 1,000 or more later than without the other in the mean, the interval above 0, and another character leads in at least 4 of 10;
+without the other the winner still leads in at least 7 of 10. If the two do not differ, the rows' own part in the winner is not what holds the time at 10,000.
+
+At most 300,000 updates in all, R2 first. Scores: means over the seeds, the middle 95% of 2,000 draws of the seeds.

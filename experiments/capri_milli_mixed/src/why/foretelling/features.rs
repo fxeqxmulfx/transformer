@@ -23,6 +23,30 @@ pub const OF_WEIGHTS: [&str; 12] = [
 /// How many reports a loss is averaged over.
 const REPORTS: usize = 4;
 
+/// The share that a character of frequency below 48 has of rows drawn at random; the character of frequency 48, which is its own
+/// mirror, has half of it.
+pub const AT_RANDOM: f64 = 2.0 / 96.0;
+
+/// How much each of the 48 characters has of the rows' power above its share at random.
+pub fn excesses(shares: &[f64]) -> Vec<f64> {
+    let last = shares.len() - 1;
+    let random = |at: usize| if at == last { AT_RANDOM / 2.0 } else { AT_RANDOM };
+    shares.iter().enumerate().map(|(at, share)| share - random(at)).collect()
+}
+
+/// The largest excess and its frequency.
+pub fn excess(shares: &[f64]) -> (f64, usize) {
+    let all = excesses(shares);
+    let best = (0..all.len()).max_by(|&one, &other| all[one].total_cmp(&all[other])).unwrap_or(0);
+    (all[best], best + 1)
+}
+
+/// `ln` of the largest excess, the reading `rowsExcess` that the review added: `rowsCharacter` with the share at random taken off. An excess below a
+/// thousandth counts as that.
+pub fn of_excess(shares: &[f64]) -> f64 {
+    excess(shares).0.max(1e-3).ln()
+}
+
 /// The largest value of a list and its place, from 1.
 pub fn largest(values: &Value) -> (f64, usize) {
     let values: Vec<f64> = values.as_array().map_or(Vec::new(), |all| all.iter().filter_map(Value::as_f64).collect());
@@ -86,6 +110,17 @@ mod tests {
         assert_eq!(at[4], 1250f64.ln());
         assert_eq!(of_log(&reports, 2000).unwrap()[4], 1500f64.ln());
         assert!(of_log(&reports, 0).is_none());
+    }
+
+    /// Character 48 has half the share of the others by chance, so that 0.04 of it is more than 0.045 of another.
+    #[test]
+    fn the_excess_allows_for_the_character_that_is_its_own_mirror() {
+        let mut shares = vec![AT_RANDOM; 48];
+        (shares[6], shares[47]) = (0.045, 0.04);
+        let (excess, frequency) = excess(&shares);
+        assert_eq!(frequency, 48);
+        assert!((excess - (0.04 - 1.0 / 96.0)).abs() < 1e-12);
+        assert!((of_excess(&[AT_RANDOM, AT_RANDOM / 2.0]) - 1e-3f64.ln()).abs() < 1e-12);
     }
 
     #[test]

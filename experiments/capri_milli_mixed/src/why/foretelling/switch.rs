@@ -2,7 +2,7 @@
 //! of the clock's share.
 
 use super::features::{OF_WEIGHTS, largest, of_log, of_weights};
-use super::fits::{correlation, dealt, explained, mean, worth};
+use super::fits::{correlation, dealt, explained, mean, rank_correlation, worth};
 use super::tell::{Awaited, LAST, Seed, seeds};
 use crate::Result;
 use std::path::Path;
@@ -19,6 +19,8 @@ const APART: usize = 10_000;
 const READINGS: usize = 3;
 /// `g` of the law `balance' = g · share`, an update, of seed 4 in `capri_milli_mixed/README.md`.
 const PACE: f64 = 0.63e-3;
+/// Paces that the law is asked at beside it.
+const OTHER_PACES: [f64; 3] = [0.45e-3, 0.8e-3, 1.04e-3];
 /// The clock's share of itself and the table at which half of the hidden pairs are right, of the same seed.
 const HALF_RIGHT: f64 = 0.71;
 
@@ -66,11 +68,11 @@ fn by_wave(seed: &Seed, update: usize) -> Option<f64> {
     Some((update as f64 + wait).min(LAST as f64))
 }
 
-/// The time that `balance' = PACE · share` takes from `balance = ln (A² / T²)` to [`HALF_RIGHT`]: `balance − e^(−balance)` goes up at one rate.
-fn by_law(balance: f64, update: usize) -> f64 {
+/// The time that `balance' = pace · share` takes from `balance = ln (A² / T²)` to [`HALF_RIGHT`]: `balance − e^(−balance)` goes up at one rate.
+fn by_law(balance: f64, update: usize, pace: f64) -> f64 {
     let end = (HALF_RIGHT / (1.0 - HALF_RIGHT)).ln();
     let of = |balance: f64| balance - (-balance).exp();
-    (update as f64 + ((of(end) - of(balance)) / PACE).max(0.0)).min(LAST as f64)
+    (update as f64 + ((of(end) - of(balance)) / pace).max(0.0)).min(LAST as f64)
 }
 
 /// The switch told when a seed is just out: by the exit itself, by the loss on the hidden pairs in the 2,000 updates to 2,500 after it, and by the
@@ -116,32 +118,41 @@ fn just_out(seeds: &[Seed]) {
 pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Result<()> {
     let (fitting, seeds) = (seeds(readings, runs, FITTING)?, seeds(readings, runs, list)?);
     let place = |name: &str| OF_WEIGHTS.iter().position(|one| *one == name).unwrap();
+    let logs = |all: &[f64]| all.iter().map(|time| time.ln()).collect::<Vec<_>>();
     for &update in updates {
         println!(
             "the switch told at {update}: run, its time, the largest character of the rows; by the wave; by the law of the share"
         );
         let (mut times, mut told) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
-        let (mut right, mut count) = (0, 0);
+        // Whether the switch came, and by the rule of the crowded rows it would; and the balance.
+        let (mut came, mut foreseen, mut balances) = (Vec::new(), Vec::new(), Vec::new());
         for seed in &seeds {
-            let time = Awaited::Switch.time(&seed.reports);
-            let done = seed.reports.last().is_some_and(|report| report.update >= LAST || time < LAST);
+            let when = Awaited::Switch.when(&seed.reports);
+            let time = when.unwrap_or(LAST);
+            let done = when.is_some() || seed.reports.last().is_some_and(|report| report.update >= LAST);
             let (Some(reading), true) = (seed.reading(update), done && time > update) else { continue };
             let features = of_weights(reading);
-            let crowded = features[place("rowsCharacter")];
-            let (wave, law) =
-                (by_wave(seed, update).unwrap_or(LAST as f64), by_law(features[place("balance")], update));
+            let (crowded, balance) = (features[place("rowsCharacter")], features[place("balance")]);
+            let (wave, law) = (by_wave(seed, update).unwrap_or(LAST as f64), by_law(balance, update, PACE));
             let shown =
                 |time: f64| if time < LAST as f64 { format!("{:6.1}", time / 1000.0) } else { "   160".to_string() };
-            println!("  {}  {}  {crowded:.3}  {}  {}", seed.name, shown(time as f64), shown(wave), shown(law));
-            right += usize::from((crowded < CROWDED) == (time < LAST));
-            count += 1;
+            let own = when.map_or("  none".to_string(), |time| format!("{:6.1}", time as f64 / 1000.0));
+            println!("  {}  {own}  {crowded:.3}  {}  {}", seed.name, shown(wave), shown(law));
+            came.push(when.is_some());
+            foreseen.push(crowded < CROWDED);
+            balances.push(balance);
             times.push(time as f64);
             told.iter_mut().zip([crowded, wave, law]).for_each(|(all, one)| all.push(one));
         }
+        let count = times.len();
         if count < 3 {
             continue;
         }
-        println!("  crowded rows: {right} of {count} right about a switch by {LAST}");
+        let switched = came.iter().filter(|&&came| came).count();
+        println!(
+            "  {switched} of {count} switched by {LAST}; crowded rows right on {}, \"it switches\" on {switched}",
+            came.iter().zip(&foreseen).filter(|(came, foreseen)| came == foreseen).count()
+        );
         for (name, told) in ["the largest character", "the wave carried on", "the law of the share"].iter().zip(&told) {
             println!(
                 "  {name:22} pairs in order {:.2} (dealt at random {:.2}), correlation {:.2}",
@@ -150,19 +161,26 @@ pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Re
                 correlation(told, &times)
             );
         }
+        println!("  ranks: the largest character with the balance {:.2}", rank_correlation(&told[0], &balances));
+        // Those of the fitting seeds that are at risk now.
+        let known: Vec<f64> = fitting.iter().map(|seed| Awaited::Switch.time(&seed.reports) as f64).collect();
+        let known: Vec<f64> = known.into_iter().filter(|&time| time > update as f64).collect();
+        let level = mean(&logs(&known));
+        let of_those = |all: &[f64]| -> Vec<f64> {
+            all.iter().zip(&came).filter(|(_, came)| **came).map(|(&one, _)| one).collect()
+        };
         for (name, told) in ["the wave carried on", "the law of the share"].iter().zip(&told[1..]) {
-            let logs = |all: &[f64]| all.iter().map(|time| time.ln()).collect::<Vec<_>>();
             let truth = logs(&times);
             // Of the seeds whose switch came: how many times too long or too short the wait is told.
-            let came = times.iter().zip(told).filter(|(time, _)| **time < LAST as f64);
-            let mut factors: Vec<f64> =
-                came.map(|(time, told)| ((told - update as f64) / (time - update as f64)).ln().abs().exp()).collect();
+            let (own, told_own) = (of_those(&times), of_those(told));
+            let mut factors: Vec<f64> = own
+                .iter()
+                .zip(&told_own)
+                .map(|(time, told)| ((told - update as f64) / (time - update as f64)).ln().abs().exp())
+                .collect();
             factors.sort_by(f64::total_cmp);
             let factor = factors.get(factors.len() / 2).copied().unwrap_or(f64::NAN);
-            // Those of the fitting seeds that are at risk now.
-            let known: Vec<f64> = fitting.iter().map(|seed| Awaited::Switch.time(&seed.reports) as f64).collect();
-            let known: Vec<f64> = known.into_iter().filter(|&time| time > update as f64).collect();
-            let told_so = worth(&logs(told), &truth, mean(&logs(&known)));
+            let told_so = worth(&logs(told), &truth, level);
             println!(
                 "  {name:22} R² {:.2} [{:.2}, {:.2}], chance {:.2}, against the mean of these seeds {:.2}; the wait off by a factor of {factor:.2} in the middle of the {} that switched",
                 told_so.explained,
@@ -172,7 +190,31 @@ pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Re
                 explained(&logs(told), &truth, mean(&truth)),
                 factors.len()
             );
+            if own.len() > 4 {
+                // How well the time is told where there is one, and not merely that there is one.
+                let truth = logs(&own);
+                let alone = worth(&logs(&told_own), &truth, mean(&truth));
+                println!(
+                    "  {:22} among those that switched R² {:.2} [{:.2}, {:.2}], chance {:.2}, pairs in order {:.2} (dealt at random {:.2})",
+                    "",
+                    alone.explained,
+                    alone.interval[0],
+                    alone.interval[1],
+                    alone.chance,
+                    in_order(&told_own, &own),
+                    dealt(&told_own, |told| in_order(told, &own))
+                );
+            }
         }
+        // The pace is of an earlier seed: how much of the score is due to it.
+        let paces: String = OTHER_PACES
+            .iter()
+            .map(|&pace| {
+                let told: Vec<f64> = balances.iter().map(|&balance| by_law(balance, update, pace)).collect();
+                format!("  {:.2} with {:.2}", explained(&logs(&told), &logs(&times), level), 1000.0 * pace)
+            })
+            .collect();
+        println!("  the law at other paces a thousand updates, R²:{paces}");
     }
     just_out(&seeds);
     Ok(())
@@ -195,6 +237,6 @@ mod tests {
     fn the_law_is_that_of_the_notes() {
         let half = (8.0 + 9f64.ln()) / PACE;
         let on = ((0.71f64 / 0.29).ln() - 0.29 / 0.71 + 1.0) / PACE;
-        assert!((by_law((0.1f64 / 0.9).ln(), 50_000) - 50_000.0 - half - on).abs() < 1e-6);
+        assert!((by_law((0.1f64 / 0.9).ln(), 50_000, PACE) - 50_000.0 - half - on).abs() < 1e-6);
     }
 }

@@ -1,7 +1,8 @@
 //! A run gone on with from one of its saved models, on the batches of another order, until the event waited for.
 
 use super::reading::rows_by_character;
-use super::record::{OUT, Report, SWITCHED};
+use super::record::Report;
+use super::tell::Awaited;
 use crate::data::{self, Divide};
 use crate::model::Shape;
 use crate::recipe::{Recipe, Trainer};
@@ -13,30 +14,6 @@ const BATCH: usize = 2048;
 const UPDATES: usize = 441_047;
 const RATE: f64 = 1e-2;
 const DECAY: f64 = 1e-2;
-
-/// What a repeat waits for.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Event {
-    Exit,
-    Switch,
-}
-
-impl Event {
-    pub fn named(name: &str) -> Result<Self> {
-        match name {
-            "exit" => Ok(Event::Exit),
-            "switch" => Ok(Event::Switch),
-            other => Err(format!("why foretelling: no event {other}: exit or switch").into()),
-        }
-    }
-
-    pub fn came(self, report: &Report) -> bool {
-        match self {
-            Event::Exit => report.right[1] >= OUT,
-            Event::Switch => report.right[2] >= SWITCHED,
-        }
-    }
-}
 
 /// The run of the cohort of seed `seed` after `update` updates, drawing its batches by `order`, with fresh moments.
 pub fn cohort_run(seed: u64, order: u64, update: usize) -> Run {
@@ -91,20 +68,13 @@ pub fn gains(weights: &[f32], shape: Shape) -> Vec<f64> {
     blocks.map(|heads| heads.iter().map(|&gain| f64::from(gain)).sum::<f64>() / shape.heads as f64).collect()
 }
 
-/// The weights with every gain of block `block` times `factor`.
-pub fn geared(weights: &[f32], shape: Shape, block: usize, factor: f32) -> Vec<f32> {
-    let mut weights = weights.to_vec();
-    weights[shape.gains() + block * shape.heads..][..shape.heads].iter_mut().for_each(|gain| *gain *= factor);
-    weights
-}
-
 /// The reports of the run of `model` until `event`, or until `last`, each with the characters of the table's rows and the blocks' gains.
 pub fn repeat(
     model: &mut Recipe,
     run: &Run,
     shape: Shape,
     data: &Divide,
-    event: Event,
+    event: Awaited,
     last: usize,
 ) -> Result<Vec<(Report, Vec<f64>, Vec<f64>)>> {
     let mut reports = Vec::new();
@@ -120,18 +90,4 @@ pub fn repeat(
         }
     }
     Ok(reports)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_geared_block_has_its_gains_alone_changed() {
-        let shape = Shape::new(32, 2, 48, 3);
-        let weights = data::initial(5, shape);
-        let after = geared(&weights, shape, 1, 1.5);
-        assert_eq!(gains(&after, shape), [1.0, 1.5, 1.0]);
-        assert_eq!(weights.iter().zip(&after).filter(|(one, other)| one != other).count(), shape.heads);
-    }
 }

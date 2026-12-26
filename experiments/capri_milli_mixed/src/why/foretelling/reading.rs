@@ -237,15 +237,20 @@ fn size(weights: &[f32]) -> f64 {
     (weights.iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / weights.len() as f64).sqrt()
 }
 
-/// The shares of the power of the table's rows, normalized as the network reads them and less their mean, in each character of `v ≠ 0`.
-pub fn rows_by_character(weights: &[f32], shape: Shape) -> Vec<f64> {
+/// The rows of the table, normalized as the network reads them.
+pub fn normalized_rows(weights: &[f32], shape: Shape) -> Vec<Vec<f64>> {
     let row = |number: usize| {
         let wide: Vec<f64> =
             weights[number * shape.width..][..shape.width].iter().map(|&weight| f64::from(weight)).collect();
         rms_norm(&wide, ROW_EPS)
     };
-    let (rows, log): (Vec<Vec<f64>>, _) = ((0..P).map(row).collect(), logs());
-    spectrum(&rows, |v| (v > 0).then(|| log[v]), ORDER, None)
+    (0..P).map(row).collect()
+}
+
+/// The shares of the power of the table's rows, normalized as the network reads them and less their mean, in each character of `v ≠ 0`.
+pub fn rows_by_character(weights: &[f32], shape: Shape) -> Vec<f64> {
+    let log = logs();
+    spectrum(&normalized_rows(weights, shape), |v| (v > 0).then(|| log[v]), ORDER, None)
 }
 
 /// Everything read of the model of `weights` at `update`, a line of JSON.

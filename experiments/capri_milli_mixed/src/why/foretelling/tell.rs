@@ -1,8 +1,8 @@
 //! `why foretelling fit`: the fitted foretellers of the design, fitted to one list of seeds and scored on another.
 
-use super::features::{OF_LOG, OF_WEIGHTS, of_log, of_weights};
+use super::features::{OF_LOG, OF_WEIGHTS, of_excess, of_log, of_weights};
 use super::fits::{Ridge, Worth, best_single, chosen, correlation, left_out, mean, rank_correlation, ridge, worth};
-use super::record::{OUT, Report, SWITCHED, first, reports};
+use super::record::{OUT, Report, SWITCHED, reports};
 use super::{lines, name_of};
 use crate::Result;
 use serde_json::Value;
@@ -36,17 +36,23 @@ impl Awaited {
         }
     }
 
-    /// When it came, [`LAST`] if it did not.
+    /// Whether it has come by the report `report`, given that it had not before.
+    pub fn came(self, report: &Report) -> bool {
+        match self {
+            Awaited::Exit => report.right[1] >= OUT,
+            Awaited::Character => report.losses[1] < FIRST_CHARACTER || report.right[1] >= OUT,
+            Awaited::Switch => report.right[2] >= SWITCHED,
+        }
+    }
+
+    /// The first report that it has come by.
+    pub fn when(self, reports: &[Report]) -> Option<usize> {
+        reports.iter().find(|report| self.came(report)).map(|report| report.update)
+    }
+
+    /// When it came, [`LAST`] if it did not. A run whose event comes at the report of `LAST` itself has that time too, and `when` tells the two apart.
     pub fn time(self, reports: &[Report]) -> usize {
-        let came = match self {
-            Awaited::Exit => first(reports, 1, OUT),
-            Awaited::Character => {
-                let known = |report: &&Report| report.losses[1] < FIRST_CHARACTER || report.right[1] >= OUT;
-                reports.iter().find(known).map(|report| report.update)
-            }
-            Awaited::Switch => first(reports, 2, SWITCHED),
-        };
-        came.unwrap_or(LAST)
+        self.when(reports).unwrap_or(LAST)
     }
 }
 
@@ -93,14 +99,14 @@ pub fn seeds(readings: &Path, runs: &Path, list: &str) -> Result<Vec<Seed>> {
 }
 
 /// What one seed gives a fit: its features and `ln` of its time.
-struct Example {
-    log: Vec<f64>,
-    weights: Vec<f64>,
-    target: f64,
+pub struct Example {
+    pub log: Vec<f64>,
+    pub weights: Vec<f64>,
+    pub target: f64,
 }
 
 /// The seeds still at risk at `update`, or just out if that is `None`.
-fn examples(seeds: &[Seed], event: Awaited, update: Option<usize>) -> Vec<Example> {
+pub fn examples(seeds: &[Seed], event: Awaited, update: Option<usize>) -> Vec<Example> {
     let of = |seed: &Seed| {
         let at = update.or_else(|| seed.just_out())?;
         let time = event.time(&seed.reports);
@@ -182,7 +188,7 @@ pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing:
     Ok(())
 }
 
-/// One reading named beforehand, or the gain of block 0 of `flows`: the line fitted to it on the fitting seeds, what it tells of the testing seeds, and the
+/// One reading named beforehand, the gain of block 0 of `flows` or `rowsExcess` of `features.rs`: the line fitted to it on the fitting seeds, what it tells of the testing seeds, and the
 /// correlations in both. A reading of the log needs no weights read.
 pub fn single(readings: &Path, runs: &Path, event: Awaited, update: usize, name: &str, lists: [&str; 2]) -> Result<()> {
     let value = |seed: &Seed| -> Option<f64> {
@@ -190,6 +196,9 @@ pub fn single(readings: &Path, runs: &Path, event: Awaited, update: usize, name:
             return of_log(&seed.reports, update).map(|all| all[at]);
         }
         let reading = seed.reading(update)?;
+        if name == "rowsExcess" {
+            return Some(of_excess(&serde_json::from_value::<Vec<f64>>(reading["tableCharacters"].clone()).ok()?));
+        }
         match OF_WEIGHTS.iter().position(|one| *one == name) {
             Some(at) => Some(of_weights(reading)[at]),
             // The gains of `flows`, those of the first block first; a head has 32 channels.

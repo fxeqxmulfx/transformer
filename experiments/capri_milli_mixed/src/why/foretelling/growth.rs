@@ -2,17 +2,15 @@
 //! hundred imitated updates and carried on at the rate it grows by.
 
 use super::decided::reports_of;
-use super::fits::{Ridge, Worth, mean, worth};
+use super::features::{excess, excesses};
+use super::fits::{Ridge, Worth, dealt, mean, rank_correlation, worth};
 use super::lines;
 use super::record::reports;
-use super::tell::{Awaited, Seed};
+use super::tell::Awaited;
 use crate::Result;
 use serde_json::Value;
 use std::path::Path;
 
-/// The share that a character of frequency below 48 has of rows drawn at random; the character of frequency 48, which is its own
-/// mirror, has half of it.
-const AT_RANDOM: f64 = 2.0 / 96.0;
 /// The reports of a window, 250 updates apart.
 const WINDOW: usize = 4;
 
@@ -36,7 +34,7 @@ struct Growing {
 }
 
 /// The slope of `values` at `places`.
-fn slope(places: &[f64], values: &[f64]) -> f64 {
+pub fn slope(places: &[f64], values: &[f64]) -> f64 {
     let (middle, level) = (mean(places), mean(values));
     let product: f64 = places.iter().zip(values).map(|(place, value)| (place - middle) * (value - level)).sum();
     product / places.iter().map(|place| (place - middle).powi(2)).sum::<f64>()
@@ -47,8 +45,7 @@ fn growing(rows: &[Vec<f64>], every: f64, seen_from: f64) -> Vec<Growing> {
     let window = &rows[rows.len().saturating_sub(WINDOW)..];
     let places: Vec<f64> = (0..window.len()).map(|at| at as f64 * every).collect();
     let of = |at: usize| {
-        let random = if at == 47 { AT_RANDOM / 2.0 } else { AT_RANDOM };
-        let excess: Vec<f64> = window.iter().map(|row| row[at] - random).collect();
+        let excess: Vec<f64> = window.iter().map(|row| excesses(row)[at]).collect();
         let last = mean(&excess[excess.len().saturating_sub(2)..]);
         // Below a fifth of the least excess that counts, the logarithm is of noise.
         let logs: Vec<f64> = excess.iter().map(|value| value.max(seen_from / 5.0).ln()).collect();
@@ -66,7 +63,7 @@ fn foretold(rows: &[Vec<f64>], now: f64, every: f64, rule: Rule) -> (f64, Option
     (now + first.as_ref().map_or(rule.otherwise, |one| wait(one).min(rule.otherwise)), first)
 }
 
-fn rows_of(line: &Value) -> Vec<Vec<f64>> {
+pub fn rows_of(line: &Value) -> Vec<Vec<f64>> {
     let row = |row: &Value| row.as_array().map_or(Vec::new(), |all| all.iter().filter_map(Value::as_f64).collect());
     line["rows"].as_array().map_or(Vec::new(), |all| all.iter().map(row).collect())
 }
@@ -107,7 +104,7 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
                 let (reports, rows) = (reports_of(line), rows_of(line));
                 let own = event.time(&reports);
                 if let Some(at) = reports.iter().position(|report| report.update == own) {
-                    grown_at.push(rows[at].iter().copied().fold(0.0, f64::max) - AT_RANDOM);
+                    grown_at.push(excess(&rows[at]).0);
                 }
                 let count = (length / crate::EVERY).min(rows.len());
                 let (guess, one) = foretold(&rows[..count], now, crate::EVERY as f64, rule);
@@ -131,7 +128,10 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
         println!("  {} seeds; the middle wait is {:.0} updates", told.len(), middle(waits));
         let Worth { explained, ranks, interval: [low, high], chance } =
             worth(&told, &truth, level.unwrap_or(mean(&truth)));
-        println!("  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2}");
+        println!(
+            "  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2} (dealt {:.2})",
+            dealt(&told, |told| rank_correlation(told, &truth))
+        );
     }
     Ok(())
 }
@@ -193,42 +193,6 @@ pub fn part(runs: &Path, event: Awaited, length: usize, fitting: &Path, testing:
     Ok(())
 }
 
-/// `winners`: the largest character of the rows at the first character `C`, in each repeat in `file` and in its run, there at the first reading after `C`; and the share of the
-/// pairs of runs from one checkpoint that have the same.
-pub fn winners(readings: &Path, runs: &Path, file: &Path) -> Result<()> {
-    let largest = |shares: &[f64]| {
-        (0..shares.len()).max_by(|&one, &other| shares[one].total_cmp(&shares[other])).map_or(0, |at| at + 1)
-    };
-    let mut all: Vec<(String, Vec<usize>)> = Vec::new();
-    for line in lines(file)? {
-        let run = line["run"].as_str().unwrap_or("").to_string();
-        let (reports, rows) = (reports_of(&line), rows_of(&line));
-        let came = Awaited::Character.time(&reports);
-        let Some(at) = reports.iter().position(|report| report.update == came) else { continue };
-        if !all.iter().any(|one| one.0 == run) {
-            let seed = Seed::new(readings, &runs.join(&run))?;
-            let own = seed.first_after(Awaited::Character.time(&seed.reports)).and_then(|update| seed.reading(update));
-            all.push((
-                run.clone(),
-                own.map(|reading| super::features::largest(&reading["tableCharacters"]).1).into_iter().collect(),
-            ));
-        }
-        all.iter_mut().filter(|one| one.0 == run).for_each(|one| one.1.push(largest(&rows[at])));
-    }
-    let (mut same, mut pairs) = (0, 0);
-    for (run, winners) in &all {
-        println!("  {run}  {winners:?}");
-        for one in 0..winners.len() {
-            for other in 0..one {
-                same += usize::from(winners[one] == winners[other]);
-                pairs += 1;
-            }
-        }
-    }
-    println!("the same largest character in {same} of {pairs} pairs from one checkpoint");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     /// The shares part by a factor of e every 2,000 updates.
@@ -240,6 +204,7 @@ mod tests {
         assert!((parting(&rows, 250.0) - 0.5).abs() < 1e-9);
     }
 
+    use super::super::features::AT_RANDOM;
     use super::*;
 
     /// Character 7 doubles its excess every 500 updates from 0.01, the others stay at random: it is at 0.08 after 1,500 more.
