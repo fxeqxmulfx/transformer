@@ -9,21 +9,19 @@ public import Transformer.TwoBases.TablePrice.WrongWinner
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. `Recorded.lean` has the order
 of the clock and of the layers that do not lift the hidden answers. A layer with a wrong winner at a
 hidden pair may lift its answer all the same, and nothing is said of it there. With complex weights
-`HiddenPairs/RecordedRuns.lean` answers this: the largest lead for a price on the seen pairs of a
-recorded split is that of the clock, and a layer that reaches it leads by the same everywhere. This
-file says it for the layers and the prices of this folder.
+`HiddenPairs/RecordedRuns.lean` answers this, and this file says it for the layers and the prices of
+this folder.
 
 * `recorded_isLeast`: on each recorded split the clock is the cheapest of all layers that lead by
   `1` at the seen pairs. `recorded_pairs` has `8909 / 9409` of its price.
 * `recorded_lead_eq`: a layer no dearer than the clock leads by exactly `1` at every pair.
 * `recorded_wrong_winner_dearer`: so a layer with a wrong winner, or a tie, at some hidden pair is
   dearer than the clock. One such pair is enough.
-* `recorded_wrong_everywhere`: with a wrong winner at every hidden pair the least price is above one
-  clock and at most `1.24`.
+* `recorded_wrong_everywhere`: every layer with a wrong winner at every hidden pair costs more than
+  one clock, and some such layer less than `1.24`.
 
 **All this is for complex weights.** The clock with real weights costs `√2` times as much, so none
-of it orders a layer with real weights against that clock. There the question stays open
-(`WrongWinnerPrice.lean`).
+of it orders a layer against that clock. There the question stays open (`WrongWinnerPrice.lean`).
 -/
 
 @[expose] public section
@@ -113,9 +111,10 @@ lemma exists_notMem_of_card_compl [Fintype G] [DecidableEq G] {seen : Finset G} 
   obtain ⟨pair, member⟩ : (seenᶜ).Nonempty := card_pos.mp (left ▸ positive)
   exact ⟨pair, mem_compl.mp member⟩
 
-/-- **The least price of being wrong at every hidden pair, with complex weights**, on each recorded
-split: every layer that leads by `1` at the seen pairs and has a wrong candidate that ties or wins
-at each hidden pair costs more than the clock, and some such layer less than `1.24` clocks. -/
+/-- **The price of being wrong at every hidden pair, with complex weights**, on each recorded split:
+every layer that leads by `1` at the seen pairs and has a wrong candidate that ties or wins at each
+hidden pair costs more than the clock, and some layer where one wins less than `1.24` clocks. That
+there is a least price is not said. -/
 theorem recorded_wrong_everywhere (seed : Fin 10) :
     (∀ layer : Layer (ZMod 97), layer.Leads (recordedSeen seed) →
       (∀ pair ∉ recordedSeen seed, ∃ wrong ≠ pair.1 + pair.2,
@@ -181,10 +180,11 @@ theorem recorded_height_dearer (leads : layer.Leads (recordedSeen seed))
   rw [sum_congr rfl fun pair _ => lift pair, sum_const, card_univ, Fintype.card_prod, ZMod.card]
   norm_num
 
-/-! The witnesses: the clock, and a layer with a wrong winner at every hidden pair of seed 4. -/
+/-! The witnesses: the clock, a layer with a wrong winner at every hidden pair of seed 4, and one of
+the height zero. -/
 
-example (x c q : ZMod 97) (wrong : q ≠ x + c) := recorded_lead_eq (seed := 4)
-  (fun pair _ => leads_clockLayer univ pair (by simp)) le_rfl x c wrong
+example := recorded_lead_eq (seed := 4) (fun pair _ => leads_clockLayer univ pair (by simp)) le_rfl
+  0 0 (candidate := 1) (by decide)
 
 example : ∃ layer : Layer (ZMod 97), layer.Leads (recordedSeen 4) ∧
     ∃ x c q : ZMod 97, q ≠ x + c ∧ (layer.scores x c (x + c)).re ≤ (layer.scores x c q).re := by
@@ -192,5 +192,10 @@ example : ∃ layer : Layer (ZMod 97), layer.Leads (recordedSeen 4) ∧
   obtain ⟨pair, outside⟩ := exists_notMem_of_card_compl (recorded_spread 4).1 (by norm_num)
   obtain ⟨q, wins⟩ := wrong pair outside
   exact ⟨layer, leads, pair.1, pair.2, q, fun same => (same ▸ wins).false, wins.le⟩
+
+example : ∃ layer : Layer (ZMod 97),
+    (clockLayer (univ : Finset (ZMod 97))).price < layer.price := by
+  obtain ⟨layer, -, leads, sum, -⟩ := exists_sunk (recorded_card 4)
+  exact ⟨layer, recorded_height_dearer leads (by rw [sum]; norm_num)⟩
 
 end Transformer.TwoBases.TablePrice

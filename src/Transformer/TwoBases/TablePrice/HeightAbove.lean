@@ -1,7 +1,8 @@
 module
 
+public import Transformer.TwoBases.TablePrice.Certificate
+public import Transformer.TwoBases.TablePrice.LayerMix
 public import Transformer.TwoBases.TablePrice.NearWeights
-public import Transformer.TwoBases.TablePrice.SunkPrice
 
 /-!
 # The least price at a height that is at least the clock's
@@ -16,9 +17,11 @@ known.
 * `isLeast_price_of_height`: it is `|G| √|G|` times the height, the price of the clock with all it
   writes multiplied by one number. So a layer of this height needs nothing beside a clock.
 * `isLeast_real_price_of_height`: with real weights, on a group of odd order, it is `√2` times that.
+* `isClock_of_price_of_height`: **with complex weights only clocks are as cheap.** A layer that has
+  anything beside a clock, a table for example, costs more than the least price of its height.
 
-Which pairs are seen makes no difference here. That a layer with a table costs more is not said:
-others may cost as little.
+With real weights the last is false: at each height above that of the clock some layer of the least
+price is no clock (`HeightOthers.lean`). Which pairs are seen makes no difference here.
 -/
 
 @[expose] public section
@@ -28,27 +31,7 @@ namespace Transformer.TwoBases.TablePrice
 open Finset
 open Transformer.TwoBases.SelfFound
 
-variable {G : Type*} [AddCommGroup G]
-
-/-- A layer that leads by `1` leads by `1` when its scores are multiplied by `1` or more. -/
-lemma Layer.Leads.times {layer : Layer G} {seen : Finset (G × G)} (leads : layer.Leads seen)
-    {value : ℝ} (one_le : 1 ≤ value) : (layer.times value).Leads seen :=
-  fun pair member answer wrong => by
-    have h := leads pair member answer wrong
-    simp only [Layer.scores_times, Complex.re_ofReal_mul]
-    nlinarith
-
-variable [Fintype G] [DecidableEq G]
-
-/-- The lifts of a layer that writes `value` times the label of each answer, less its mean. -/
-lemma sum_lift_times {clock : Layer G}
-    (label : ∀ x c q, clock.scores x c q = centered (Pi.single (x + c) 1) q) (value : ℝ) :
-    ∑ pair, (clock.times value).lift pair =
-      (Fintype.card G : ℝ) ^ 2 * (value * (1 - 1 / (Fintype.card G : ℝ))) := by
-  rw [sum_congr rfl fun pair _ => Layer.lift_of_scores (gain := value) fun q => by
-    rw [Layer.scores_times, label], sum_const, card_univ, Fintype.card_prod, nsmul_eq_mul]
-  push_cast
-  ring
+variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
 /-- The factor that brings the clock to a height. -/
 lemma one_le_factor {G : Type*} [Fintype G] [Nontrivial G] {height : ℝ}
@@ -62,8 +45,8 @@ lemma one_le_factor {G : Type*} [Fintype G] [Nontrivial G] {height : ℝ}
 
 /-- **The least price at a height that is at least the clock's**: `|G| √|G|` times the height, for
 layers of product units with complex weights that lead by `1` at the seen pairs. The seen pairs may
-be any. It is the price of the clock times a number. Whether other layers cost as little is not
-said. -/
+be any. It is the price of the clock times a number, and only clocks reach it
+(`isClock_of_price_of_height`). -/
 theorem isLeast_price_of_height [Nontrivial G] (seen : Finset (G × G)) {height : ℝ}
     (high : 1 - 1 / (Fintype.card G : ℝ) ≤ height) :
     IsLeast (Layer.price '' {layer : Layer G | layer.Leads seen ∧
@@ -78,7 +61,8 @@ theorem isLeast_price_of_height [Nontrivial G] (seen : Finset (G × G)) {height 
     rw [mul_left_comm, div_mul_cancel₀ _ positive.ne']
   refine ⟨⟨(clockLayer univ).times _, ⟨Layer.Leads.times (fun pair _ =>
     leads_clockLayer univ pair (by simp)) one_le, ?_⟩, ?_⟩, ?_⟩
-  · rw [sum_lift_times scores_clockLayer_univ, div_mul_cancel₀ _ positive.ne']
+  · rw [Layer.sum_lift_of_scores fun x c q => by rw [Layer.scores_times, scores_clockLayer_univ],
+      div_mul_cancel₀ _ positive.ne']
   · rw [Layer.price_times _ (by linarith), price_clockLayer, card_univ, ← mul_assoc, factor]
     ring
   · rintro _ ⟨layer, ⟨-, sum⟩, rfl⟩
@@ -88,7 +72,8 @@ theorem isLeast_price_of_height [Nontrivial G] (seen : Finset (G × G)) {height 
     linear_combination Fintype.card G * height * Real.mul_self_sqrt card_pos.le
 
 /-- **The same with real weights**, on a group of odd order: `|G| √(2 |G|)` times the height, the
-price of the clock with real weights times a number. -/
+price of the clock with real weights times a number. Layers that are no clocks may cost as little
+(`exists_least_price_not_isClock`). -/
 theorem isLeast_real_price_of_height [Nontrivial G] (odd : Odd (Fintype.card G))
     (seen : Finset (G × G)) {height : ℝ} (high : 1 - 1 / (Fintype.card G : ℝ) ≤ height) :
     IsLeast (Layer.price '' {layer : Layer G | layer.IsReal ∧ layer.Leads seen ∧
@@ -103,7 +88,8 @@ theorem isLeast_real_price_of_height [Nontrivial G] (odd : Odd (Fintype.card G))
     rw [mul_left_comm, div_mul_cancel₀ _ positive.ne']
   refine ⟨⟨(realClockLayer G).times _, ⟨isReal_realClockLayer.times _,
     (leads_realClockLayer seen).times one_le, ?_⟩, ?_⟩, ?_⟩
-  · rw [sum_lift_times scores_realClockLayer, div_mul_cancel₀ _ positive.ne']
+  · rw [Layer.sum_lift_of_scores fun x c q => by rw [Layer.scores_times, scores_realClockLayer],
+      div_mul_cancel₀ _ positive.ne']
   · rw [Layer.price_times _ (by linarith), price_realClockLayer odd, ← mul_assoc, factor]
     ring
   · rintro _ ⟨layer, ⟨real, -, sum⟩, rfl⟩
@@ -118,6 +104,32 @@ theorem isLeast_real_price_of_height [Nontrivial G] (odd : Odd (Fintype.card G))
     linear_combination 2 * Fintype.card G * height *
       Real.mul_self_sqrt (by positivity : (0 : ℝ) ≤ Fintype.card G / 2)
 
+omit [DecidableEq G] in
+/-- **The lifts of a layer that is no clock sum to less than its price allows**, `√|G|` times it.
+The weights may be complex, and nothing is asked of the leads. -/
+theorem isClock_of_sum_lift {layer : Layer G}
+    (reached : √(Fintype.card G : ℝ) * layer.price ≤ ∑ pair, layer.lift pair) : layer.IsClock := by
+  refine isClock_of_attained isBalanced_zero isSmall_zero (reached.trans_eq ?_)
+  rw [sum_re_weighedPairing]
+  exact sum_congr rfl fun pair _ => by simp
+
+omit [DecidableEq G] in
+/-- **With complex weights a layer of the least price at its height is a clock.** The height may be
+any here, and nothing is asked of the leads. For a layer that leads by `1` at some pair it follows
+that it leads by `1` at every pair. By how much another layer is dearer is not said, and with real
+weights it is false (`exists_least_price_not_isClock`). -/
+theorem isClock_of_price_of_height {layer : Layer G} {height : ℝ}
+    (sum : ∑ pair, layer.lift pair = (Fintype.card G : ℝ) ^ 2 * height)
+    (cheap : layer.price ≤ Fintype.card G * √(Fintype.card G : ℝ) * height) :
+    layer.IsClock ∧ ∀ {seen : Finset (G × G)}, seen.Nonempty → layer.Leads seen →
+      layer.Leads univ := by
+  have root := Real.mul_self_sqrt (Nat.cast_nonneg (Fintype.card G) : (0 : ℝ) ≤ Fintype.card G)
+  have clock := isClock_of_sum_lift (layer := layer) <| by
+    refine (mul_le_mul_of_nonneg_left cheap (Real.sqrt_nonneg _)).trans_eq ?_
+    rw [sum]
+    linear_combination Fintype.card G * height * root
+  exact ⟨clock, fun nonempty leads => clock.leads_univ nonempty leads⟩
+
 /-! The witnesses: with one pair modulo 5 hidden, twice the clock's height, and the clock's own. -/
 
 example := have : Nontrivial (ZMod 5) := ⟨0, 1, by decide⟩
@@ -126,5 +138,16 @@ example := have : Nontrivial (ZMod 5) := ⟨0, 1, by decide⟩
 example := have : Nontrivial (ZMod 5) := ⟨0, 1, by decide⟩
   isLeast_real_price_of_height (G := ZMod 5) (height := 4 / 5) (by rw [ZMod.card]; decide)
     {(0, 0)}ᶜ (by rw [ZMod.card]; norm_num)
+
+example := isClock_of_price_of_height (G := ZMod 5) (layer := (clockLayer univ).times 2)
+  (height := 8 / 5)
+  (by
+    rw [Layer.sum_lift_of_scores (gain := 2) fun x c q => by
+      rw [Layer.scores_times, scores_clockLayer_univ], ZMod.card]
+    norm_num)
+  (by
+    rw [Layer.price_times _ zero_le_two, price_clockLayer, card_univ, ZMod.card]
+    push_cast
+    linarith)
 
 end Transformer.TwoBases.TablePrice

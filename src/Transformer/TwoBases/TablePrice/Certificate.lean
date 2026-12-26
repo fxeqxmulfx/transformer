@@ -14,6 +14,8 @@ weight `1 + extra pair` and every hidden pair the weight `0`, where `extra` is b
   `(|G| - 1) √|G|`, that of the clock.
 * `isClock_of_extra`: and every layer of that price is a clock. It leads by `1` at the hidden pairs
   too, of which nothing was asked.
+* `isClock_of_attained`: the reason, without the leads. Units that get all that their sizes allow
+  out of the weighed pairs are single characters, and together they write a clock.
 -/
 
 @[expose] public section
@@ -50,26 +52,22 @@ theorem isLeast_of_extra (balanced : IsBalanced extra) (small : IsSmall extra)
   rwa [sum_one_add balanced] at h
 
 omit [DecidableEq G] in
-/-- **Every layer of the least price is a clock**, and leads by `1` at the hidden pairs too. -/
-theorem isClock_of_extra (balanced : IsBalanced extra) (small : IsSmall extra)
-    (nonneg : ∀ pair, 0 ≤ 1 + extra pair) (hidden : ∀ pair ∉ seen, 1 + extra pair = 0)
-    (nonempty : seen.Nonempty) {layer : Layer G} (leads : layer.Leads seen)
-    (cheapest : layer.price = (Fintype.card G - 1) * √(Fintype.card G : ℝ)) :
-    layer.IsClock ∧ layer.Leads univ := by
+/-- **A layer whose every unit gets the most out of the weighed pairs is a clock.** Nothing is asked
+of its scores. The bound of `norm_one_add_pairing_le` is added up over the units, and the layer
+reaches it. -/
+theorem isClock_of_attained (balanced : IsBalanced extra) (small : IsSmall extra) {layer : Layer G}
+    (reached : √(Fintype.card G : ℝ) * layer.price ≤ ∑ j, (weighedPairing
+      (fun pair => 1 + extra pair) (layer.left j) (layer.right j) (centered (layer.out j))).re) :
+    layer.IsClock := by
   have card_pos : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
   have root_pos : 0 < √(Fintype.card G : ℝ) := Real.sqrt_pos.mpr card_pos
-  have root := Real.mul_self_sqrt card_pos.le
-  have h := leads.weight_le_sum nonneg hidden
   have unit_le := fun j => Layer.re_centered_le (Real.sqrt_nonneg _)
     (norm_one_add_pairing_le balanced small (layer.left j) (layer.right j)
       (centered (layer.out j))).1
   have total : ∑ j, (weighedPairing (fun pair => 1 + extra pair) (layer.left j) (layer.right j)
       (centered (layer.out j))).re = ∑ j, √(Fintype.card G : ℝ) *
-        (size (layer.left j) * size (layer.right j) * size (layer.out j)) := by
-    refine le_antisymm (sum_le_sum fun j _ => unit_le j) (le_trans (le_of_eq ?_) h)
-    rw [← mul_sum, ← Layer.price, cheapest, sum_one_add balanced]
-    field_simp
-    linear_combination (Fintype.card G - 1 : ℝ) * root
+        (size (layer.left j) * size (layer.right j) * size (layer.out j)) :=
+    le_antisymm (sum_le_sum fun j _ => unit_le j) (by rwa [← mul_sum, ← Layer.price])
   have attained := fun j =>
     (sum_eq_sum_iff_of_le fun j _ => unit_le j).mp total j (mem_univ j)
   have units : ∀ j, ∃ (character : AddChar G ℂ) (scale : ℂ), ∀ x c q,
@@ -101,8 +99,23 @@ theorem isClock_of_extra (balanced : IsBalanced extra) (small : IsSmall extra)
       rw [same] at bound reached
       exact bound.2 reached zero
   choose character scale value using units
-  have clock : layer.IsClock := ⟨fun distance => ∑ j, scale j * character j distance,
+  exact ⟨fun distance => ∑ j, scale j * character j distance,
     fun x c q => by simp only [Layer.scores, unitScores, value]⟩
+
+omit [DecidableEq G] in
+/-- **Every layer of the least price is a clock**, and leads by `1` at the hidden pairs too. -/
+theorem isClock_of_extra (balanced : IsBalanced extra) (small : IsSmall extra)
+    (nonneg : ∀ pair, 0 ≤ 1 + extra pair) (hidden : ∀ pair ∉ seen, 1 + extra pair = 0)
+    (nonempty : seen.Nonempty) {layer : Layer G} (leads : layer.Leads seen)
+    (cheapest : layer.price = (Fintype.card G - 1) * √(Fintype.card G : ℝ)) :
+    layer.IsClock ∧ layer.Leads univ := by
+  have card_pos : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
+  have root := Real.mul_self_sqrt card_pos.le
+  have clock := isClock_of_attained balanced small
+    (le_trans (le_of_eq (by
+      rw [cheapest, sum_one_add balanced]
+      field_simp
+      linear_combination (Fintype.card G - 1 : ℝ) * root)) (leads.weight_le_sum nonneg hidden))
   exact ⟨clock, clock.leads_univ nonempty leads⟩
 
 /-! The witness: all pairs of remainders modulo 5 are seen, without extra weights. `FewHidden.lean`
