@@ -130,19 +130,26 @@ layer (`joint_descent_keeps_many_units`). What these units then hold is not prov
 loss.
 
 How large may the rate be, with weight decay? `loss_never_rises` has a formula in the loss at the
-start and the decay with which the loss never rises. At the loss of a random start it is below
-`10 ^ (-36)`. No formula in these two numbers does better by more than `160` times at losses from
-`903264` on (`largestRate_nearly_sharp`), and at the loss of a random start none allows
-`2 * 10 ^ (-12)` (`exists_rise_at_usual_loss`). Whoever sees the weights knows more: `seenRate`,
-from the loss, the gradient and six numbers of the tables, is for one step at a time. In the runs of
+start and the decay with which the loss never rises. At the decay `1 / 100` and the loss of the
+network without weights, close to that of a random start, it is below `10 ^ (-36)`. For a decay of
+at most `1` no formula in these two numbers does better by more than `160` times at losses from
+`903264` on, about twice as high (`largestRate_nearly_sharp`). At the decay `1 / 100` and the loss
+`451640`, about that of a random start, some other start has its loss raised by every rate from
+`2 * 10 ^ (-12)` to `1 / 10` (`exists_rise_at_usual_loss`). Which rates below that are safe for all
+starts with this loss is open. Whoever sees the weights knows more: `seenRate`, from the loss, the
+gradient and six numbers of the tables, is for one step at a time. In the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end a fifth to a
-seventh of the largest rate that is stable there, and far less before.
+seventh of the largest rate that is stable there, and far less before. A step need not go against
+the gradient: `IsSafeStep` is a condition on the change alone, under which it lowers the loss
+(`falls_at_safe_step`). It asks for short steps (`norm_le_of_isSafeStep`), far shorter than those of
+AdamW at usual rates.
 
-When is a run safe? No network has a loss below `leastLoss decay`, about `1334.7 * decay`
-(`leastLoss_le`). Below `rightLevel decay`, about `1 / 4 + 1334 * decay`, all 903,264 answers are
-right (`picksFirst_of_lt_rightLevel`), and they stay right at every later step whose rate is allowed
-(`stays_right`, `seen_run_stays_right`). Both levels are for a weight decay of at most `3 / 4`.
-That a run gets below `rightLevel` is not proved.
+When is a run safe? For a decay of at most `3 / 4` no network has a loss below `lossFloor decay`,
+about `1334.7 * decay` (`lossFloor_le`). For one of at most `2 / 3` all 903,264 answers are right
+below `rightLevel decay`, about `1 / 4 + 1334 * decay` (`picksFirst_of_lt_rightLevel`), and with at
+least 97 units in each layer some network is below it (`exists_lt_rightLevel`). From there on the
+answers stay right at every later step that is allowed (`stays_right`, `safe_run_stays_right`). That
+a run gets below `rightLevel` is not proved.
 
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,

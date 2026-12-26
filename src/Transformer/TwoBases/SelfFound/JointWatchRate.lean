@@ -8,21 +8,23 @@ public import Transformer.TwoBases.SelfFound.JointWatch
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, for the training of all units at once in `TrainingJoint`.
 
-* `tendsto_lateRate`: as the loss comes to the least one, `lateRate decay` goes to
-  `2 / (6 * cheapestSquare ^ 5 + 5 * decay * cheapestSquare ^ 2 + decay)`. For the weight decay
-  `1 / 100` this is about `1.64 * 10 ^ (-4)`.
-* `lateRate_ge`: at the weight decay `1 / 100` and the loss `leastLoss + 1 / 100` it is at least
-  `10 ^ (-5)`.
+* `tendsto_lateRate`: the formula `lateRate decay` goes to
+  `2 / (6 * cheapestSquare ^ 5 + 5 * decay * cheapestSquare ^ 2 + decay)` as the excess over
+  `lossFloor` goes to `0`. For the weight decay `1 / 100` this is about `1.64 * 10 ^ (-4)`.
+* `lateRate_ge_cheapest`: at the weight decay `1 / 100` and the loss of the cheapest network with
+  exact scores, which has the excess `decay² / 8` (`exists_near_lossFloor`), it is at least
+  `1.49 * 10 ^ (-4)`.
+* `lateRate_ge`: at the weight decay `1 / 100` and the excess `1 / 100` it is at least `10 ^ (-5)`.
 * `converges_right`: with one rate below `lateRate` the run converges to a critical point, and all
   answers of the limit are right.
 
 **Beside the rates in use.** At the end the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md`, with the weight decay `1 / 100`,
 have a largest bend for which a constant rate is stable up to about `1.7 * 10 ^ (-4)`, and their
-program, which looks for the rate at every step, takes `6 * 10 ^ (-5)` to `7 * 10 ^ (-4)`. So near
-the least loss `lateRate` is of the right size. But these runs did not come that near: their losses
-are at least `1` above the least one, and there `lateRate` is below `10 ^ (-10)`. These are
-measurements.
+program, which looks for the rate at every step, takes `6 * 10 ^ (-5)` to `7 * 10 ^ (-4)`. So very
+near the floor `lateRate` is of the right size. But these runs did not come that near. The lowest
+loss of one of them has the excess `0.48`, and `lateRate` is there about `4 * 10 ^ (-9)`. At the
+excess `1.46`, where the next ones end, it is about `8 * 10 ^ (-11)`. These are measurements.
 -/
 
 @[expose] public section
@@ -35,7 +37,8 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum
 
 variable {k l : Type*} [Fintype k] [Fintype l]
 
-/-- **What the rate goes to as the loss goes to the least one.** -/
+/-- **The limit of the formula `lateRate` as the excess goes to `0`.** This is no statement about
+networks: that their losses come as close as wanted to `lossFloor` is not said. -/
 theorem tendsto_lateRate {decay : ℝ} (decay_pos : 0 < decay) :
     Tendsto (lateRate decay) (𝓝 0)
       (𝓝 (2 / (6 * cheapestSquare ^ 5 + 5 * decay * cheapestSquare ^ 2 + decay))) := by
@@ -57,8 +60,8 @@ theorem tendsto_lateRate {decay : ℝ} (decay_pos : 0 < decay) :
 
 example := tendsto_lateRate (decay := 1 / 100) (by norm_num)
 
-/-- **A rate of a hundred-thousandth is allowed** where the loss is at most `1 / 100` above the
-least one, at the weight decay `1 / 100`. -/
+/-- **A rate of a hundred-thousandth is allowed** where the loss is at most `1 / 100` above
+`lossFloor`, at the weight decay `1 / 100`. -/
 theorem lateRate_ge : 1 / 100000 ≤ lateRate (1 / 100) (1 / 100) := by
   have one : √(2 * (1 / 100) / (1 / 100)) ≤ 1415 / 1000 :=
     Real.sqrt_le_iff.mpr ⟨by norm_num, by norm_num⟩
@@ -80,20 +83,43 @@ theorem lateRate_ge : 1 / 100000 ≤ lateRate (1 / 100) (1 / 100) := by
   rw [bendOf, small]
   norm_num
 
+/-- **At the loss of the cheapest network with exact scores** the rate is nearly the one of the
+limit, at the weight decay `1 / 100`. -/
+theorem lateRate_ge_cheapest : 149 / 10 ^ 6 ≤ lateRate (1 / 100) ((1 / 100) ^ 2 / 8) := by
+  have one : √(2 * ((1 / 100) ^ 2 / 8) / (1 / 100) : ℝ) = 1 / 20 := by
+    rw [show (2 * ((1 / 100) ^ 2 / 8) / (1 / 100) : ℝ) = (1 / 20) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have two : √(6 * cheapestSquare) ≤ 52462 / 10000 :=
+    Real.sqrt_le_iff.mpr ⟨by norm_num, by linarith [cheapestSquare_mem.2]⟩
+  have three : √(2 * ((1 / 100) ^ 2 / 8) : ℝ) = 1 / 200 := by
+    rw [show (2 * ((1 / 100) ^ 2 / 8) : ℝ) = (1 / 200) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have whole : √(2 * ((1 / 200 + 1 / 100) ^ 2 / 2) : ℝ) = 3 / 200 := by
+    rw [show (2 * ((1 / 200 + 1 / 100) ^ 2 / 2) : ℝ) = (3 / 200) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have mean : (1 / 20 + √(6 * cheapestSquare)) ^ 2 / 6 ≤ 4675 / 1000 := by
+    calc _ ≤ (1 / 20 + 52462 / 10000 : ℝ) ^ 2 / 6 := by gcongr
+      _ ≤ 4675 / 1000 := by norm_num
+  have bend := bendOf_mono (decay := 1 / 100) (by positivity) mean
+    (le_refl ((1 / 200 + 1 / 100) ^ 2 / 2 : ℝ))
+  rw [lateRate, div_le_div_iff₀ (by norm_num) (lateBend_pos (by norm_num) _), lateBend, one, three]
+  refine (mul_le_mul_of_nonneg_left bend (by norm_num)).trans ?_
+  rw [bendOf, whole]
+  norm_num
+
 /-- **With one rate below `lateRate` the run converges, and the answers of its end are right.** The
-start is here any step of a run at which the loss is at most `leastLoss decay + excess`.
+start is here any step of a run at which the loss is at most `lossFloor decay + excess`.
 
 **What it does not say**: which of the critical points below this loss the end is. -/
-theorem converges_right {decay excess rate : ℝ} (decay_pos : 0 < decay) (decay_le : decay ≤ 3 / 4)
-    (excess_pos : 0 < excess) (below : leastLoss decay + excess < rightLevel decay)
-    {start : AllWeights k l} (low : jointLoss decay start ≤ leastLoss decay + excess)
+theorem converges_right {decay excess rate : ℝ} (decay_pos : 0 < decay) (decay_le : decay ≤ 2 / 3)
+    (excess_pos : 0 < excess) (below : lossFloor decay + excess < rightLevel decay)
+    {start : AllWeights k l} (low : jointLoss decay start ≤ lossFloor decay + excess)
     (rate_pos : 0 < rate) (rate_lt : rate < lateRate decay excess) :
     ∃ limit, gradient (jointLoss decay) limit = 0 ∧
       Tendsto (fun step => (gradientStep (jointLoss decay) rate)^[step] start) atTop (𝓝 limit) ∧
       ∀ question, PicksFirst limit question (answer question) := by
   obtain ⟨limit, critical, falls, tends⟩ := tendsto_critical_of_level
     (analyticOnNhd_jointLoss decay) (isCompact_jointLoss_le decay_pos _)
-    (bendsAtMost_lateBend decay_pos excess_pos
+    (bendsAtMost_lateBend decay_pos (by linarith) excess_pos
       (below.le.trans (rightLevel_le decay_pos.le decay_le)))
     rate_pos ((lt_div_iff₀ (lateBend_pos decay_pos _)).mp rate_lt) low
   exact ⟨limit, critical, tends, picksFirst_of_lt_rightLevel decay_pos.le decay_le

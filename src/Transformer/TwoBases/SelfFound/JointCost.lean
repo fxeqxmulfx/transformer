@@ -16,10 +16,13 @@ exactly add up to at least `582 * cheapestSquare`. A trained network is never ex
 allows an error and counts besides how much the six tables stretch: for every `share` above `0` and
 at most `1`
 
-`582 * cheapestSquare - 15 / 8 * √(2 * error) - 6 * cheapestSquare * (1 / share - 1)`
+`582 * cheapestSquare - 15 / 16 / (1 - most) * √(2 * error)`
+`    - 6 * cheapestSquare * (1 / share - 1)`
 `  ≤ ‖weights‖² - (1 - share) * (sum of the six squared stretches)`
 
-as long as half the squared error is at most `1164`, against `451632` without any weights.
+as long as `2 * error` is at most `9312 * most²`, for any `most` below `1`. With `most = 1 / 16` the
+factor is `1`, for an `error` up to `18`. With `most = 1 / 2` it is `15 / 8`, up to `1164`. Without
+weights the error is `451632`.
 
 So a network whose weights are hardly larger than an error of this size needs cannot have a table
 that stretches much. `JointCostLevel` says what this means for the loss.
@@ -82,8 +85,10 @@ lemma power_le_of_volume {count : ℕ} {seen share total more off : ℝ} (more_n
 /-- **What a network must weigh for a given error**, when a part of the squares of the stretches of
 its six tables does not count. -/
 theorem squares_ge [DecidableEq k] [DecidableEq l] (weights : AllWeights k l)
-    (small : jointError weights ≤ 1164) {share : ℝ} (share_pos : 0 < share) (share_le : share ≤ 1) :
-    582 * cheapestSquare - 15 / 8 * √(2 * jointError weights) -
+    {most share : ℝ} (most_nonneg : 0 ≤ most) (most_lt : most < 1)
+    (small : 2 * jointError weights ≤ 9312 * most ^ 2) (share_pos : 0 < share)
+    (share_le : share ≤ 1) :
+    582 * cheapestSquare - 15 / 16 / (1 - most) * √(2 * jointError weights) -
         6 * cheapestSquare * (1 / share - 1) ≤
       ‖weights‖ ^ 2 - (1 - share) * (6 * meanStretch weights) := by
   have error_nonneg := jointError_nonneg weights
@@ -94,8 +99,8 @@ theorem squares_ge [DecidableEq k] [DecidableEq l] (weights : AllWeights k l)
   have gap_nonneg : 0 ≤ gap := by positivity
   have gap_sq : gap ^ 2 = 2 * jointError weights / 9312 := by
     rw [gap_eq, div_pow, size_sq, Real.sq_sqrt (by norm_num)]
-  have gap_le : gap ≤ 1 / 2 := by
-    refine le_of_sq_le_sq ?_ (by norm_num)
+  have gap_le : gap ≤ most := by
+    refine le_of_sq_le_sq ?_ most_nonneg
     rw [gap_sq]
     linarith
   set total := ‖weights‖ ^ 2 - (1 - share) * (6 * meanStretch weights) with total_eq
@@ -109,33 +114,33 @@ theorem squares_ge [DecidableEq k] [DecidableEq l] (weights : AllWeights k l)
     rw [total_eq]
     nlinarith [mul_nonneg share_pos.le stretches_nonneg]
   have root_pos : 0 < √(97 : ℝ) := by positivity
-  set off := 2 * gap / √97 with off_eq
+  have rest_pos : 0 < 1 - most := by linarith
+  set off := gap / (1 - most) / √97 with off_eq
   have off_nonneg : 0 ≤ off := by positivity
   have inverse_nonneg : 0 ≤ (1 - gap)⁻¹ := inv_nonneg.mpr (by linarith)
   have mild : (√97 + gap * (1 - gap)⁻¹) ^ 2 / 97 ≤ (1 + off) ^ 2 := by
-    have twice : gap * (1 - gap)⁻¹ ≤ 2 * gap := by
-      have : (1 - gap)⁻¹ ≤ 2 := by
-        rw [inv_le_comm₀ (by linarith) two_pos]
-        linarith
-      nlinarith
-    calc _ ≤ (√97 + 2 * gap) ^ 2 / 97 := by gcongr
-      _ = (√97 + 2 * gap) ^ 2 / √97 ^ 2 := by rw [Real.sq_sqrt (by norm_num)]
+    have near : gap * (1 - gap)⁻¹ ≤ gap / (1 - most) := by
+      rw [div_eq_mul_inv]
+      gcongr
+    calc _ ≤ (√97 + gap / (1 - most)) ^ 2 / 97 := by gcongr
+      _ = (√97 + gap / (1 - most)) ^ 2 / √97 ^ 2 := by rw [Real.sq_sqrt (by norm_num)]
       _ = (1 + off) ^ 2 := by rw [← div_pow, off_eq, add_div, div_self root_pos.ne']
-  have price : 582 * cheapestSquare * (off / 3) ≤ 15 / 8 * size := by
+  have price : 582 * cheapestSquare * (off / 3) ≤ 15 / 16 / (1 - most) * size := by
     have one : (984 / 100 : ℝ) ≤ √97 := Real.le_sqrt_of_sq_le (by norm_num)
     have two : (9649 / 100 : ℝ) ≤ √9312 := Real.le_sqrt_of_sq_le (by norm_num)
     have both : (9494 / 10 : ℝ) ≤ √97 * √9312 := by nlinarith
-    have : off / 3 = 2 / 3 * size / (√97 * √9312) := by
+    have : off / 3 = size / 3 / (√97 * √9312) / (1 - most) := by
       rw [off_eq, gap_eq]
       field_simp
-    rw [this, mul_div_assoc', div_le_iff₀ (by positivity)]
+    rw [this, div_mul_eq_mul_div, mul_div_assoc', div_le_div_iff_of_pos_right rest_pos,
+      mul_div_assoc', div_le_iff₀ (by positivity)]
     nlinarith [mul_le_mul_of_nonneg_left both size_nonneg, cheapestSquare_mem.2]
   have more_nonneg : 0 ≤ (√97 + gap * (1 - gap)⁻¹) ^ 2 / 97 := by positivity
   have count : (6 : ℝ) * (97 : ℕ) = 582 := by norm_num
   have keep_sq : √share ^ 2 = share := Real.sq_sqrt share_pos.le
   have power : √share ^ 12 = share ^ 6 := by
     rw [← keep_sq, ← pow_mul, Real.sqrt_sq (Real.sqrt_nonneg _)]
-  obtain ⟨independent, kept⟩ := volume_scores_ge gap_nonneg (gap_le.trans_lt one_half_lt_one)
+  obtain ⟨independent, kept⟩ := volume_scores_ge gap_nonneg (gap_le.trans_lt most_lt)
     gap_sq.ge
   have made := mul_volume_scores_le (Real.sqrt_nonneg share) (Real.sqrt_le_one.mpr share_le) weights
     independent
@@ -151,19 +156,20 @@ theorem squares_ge [DecidableEq k] [DecidableEq l] (weights : AllWeights k l)
 /-- A network with right scores and small weights meets the hypotheses of this file and of
 `mul_volume_scores_le`. -/
 example : ∃ weights : AllWeights (Fin 97) (Fin 97),
-    582 * cheapestSquare - 15 / 8 * √(2 * jointError weights) -
+    582 * cheapestSquare - 15 / 16 / (1 - 1 / 16) * √(2 * jointError weights) -
         6 * cheapestSquare * (1 / (1 / 2) - 1) ≤
       ‖weights‖ ^ 2 - (1 - 1 / 2) * (6 * meanStretch weights) ∧
     1 ^ 12 * volume (mixedScores (fun _ => weights) * shiftFrame) ≤ 97 ^ 97 *
       (((‖weights‖ ^ 2 - (1 - 1 ^ 2) * (6 * meanStretch weights)) / 582) ^ 6) ^ 97 := by
   obtain ⟨weights, value⟩ := exists_cheapest_weights (k := Fin 97) (l := Fin 97) (by simp)
     (by simp) (1 / 100)
-  have small : jointError weights ≤ 1164 := by
+  have small : jointError weights ≤ 18 := by
     have : 0 ≤ 1 / 100 / 2 * ‖weights‖ ^ 2 := by positivity
     rw [jointLoss] at value
     change _ = _ * (6 * 97 * cheapestSquare) at value
     linarith [cheapestSquare_mem.2]
-  exact ⟨weights, squares_ge weights small (by norm_num) (by norm_num),
+  exact ⟨weights, squares_ge weights (by norm_num) (by norm_num) (by linarith) (by norm_num)
+    (by norm_num),
     mul_volume_scores_le zero_le_one le_rfl weights (volume_scores_ge (gap := 1 / 2) (by norm_num)
       (by norm_num) (by linarith)).1⟩
 

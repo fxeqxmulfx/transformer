@@ -1,7 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.JointRateSeen
-public import Transformer.TwoBases.SelfFound.JointWatch
+public import Transformer.TwoBases.SelfFound.JointWatchStep
 
 /-!
 # A certificate for a run whose weights are seen
@@ -13,30 +12,29 @@ itself, for the training of all units at once in `TrainingJoint`.
 computes at every step, besides the loss, the size of the gradient and six numbers of the six tables
 (`seenSize`). These give the rate `seenRate decay weights`:
 
-* `falls_at_seenRate`: a step with a rate of at most `seenRate decay weights` lowers the loss, by at
-  least half of the rate times the squared gradient if the rate is at most half of this.
+* `isSafeStep_of_le_seenRate`: up to this rate a step against the gradient is safe.
+* `falls_at_seenRate`: it lowers the loss, by at least half of the rate times the squared gradient
+  if the rate is at most half of `seenRate`.
 * `seen_run_stays_right`: if every later rate is at most `seenRate` of the weights at its step, the
-  loss never rises from then on, and once it is below `rightLevel decay` all `903264` answers are
-  right at every later step.
+  loss never rises above its value now. Once it is below `rightLevel decay`, for a weight decay of
+  at most `2 / 3`, all `903264` answers are right at every later step.
 
 **How large it is.** In the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is about `10 ^ (-4)` at the
 start and `3 * 10 ^ (-5)` at the end. The formula `largestRate` in the loss alone is there below
 `10 ^ (-36)` and below `10 ^ (-13)`. The largest constant rate that is stable is about `0.3` at the
-start and `1.7 * 10 ^ (-4)` at the end. While the loss
-falls most, `seenRate` is about `10 ^ (-6)`, and a run that takes it alone is very slow there. These
-are measurements.
+start and `1.7 * 10 ^ (-4)` at the end. While the loss falls most, `seenRate` is about `10 ^ (-6)`
+to `10 ^ (-5)`, and a run that takes it alone is very slow there. These are measurements.
 
 **What this does not say.** Steps are taken with exact numbers here, and with the gradient of the
-loss on all questions. Nothing is said about rounding, about batches of questions or about another
-rule for the steps. And the watcher has to look at every step.
+loss on all questions. Nothing is said about rounding. `JointWatchStep` has a condition for steps in
+other directions. And the watcher has to look at every step.
 -/
 
 @[expose] public section
 
 namespace Transformer.TwoBases.SelfFound
 
-open Set
 open Transformer.Landscape.SaddleAvoidance
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
@@ -53,74 +51,88 @@ shorter than `1 / 20`. -/
 noncomputable def seenRate (decay : ℝ) (weights : AllWeights k l) : ℝ :=
   min (1 / (1 + 20 * ‖gradient (jointLoss decay) weights‖)) (2 / seenBend decay weights)
 
-lemma seenBend_pos {decay : ℝ} (decay_pos : 0 < decay) (weights : AllWeights k l) :
-    0 < seenBend decay weights := by
+section Rate
+
+variable {decay rate : ℝ} (decay_pos : 0 < decay) (weights : AllWeights k l)
+
+include decay_pos in
+lemma seenBend_pos : 0 < seenBend decay weights := by
   unfold seenBend bendOf
   positivity
 
-lemma seenRate_pos {decay : ℝ} (decay_pos : 0 < decay) (weights : AllWeights k l) :
-    0 < seenRate decay weights :=
+include decay_pos in
+lemma seenRate_pos : 0 < seenRate decay weights :=
   lt_min (by positivity) (div_pos two_pos (seenBend_pos decay_pos weights))
 
+variable (rate_nonneg : 0 ≤ rate) (rate_le : rate ≤ seenRate decay weights)
+include rate_nonneg rate_le
+
+/-- The bend on the way of a step with a rate that the weights allow. -/
+lemma changeBend_le_seenBend : changeBend decay weights
+    (-(rate • gradient (jointLoss decay) weights)) ≤ seenBend decay weights := by
+  refine bendOf_mono (by positivity) ?_ le_rfl
+  have short := rate_le.trans (min_le_left _ _)
+  rw [le_div_iff₀ (by positivity)] at short
+  have size : ‖-(rate • gradient (jointLoss decay) weights)‖ ≤ 1 / 20 := by
+    rw [norm_neg, norm_smul, Real.norm_of_nonneg rate_nonneg]
+    linarith
+  have := seenSize_nonneg weights
+  gcongr
+
+include decay_pos in
+/-- **A step against the gradient is safe up to the rate `seenRate`.** -/
+theorem isSafeStep_of_le_seenRate :
+    IsSafeStep decay weights (-(rate • gradient (jointLoss decay) weights)) := by
+  have bend_le := changeBend_le_seenBend weights rate_nonneg rate_le
+  have short := (le_div_iff₀ (seenBend_pos decay_pos weights)).mp (rate_le.trans (min_le_right _ _))
+  rw [IsSafeStep, inner_neg_right, real_inner_smul_right, real_inner_self_eq_norm_sq, norm_neg,
+    norm_smul, Real.norm_of_nonneg rate_nonneg]
+  calc _ ≤ seenBend decay weights * (rate * ‖gradient (jointLoss decay) weights‖) ^ 2 := by gcongr
+    _ = rate * seenBend decay weights * (rate * ‖gradient (jointLoss decay) weights‖ ^ 2) := by ring
+    _ ≤ 2 * (rate * ‖gradient (jointLoss decay) weights‖ ^ 2) := by gcongr
+    _ = _ := by ring
+
+include decay_pos in
 /-- **One step with a rate that the weights allow lowers the loss.** -/
-theorem falls_at_seenRate {decay rate : ℝ} (decay_pos : 0 < decay) (weights : AllWeights k l)
-    (rate_nonneg : 0 ≤ rate) (rate_le : rate ≤ seenRate decay weights) :
+theorem falls_at_seenRate :
     jointLoss decay (gradientStep (jointLoss decay) rate weights) ≤ jointLoss decay weights -
       rate * (1 - rate * seenBend decay weights / 2) *
         ‖gradient (jointLoss decay) weights‖ ^ 2 := by
-  refine gradientStep_le_of_ray (analyticOnNhd_jointLoss decay).contDiff rate_nonneg
-    ((le_div_iff₀ (seenBend_pos decay_pos weights)).mp (rate_le.trans (min_le_right _ _))) le_rfl
-    fun time inside low => ?_
-  have bent := bend_le_seen decay (gradientStep (jointLoss decay) time weights)
-    (-gradient (jointLoss decay) weights)
-  rw [norm_neg] at bent
-  refine bent.trans (mul_le_mul_of_nonneg_right (bendOf_mono (by positivity) ?_ ?_) (sq_nonneg _))
-  · have near : seenSize (gradientStep (jointLoss decay) time weights) ≤
-        seenSize weights + 1 / 20 := by
-      rw [gradientStep, sub_eq_add_neg]
-      refine (seenSize_add_le _ _).trans (add_le_add le_rfl ?_)
-      rw [norm_neg, norm_smul, Real.norm_of_nonneg inside.1]
-      have short := (inside.2.trans rate_le).trans (min_le_left _ _)
-      rw [le_div_iff₀ (by positivity)] at short
-      linarith [inside.1]
-    have := pow_le_pow_left₀ (seenSize_nonneg _) near 2
-    linarith
-  · have : 0 ≤ decay / 2 * ‖gradientStep (jointLoss decay) time weights‖ ^ 2 := by positivity
-    have low' : jointError (gradientStep (jointLoss decay) time weights) + _ ≤ _ := low
-    linarith
+  have h := falls_at_safe_step decay_pos
+    (isSafeStep_of_le_seenRate decay_pos weights rate_nonneg rate_le)
+  rw [← sub_eq_add_neg, inner_neg_right, real_inner_smul_right, real_inner_self_eq_norm_sq,
+    norm_neg, norm_smul, Real.norm_of_nonneg rate_nonneg] at h
+  have := mul_le_mul_of_nonneg_right (changeBend_le_seenBend weights rate_nonneg rate_le)
+    (sq_nonneg (rate * ‖gradient (jointLoss decay) weights‖))
+  rw [gradientStep]
+  linarith
+
+end Rate
 
 /-- **The certificate of a run whose weights are seen.** From the step `moment` on, let every rate
 be at most `seenRate` of the weights at its step. Then the loss is at every later step at most its
-value at `moment`. If this is below `rightLevel decay`, all `903264` answers are right at every
-later step. At any loss, at most four times its value at `moment` many are wrong.
+value at `moment`. If this is below `rightLevel decay`, for a weight decay of at most `2 / 3`, all
+`903264` answers are right at every later step. At any loss, at most four times its value at
+`moment` many are wrong.
 
 **What it does not say**: that a run gets below `rightLevel`. -/
 theorem seen_run_stays_right {decay : ℝ} {rates : ℕ → ℝ} {run : ℕ → AllWeights k l} {moment : ℕ}
-    (decay_pos : 0 < decay) (decay_le : decay ≤ 3 / 4)
+    (decay_pos : 0 < decay)
     (rates_mem : ∀ step ≥ moment, 0 ≤ rates step ∧ rates step ≤ seenRate decay (run step))
     (steps : ∀ step ≥ moment, run (step + 1) =
       gradientStep (jointLoss decay) (rates step) (run step)) {step : ℕ} (later : moment ≤ step) :
     jointLoss decay (run step) ≤ jointLoss decay (run moment) ∧
-      (jointLoss decay (run moment) < rightLevel decay →
+      (decay ≤ 2 / 3 → jointLoss decay (run moment) < rightLevel decay →
         ∀ question, PicksFirst (run step) question (answer question)) ∧
       ({question | ¬ PicksFirst (run step) question (answer question)}.ncard : ℝ) ≤
-        4 * jointLoss decay (run moment) := by
-  have falls : jointLoss decay (run step) ≤ jointLoss decay (run moment) := by
-    induction step, later using Nat.le_induction with
-    | base => exact le_rfl
-    | succ step later previous =>
-      obtain ⟨rate_nonneg, rate_le⟩ := rates_mem step later
-      rw [steps step later]
-      refine (falls_at_seenRate decay_pos (run step) rate_nonneg rate_le).trans
-        (le_trans (sub_le_self _ (mul_nonneg (mul_nonneg rate_nonneg ?_) (sq_nonneg _))) previous)
-      have := (le_div_iff₀ (seenBend_pos decay_pos (run step))).mp
-        (rate_le.trans (min_le_right _ _))
-      linarith
-  exact ⟨falls, fun low => picksFirst_of_lt_rightLevel decay_pos.le decay_le (falls.trans_lt low),
-    by linarith [ncard_wrong_le decay_pos.le (run step)]⟩
+        4 * jointLoss decay (run moment) :=
+  safe_run_stays_right decay_pos (fun step later => by
+    rw [steps step later, gradientStep, sub_sub_cancel_left]
+    exact isSafeStep_of_le_seenRate decay_pos (run step) (rates_mem step later).1
+      (rates_mem step later).2) later
 
 /-- A run that takes at every step the rate that its weights allow, from a network with a loss close
-to the least one. All its answers are right for ever. -/
+to `lossFloor`. All its answers are right for ever. -/
 example : ∃ start : AllWeights (Fin 97) (Fin 97), ∀ step question,
     PicksFirst ((fun weights => gradientStep (jointLoss (1 / 100)) (seenRate (1 / 100) weights)
       weights)^[step] start) question (answer question) := by
@@ -128,9 +140,9 @@ example : ∃ start : AllWeights (Fin 97) (Fin 97), ∀ step question,
   let run : ℕ → AllWeights (Fin 97) (Fin 97) := fun step => (fun weights =>
     gradientStep (jointLoss (1 / 100)) (seenRate (1 / 100) weights) weights)^[step] start
   exact ⟨start, fun step => (seen_run_stays_right (moment := 0) (run := run)
-    (rates := fun step => seenRate (1 / 100) (run step)) (by norm_num) (by norm_num)
+    (rates := fun step => seenRate (1 / 100) (run step)) (by norm_num)
     (fun step _ => ⟨(seenRate_pos (by norm_num) (run step)).le, le_rfl⟩)
-    (fun _ _ => Function.iterate_succ_apply' _ _ _) (Nat.zero_le step)).2.1
+    (fun _ _ => Function.iterate_succ_apply' _ _ _) (Nat.zero_le step)).2.1 (by norm_num)
       (low.trans_lt below_rightLevel)⟩
 
 /-- One step from the network whose weights are all `1`. -/
