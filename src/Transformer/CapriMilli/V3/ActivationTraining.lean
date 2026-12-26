@@ -21,11 +21,19 @@ every schedule of rates in `[0, rateBound]`:
 * `activationRun_keeps_right`: once the energy is below `log 2 / N`, all `N` seen triples stay right
   for as long as no offset and no gain passes `bound`.
 
+The ten seeds do not meet the condition of the second. `log 2 / N` is `1.53 · 10⁻⁶` for their
+`N = 451632` seen triples. In their weight files from the update `50000` on, and in those of 21
+other runs of the recipe from the update `5000` on, `ε` times the penalty of the decay alone is
+`1.5` to `6.6` times that. After the last update of the ten seeds all seen triples are right,
+and yet the mean loss alone is above it for seven of them. So this theorem does not say why these
+runs keep their answers. `StaysWrong` has what the energy does say of them, a bound of the number of
+wrong triples, and `StaysZeros` a case with `9312` triples in which the condition holds.
+
 What is not here. `rateBound` is positive and not computed, so the rate `0.01` of the seeds is not
 covered; their updates see 2048 drawn windows; nothing says that a run reaches an energy below
 `log 2 / N`; nothing is said of triples that are not seen, so neither of the held-out triples nor
-of the hidden pairs. The theorems on starts that fail (`Wide.JointTrapProgram`) and on starts that
-end right (`ExistsTraining`, `RightAnswers`) are for the bounded SiLU only.
+of the hidden pairs. The theorems on starts that end right (`ExistsTraining`, `RightAnswers`) are
+for the bounded SiLU only; one on starts that fail with SiLU is in `Wide.JointTrapSilu`.
 -/
 
 @[expose] public section
@@ -59,7 +67,8 @@ def LargestLogitWith (activation : ℝ → ℝ) (weights : Weights (divisionShap
 /-- **Training with an analytic activation converges, or an offset or a gain reaches `bound`**, for
 every schedule of small rates that are at least some `lowest > 0` in the end. The limit balances the
 decay of the table and the matrices against the normalized gradient, and the gradient of the offsets
-and the gains is `0` there. -/
+and the gains is `0` there. The gains start at `1`, so the first case says something for `bound > 1`
+only. -/
 theorem activationRun_converges (smooth : ∀ value, AnalyticAt ℝ activation value)
     (seen : Finset Question) (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1)
     (beta2_nonneg : 0 ≤ beta2) (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
@@ -85,7 +94,8 @@ theorem activationRun_converges (smooth : ∀ value, AnalyticAt ℝ activation v
 /-- **Training with an analytic activation keeps the right answers.** If the energy written out here
 is below `log 2 / N` after the update `first`, then after every update from `first` on, an offset or
 a gain has passed `bound`, or each of the `N` seen triples has its strictly largest logit at
-`a / b + c`. The schedule is any with rates in `[0, rateBound]`, a cooldown included. -/
+`a / b + c`. The schedule is any with rates in `[0, rateBound]`, a cooldown included. The recorded
+runs do not have such an energy: see the head of this file. -/
 theorem activationRun_keeps_right (smooth : ∀ value, AnalyticAt ℝ activation value)
     (seen : Finset Question) (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1)
     (beta2_nonneg : 0 ≤ beta2) (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
@@ -121,32 +131,37 @@ theorem activationRun_keeps_right (smooth : ∀ value, AnalyticAt ℝ activation
     (questionLogitsWith activation (path later)) (fun question => residueToken (answer question))
     ((above.trans below).trans_lt small)
 
+/-- With `Down` zero the activation has no effect on the logits. -/
+theorem questionLogitsWith_eq_of_down_eq_zero (first second : ℝ → ℝ)
+    {weights : Weights (divisionShape shape)}
+    (zero : ∀ block input output, weights (.down block input output) = 0) :
+    questionLogitsWith first weights = questionLogitsWith second weights := by
+  have writes (activation : ℝ → ℝ) : feedForwardWriteWith activation weights = fun _ _ _ => 0 := by
+    funext block row channel
+    simp [feedForwardWriteWith, Landscape.Neural.dense, Landscape.Neural.rmsNorm, zero]
+  have blocks : visitWith (length := 3) first weights = visitWith second weights := by
+    funext block rows place
+    simp only [visitWith, writes]
+  have passes : passWith (length := 3) first weights = passWith second weights := by
+    funext rows
+    simp only [passWith, blocks]
+  funext question token
+  simp only [questionLogitsWith, logitsWith, passes]
+
 /-- With `Down` zero the activation has no effect on the loss. -/
 theorem meanLossWith_eq_of_down_eq_zero (first second : ℝ → ℝ) (seen : Finset Question)
     {weights : Weights (divisionShape shape)}
     (zero : ∀ block input output, weights (.down block input output) = 0) :
     meanLossWith first seen (WithLp.toLp 2 weights) =
-      meanLossWith second seen (WithLp.toLp 2 weights) := by
-  have writes (activation : ℝ → ℝ) : feedForwardWriteWith activation weights = fun _ _ _ => 0 := by
-    funext block row channel
-    simp [feedForwardWriteWith, Landscape.Neural.dense, Landscape.Neural.rmsNorm, zero]
-  have blocks (block : Capri.Layer (divisionShape shape).toShape)
-      (rows : Fin 3 → Capri.Row (divisionShape shape).toShape ℝ) :
-      visitWith first weights block rows = visitWith second weights block rows := by
-    funext place
-    simp only [visitWith, writes]
-  have passes : passWith (length := 3) first weights = passWith second weights := by
-    funext rows
-    simp only [passWith, blocks]
-  have logits_eq : questionLogitsWith first weights = questionLogitsWith second weights := by
-    funext question token
-    simp only [questionLogitsWith, logitsWith, passes]
-  exact congrArg (fun scores => Landscape.Neural.meanCrossEntropy seen scores fun question =>
-    residueToken (answer question)) logits_eq
+      meanLossWith second seen (WithLp.toLp 2 weights) :=
+  congrArg (fun scores => Landscape.Neural.meanCrossEntropy seen scores fun question =>
+    residueToken (answer question)) (questionLogitsWith_eq_of_down_eq_zero first second zero)
+
 
 /-! The witnesses, for SiLU at the trained shape and the constants of the seeds. The last example
 has the program's whole schedule for any number of updates, from the checkpoint `summandRow` with
-the one seen question `(0, 1, 5)`, whose energy is below `log 2` before the first update. -/
+the one seen question `(0, 1, 5)`, whose energy is below `log 2` before the first update. Its `Down`
+is `0`, so SiLU does nothing at the start; `StaysZeros` has starts with every weight in use. -/
 
 example (seen : Finset Question) := activationRun_converges (shape := trainedShape) analyticAt_silu
   seen (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1 / 10 ^ 8) (decay := 1 / 100)
