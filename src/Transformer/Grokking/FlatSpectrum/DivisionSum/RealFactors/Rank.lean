@@ -131,6 +131,23 @@ theorem code_eq_of_same (eps_pos : 0 < eps) (decay_pos : 0 < decay)
     (le_antisymm (Finset.sum_nonpos fun place _ => (places place).1) total)
   exact funext fun place => (places place).2 (zero place (Finset.mem_univ place))
 
+/-- A matrix whose rows depend on the kind of the row alone has at most the rank of the number of the
+kinds. -/
+theorem rank_le_of_same_rows {kind : Type*} [Fintype kind] (kindOf : pair → kind)
+    (same : ∀ first second, kindOf first = kindOf second → code first = code second) :
+    code.rank ≤ Fintype.card kind := by
+  classical
+  have factors : code = (of fun row chosen => if kindOf row = chosen then (1 : ℝ) else 0) *
+      of fun chosen place => if found : ∃ row, kindOf row = chosen then code found.choose place
+        else 0 := by
+    ext row place
+    have found : ∃ other, kindOf other = kindOf row := ⟨row, rfl⟩
+    rw [Matrix.mul_apply, Finset.sum_eq_single (kindOf row) (fun chosen _ different => by
+      simp [different.symm]) (by simp)]
+    simp only [of_apply, ite_true, dite_eq_left found, one_mul, same _ _ found.choose_spec]
+  rw [factors]
+  exact (rank_mul_le_left _ _).trans (rank_le_card_width _)
+
 /-- **The codes have at most as many dimensions as there are kinds of pairs.** The kind of a pair
 says its labels and the summands it is seen with. -/
 theorem rank_code_le {kind : Type*} [Fintype kind] (kindOf : pair → kind) (eps_pos : 0 < eps)
@@ -138,20 +155,13 @@ theorem rank_code_le {kind : Type*} [Fintype kind] (kindOf : pair → kind) (eps
     (sameSeen : ∀ first second, kindOf first = kindOf second → ∀ column,
       (column, first) ∈ seen ↔ (column, second) ∈ seen)
     (sameTable : ∀ first second, kindOf first = kindOf second → ∀ column,
-      table column first = table column second) : code.rank ≤ Fintype.card kind := by
-  classical
-  have factors : code = (of fun row chosen => if kindOf row = chosen then (1 : ℝ) else 0) *
-      of fun chosen place => if found : ∃ row, kindOf row = chosen then code found.choose place
-        else 0 := by
-    ext row place
-    have found : ∃ other, kindOf other = kindOf row := ⟨row, rfl⟩
-    have same := code_eq_of_same eps_pos decay_pos limit
-      (sameSeen _ _ found.choose_spec) (sameTable _ _ found.choose_spec)
-    rw [Matrix.mul_apply, Finset.sum_eq_single (kindOf row) (fun chosen _ different => by
-      simp [different.symm]) (by simp)]
-    simp only [of_apply, ite_true, dite_eq_left found, one_mul, same]
-  rw [factors]
-  exact (rank_mul_le_left _ _).trans (rank_le_card_width _)
+      table column first = table column second) : code.rank ≤ Fintype.card kind :=
+  rank_le_of_same_rows kindOf fun first second same => code_eq_of_same eps_pos decay_pos limit
+    (sameSeen first second same) (sameTable first second same)
+
+/-- Three rows of two kinds. -/
+example := rank_le_of_same_rows (code := !![1, 2; 1, 2; 3, 4]) ![false, false, true]
+  fun first second same => by fin_cases first <;> fin_cases second <;> first | rfl | simp at same
 
 /-- The numbers `-1 / 3` with the gradient `1 / 2` and `1 / 2` with the gradient `-1`. -/
 example := sub_mul_sub_nonpos (eps := 1) (decay := 1) (first := -1 / 3) (second := 1 / 2)

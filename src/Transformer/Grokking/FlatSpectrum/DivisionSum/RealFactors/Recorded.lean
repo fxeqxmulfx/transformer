@@ -30,7 +30,9 @@ What this leaves open.
 * The decay `0.01` at the recorded `ε`, where `count · ε / decay` is at most `0.91` and not `85`. In a
   numerical search the inequality `RealRowsFit` failed for `31` dimensions at every ratio that was
   tried from `72` down to `0.9`, there by a factor above `1000`, so another argument is needed.
-  Whether such a limit can answer a seen question wrongly is not known.
+  Whether such a limit can answer a seen question wrongly is not known. In a small search at this
+  decay and the width `128` three runs had not settled after `600` steps; two had no wrong seen
+  question by then and one had `368` of `451663`.
 * A random half of the triples at the width `128`. There two pairs with one quotient are seen with
   different summands, and their codes need not be equal.
 * The hidden questions, a value of the bound on the rate, minibatches, and `97` free logits with the
