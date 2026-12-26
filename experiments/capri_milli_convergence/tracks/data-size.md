@@ -196,3 +196,8 @@ divisions 1.5 and 3.2% at 40,000).
 Now 24 values drawn 30 and 100 times as often as the others, nothing of the table absent but 466 pairs `(a, b)`, seeds 101 to 103, 10,000 updates: the others have 9 and 3% of the windows, and `x` alone tells 0.99 and 1.23 nats (tenfold 0.60, 24 values alone 1.40).
 
 - P7. A hundredfold: the clock at once, on the 24 values, in 3 of 3; thirtyfold in at least 2 of 3. (If absence is what counts: 0 of 6.)
+
+*Written after those runs, before the last.* P7 failed, 0 of 6: at 30 and 100 times nothing starts by 10,000, and the frequent triples go by rote. As the factor grows these data become the 24 values alone, where 11 runs of 11 have the clock by 3,500. So either the turn comes above a
+hundredfold, or the program that draws unevenly is wrong. A thousandfold, where the other values have 0.3% of the windows, 6 of an update's 2,048, decides, seeds 101 to 103, 5,000 updates.
+
+- P8. The start by 3,500 and the clock at once on the 24 values, 3 of 3.
