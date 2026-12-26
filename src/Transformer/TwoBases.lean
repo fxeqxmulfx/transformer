@@ -13,8 +13,10 @@ public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
 public import Transformer.TwoBases.SelfFedEven
 public import Transformer.TwoBases.SelfFedEvenRun
+public import Transformer.TwoBases.SelfFedRest
 public import Transformer.TwoBases.SelfFedRun
 public import Transformer.TwoBases.SelfFedStep
+public import Transformer.TwoBases.SelfFedTie
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
@@ -60,6 +62,9 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that
   are products of two factors and noisy steps of a fixed size, the two cannot both go faster,
   whatever the loss. The network's do.
+* `SelfFedRest`, `SelfFedTie`: the rate of the two while the margin rests, in which no loss is left.
+  In this model a slow switch means that the loss and the blur nearly cancel in both parts at every
+  share.
 
 When the scores of a model answer every question, for a clock `F(d)`, the mean score at each
 distance `d` from the answer, and the rest that it leaves:
