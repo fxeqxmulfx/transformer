@@ -77,15 +77,18 @@ Written before these runs, all with decay 0.01.
   waves generates the nonzero residues. That the runs change for this reason is a reading: no run was made in which only this
   differs.
 
-## Must a low error bring the characters?
+## Must a low error bring one character to each unit?
 
 No, not down to half of it. `joint_descent_ends_at_half_the_loss` in
-[`EndsMain`](../../../src/Transformer/TwoBases/SelfFound/EndsMain.lean) proves this for the same network modulo 97. Open
-sets of starts lead to local minima with 48 waves, all answers right, the error `49 / 97 = 0.505` for a small decay, and no
-unit of the first layer near a character. The 48 waves are those of the squares. Their ratios are squares again, so a unit
-can hold a character on the squares and zero on the other residues.
+[`EndsMain`](../../../src/Transformer/TwoBases/SelfFound/EndsMain.lean) proves this for the same network modulo 97, at widths
+of at least 96 and 48. Open sets of starts lead to local minima with 48 waves, all answers right, an error that comes to
+`49 / 97 = 0.505` as the decay goes to zero, and no unit of the first layer with much more than half of one character. The 48
+waves are those of the squares. Their ratios are squares again, so these waves cannot tell a character from its product with
+the Legendre symbol, and a unit can mix the two. It is a mixture of two characters and not a table, and the loss does not
+prefer any proportion: runs end with every one of them, the pure characters too, at exactly the same loss
+(`squares_end_with_any_mixture`). A unit that serves all of these waves can hold nothing else (`two_characters_of_squares`).
 
-Its starts lie near these ends. Do random starts come there? Modulo 5 and 7 the same mechanism needs fewer waves: `1` and
+These starts lie near the ends. Do random starts come there? Modulo 5 and 7 the same mechanism needs fewer waves: `1` and
 `-1` modulo 5, or the three squares modulo 7, have ratios in a proper subgroup. With the constant wave besides them the error
 is `2 / 5` and `3 / 7`. These levels follow from the algebra; how often runs stop there was not predicted. Decay 0.01, random
 starts of size 0.8, at most 60,000 steps:
@@ -107,6 +110,13 @@ So with just enough units in the second layer for these waves some random starts
 pure and all answers right. With room for all waves only one run of 256 ended with such units, at a higher error. These are
 readings at two small primes. The program does not check that such an end is a local minimum, and some runs were still moving
 at the last step. No run modulo 97 was made for this question.
+
+### What do the units that are not pure hold?
+
+The theorem allows a unit that serves these waves two characters that differ by the Legendre symbol, which is the frequency
+half of the cycle further. Prediction, written before the program printed more than the median of the largest shares: in each
+of the 9 runs of the table with units that are not pure, every such unit has over 98% of the square of its function of `b`
+in two frequencies that lie half of the cycle apart. A table, or a mixture of other characters, would break it.
 
 ## Limits
 
