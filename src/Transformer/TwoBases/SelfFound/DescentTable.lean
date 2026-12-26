@@ -15,7 +15,8 @@ rule `descend` of `TrainingDescent`. The table is any table that is not zero.
 * `descent_keeps_functions`: for every small rate and almost every start in a ball whose three
   squared sizes are at least `gap` apart, the run converges to a critical point that is no strict
   saddle and whose three functions are not zero. The largest rate depends on the ball, the gap and
-  the table. It comes from compactness, so no number is given for it.
+  the table. It comes from compactness, so no number is given for it. `ae_keeps_functions_of_curve`
+  of `SpeedKeeps` is for a rate that is given.
 
 There is no weight decay here. With it a run from a small start may lose all three functions, as
 `joint_descent_empties` of `TrainingJointEmpty` proves for the units of two layers.

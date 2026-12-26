@@ -68,8 +68,9 @@ from the operations:
   the quotients. Then it is frozen, and the second layer learns the sum.
 * **The units.** A unit multiplies one function of each input, and its weights are complex. With
   real weights no layer of 97 units fits the sums at all (`real_weights_never_fit`).
-* **The order.** The units are trained one after another, each with a constant rate of its own,
-  chosen after those of the units before it.
+* **The order.** The units are trained one after another, each with a constant rate. The rates may
+  be chosen beforehand, and one rate may do for all units. It has to be small enough for every
+  start (`two_bases_at_every_rate`).
 * **No weight decay.** With it a run from a small start may lose all its weights, as
   `joint_descent_empties` proves for both layers trained at once.
 * **The widths and the data.** There are 97 units in each layer, and training sees every question,
@@ -86,9 +87,8 @@ that a network uses the two bases.
   decay gradient descent converges, from almost every start to a point that is no strict saddle
   (`joint_descent_converges`), but not from almost every start to the two bases: small starts end in
   the network without weights (`joint_descent_empties`). Where the other starts end is not known.
-* **How fast.** Whether every small enough choice of the rates works for a layer, as every large
-  `count` does for one unit; whether one rate does for all units; how small the rates must be, and
-  how many steps are needed.
+* **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
+  of each unit at its start (`two_bases_at_every_rate`). How many steps are needed is open.
 * **Hidden questions, real weights, and the trained architecture** with its attention and
   feed-forward blocks.
 

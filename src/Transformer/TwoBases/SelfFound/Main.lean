@@ -1,7 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.DescentFinite
-public import Transformer.TwoBases.SelfFound.TrainingTwoBases
+public import Transformer.TwoBases.SelfFound.SpeedNetwork
 
 /-!
 # Gradient descent on the plain labels of `a / b + c` finds the two bases
@@ -44,13 +43,14 @@ rates, as small as wanted, with which
   decay.
 * The widths `97` and `97`. The table of every question is in the training data.
 
-**What is not said.** Some rates are proved to work, as small as wanted. For one unit on a given
-residual, almost every start allows every rate `1 / (number + 1)` with a large `number`
-(`one_unit_of_descent`). For a layer it is not claimed that every small enough choice of the rates
-works. The rate of a unit is chosen after those of the units before it and depends on the starts,
-and the proof finds it by asking whether the run ends in a single wave (`leastFrom`). One rate for
-all units is not claimed, and no number is given for the rates or for the steps. The stopping times
-exist, but not every longer training is claimed to do as well.
+**How small the rates have to be.** Every choice of the rates works that fits the starts, and one
+rate for all units does, as soon as it fits all starts: `two_bases_at_every_rate` of `SpeedNetwork`,
+from which this theorem follows. `FitsRate` is the condition, a formula in the three sizes of a unit
+at its start.
+
+**What is not said.** No number of steps is given here. The stopping times exist, but not every
+longer training is claimed to do as well. A null set of starts is left out, one for all choices of
+the rates, so nothing is said about a start that is given in advance.
 -/
 
 @[expose] public section
@@ -60,21 +60,6 @@ namespace Transformer.TwoBases.SelfFound
 open Finset MeasureTheory Filter Topology
 open scoped ComplexConjugate
 open Transformer.Grokking.FlatSpectrum.DivisionSum
-
-/-- Both layers trained to the end, unit after unit, by gradient descent on the squared error on the
-data, each unit with its own constant rate: the first layer on the questions with `c = 0`, and then,
-with the first layer frozen, the second on all questions. -/
-noncomputable def descentNetwork (number : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : ProductNetwork) :
-    ProductNetwork :=
-  let first := trainedOnData numeratorInput quotientLabels (descendToTheEnd number.1 start.1)
-  (first, trainedOnData (firstOutput first) allLabels (descendToTheEnd number.2 start.2))
-
-/-- The same training with finitely many steps: unit `j` of the first layer takes `stop.1 j` steps,
-unit `j` of the second `stop.2 j` steps on what the first layer computes by then. -/
-noncomputable def descentNetworkFor (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ))
-    (start : ProductNetwork) : ProductNetwork :=
-  let first := trainedOnData numeratorInput quotientLabels (descendFor number.1 stop.1 start.1)
-  (first, trainedOnData (firstOutput first) allLabels (descendFor number.2 stop.2 start.2))
 
 /-- **Gradient descent on the plain labels finds the two bases.** -/
 theorem two_bases_by_descent :
@@ -102,45 +87,10 @@ theorem two_bases_by_descent :
         ∀ late : ℕ, ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ),
           (∀ j, late ≤ stop.1 j) ∧ (∀ unit, late ≤ stop.2 unit) ∧
             (descentNetworkFor number stop start).RightFirst := by
-  have one := ae_layer_by_descent isOrthogonal_denominator isOrthogonal_numeratorInput
-    isParts_quotient sum_trace_quotientPart
-  have two := ae_layer_by_descent isOrthogonal_character isOrthogonal_exactOutput
-    isParts_sum sum_trace_sumPart
-  rw [← quotientLabels_eq] at one
-  rw [← allLabels_eq] at two
-  filter_upwards [Measure.quasiMeasurePreserving_fst.ae one,
-    Measure.quasiMeasurePreserving_snd.ae two] with start one two floor
-  obtain ⟨first, first_small, first_tends, first_found, first_near⟩ := one floor
-  obtain ⟨second, second_small, second_tends, second_found, second_near⟩ := two floor
-  obtain ⟨⟨character, single, count⟩, output⟩ := dirichlet_of_singleWave first_found
-  obtain ⟨wave, waves, wave_count, fits⟩ := second_found
-  refine ⟨(first, second), first_small, second_small, ?_⟩
-  intro network
-  have frozen : firstOutput network.1 = exactOutput := output
-  have layer : network.2 =
-      trainedOnData exactOutput allLabels (descendToTheEnd second start.2) := by
-    rw [← frozen]; rfl
-  have labels (question : Question) (candidate : ZMod 97) :
-      network.scores question candidate = if candidate = answer question then 1 else 0 := by
-    have value := congrFun (congrFun (congrFun fits question.1) question.2) candidate
-    rw [ProductNetwork.scores, frozen, layer, ← allLabels, ← value]
-    simp
-  refine ⟨first_tends, by rw [layer, frozen]; exact second_tends,
-    ⟨character, fun some => ?_, count, single⟩,
-    by rw [layer]; exact waves_of_singleWave ⟨wave, waves, wave_count⟩, labels, fun late => ?_⟩
-  · have found : #{j | character j = some} ≠ 0 := by
-      rw [count]
-      split_ifs <;> norm_num
-    obtain ⟨j, hj⟩ := card_ne_zero.mp found
-    exact ⟨j, by simpa using hj⟩
-  · obtain ⟨firstNear, first_mem, secondNear, second_mem, inside⟩ :=
-      mem_nhds_prod_iff.mp (eventually_rightFirst labels)
-    obtain ⟨secondStop, second_late, all⟩ := second_near secondNear (layer ▸ second_mem) late
-    rw [← frozen] at all
-    obtain ⟨firstStop, first_late, good⟩ := first_near _
-      ((continuous_firstOutput.continuousAt.eventually all).and first_mem) late
-    have near := good.self_of_nhds
-    exact ⟨(firstStop, secondStop), first_late, second_late, inside ⟨near.2, near.1⟩⟩
+  filter_upwards [two_bases_at_every_rate, ae_exists_floor] with start found ⟨least, fits⟩ floor
+  exact ⟨(fun _ => max floor least, fun _ => max floor least), fun _ => le_max_left _ _,
+    fun _ => le_max_left _ _,
+    found _ (fits _ (fun _ => le_max_right _ _) fun _ => le_max_right _ _)⟩
 
 /-- **Finitely many steps of gradient descent answer all `903264` questions.** For almost every
 choice of the starts there are rates, as small as wanted, and numbers of steps, as large as wanted,
