@@ -148,3 +148,5 @@ For the network two numbers are unknown: `G` at the plain recipe and the number 
 
 N3 is the test that parts (3) from everything that goes by the size of the steps alone, which says "as before" there. The spread between seeds is not foretold well: (3) gives 14 to 22 thousand for the
 middle 80% at the plain recipe, the 11 seeds have 11.75 to 37.75.
+- **D11**, before its run: D10's exit again after a repair made on D10's seeds (the table's column starts with what the units, 0.2 large, add to it, and the time bends with the decay). Fresh seeds 300 to 311, 1,200
+  updates, `p` = 11 and the same with `p` = 13: exit over foretold 0.93 to 1.06 in at least 11 of 12 each.
