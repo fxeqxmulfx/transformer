@@ -6,6 +6,7 @@ public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
 public import Transformer.CapriMilli.V3.ConvergenceDecayed
 public import Transformer.CapriMilli.V3.ExistsWitness
+public import Transformer.CapriMilli.V3.OffsetFaces
 public import Transformer.CapriMilli.V3.RightAnswers
 public import Transformer.CapriMilli.V3.RightProgram
 public import Transformer.CapriMilli.V3.Spread
@@ -40,8 +41,6 @@ is in real arithmetic.
   undecayed number reaches a bound, while the rate stays away from `0`.
 * `V3.Convergence`: this for the network, for the run of T7 and for the program's warmup, and what
   it does not cover. `V3.ConvergenceDecayed`: convergence when AdamW decays every number.
-  These files are checked by Lean, but no second reader has compared their statements with the
-  program yet.
 * `V3.Clock`: at any weights either every question is right, or the clock of the scores has a gap of
   at most the spread of what it leaves, and the seen loss and that spread are not both small.
 * `V3.Spread`, `V3.Spread*`: a right answer passes from a seen triple to another one with the same
@@ -53,6 +52,9 @@ is in real arithmetic.
   `V3.RightSchedule`, `V3.RightProgram`: the same for any schedule and for the program's.
 * `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
   turning one band of LeRoPE less adds to the loss.
+* `V3.OffsetTurns`, `V3.OffsetExchange`, `V3.OffsetEnergy`, `V3.OffsetFaces`: full turns of a band
+  and an exchange of two bands change no logit, so the energy never confines the offsets, and for
+  some bounds of the offsets a wall without holes contradicts the rest of its conditions.
 * `V3.Activation`, `V3.ActivationTraining`: the network with any analytic activation, SiLU among
   them, and the theorems of `V3.Convergence` and `V3.StaysRight` for it.
 -/
