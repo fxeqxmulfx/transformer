@@ -148,6 +148,38 @@ pub(super) fn rank(field: &[f32], axis: usize) -> f64 {
     trace * trace / products.iter().flatten().map(|value| value * value).sum::<f64>().max(f64::MIN_POSITIVE)
 }
 
+/// The power of the waves `e^(2πi (j x + k c) / 97)` of functions of `x` and `c`, `channels` of them side by side, by `j`, `k` and the
+/// channel, over `97²`.
+pub(super) fn of_pairs(values: &[f32], channels: usize) -> Vec<f32> {
+    let circle: Vec<(f32, f32)> = (0..P).map(|step| ((TAU * step as f64 / P as f64).sin() as f32, (TAU * step as f64 / P as f64).cos() as f32)).collect();
+    let line = P * channels;
+    let rows = over_values(|j| {
+        let (mut real, mut imaginary) = (vec![0f32; line], vec![0f32; line]);
+        for x in 0..P {
+            let (sine, cosine) = circle[j * x % P];
+            for ((real, imaginary), value) in real.iter_mut().zip(&mut imaginary).zip(&values[x * line..][..line]) {
+                *real += cosine * value;
+                *imaginary -= sine * value;
+            }
+        }
+        let mut powers = Vec::with_capacity(line);
+        for k in 0..P {
+            let (mut first, mut second) = (vec![0f32; channels], vec![0f32; channels]);
+            for c in 0..P {
+                let (sine, cosine) = circle[k * c % P];
+                let (a, b) = (&real[c * channels..][..channels], &imaginary[c * channels..][..channels]);
+                for ((first, second), (a, b)) in first.iter_mut().zip(&mut second).zip(a.iter().zip(b)) {
+                    *first += a * cosine + b * sine;
+                    *second += b * cosine - a * sine;
+                }
+            }
+            powers.extend(first.iter().zip(&second).map(|(a, b)| (a * a + b * b) / (P * P) as f32));
+        }
+        powers
+    });
+    rows.concat()
+}
+
 /// The cosine of two fields.
 pub(super) fn cosine(one: &[f32], other: &[f32]) -> f64 {
     let inner = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(&a, &b)| f64::from(a) * f64::from(b)).sum::<f64>();
@@ -186,31 +218,18 @@ mod tests {
         assert!(Waves::of(&field).field().iter().zip(&field).all(|(a, b)| (a - b).abs() < 1e-5));
     }
 
-    /// The waves of [`of_table`] are what `spectral.rs` calls the part `pairs` of the same scores.
+    /// A wave of `x` and `c` in one channel beside noise in another, and the squares keep their sum.
     #[test]
-    fn the_table_is_the_part_of_the_spectrum() {
-        let inverse = crate::data::inverses();
-        // As the scores of `spectral.rs`, less their mean over the candidates.
-        let mean: Vec<f32> = noise(2)
-            .chunks(P)
-            .flat_map(|row| {
-                let middle = row.iter().sum::<f32>() / P as f32;
-                row.iter().map(move |value| value - middle).collect::<Vec<_>>()
-            })
-            .collect();
-        let scores: Vec<f32> = (0..crate::spectral::TRIPLES * P)
-            .map(|at| {
-                let (a, b, c, q) = (at / (ORDER * P * P), at / (P * P) % ORDER + 1, at / P % P, at % P);
-                mean[(a * inverse[b] as usize % P * P + c) * P + q]
-            })
-            .collect();
-        let spectrum = crate::spectral::Spectrum::new(&scores, &inverse);
-        let table = Waves::of(&mean).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l)))).field();
-        for at in (0..CELLS).step_by(1013) {
-            let (x, c, q) = (at / (P * P), at / P % P, at % P);
-            let part = spectrum.parts([x, 1, c, x], q, 0.0)[crate::spectral::TABLE];
-            assert!((part - f64::from(table[at])).abs() < 1e-4, "{at}: {part} {}", table[at]);
-        }
+    fn a_wave_of_a_pair_is_at_its_frequencies() {
+        let noise = Random(4).normals(P * P, 1.0);
+        let wave = |x: usize, c: usize| (TAU * (8 * x + 60 * c) as f64 / P as f64 + 1.0).cos() as f32;
+        let values: Vec<f32> = (0..P * P).flat_map(|pair| [wave(pair / P, pair % P), noise[pair]]).collect();
+        let powers = of_pairs(&values, 2);
+        let sums = [0, 1].map(|channel| powers.iter().skip(channel).step_by(2).map(|&power| f64::from(power)).sum::<f64>());
+        assert!((sums[0] - (P * P) as f64 / 2.0).abs() < 1.0);
+        assert!((f64::from(powers[(8 * P + 60) * 2]) / sums[0] - 0.5).abs() < 1e-3);
+        let squares: f64 = noise.iter().map(|&value| f64::from(value).powi(2)).sum();
+        assert!((sums[1] / squares - 1.0).abs() < 1e-3);
     }
 
     /// A character of `x` has its power at itself, and an even character's rows are one direction.

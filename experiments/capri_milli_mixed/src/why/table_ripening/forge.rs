@@ -3,12 +3,14 @@
 //! A table is cut by its waves `(j, k, l)`, the frequencies along `x`, `c` and `q`, in eight blocks: which of the three are among
 //! the clock's own. A block is named by those that are, `x`, `c`, `q`, `xc`, `xq`, `cq`, `xcq`, or `none`.
 
-use super::readings::Parts;
-use super::waves::{Waves, folded};
+use super::readings::{Parts, means_of};
+use super::waves::{CELLS, Waves, cosine, folded, root_mean_square};
 use crate::Result;
-use crate::cause::{Edit, refit};
-use crate::drift::{Readings, Training, saved};
+use crate::data::Random;
+use crate::drift::{CHUNK, Readings, WINDOWS, saved};
 use crate::model::P;
+use crate::recipe::NONE;
+use crate::spectral::{TRIPLES, scored};
 use std::path::Path;
 
 /// The names of the blocks: bit 0 is `x`, bit 1 `c`, bit 2 `q`.
@@ -83,24 +85,97 @@ pub(super) fn worked(table: &[f32], keys: &[usize], work: &[Work]) -> Vec<f32> {
     waves.field()
 }
 
-/// The table of the model saved at `DIR:UPDATE`.
-pub(super) fn table_of(on: &Readings, name: &str) -> Result<Vec<f32>> {
+/// The directory and the update of `DIR:UPDATE`.
+pub(super) fn model_named(name: &str) -> Result<(&Path, usize)> {
     let (dir, update) = name.rsplit_once(':').ok_or(format!("table-ripening: {name} is not DIR:UPDATE"))?;
-    Ok(Parts::new(&on.spectrum(&saved(Path::new(dir), on.shape, update.parse()?)?)?.1).table)
+    Ok((Path::new(dir), update.parse()?))
 }
 
-/// `why table-ripening forge`: the model at `update` trained to have its own scores with the table after `work`.
-pub(super) fn forge(on: &Readings, with: &Training, update: usize, out: &Path, keys: &[usize], work: &[Work]) -> Result<()> {
-    let own = Parts::new(&on.spectrum(&saved(on.dir, on.shape, update)?)?.1).table;
-    let given = worked(&own, keys, work);
-    refit(on, with, update, out, &[(0, Edit::Given(given))], 0.0, None)
+/// The table of the model saved at `DIR:UPDATE`, or of a file that `forge` wrote.
+pub(super) fn table_of(name: &str) -> Result<Vec<f32>> {
+    if name.ends_with(".f32") {
+        return read(Path::new(name));
+    }
+    let (dir, update) = model_named(name)?;
+    Ok(Parts::new(&means_of(dir, update, 1)?.0.scores).table)
+}
+
+fn read(path: &Path) -> Result<Vec<f32>> {
+    let bytes = std::fs::read(path)?;
+    let table: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|&word| f32::from_le_bytes(word)).collect();
+    if table.len() != CELLS {
+        return Err(format!("{} holds {} numbers", path.display(), table.len()).into());
+    }
+    Ok(table)
+}
+
+/// `why table-ripening forge`: writes the table of `name` after `work`.
+pub(super) fn forge(out: &Path, keys: &[usize], name: &str, work: &[Work]) -> Result<()> {
+    let own = table_of(name)?;
+    let made = worked(&own, keys, work);
+    println!("root mean square {:.3} from {:.3}, cosine {:.3}", root_mean_square(&made), root_mean_square(&own), cosine(&own, &made));
+    let bytes: Vec<u8> = made.iter().flat_map(|value| value.to_le_bytes()).collect();
+    Ok(std::fs::write(out, bytes)?)
+}
+
+/// Updates of a refit, and the rate of its first, which falls to 0 on a line, as in `cause refit`.
+const FITTING: usize = 10_000;
+const FIT_RATE: f64 = 1e-2;
+
+/// `why table-ripening refit`: what `cause refit` does, with the table `tables[1]` in the place of the model's own, `tables[0]`; without
+/// them the control, which is trained as long to give its own scores.
+pub(super) fn refit(on: &Readings, update: usize, out: &Path, tables: Option<[&Path; 2]>) -> Result<()> {
+    let weights = saved(on.dir, on.shape, update)?;
+    let mut wanted = scored(on.cuda, &weights, on.shape, &on.table)?;
+    if let Some([own, given]) = tables {
+        let (own, given) = (read(own)?, read(given)?);
+        for (row, &[a, b, c, _]) in wanted.chunks_mut(P).zip(&on.table) {
+            let at = ((a * on.inverse[b as usize]) as usize % P * P + c as usize) * P;
+            row.iter_mut().zip(own[at..at + P].iter().zip(&given[at..at + P])).for_each(|(sum, (own, given))| *sum += given - own);
+        }
+    }
+    let mut recipe = on.reader_of(&weights)?.recipe;
+    let mut random = Random(0x7265666974);
+    let mut lacking = 0.0;
+    for start in (0..FITTING).step_by(CHUNK) {
+        let rows: Vec<usize> = (0..CHUNK * WINDOWS).map(|_| random.below(TRIPLES)).collect();
+        let mut tokens = vec![0; 3 * rows.len()];
+        for (at, &row) in rows.iter().enumerate() {
+            let (slot, window) = (at / WINDOWS, at % WINDOWS);
+            (0..3).for_each(|t| tokens[(3 * slot + t) * WINDOWS + window] = on.table[row][t]);
+        }
+        let hyper: Vec<f32> = (start + 1..=start + CHUNK)
+            .flat_map(|step| {
+                let (first, second) = (1.0 - 0.9f64.powi(step as i32), 1.0 - 0.98f64.powi(step as i32));
+                let rate = FIT_RATE * (1.0 - step as f64 / FITTING as f64);
+                [1.0, (rate / first) as f32, second.sqrt() as f32]
+            })
+            .collect();
+        recipe.load(&tokens, &vec![NONE; tokens.len()], &hyper)?;
+        lacking = 0.0;
+        for (slot, rows) in rows.chunks(WINDOWS).enumerate() {
+            recipe.update_by(slot, |logits| {
+                let mut cotangents = Vec::with_capacity(logits.len());
+                for (scores, &row) in logits.chunks(P).zip(rows) {
+                    let mean = scores.iter().sum::<f32>() / P as f32;
+                    cotangents.extend(scores.iter().zip(&wanted[row * P..][..P]).map(|(z, want)| z - mean - want));
+                }
+                lacking += cotangents.iter().map(|&one| f64::from(one).powi(2)).sum::<f64>();
+                cotangents.iter_mut().for_each(|one| *one /= WINDOWS as f32);
+                cotangents
+            })?;
+        }
+    }
+    println!("lacking {:.3} at the end", (lacking / (CHUNK * WINDOWS * P) as f64).sqrt());
+    std::fs::create_dir_all(out)?;
+    std::fs::copy(on.dir.join("shape.txt"), out.join("shape.txt"))?;
+    let bytes: Vec<u8> = recipe.weights()?.iter().flat_map(|weight| weight.to_le_bytes()).collect();
+    Ok(std::fs::write(out.join(format!("weights-{update}.f32")), bytes)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::Random;
-    use crate::why::table_ripening::waves::CELLS;
 
     #[test]
     fn a_table_takes_the_blocks_it_is_told_to() -> Result<()> {

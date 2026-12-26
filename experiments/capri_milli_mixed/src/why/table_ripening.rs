@@ -1,38 +1,39 @@
 //! The track `table-ripening` of `experiments/capri_milli_convergence`: what about the table of the pairs trained on changes
-//! with its age, and does it set the time of the switch?
+//! with its age, and does it set the time of the switch? All but `refit` runs on the processor.
 //!
-//! `why table-ripening read DIR OUT.jsonl UPDATE...`: what the table of the pairs `(x, c)` is made of at each update
-//! that `recipe --save DIR` wrote, a line of JSON each (`readings.rs`).
+//! `why table-ripening read DIR OUT.jsonl STEP UPDATE...`: what the table of the pairs `(x, c)` is made of at each update
+//! that `recipe --save DIR` wrote, and the units and the stream at `c` beside it, a line of JSON each (`readings.rs`). The
+//! means are over every `STEP`-th denominator.
 //!
-//! `why table-ripening forge DIR UPDATE OUT KEYS [take BLOCKS DIR:UPDATE | powers BLOCKS DIR:UPDATE | times BLOCKS
-//! FACTOR]...`: the model at `UPDATE` trained as `cause refit` does to give its own scores with its table changed, block by
-//! block of its waves, `KEYS` the clock's own frequencies with commas between (`forge.rs`). Without a change it is the control.
+//! `why table-ripening compare KEYS TABLE...`: the cosines of these tables with each other, whole and block by block of their waves
+//! (`forge.rs`), and the root mean square of each block. `KEYS` are the clock's own frequencies, with commas between, and a `TABLE` is
+//! `DIR:UPDATE` or a file that `forge` wrote.
 //!
-//! `why table-ripening compare KEYS DIR:UPDATE...`: the cosines of the tables of these models with each other, whole and block by
-//! block, and the root mean square of each block.
+//! `why table-ripening forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR]...`: writes the first table
+//! after these changes, one after another.
+//!
+//! `why table-ripening refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]`: the model at `UPDATE` trained as `cause refit` does to give its own scores
+//! with the table of the second file in the place of that of the first, its own; without files, the control.
 
 mod forge;
+mod forward;
 mod readings;
 mod waves;
 
 use crate::Result;
 use crate::drift::opened;
-use forge::{BLOCKS, Work, block, blocks, forge, powers_of, table_of};
+use forge::{BLOCKS, Work, block, blocks, forge, powers_of, refit, table_of};
 use kernite_cuda::Cuda;
 use std::path::Path;
 use waves::{CELLS, Waves, cosine};
 
-/// The numbers of a list with commas between.
-fn numbers(text: &str) -> Result<Vec<usize>> {
-    Ok(text.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)
+/// The numbers of a list.
+fn numbers<'a>(texts: impl Iterator<Item = &'a str>) -> Result<Vec<usize>> {
+    Ok(texts.map(str::parse).collect::<std::result::Result<_, _>>()?)
 }
 
-fn compare(cuda: &Cuda, keys: &[usize], names: &[String]) -> Result<()> {
-    let mut tables = Vec::new();
-    for name in names {
-        let dir = Path::new(name.rsplit_once(':').ok_or(format!("table-ripening: {name} is not DIR:UPDATE"))?.0);
-        tables.push(table_of(&opened(cuda, dir, 0.0, 0.0)?.0, name)?);
-    }
+fn compare(keys: &[usize], names: &[String]) -> Result<()> {
+    let tables = names.iter().map(|name| table_of(name)).collect::<Result<Vec<_>>>()?;
     let waves: Vec<Waves> = tables.iter().map(|table| Waves::of(table)).collect();
     println!("root mean squares by block: {}", BLOCKS.join(" "));
     for (name, waves) in names.iter().zip(&waves) {
@@ -54,31 +55,37 @@ fn compare(cuda: &Cuda, keys: &[usize], names: &[String]) -> Result<()> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why table-ripening read DIR OUT.jsonl UPDATE... | compare KEYS DIR:UPDATE... | \
-                 forge DIR UPDATE OUT KEYS [take BLOCKS DIR:UPDATE | powers BLOCKS DIR:UPDATE | times BLOCKS FACTOR]...";
+    let usage = "usage: why table-ripening read DIR OUT.jsonl STEP UPDATE... | compare KEYS TABLE... | \
+                 forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR]... | \
+                 refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
-        ("read", [dir, out, updates @ ..]) => {
-            let cuda = Cuda::new()?;
-            let (on, with) = opened(&cuda, Path::new(dir), 0.0, 0.0)?;
-            let updates = updates.iter().map(|text| text.parse()).collect::<std::result::Result<Vec<usize>, _>>()?;
-            readings::read(&on, &with, &updates, Path::new(out))
+        ("read", [dir, out, step, updates @ ..]) => {
+            readings::read(Path::new(dir), step.parse()?, &numbers(updates.iter().map(String::as_str))?, Path::new(out))
         }
-        ("compare", [keys, names @ ..]) if !names.is_empty() => compare(&Cuda::new()?, &numbers(keys)?, names),
-        ("forge", [dir, update, out, keys, changes @ ..]) if changes.len().is_multiple_of(3) => {
-            let cuda = Cuda::new()?;
-            let (on, with) = opened(&cuda, Path::new(dir), 0.0, 0.0)?;
+        ("compare", [keys, names @ ..]) if !names.is_empty() => compare(&numbers(keys.split(','))?, names),
+        ("forge", [out, keys, name, changes @ ..]) if changes.len().is_multiple_of(3) => {
             let mut work = Vec::new();
             for change in changes.chunks(3) {
                 let chosen = blocks(&change[1])?;
                 work.push(match change[0].as_str() {
-                    "take" => Work::Take(chosen, table_of(&on, &change[2])?),
-                    "powers" => Work::Powers(chosen, table_of(&on, &change[2])?),
+                    "take" => Work::Take(chosen, table_of(&change[2])?),
+                    "powers" => Work::Powers(chosen, table_of(&change[2])?),
                     "times" => Work::Times(chosen, change[2].parse()?),
                     other => return Err(format!("table-ripening: no change {other}").into()),
                 });
             }
-            forge(&on, &with, update.parse()?, Path::new(out), &numbers(keys)?, &work)
+            forge(Path::new(out), &numbers(keys.split(','))?, name, &work)
+        }
+        ("refit", [dir, update, out, tables @ ..]) => {
+            let tables = match tables {
+                [] => None,
+                [own, given] => Some([Path::new(own), Path::new(given)]),
+                _ => return Err(usage.into()),
+            };
+            let cuda = Cuda::new()?;
+            let on = opened(&cuda, Path::new(dir), 0.0, 0.0)?.0;
+            refit(&on, update.parse()?, Path::new(out), tables)
         }
         _ => Err(usage.into()),
     }

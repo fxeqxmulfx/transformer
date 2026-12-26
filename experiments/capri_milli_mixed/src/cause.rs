@@ -84,17 +84,15 @@ fn line(sizes: &[f64]) -> String {
 }
 
 /// What a refit does to a part of the scores: makes it so many times as large, or takes that of another model's weights.
-pub(crate) enum Edit {
+enum Edit {
     Times(f64),
     From(Vec<f32>, Taken),
-    /// These scores, by `x = a / b`, `c` and the candidate.
-    Given(Vec<f32>),
 }
 
 /// What is taken of the other model's part: all of it, the half on the pairs that are trained on or not, or the power of each
 /// frequency along the candidates.
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Taken {
+enum Taken {
     All,
     Pairs { trained: bool },
     Half(bool),
@@ -149,7 +147,7 @@ fn with_powers_of(field: &[f32], other: &[f32]) -> Field {
 }
 
 /// `cause refit`, with an edit for each place of [`SOURCES`] named.
-pub(crate) fn refit(on: &Readings, with: &Training, update: usize, out: &Path, edits: &[(usize, Edit)], shake: f64, to: Option<&[f32]>) -> Result<()> {
+fn refit(on: &Readings, with: &Training, update: usize, out: &Path, edits: &[(usize, Edit)], shake: f64, to: Option<&[f32]>) -> Result<()> {
     let weights = saved(on.dir, on.shape, update)?;
     let (mut wanted, spectrum) = on.spectrum(to.unwrap_or(&weights))?;
     let first = wanted.clone();
@@ -158,12 +156,6 @@ pub(crate) fn refit(on: &Readings, with: &Training, update: usize, out: &Path, e
         let own = component(&first, &spectrum, &on.inverse, *source).0;
         match edit {
             Edit::Times(factor) => wanted.iter_mut().zip(&own).for_each(|(sum, one)| *sum += (factor - 1.0) as f32 * one),
-            Edit::Given(given) => {
-                for ((sum, own), &[a, b, c, _]) in wanted.chunks_mut(P).zip(own.chunks(P)).zip(&on.table) {
-                    let row = &given[pair_of(&on.inverse, a, b, c) * P..][..P];
-                    sum.iter_mut().zip(own.iter().zip(row)).for_each(|(sum, (own, given))| *sum += given - own);
-                }
-            }
             Edit::From(other, which) => {
                 let (scores, spectrum) = on.spectrum(other)?;
                 let mut taken = component(&scores, &spectrum, &on.inverse, *source).0;
