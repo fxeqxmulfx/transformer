@@ -79,8 +79,10 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
   `(e^(rest · t) − 1) / rest` updates in place of `t`.
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
 * `TableAtRest`: the same two numbers for units of three factors. There a clock beside a table has to
-  pass a least share of the lead, or it dies. The recorded seeds that stay with the table show no such
-  share, and a table of one unit for each seen pair is no local minimum once its own units may turn.
+  pass a least share of the lead, or it dies, and at the coefficient `0.01` of the decay both die. The
+  recorded seeds that keep the table show no such share. If all weights of a layer may move, the
+  plain table is a strict saddle under the squared error, and so is the layer that it comes to under
+  the cross-entropy when the hidden pairs, if any, have a symmetry.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
 * `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that

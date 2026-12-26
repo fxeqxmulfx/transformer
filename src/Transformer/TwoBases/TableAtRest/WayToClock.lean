@@ -4,23 +4,24 @@ public import Transformer.TwoBases.TableAtRest.Rotations
 public import Transformer.TwoBases.TableAtRest.WavesLeft
 
 /-!
-# With every pair seen a way without a rise leads from the plain table to a clock of waves
+# With every pair seen the units of the plain table can be exchanged for waves
 
 Source: `experiments/capri_milli_convergence/task.md`, *What is known*, 2 and 3: from which share of
-the clock on does loss plus decay fall all the way to the clock? If the table may turn its own units
-and every pair is seen, from none at all. The plain table of all pairs has a unit for each. Turn its
-units by the two rotations of `crossLayer` until their rows are the real waves. On that way neither
-the scores nor the squares of the weights change. Then all units but `2 |G|` read nothing of `c`, and
-shrinking them lowers the squares.
+the clock on does loss plus decay fall all the way to the clock? With every pair seen the scores of
+the table are a clock's from the start (`TablePrice.isClock_tableLayer_univ`), and only its units are
+not. They can be exchanged for waves on a way on which loss plus decay is never above its start. The
+plain table of all pairs has a unit for each. Turn its units by the two rotations of `crossLayer`
+until their rows are the real waves. On that way neither the scores nor the squares of the weights
+change. Then all units but `2 |G|` read nothing of `c`, and shrinking them lowers the squares.
 
 * `HoldsWaves`: each unit reads and writes one wave, or nothing.
 * `way_to_clock`: the way, for any finite abelian group of two elements or more.
 * `way_to_clock_97`: modulo 97 it ends with 194 of the 9,409 units and with less than 35 percent of
   the weight decay.
 
-The table of all pairs has the scores of a clock from the start, for the two are one table of scores
-then (`TablePrice.isClock_tableLayer_univ`). What changes on the way is the units. With hidden pairs
-the rotations are not at hand, and nothing is said.
+The scores are the same on the whole way, so it is no switch from a table to a clock in the sense of
+the experiment, where hidden answers come right. With hidden pairs the rotations are not at hand, and
+nothing is said.
 -/
 
 @[expose] public section
@@ -73,14 +74,16 @@ lemma holdsWaves_faded {names : G ≃ AddChar G ℂ} {matrix : Matrix G G ℝ}
         ring
   · refine ⟨0, 0, 0, 0, 0, ?_, ?_, .inl ?_⟩ <;> ext x <;> simp [faded, member]
 
-/-- **With every pair seen a way without a rise leads from the plain table to a clock of waves.** The
+/-- **With every pair seen the units of the plain table can be exchanged for waves**, and loss plus
+decay is never above its start on the way. The
 plain table of all pairs has one unit for each of the `|G|²` pairs. A continuous way through the
 layers with as many units starts at it and ends at a layer that has weights in at most `2 |G|` units,
 each of which holds one wave. On the whole way the scores are those of the table and the squares of
 the weights are never above those of the table. So for every loss of the scores and every decay that
 is not negative, loss plus decay is never above its start.
 
-It says that there is such a way, and not that a descent takes it. No pair is hidden here. -/
+It says that there is such a way, and not that a descent takes it. No pair is hidden, and the scores,
+which do not change, are a clock's already at the start. -/
 theorem way_to_clock (wide : 1 < Fintype.card G) (inner outer : ℝ) :
     ∃ finish : Weights (G × G) G,
       JoinedIn {weights | layerScores weights = layerScores (fullTable (G := G) inner outer) ∧
