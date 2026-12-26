@@ -29,10 +29,13 @@ pub(super) fn held(weights: &[f32], shape: Shape, means: &Means, parts: &Parts) 
         let mut units = [vec![0.0; ffn], vec![0.0; ffn]];
         for c in 0..P {
             let pair = x * P + c;
-            let fields: [Vec<f64>; 2] =
-                [(0..P).map(|q| f64::from(parts.table[pair * P + q])).collect(), (0..P).map(|q| clock(x, c, q)).collect()];
+            let fields: [Vec<f64>; 2] = [
+                (0..P).map(|q| f64::from(parts.table[pair * P + q])).collect(),
+                (0..P).map(|q| clock(x, c, q)).collect(),
+            ];
             let state = |at: usize| &means.streams[at][pair * width..][..width];
-            let active: Vec<f64> = means.units[layers - 1][pair * ffn..][..ffn].iter().map(|&unit| f64::from(unit)).collect();
+            let active: Vec<f64> =
+                means.units[layers - 1][pair * ffn..][..ffn].iter().map(|&unit| f64::from(unit)).collect();
             let write = times(down, &active);
             let norm = (write.iter().map(|value| value * value).sum::<f64>() / width as f64 + ROW_EPS).sqrt();
             for part in 0..2 {
@@ -45,10 +48,12 @@ pub(super) fn held(weights: &[f32], shape: Shape, means: &Means, parts: &Parts) 
                     let written = |channel: usize| {
                         f64::from(state(at)[channel]) - if at > 0 { f64::from(state(at - 1)[channel]) } else { 0.0 }
                     };
-                    writers[part][at] += toward.iter().enumerate().map(|(channel, one)| one * written(channel)).sum::<f64>();
+                    writers[part][at] +=
+                        toward.iter().enumerate().map(|(channel, one)| one * written(channel)).sum::<f64>();
                 }
                 for (unit, sum) in units[part].iter_mut().enumerate() {
-                    let along: f64 = (0..width).map(|channel| toward[channel] * f64::from(down[channel * ffn + unit])).sum();
+                    let along: f64 =
+                        (0..width).map(|channel| toward[channel] * f64::from(down[channel * ffn + unit])).sum();
                     *sum += shape.gamma() / norm * active[unit] * along;
                 }
             }
@@ -73,7 +78,8 @@ pub(super) fn held(weights: &[f32], shape: Shape, means: &Means, parts: &Parts) 
         json!({"writers": total(part, &|one| one.0[part].clone()), "lastFfn": units[part].iter().sum::<f64>(), "units": participation(&absolute)})
     };
     let inner = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a * b).abs()).sum::<f64>();
-    let shared = inner(&units[0], &units[1]) / (inner(&units[0], &units[0]) * inner(&units[1], &units[1])).sqrt().max(f64::MIN_POSITIVE);
+    let shared = inner(&units[0], &units[1])
+        / (inner(&units[0], &units[0]) * inner(&units[1], &units[1])).sqrt().max(f64::MIN_POSITIVE);
     json!({"table": one(0), "clock": one(1), "shared": shared, "tunedUnits": tuned(&means.units[layers - 1], ffn)})
 }
 
@@ -115,7 +121,8 @@ mod tests {
         let parts = Parts::new(&means.scores);
         let held = held(&weights, shape, &means, &parts);
         for part in ["table", "clock"] {
-            let writers: Vec<f64> = held[part]["writers"].as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).collect();
+            let writers: Vec<f64> =
+                held[part]["writers"].as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).collect();
             assert!((writers.iter().sum::<f64>() - 1.0).abs() < 0.02, "{part}: {writers:?}");
             assert!((writers[4] - held[part]["lastFfn"].as_f64().unwrap()).abs() < 0.02, "{part}: {held}");
         }

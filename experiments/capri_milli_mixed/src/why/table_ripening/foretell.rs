@@ -11,7 +11,8 @@ fn switch(log: &str) -> (Option<usize>, usize) {
     for line in log.lines().filter(|line| line.contains(" train ")) {
         let words: Vec<&str> = line.split_whitespace().collect();
         last = words[0].parse().unwrap_or(last);
-        let right = words.iter().position(|&word| word == "pairs").and_then(|at| words.get(at + 3)?.parse::<f64>().ok());
+        let right =
+            words.iter().position(|&word| word == "pairs").and_then(|at| words.get(at + 3)?.parse::<f64>().ok());
         if right.is_some_and(|right| right >= 0.1) {
             return (Some(last), last);
         }
@@ -53,7 +54,11 @@ pub(super) fn foretell(update: usize, known: f64, pairs: &[String]) -> Result<()
         for line in std::fs::read_to_string(Path::new(&pair[0]))?.lines() {
             let line: Value = serde_json::from_str(line)?;
             let of = |name: &str| line[name].as_f64().unwrap_or(0.0);
-            if line["update"] != update || of("rightSeen") < known || at.is_some_and(|at| at <= update) || last <= update {
+            if line["update"] != update
+                || of("rightSeen") < known
+                || at.is_some_and(|at| at <= update)
+                || last <= update
+            {
                 continue;
             }
             let mut all = Vec::new();
@@ -61,7 +66,11 @@ pub(super) fn foretell(update: usize, known: f64, pairs: &[String]) -> Result<()
             runs.push((line["run"].to_string(), at.map_or(f64::INFINITY, |at| (at - update) as f64), all));
         }
     }
-    println!("{update}: {} runs, waits {}", runs.len(), runs.iter().map(|run| format!("{} {}  ", run.0, run.1)).collect::<String>());
+    println!(
+        "{update}: {} runs, waits {}",
+        runs.len(),
+        runs.iter().map(|run| format!("{} {}  ", run.0, run.1)).collect::<String>()
+    );
     if runs.len() < 4 {
         return Ok(());
     }
@@ -74,7 +83,11 @@ pub(super) fn foretell(update: usize, known: f64, pairs: &[String]) -> Result<()
         }
     }
     found.sort_by(|one, other| other.0.abs().total_cmp(&one.0.abs()));
-    println!("{} readings; the clock's share {:+.2}", found.len(), found.iter().find(|one| one.1 == ".share").map_or(0.0, |one| one.0));
+    println!(
+        "{} readings; the clock's share {:+.2}",
+        found.len(),
+        found.iter().find(|one| one.1 == ".share").map_or(0.0, |one| one.0)
+    );
     found.iter().take(25).for_each(|(value, name)| println!("  {value:+.2} {name}"));
     Ok(())
 }
@@ -85,7 +98,11 @@ mod tests {
 
     #[test]
     fn a_log_and_a_rank() {
-        let line = |update: usize, right: f64| format!("{update:6}  train 0.1  seen 0.1 acc 0.9  held-out 0.1 acc 0.9  pairs 4.0 acc {right:.4}     1.0 s\n");
+        let line = |update: usize, right: f64| {
+            format!(
+                "{update:6}  train 0.1  seen 0.1 acc 0.9  held-out 0.1 acc 0.9  pairs 4.0 acc {right:.4}     1.0 s\n"
+            )
+        };
         let log = format!("# header\n{}{}{}", line(250, 0.01), line(500, 0.12), line(750, 0.2));
         assert_eq!(switch(&log), (Some(500), 500));
         assert_eq!(switch(&line(250, 0.01)), (None, 250));

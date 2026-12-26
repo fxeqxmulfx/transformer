@@ -65,7 +65,8 @@ impl Waves {
         let parts = over_values(|j| {
             let range = j * P * P..(j + 1) * P * P;
             let gains: Vec<f64> = (0..P * P).map(|at| gain(j, at / P, at % P)).collect();
-            let times = |values: &[f64]| values.iter().zip(&gains).map(|(value, gain)| value * gain).collect::<Vec<_>>();
+            let times =
+                |values: &[f64]| values.iter().zip(&gains).map(|(value, gain)| value * gain).collect::<Vec<_>>();
             (times(&self.real[range.clone()]), times(&self.imaginary[range]))
         });
         let (real, imaginary): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
@@ -109,7 +110,10 @@ pub(super) fn moved_alike(powers: &[f64]) -> [f64; 3] {
     }
     let total: f64 = powers.iter().sum::<f64>().max(f64::MIN_POSITIVE);
     sums.map(|sum| {
-        let of = |d: usize| sum.iter().enumerate().map(|(m, power)| power * (TAU * (m * d % P) as f64 / P as f64).cos()).sum::<f64>() / total;
+        let of = |d: usize| {
+            sum.iter().enumerate().map(|(m, power)| power * (TAU * (m * d % P) as f64 / P as f64).cos()).sum::<f64>()
+                / total
+        };
         (1..P).map(of).fold(0.0, |most: f64, one| if one.abs() > most.abs() { one } else { most })
     })
 }
@@ -194,7 +198,9 @@ pub(super) fn rank(field: &[f32], axis: usize) -> f64 {
 /// The power of the waves `e^(2πi (j x + k c) / 97)` of functions of `x` and `c`, `channels` of them side by side, by `j`, `k` and the
 /// channel, over `97²`.
 pub(super) fn of_pairs(values: &[f32], channels: usize) -> Vec<f32> {
-    let circle: Vec<(f32, f32)> = (0..P).map(|step| ((TAU * step as f64 / P as f64).sin() as f32, (TAU * step as f64 / P as f64).cos() as f32)).collect();
+    let circle: Vec<(f32, f32)> = (0..P)
+        .map(|step| ((TAU * step as f64 / P as f64).sin() as f32, (TAU * step as f64 / P as f64).cos() as f32))
+        .collect();
     let line = P * channels;
     let rows = over_values(|j| {
         let (mut real, mut imaginary) = (vec![0f32; line], vec![0f32; line]);
@@ -247,7 +253,8 @@ mod tests {
     #[test]
     fn a_wave_is_at_its_frequency() {
         let (j, k, l) = (3, 90, 41);
-        let wave = |at: usize| (TAU * (j * (at / (P * P)) + k * (at / P % P) + l * (at % P)) as f64 / P as f64 + 0.4).cos();
+        let wave =
+            |at: usize| (TAU * (j * (at / (P * P)) + k * (at / P % P) + l * (at % P)) as f64 / P as f64 + 0.4).cos();
         let field: Vec<f32> = (0..CELLS).map(|at| wave(at) as f32).collect();
         let powers = Waves::of(&field).powers();
         let total: f64 = powers.iter().sum();
@@ -258,7 +265,9 @@ mod tests {
         let axes = along(&powers);
         assert!((axes[0][3] - 1.0).abs() < 1e-6 && (axes[1][7] - 1.0).abs() < 1e-6 && (axes[2][41] - 1.0).abs() < 1e-6);
         // A wave of `x + c` and another frequency of `q` stays when `x` gives to `c`.
-        let field: Vec<f32> = (0..CELLS).map(|at| (TAU * (5 * (at / (P * P) + at / P % P) + 8 * (at % P)) as f64 / P as f64).cos() as f32).collect();
+        let field: Vec<f32> = (0..CELLS)
+            .map(|at| (TAU * (5 * (at / (P * P) + at / P % P) + 8 * (at % P)) as f64 / P as f64).cos() as f32)
+            .collect();
         let alike = moved_alike(&Waves::of(&field).powers());
         assert!((alike[0] - 1.0).abs() < 1e-6 && (alike[1].abs() - 1.0).abs() < 1e-2);
         let field = noise(1);
@@ -272,7 +281,8 @@ mod tests {
         let wave = |x: usize, c: usize| (TAU * (8 * x + 60 * c) as f64 / P as f64 + 1.0).cos() as f32;
         let values: Vec<f32> = (0..P * P).flat_map(|pair| [wave(pair / P, pair % P), noise[pair]]).collect();
         let powers = of_pairs(&values, 2);
-        let sums = [0, 1].map(|channel| powers.iter().skip(channel).step_by(2).map(|&power| f64::from(power)).sum::<f64>());
+        let sums =
+            [0, 1].map(|channel| powers.iter().skip(channel).step_by(2).map(|&power| f64::from(power)).sum::<f64>());
         assert!((sums[0] - (P * P) as f64 / 2.0).abs() < 1.0);
         assert!((f64::from(powers[(8 * P + 60) * 2]) / sums[0] - 0.5).abs() < 1e-3);
         let squares: f64 = noise.iter().map(|&value| f64::from(value).powi(2)).sum();

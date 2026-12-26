@@ -28,14 +28,18 @@ fn principal(rows: &[Vec<f64>], known: &[Vec<f64>], count: usize) -> Vec<Vec<f64
     let width = rows[0].len();
     let mean: Vec<f64> = (0..width).map(|at| rows.iter().map(|row| row[at]).sum::<f64>() / rows.len() as f64).collect();
     let mut random = Random(0x6178657321);
-    let mut basis: Vec<Vec<f64>> = (0..count).map(|_| random.normals(width, 1.0).into_iter().map(f64::from).collect()).collect();
+    let mut basis: Vec<Vec<f64>> =
+        (0..count).map(|_| random.normals(width, 1.0).into_iter().map(f64::from).collect()).collect();
     for _ in 0..60 {
         let mut next: Vec<Vec<f64>> = Vec::new();
         for one in &basis {
             let mut moved = vec![0.0; width];
             for row in rows {
                 let along: f64 = row.iter().zip(&mean).zip(one).map(|((value, mean), one)| (value - mean) * one).sum();
-                moved.iter_mut().zip(row.iter().zip(&mean)).for_each(|(sum, (value, mean))| *sum += along * (value - mean));
+                moved
+                    .iter_mut()
+                    .zip(row.iter().zip(&mean))
+                    .for_each(|(sum, (value, mean))| *sum += along * (value - mean));
             }
             cleared(&mut moved, known);
             let length = cleared(&mut moved, &next).max(f64::MIN_POSITIVE);
@@ -58,7 +62,9 @@ fn step(shape: Shape, l: usize, up: bool, from: &[f32], to: &[f32]) -> Vec<Vec<f
     };
     (0..shape.ffn)
         .map(|unit| {
-            (0..shape.width).map(|channel| f64::from(to[place(unit, channel)]) - f64::from(from[place(unit, channel)])).collect()
+            (0..shape.width)
+                .map(|channel| f64::from(to[place(unit, channel)]) - f64::from(from[place(unit, channel)]))
+                .collect()
         })
         .collect()
 }
@@ -80,7 +86,8 @@ pub(super) fn roads(dir: &Path, updates: [usize; 3], keys: &[usize]) -> Result<(
     };
     // `directions` takes the waves of the first of the two values: here of `c`, so the pairs are turned about.
     let rows = part(0, false);
-    let turned: Vec<f32> = rows.iter().flat_map(|row| (0..P).flat_map(move |_| row.iter().map(|&value| value as f32))).collect();
+    let turned: Vec<f32> =
+        rows.iter().flat_map(|row| (0..P).flat_map(move |_| row.iter().map(|&value| value as f32))).collect();
     let own = directions(&turned, width, keys);
     for l in 0..shape.layers {
         for up in [true, false] {

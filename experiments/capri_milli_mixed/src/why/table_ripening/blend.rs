@@ -17,7 +17,9 @@ fn places(shape: Shape, part: &str) -> Result<Vec<usize>> {
         _ => (None, part),
     };
     let unknown = || format!("table-ripening: no part {part}");
-    let layer = |prefix: &str| name.strip_prefix(prefix).and_then(|digits| digits.parse::<usize>().ok()).filter(|&layer| layer < shape.layers);
+    let layer = |prefix: &str| {
+        name.strip_prefix(prefix).and_then(|digits| digits.parse::<usize>().ok()).filter(|&layer| layer < shape.layers)
+    };
     let (layer, up, down) = match (layer("ffn"), layer("up"), layer("down")) {
         (Some(l), ..) => (l, true, true),
         (_, Some(l), _) => (l, true, false),
@@ -71,7 +73,8 @@ pub(super) fn blend(out: &Path, base: &str, factor: f64, to: &str, from: &str, p
 /// `why table-ripening average`: the mean of the weights of these models, under the update of the first.
 pub(super) fn average(out: &Path, names: &[String]) -> Result<()> {
     let models = names.iter().map(|name| Ok(model(name)?.1)).collect::<Result<Vec<_>>>()?;
-    let mean = |at: usize| (models.iter().map(|weights| f64::from(weights[at])).sum::<f64>() / models.len() as f64) as f32;
+    let mean =
+        |at: usize| (models.iter().map(|weights| f64::from(weights[at])).sum::<f64>() / models.len() as f64) as f32;
     written(out, &names[0], &(0..models[0].len()).map(mean).collect::<Vec<_>>())
 }
 
@@ -103,14 +106,20 @@ mod tests {
         let shape = Shape::new(128, 4, 128, 2);
         let dir = std::env::temp_dir().join(format!("table-ripening-blend-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("shape.txt"), "width 128 heads 4 ffn 128 layers 2 tokens 97 positions 3 activation silu seed 1\n")?;
+        std::fs::write(
+            dir.join("shape.txt"),
+            "width 128 heads 4 ffn 128 layers 2 tokens 97 positions 3 activation silu seed 1\n",
+        )?;
         for (update, value) in [(0, 1.0f32), (250, 3.0)] {
             std::fs::write(dir.join(format!("weights-{update}.f32")), value.to_le_bytes().repeat(shape.parameters()))?;
         }
         let name = |update: usize| format!("{}:{update}", dir.display());
         blend(&dir.join("half"), &name(0), 0.5, &name(250), &name(0), "up1")?;
         let half = saved(&dir.join("half"), shape, 0)?;
-        assert!((0..shape.parameters()).all(|at| half[at] == if (shape.up(1)..shape.down(1)).contains(&at) { 2.0 } else { 1.0 }));
+        assert!(
+            (0..shape.parameters())
+                .all(|at| half[at] == if (shape.up(1)..shape.down(1)).contains(&at) { 2.0 } else { 1.0 })
+        );
         average(&dir.join("mean"), &[name(250), name(0)])?;
         assert!(saved(&dir.join("mean"), shape, 250)?.iter().all(|&weight| weight == 2.0));
         Ok(std::fs::remove_dir_all(&dir)?)

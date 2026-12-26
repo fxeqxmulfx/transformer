@@ -124,7 +124,14 @@ impl Network {
 
     /// Takes the rows of `stream`, all at `position` with the same `earlier` positions, through block `l`; `seen` is
     /// given the units and the stream after either write.
-    fn through(&self, l: usize, position: usize, stream: &mut [f32], earlier: &[&Offer], mut seen: impl FnMut(&[f32], &[f32], &[f32])) -> Offer {
+    fn through(
+        &self,
+        l: usize,
+        position: usize,
+        stream: &mut [f32],
+        earlier: &[&Offer],
+        mut seen: impl FnMut(&[f32], &[f32], &[f32]),
+    ) -> Offer {
         let Shape { width, ffn, .. } = self.shape;
         let (block, head) = (&self.blocks[l], self.shape.head());
         let queries = self.heads(times(stream, &block.query, width, width), position);
@@ -137,14 +144,21 @@ impl Network {
                 let range = h * head..(h + 1) * head;
                 let scale = gain * self.shape.ssmax()[position] as f32;
                 let query = &queries[own.clone()][range.clone()];
-                let offers = earlier.iter().map(|one| (&one.keys[..], &one.values[..])).chain([(&keys[own.clone()], &values[own.clone()])]);
-                let score = |keys: &[f32]| scale * query.iter().zip(&keys[range.clone()]).map(|(a, b)| a * b).sum::<f32>();
+                let offers = earlier
+                    .iter()
+                    .map(|one| (&one.keys[..], &one.values[..]))
+                    .chain([(&keys[own.clone()], &values[own.clone()])]);
+                let score =
+                    |keys: &[f32]| scale * query.iter().zip(&keys[range.clone()]).map(|(a, b)| a * b).sum::<f32>();
                 let scores: Vec<f32> = offers.clone().map(|(keys, _)| score(keys)).collect();
                 let top = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 let total: f32 = scores.iter().map(|score| (score - top).exp()).sum();
                 for (score, (_, values)) in scores.iter().zip(offers) {
                     let weight = (score - top).exp() / total;
-                    mixed[range.clone()].iter_mut().zip(&values[range.clone()]).for_each(|(sum, value)| *sum += weight * value);
+                    mixed[range.clone()]
+                        .iter_mut()
+                        .zip(&values[range.clone()])
+                        .for_each(|(sum, value)| *sum += weight * value);
                 }
             }
         }
@@ -195,13 +209,16 @@ impl Network {
             let mut streams = vec![vec![0f32; P * width]; states];
             let (mut square, mut right) = (0.0, vec![0f32; P]);
             let share = 1.0 / denominators.len() as f32;
-            let add = |sums: &mut [f32], values: &[f32]| sums.iter_mut().zip(values).for_each(|(sum, value)| *sum += share * value);
+            let add = |sums: &mut [f32], values: &[f32]| {
+                sums.iter_mut().zip(values).for_each(|(sum, value)| *sum += share * value)
+            };
             for &b in &denominators {
                 let a = x * b % P;
                 debug_assert_eq!(a * inverse[b] as usize % P, x);
                 let numerator: Vec<Offer> = first.iter().map(|offer| row(offer, a)).collect();
                 let mut stream = self.rows[b * width..][..width].to_vec();
-                let denominator: Vec<Offer> = (0..layers).map(|l| self.through(l, 1, &mut stream, &[&numerator[l]], nothing)).collect();
+                let denominator: Vec<Offer> =
+                    (0..layers).map(|l| self.through(l, 1, &mut stream, &[&numerator[l]], nothing)).collect();
                 let mut stream = self.rows.clone();
                 add(&mut streams[0], &stream);
                 for l in 0..layers {
@@ -248,8 +265,11 @@ mod tests {
         weights[shape.gains()..].iter_mut().enumerate().for_each(|(at, one)| *one += 0.1 + 0.03 * (at % 5) as f32);
         let step = 32;
         let means = Network::new(&weights, shape).means(step);
-        let exact: Vec<f64> =
-            weights.iter().enumerate().map(|(at, &one)| f64::from(if at < shape.gains() { rounded(one) } else { one })).collect();
+        let exact: Vec<f64> = weights
+            .iter()
+            .enumerate()
+            .map(|(at, &one)| f64::from(if at < shape.gains() { rounded(one) } else { one }))
+            .collect();
         let rows = model::rows(&exact, shape);
         for (x, c) in [(0, 5), (13, 96), (96, 0)] {
             let mut scores = vec![0.0; P];

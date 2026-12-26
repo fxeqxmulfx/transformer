@@ -53,7 +53,8 @@ impl Decoded {
             }
             mean
         });
-        let middle: Vec<f64> = (0..channels).map(|at| of_quotients.iter().map(|mean| mean[at]).sum::<f64>() / P as f64).collect();
+        let middle: Vec<f64> =
+            (0..channels).map(|at| of_quotients.iter().map(|mean| mean[at]).sum::<f64>() / P as f64).collect();
         let products = over_values(|x| {
             let mut sums = vec![0.0; channels * channels];
             for row in values[x * P * channels..(x + 1) * P * channels].chunks(channels) {
@@ -71,14 +72,17 @@ impl Decoded {
         let ridge = RIDGE * (0..channels).map(|at| covariance[at * channels + at]).sum::<f64>() / channels as f64;
         (0..channels).for_each(|at| covariance[at * channels + at] += ridge);
         let factor = factored(covariance, channels);
-        of_quotients.iter_mut().for_each(|mean| mean.iter_mut().zip(&middle).for_each(|(value, middle)| *value -= middle));
+        of_quotients
+            .iter_mut()
+            .for_each(|mean| mean.iter_mut().zip(&middle).for_each(|(value, middle)| *value -= middle));
         // Of a function of `x` the share told, its own mean taken off.
         let told = |function: &dyn Fn(usize) -> f64| -> f64 {
             let of: Vec<f64> = (0..P).map(function).collect();
             let mean = of.iter().sum::<f64>() / P as f64;
             let variance = of.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / P as f64;
-            let with: Vec<f64> =
-                (0..channels).map(|at| of_quotients.iter().zip(&of).map(|(mean, value)| mean[at] * value).sum::<f64>() / P as f64).collect();
+            let with: Vec<f64> = (0..channels)
+                .map(|at| of_quotients.iter().zip(&of).map(|(mean, value)| mean[at] * value).sum::<f64>() / P as f64)
+                .collect();
             explained(&factor, channels, &with) / variance
         };
         let both = |angle: &dyn Fn(usize) -> f64, count: f64| -> f64 {
@@ -89,14 +93,16 @@ impl Decoded {
         };
         let frequencies = 1..=P / 2;
         let waves = frequencies.clone().map(|k| both(&|x| TAU * (k * x % P) as f64 / P as f64, P as f64)).collect();
-        let characters = frequencies.map(|k| both(&|x| TAU * (k * log[x] % ORDER) as f64 / ORDER as f64, ORDER as f64)).collect();
+        let characters =
+            frequencies.map(|k| both(&|x| TAU * (k * log[x] % ORDER) as f64 / ORDER as f64, ORDER as f64)).collect();
         let power = |frequency: usize| -> f64 {
             let mirrors = if frequency == 0 || frequency == ORDER / 2 { 1.0 } else { 2.0 };
             let of = |channel: usize| {
                 let (mut real, mut imaginary) = (0.0, 0.0);
                 for x in 1..P {
                     let (sine, cosine) = (TAU * (frequency * log[x] % ORDER) as f64 / ORDER as f64).sin_cos();
-                    (real, imaginary) = (real + cosine * of_quotients[x][channel], imaginary + sine * of_quotients[x][channel]);
+                    (real, imaginary) =
+                        (real + cosine * of_quotients[x][channel], imaginary + sine * of_quotients[x][channel]);
                 }
                 real * real + imaginary * imaginary
             };
@@ -133,7 +139,12 @@ mod tests {
         let channels: Vec<f32> = (0..P * P)
             .flat_map(|pair| {
                 let x = pair / P;
-                [wave(4, x), sine(4, x), wave(9, x) + root * noise[pair], sine(9, x) + root * noise[(pair * 7 + 1) % (P * P)]]
+                [
+                    wave(4, x),
+                    sine(4, x),
+                    wave(9, x) + root * noise[pair],
+                    sine(9, x) + root * noise[(pair * 7 + 1) % (P * P)],
+                ]
             })
             .collect();
         let decoded = Decoded::of(&channels, 4, &log);
@@ -142,7 +153,8 @@ mod tests {
         assert!(decoded.waves[20] < 0.01);
         // A wave has a 97th to a 48th of each character: the Gauss sums are all alike.
         assert!((participation(&decoded.powers) - 48.0).abs() < 2.0, "{}", participation(&decoded.powers));
-        let character = |x: usize| if x == 0 { 0.0 } else { (TAU * (6 * log[x] % ORDER) as f64 / ORDER as f64).cos() as f32 };
+        let character =
+            |x: usize| if x == 0 { 0.0 } else { (TAU * (6 * log[x] % ORDER) as f64 / ORDER as f64).cos() as f32 };
         let one: Vec<f32> = (0..P * P).map(|pair| character(pair / P)).collect();
         let decoded = Decoded::of(&one, 1, &log);
         assert!((decoded.powers[6] - 1.0).abs() < 1e-6 && (decoded.characters[5] - 0.5).abs() < 1e-3);

@@ -73,7 +73,8 @@ fn compare(keys: &[usize], names: &[String]) -> Result<()> {
     let waves: Vec<Waves> = tables.iter().map(|table| Waves::of(table)).collect();
     println!("root mean squares by block: {}", BLOCKS.join(" "));
     for (name, waves) in names.iter().zip(&waves) {
-        let sizes: String = powers_of(waves, keys).iter().map(|power| format!(" {:.3}", (power / CELLS as f64).sqrt())).collect();
+        let sizes: String =
+            powers_of(waves, keys).iter().map(|power| format!(" {:.3}", (power / CELLS as f64).sqrt())).collect();
         println!("{sizes}  {name}");
     }
     let mut parts = vec![("all", tables)];
@@ -124,16 +125,24 @@ pub fn run(args: &[String]) -> Result<()> {
                     "shift" => {
                         // D: the pairs trained on are those of the run in DIR.
                         let (by, run) = change[1].split_once('@').ok_or("table-ripening: shift takes D@DIR")?;
-                        Work::Shift(by.parse::<usize>()? % P, table_of(&change[2])?, readings::trained_pairs(Path::new(run))?)
+                        Work::Shift(
+                            by.parse::<usize>()? % P,
+                            table_of(&change[2])?,
+                            readings::trained_pairs(Path::new(run))?,
+                        )
                     }
                     "quotient" => {
                         let pair = |text: &str| -> Result<(usize, usize)> {
-                            let (one, other) = text.split_once(':').ok_or("table-ripening: quotient takes W:V,W:V...")?;
+                            let (one, other) =
+                                text.split_once(':').ok_or("table-ripening: quotient takes W:V,W:V...")?;
                             Ok((one.parse()?, other.parse()?))
                         };
                         Work::Quotient(change[1].split(',').map(pair).collect::<Result<_>>()?, change[2].parse()?)
                     }
-                    "even" => Work::Even { strength: change[1].parse()?, drawn: Some(change[2].parse()?).filter(|&seed| seed > 0) },
+                    "even" => Work::Even {
+                        strength: change[1].parse()?,
+                        drawn: Some(change[2].parse()?).filter(|&seed| seed > 0),
+                    },
                     other => return Err(format!("table-ripening: no change {other}").into()),
                 });
             }
@@ -150,9 +159,14 @@ pub fn run(args: &[String]) -> Result<()> {
             refit(&on, update.parse()?, Path::new(out), tables)
         }
         ("graft", [out, stock, scion, names]) => weights::graft(Path::new(out), stock, scion, names),
-        ("sway", [out, model, state, factor, frequencies, groups]) => {
-            sway::sway(Path::new(out), model, state.parse()?, factor.parse()?, &numbers(frequencies.split(','))?, groups)
-        }
+        ("sway", [out, model, state, factor, frequencies, groups]) => sway::sway(
+            Path::new(out),
+            model,
+            state.parse()?,
+            factor.parse()?,
+            &numbers(frequencies.split(','))?,
+            groups,
+        ),
         ("rows", [out, model, factor, frequencies]) => {
             sway::rows(Path::new(out), model, factor.parse()?, &numbers(frequencies.split(','))?)
         }
@@ -160,7 +174,9 @@ pub fn run(args: &[String]) -> Result<()> {
             sway::voice(Path::new(out), model, layer.parse()?, gain.parse()?, &numbers(frequencies.split(','))?)
         }
         ("sizes", names) => weights::sizes(names),
-        ("blend", [out, base, factor, to, from, parts]) => blend::blend(Path::new(out), base, factor.parse()?, to, from, parts),
+        ("blend", [out, base, factor, to, from, parts]) => {
+            blend::blend(Path::new(out), base, factor.parse()?, to, from, parts)
+        }
         ("average", [out, names @ ..]) if !names.is_empty() => blend::average(Path::new(out), names),
         ("roads", [dir, first, second, third, keys]) => {
             roads::roads(Path::new(dir), [first.parse()?, second.parse()?, third.parse()?], &numbers(keys.split(','))?)

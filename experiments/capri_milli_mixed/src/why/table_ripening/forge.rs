@@ -4,7 +4,9 @@
 //! the clock's own. A block is named by those that are, `x`, `c`, `q`, `xc`, `xq`, `cq`, `xcq`, or `none`.
 
 use super::readings::{Parts, means_of};
-use super::waves::{CELLS, Waves, by_characters, cosine, folded, of_table, participation, rank, root_mean_square, with_characters};
+use super::waves::{
+    CELLS, Waves, by_characters, cosine, folded, of_table, participation, rank, root_mean_square, with_characters,
+};
 use crate::Result;
 use crate::analysis::logs;
 use crate::data::Random;
@@ -33,7 +35,9 @@ pub(super) fn blocks(text: &str) -> Result<Vec<usize>> {
             Some(Some(bit)) => out.extend((0..BLOCKS.len()).filter(|block| block >> bit & 1 == 1)),
             Some(None) => return Err(format!("table-ripening: no axis in {name}").into()),
             None if name == "all" => out.extend(0..BLOCKS.len()),
-            None => out.push(BLOCKS.iter().position(|&one| one == name).ok_or(format!("table-ripening: no block {name}"))?),
+            None => {
+                out.push(BLOCKS.iter().position(|&one| one == name).ok_or(format!("table-ripening: no block {name}"))?)
+            }
         }
     }
     out.sort_unstable();
@@ -83,12 +87,16 @@ fn evened(waves: &Waves, strength: f64, drawn: Option<u64>) -> Waves {
     let powers = by_characters(&table, &log);
     // The mirror of 0 and of the character of order 2 is itself.
     let mirrors = |frequency: usize| if frequency == 0 || frequency + 1 == powers.len() { 1.0 } else { 2.0 };
-    let mut gains: Vec<f64> =
-        powers.iter().enumerate().map(|(frequency, power)| (power / mirrors(frequency)).max(1e-9).powf(-strength / 2.0)).collect();
+    let mut gains: Vec<f64> = powers
+        .iter()
+        .enumerate()
+        .map(|(frequency, power)| (power / mirrors(frequency)).max(1e-9).powf(-strength / 2.0))
+        .collect();
     if let Some(seed) = drawn {
         Random(seed).shuffle(&mut gains);
     }
-    let changed = Waves::of(&with_characters(&table, &gains, &log)).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l))));
+    let changed =
+        Waves::of(&with_characters(&table, &gains, &log)).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l))));
     let size = |waves: &Waves| waves.powers().iter().sum::<f64>();
     let scale = (size(waves) / size(&changed)).sqrt();
     changed.scaled(|_, _, _| scale)
@@ -100,7 +108,8 @@ pub(super) fn worked(table: &[f32], keys: &[usize], work: &[Work]) -> Vec<f32> {
     for one in work {
         waves = match one {
             Work::Take(chosen, other) => {
-                let of = |taken: bool| move |j, k, l| f64::from(u8::from(chosen.contains(&block(keys, j, k, l)) == taken));
+                let of =
+                    |taken: bool| move |j, k, l| f64::from(u8::from(chosen.contains(&block(keys, j, k, l)) == taken));
                 let (mut own, other) = (waves.scaled(of(false)), Waves::of(other).scaled(of(true)));
                 own.real.iter_mut().zip(other.real).for_each(|(own, other)| *own += other);
                 own.imaginary.iter_mut().zip(other.imaginary).for_each(|(own, other)| *own += other);
@@ -122,7 +131,9 @@ pub(super) fn worked(table: &[f32], keys: &[usize], work: &[Work]) -> Vec<f32> {
             }),
             Work::Quotient(pairs, size) => {
                 let each = size * (2.0 / pairs.len() as f64).sqrt();
-                let wave = |x: usize, q: usize, &(w, v): &(usize, usize)| (TAU * ((w * x + (P - v) * q) % P) as f64 / P as f64).cos();
+                let wave = |x: usize, q: usize, &(w, v): &(usize, usize)| {
+                    (TAU * ((w * x + (P - v) * q) % P) as f64 / P as f64).cos()
+                };
                 with(&waves, &|x, _, q| each * pairs.iter().map(|pair| wave(x, q, pair)).sum::<f64>())
             }
             Work::Shift(by, other, seen) => {
@@ -170,8 +181,19 @@ fn read(path: &Path) -> Result<Vec<f32>> {
 pub(super) fn forge(out: &Path, keys: &[usize], name: &str, work: &[Work]) -> Result<()> {
     let own = table_of(name)?;
     let made = worked(&own, keys, work);
-    let read = |table: &[f32]| (root_mean_square(table), participation(&by_characters(table, &logs())), [0, 1, 2].map(|axis| rank(table, axis)));
-    println!("size, characters and ranks {:.2?} from {:.2?}, cosine {:.3}", read(&made), read(&own), cosine(&own, &made));
+    let read = |table: &[f32]| {
+        (
+            root_mean_square(table),
+            participation(&by_characters(table, &logs())),
+            [0, 1, 2].map(|axis| rank(table, axis)),
+        )
+    };
+    println!(
+        "size, characters and ranks {:.2?} from {:.2?}, cosine {:.3}",
+        read(&made),
+        read(&own),
+        cosine(&own, &made)
+    );
     let bytes: Vec<u8> = made.iter().flat_map(|value| value.to_le_bytes()).collect();
     Ok(std::fs::write(out, bytes)?)
 }
@@ -189,7 +211,9 @@ pub(super) fn refit(on: &Readings, update: usize, out: &Path, tables: Option<[&P
         let (own, given) = (read(own)?, read(given)?);
         for (row, &[a, b, c, _]) in wanted.chunks_mut(P).zip(&on.table) {
             let at = ((a * on.inverse[b as usize]) as usize % P * P + c as usize) * P;
-            row.iter_mut().zip(own[at..at + P].iter().zip(&given[at..at + P])).for_each(|(sum, (own, given))| *sum += given - own);
+            row.iter_mut()
+                .zip(own[at..at + P].iter().zip(&given[at..at + P]))
+                .for_each(|(sum, (own, given))| *sum += given - own);
         }
     }
     let mut recipe = on.reader_of(&weights)?.recipe;
@@ -269,10 +293,18 @@ mod tests {
         assert!(stays.iter().zip(&table).all(|(a, b)| (a - b).abs() < 1e-5));
         // Evened, the characters are alike but for what goes into the other terms; drawn anew they are not.
         let log = logs();
-        let peaked = with_characters(&own, &(0..49).map(|at| if at < 10 { 5.0 } else { 1.0 }).collect::<Vec<_>>(), &log);
+        let peaked =
+            with_characters(&own, &(0..49).map(|at| if at < 10 { 5.0 } else { 1.0 }).collect::<Vec<_>>(), &log);
         let of = |table: &[f32]| participation(&by_characters(table, &log));
-        let [even, control] = [None, Some(3)].map(|drawn| worked(&peaked, &keys, &[Work::Even { strength: 1.0, drawn }]));
-        assert!(of(&peaked) < 20.0 && of(&even) > 46.0 && of(&control) < 20.0, "{} {} {}", of(&peaked), of(&even), of(&control));
+        let [even, control] =
+            [None, Some(3)].map(|drawn| worked(&peaked, &keys, &[Work::Even { strength: 1.0, drawn }]));
+        assert!(
+            of(&peaked) < 20.0 && of(&even) > 46.0 && of(&control) < 20.0,
+            "{} {} {}",
+            of(&peaked),
+            of(&even),
+            of(&control)
+        );
         assert!((root_mean_square(&even) / root_mean_square(&peaked) - 1.0).abs() < 1e-3);
         // All of another table is that table.
         let all = worked(&own, &keys, &[Work::Take(blocks("all")?, other.clone())]);

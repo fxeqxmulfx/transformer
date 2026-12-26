@@ -4,7 +4,10 @@
 use super::decode::Decoded;
 use super::forward::{Means, Network};
 use super::holders::held;
-use super::waves::{CELLS, Waves, along, by_characters, cosine, folded, moved_alike, of_pairs, of_table, participation, rank, root_mean_square};
+use super::waves::{
+    CELLS, Waves, along, by_characters, cosine, folded, moved_alike, of_pairs, of_table, participation, rank,
+    root_mean_square,
+};
 use crate::Result;
 use crate::analysis::{hidden_of, logs, shape_of};
 use crate::data::Divide;
@@ -42,7 +45,11 @@ impl Parts {
         let of_clock = clock.iter().map(|value| value * value).sum::<f64>() / P as f64;
         let table = Waves::of(scores).scaled(|j, k, l| f64::from(u8::from(of_table(j, k, l)))).field();
         let simple = square - of_clock - root_mean_square(&table).powi(2);
-        let shape = clock.iter().enumerate().map(|(at, value)| if at == 0 { 0.0 } else { value + spike / ORDER as f64 }).collect();
+        let shape = clock
+            .iter()
+            .enumerate()
+            .map(|(at, value)| if at == 0 { 0.0 } else { value + spike / ORDER as f64 })
+            .collect();
         Parts { table, shape, spike, simple }
     }
 
@@ -56,7 +63,8 @@ impl Parts {
             }
             real * real + imaginary * imaginary
         };
-        let powers: Vec<f64> = (0..=P / 2).map(|frequency| if frequency == 0 { 0.0 } else { power(frequency) }).collect();
+        let powers: Vec<f64> =
+            (0..=P / 2).map(|frequency| if frequency == 0 { 0.0 } else { power(frequency) }).collect();
         let total: f64 = powers.iter().sum::<f64>().max(f64::MIN_POSITIVE);
         powers.iter().map(|power| power / total).collect()
     }
@@ -107,7 +115,8 @@ fn lift(table: &[f32], chosen: impl Fn(usize) -> bool) -> (f64, f64) {
 
 /// The root mean square of the table over the pairs `chosen`.
 fn size_on(table: &[f32], chosen: impl Fn(usize) -> bool) -> f64 {
-    let rows: Vec<f32> = (0..P * P).filter(|&pair| chosen(pair)).flat_map(|pair| table[pair * P..][..P].to_vec()).collect();
+    let rows: Vec<f32> =
+        (0..P * P).filter(|&pair| chosen(pair)).flat_map(|pair| table[pair * P..][..P].to_vec()).collect();
     root_mean_square(&rows)
 }
 
@@ -140,7 +149,10 @@ pub(super) fn made_of(values: &[f32], channels: usize, keys: &[usize]) -> Value 
         of_channels.iter_mut().zip(row).for_each(|(sum, &power)| *sum += f64::from(power));
         if j == 0 || k == 0 || folded(j) == folded(k) {
             let frequency = folded(j).max(folded(k));
-            by_frequency[frequency * channels..][..channels].iter_mut().zip(row).for_each(|(sum, &power)| *sum += f64::from(power));
+            by_frequency[frequency * channels..][..channels]
+                .iter_mut()
+                .zip(row)
+                .for_each(|(sum, &power)| *sum += f64::from(power));
         }
     }
     let total: f64 = of_channels.iter().sum::<f64>().max(f64::MIN_POSITIVE);
@@ -181,14 +193,20 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
         let of_axes = |of: &dyn Fn(&[f64]) -> Value| -> Value {
             ["x", "c", "q"].iter().zip(&axes).map(|(name, shares)| (name.to_string(), of(shares))).collect()
         };
-        let ranks: Value = ["x", "c", "q"].iter().enumerate().map(|(axis, name)| (name.to_string(), json!(rank(table, axis)))).collect();
+        let ranks: Value = ["x", "c", "q"]
+            .iter()
+            .enumerate()
+            .map(|(axis, name)| (name.to_string(), json!(rank(table, axis))))
+            .collect();
         let of_characters: f64 = strongest(&characters).iter().map(|&one| characters[one]).sum();
         let units: Vec<Value> = means.units.iter().map(|units| made_of(units, shape.ffn, &keys)).collect();
         let streams: Vec<Value> = means.streams.iter().map(|stream| made_of(stream, shape.width, &keys)).collect();
-        let decoded: Vec<Value> = means.streams.iter().map(|stream| Decoded::of(stream, shape.width, &log).line(&keys)).collect();
+        let decoded: Vec<Value> =
+            means.streams.iter().map(|stream| Decoded::of(stream, shape.width, &log).line(&keys)).collect();
         let (table_size, shape_size) = (root_mean_square(table), parts.shape_size());
         let right = |trained: bool| {
-            let of: Vec<f64> = (0..P * P).filter(|&pair| seen[pair] == trained).map(|pair| f64::from(means.right[pair])).collect();
+            let of: Vec<f64> =
+                (0..P * P).filter(|&pair| seen[pair] == trained).map(|pair| f64::from(means.right[pair])).collect();
             of.iter().sum::<f64>() / of.len().max(1) as f64
         };
         let line = json!({
@@ -225,7 +243,11 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
             "decoded": decoded,
             "held": held(&weights, shape, &means, &parts),
         });
-        println!("{update:6}  table {table_size:.3}  shape {shape_size:.3}  keys {keys:?} {:.2}  of table {}", own(&clock), line["keysOf"]);
+        println!(
+            "{update:6}  table {table_size:.3}  shape {shape_size:.3}  keys {keys:?} {:.2}  of table {}",
+            own(&clock),
+            line["keysOf"]
+        );
         writeln!(file, "{line}")?;
         before = Some(parts.table);
     }
@@ -304,8 +326,16 @@ mod tests {
             })
             .collect();
         let made = made_of(&values, 2, &[5, 1, 2, 3, 4]);
-        let close = |name: &str, want: f64| assert!((made[name].as_f64().unwrap() - want).abs() < 1e-3, "{name}: {made}");
-        for (name, want) in [("variance", 0.75), ("x", 1.0 / 3.0), ("sum", 1.0 / 3.0), ("one", 1.0 / 3.0), ("both", 0.0), ("xAtKeys", 1.0)] {
+        let close =
+            |name: &str, want: f64| assert!((made[name].as_f64().unwrap() - want).abs() < 1e-3, "{name}: {made}");
+        for (name, want) in [
+            ("variance", 0.75),
+            ("x", 1.0 / 3.0),
+            ("sum", 1.0 / 3.0),
+            ("one", 1.0 / 3.0),
+            ("both", 0.0),
+            ("xAtKeys", 1.0),
+        ] {
             close(name, want);
         }
         close("tuned", 2.0 / 3.0);

@@ -38,20 +38,31 @@ pub(super) fn weights(names: &[String]) -> Result<()> {
     for (name, range) in groups(shape).into_iter().filter(|(_, range)| range.start < shape.gains()) {
         println!("cosines of {name}");
         for (_, one) in &models {
-            let with = |(_, other): &(Shape, Vec<f32>)| format!(" {:6.3}", cosine(range.clone().map(|at| (one[at], other[at]))));
+            let with = |(_, other): &(Shape, Vec<f32>)| {
+                format!(" {:6.3}", cosine(range.clone().map(|at| (one[at], other[at]))))
+            };
             println!("{}", models.iter().map(with).collect::<String>());
         }
     }
     let groups: Vec<_> = groups(shape).into_iter().filter(|(_, range)| range.start < shape.gains()).collect();
     for (three, names) in models.windows(3).zip(names.windows(3)) {
-        println!("steps through {}, {} and {}:{}", names[0], names[1], names[2], steadiness(&groups, [&three[0].1, &three[1].1, &three[2].1]));
+        println!(
+            "steps through {}, {} and {}:{}",
+            names[0],
+            names[1],
+            names[2],
+            steadiness(&groups, [&three[0].1, &three[1].1, &three[2].1])
+        );
     }
     if let [(_, one), (_, other), ..] = &models[..] {
         for l in 0..shape.layers {
             let mut of = units(shape, l, one, other);
             of.sort_by(|one, other| one.0.total_cmp(&other.0));
             let at = |share: f64| of[((shape.ffn - 1) as f64 * share) as usize];
-            let show: String = [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0].iter().map(|&share| format!(" {:.2}/{:.2}", at(share).0, at(share).1)).collect();
+            let show: String = [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0]
+                .iter()
+                .map(|&share| format!(" {:.2}/{:.2}", at(share).0, at(share).1))
+                .collect();
             println!("units of FFN {l}, first and second model, by what they read, read/written: {show}");
         }
     }
@@ -65,7 +76,8 @@ pub(super) fn sizes(names: &[String]) -> Result<()> {
         let shape = shape_of(dir)?.0;
         let weights = saved(dir, shape, update)?;
         let size = |range: std::ops::Range<usize>| {
-            (weights[range.clone()].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / range.len() as f64).sqrt()
+            (weights[range.clone()].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / range.len() as f64)
+                .sqrt()
         };
         let mut line = format!("rows {:.3}", size(0..shape.q(0)));
         for l in 0..shape.layers {
@@ -82,7 +94,10 @@ pub(super) fn sizes(names: &[String]) -> Result<()> {
 /// memory, −1/2 for places drawn anew each time.
 fn steadiness(groups: &[(String, std::ops::Range<usize>)], three: [&[f32]; 3]) -> String {
     let of = |(name, range): &(String, std::ops::Range<usize>)| {
-        format!("  {name} {:+.2}", cosine(range.clone().map(|at| (three[1][at] - three[0][at], three[2][at] - three[1][at]))))
+        format!(
+            "  {name} {:+.2}",
+            cosine(range.clone().map(|at| (three[1][at] - three[0][at], three[2][at] - three[1][at])))
+        )
     };
     groups.iter().map(of).collect()
 }
@@ -94,7 +109,8 @@ pub(super) fn graft(out: &Path, stock: &str, scion: &str, names: &str) -> Result
     let (mut weights, other) = (saved(dir, shape, update)?, saved(from, shape, at)?);
     let groups = groups(shape);
     for name in names.split(',') {
-        let (_, range) = groups.iter().find(|group| group.0 == name).ok_or(format!("table-ripening: no group {name}"))?;
+        let (_, range) =
+            groups.iter().find(|group| group.0 == name).ok_or(format!("table-ripening: no group {name}"))?;
         weights[range.clone()].copy_from_slice(&other[range.clone()]);
     }
     std::fs::create_dir_all(out)?;
