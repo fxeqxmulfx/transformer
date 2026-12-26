@@ -69,6 +69,9 @@ distance `d` from the answer, and the rest that it leaves:
   pairs that have a seen question, however large the rest, and what it gives them it takes from the
   hidden pairs.
 
+That the best layer of product units for the seen pairs answers the hidden ones, how many may be hidden,
+and where it fails, is in `HiddenPairs`.
+
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
 

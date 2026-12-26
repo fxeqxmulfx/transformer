@@ -110,12 +110,12 @@ lemma potential_add_others (potential : Fin 3 → G → ℝ) (direction : Fin 3)
   rw [together, ← add_sum_erase univ _ (mem_univ direction), others]
   ring
 
-/-- **The three means agree.** -/
-lemma mean_eq (nonempty : seen.Nonempty) (solves : ∀ direction line,
-      system seen potential direction line = #(hiddenOn seen direction line))
+/-- The three means agree when the right sides of the three directions have the same sum. -/
+lemma mean_eq_of_total (nonempty : seen.Nonempty) {total : ℝ}
+    (same : ∀ direction, ∑ line, system seen potential direction line = total)
     (first second : Fin 3) : mean potential first = mean potential second := by
-  have total (direction : Fin 3) : ∑ pair ∈ seen, together potential pair +
-      #seen * mean potential direction = (#seenᶜ : ℝ) := by
+  have sums (direction : Fin 3) : ∑ pair ∈ seen, together potential pair +
+      #seen * mean potential direction = total := by
     calc _ = ∑ pair ∈ seen, (potential direction (place direction pair) +
             others potential direction pair) := by
           simp only [potential_add_others, sum_add_distrib, sum_const, nsmul_eq_mul]
@@ -125,16 +125,23 @@ lemma mean_eq (nonempty : seen.Nonempty) (solves : ∀ direction line,
           rw [system, onLine, filter_filter]
           refine sum_congr (by ext; simp [and_comm]) fun pair mem => ?_
           rw [(mem_filter.mp mem).2.1]
-      _ = ∑ line, ∑ _pair ∈ onLine direction line with _pair ∉ seen, (1 : ℝ) := by
-          refine sum_congr rfl fun line _ => ?_
-          rw [solves, hiddenOn, sum_const, nsmul_eq_mul, mul_one]
-      _ = _ := by
-          simp only [sum_filter, sum_lines]
-          rw [← sum_filter, sum_const, nsmul_eq_mul, mul_one]
-          congr 2
-          ext
-          simp
+      _ = _ := same direction
   have count : (0 : ℝ) < #seen := Nat.cast_pos.mpr nonempty.card_pos
-  exact mul_left_cancel₀ count.ne' (by linarith [total first, total second])
+  exact mul_left_cancel₀ count.ne' (by linarith [sums first, sums second])
+
+/-- **The three means agree.** -/
+lemma mean_eq (nonempty : seen.Nonempty) (solves : ∀ direction line,
+      system seen potential direction line = #(hiddenOn seen direction line))
+    (first second : Fin 3) : mean potential first = mean potential second := by
+  refine mean_eq_of_total nonempty (total := #seenᶜ) (fun direction => ?_) first second
+  calc _ = ∑ line, ∑ _pair ∈ onLine direction line with _pair ∉ seen, (1 : ℝ) := by
+        refine sum_congr rfl fun line _ => ?_
+        rw [solves, hiddenOn, sum_const, nsmul_eq_mul, mul_one]
+    _ = _ := by
+        simp only [sum_filter, sum_lines]
+        rw [← sum_filter, sum_const, nsmul_eq_mul, mul_one]
+        congr 2
+        ext
+        simp
 
 end Transformer.TwoBases.HiddenPairs

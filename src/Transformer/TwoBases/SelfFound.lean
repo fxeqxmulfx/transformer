@@ -89,8 +89,9 @@ that a network uses the two bases.
 * **How fast.** Whether every small enough choice of the rates works for a layer, as every large
   `count` does for one unit; whether one rate does for all units; how small the rates must be, and
   how many steps are needed.
-* **Hidden questions, real weights, and the trained architecture** with its attention and
-  feed-forward blocks.
+* **Hidden questions.** The best layer for the sums answers hidden pairs as well, and `HiddenPairs` says
+  how many may be hidden. That training ends there when pairs are hidden is not proved.
+* **Real weights, and the trained architecture** with its attention and feed-forward blocks.
 
 ## What was measured in real networks
 

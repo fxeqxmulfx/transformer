@@ -19,7 +19,7 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Pairs `(x, c)` held out w
 
 A line has `500 / 97 = 5.2` hidden pairs in the mean, and with equal counts the squares would add up
 to `7732`. The conditions speak of the counts and of nothing else. `Recorded` checks them for the
-hidden pairs of the ten recorded runs. How likely a random draw meets them is not proved.
+hidden pairs of the ten recorded runs. How likely a random draw meets them is not proved. The witnesses of the theorems are in `RecordedRuns`.
 -/
 
 @[expose] public section
@@ -88,7 +88,7 @@ lemma deviations_le (even : EvenlyHidden seen) (nonempty : seen.Nonempty)
 /-- **The seen pairs carry balanced and steady weights when 500 pairs are evenly hidden.** -/
 theorem exists_balanced_of_evenlyHidden (even : EvenlyHidden seen) :
     ∃ weight : ZMod 97 → ZMod 97 → ℝ, Balanced seen weight ∧
-      (∀ x y, (x, y) ∈ seen → 0 < weight x y) ∧ Steady (4142 / 10000) weight := by
+      (∀ x y, (x, y) ∈ seen → 0 < weight x y) ∧ Steady (4136 / 10000) weight := by
   have small : 5 * 14 < Fintype.card (ZMod 97) := by
     rw [ZMod.card]
     norm_num

@@ -14,7 +14,7 @@ Source: `experiments/hidden_pair_margin/README.md`, § *The theorem to aim at*, 
 * `margin_mul_le_cost_of_few_hidden`, `lead_eq_of_few_hidden`: **if at most a tenth of the pairs of
   each row, each column and each answer are hidden, a layer of largest margin on the seen pairs has
   this margin on the hidden ones too.**
-* `lead_eq_of_nine_hidden`: any nine of the `9409` pairs modulo 97 may be hidden.
+* `lead_pos_of_nine_hidden`: any nine of the `9409` pairs modulo 97 may be hidden.
 -/
 
 @[expose] public section

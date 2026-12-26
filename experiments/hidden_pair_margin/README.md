@@ -135,6 +135,16 @@ leaves room once `p` is past 10 or so, in line with the table. Whether the corre
 whether no neuron far from the clocks gains from them, is the work to be done. This is a plan and not a
 proof.
 
+For another network this is done, in Lean: `src/Transformer/TwoBases/HiddenPairs`. Its units multiply three
+complex numbers, one of each input and one of the candidate, in place of the square of a real sum, and
+its norm is the sum over the units of the product of the three sizes. The weights are found as above, by
+a correction with one number for each row, column and answer. For these units the second statement holds
+with `δ = 1/10` and no `p₀`, for the largest margin (`lead_eq_of_few_hidden`) and for the least norm
+(`fitsLabels_of_few_hidden`), and the 500 pairs that each of the seeds 0 to 9 of `capri_milli_mixed` hides
+are covered (`Recorded`). On one line it is enough to see `s` pairs with `s² ≥ 6 p`, and with fewer than
+`√p` seen a network that is no clock is better (`HiddenLine`, `FewSeen`). For the square and real weights
+the two statements above stay open.
+
 ## What it does not say
 
 The network here is not Capri-Milli: one hidden layer, the square, no attention, no residual stream, no

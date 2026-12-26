@@ -50,12 +50,19 @@ lemma nonempty_of_few
   obtain ⟨pair, mem⟩ := card_pos.mp some_seen
   exact ⟨pair, (mem_filter.mp mem).2⟩
 
-/-- On a line the correction is its number and what the other two directions give. -/
+/-- On a line the correction is its number and what the other two directions give, when the three
+means agree. -/
+lemma correction_eq_of_means (same : ∀ first second, mean potential first = mean potential second)
+    {direction : Fin 3} {line : G} {pair : G × G} (mem : pair ∈ onLine direction line) :
+    correction potential pair = potential direction line + others potential direction pair := by
+  rw [correction, same 0 direction, ← potential_add_others, mem_onLine.mp mem]
+
+/-- The same for a solution of the equations. -/
 lemma correction_eq (nonempty : seen.Nonempty) (solves : ∀ direction line,
       system seen potential direction line = #(hiddenOn seen direction line)) {direction : Fin 3}
     {line : G} {pair : G × G} (mem : pair ∈ onLine direction line) :
-    correction potential pair = potential direction line + others potential direction pair := by
-  rw [correction, mean_eq nonempty solves 0 direction, ← potential_add_others, mem_onLine.mp mem]
+    correction potential pair = potential direction line + others potential direction pair :=
+  correction_eq_of_means (mean_eq nonempty solves) mem
 
 /-- The seen pairs of a line get back as much as its hidden pairs lose. -/
 lemma sum_correction (nonempty : seen.Nonempty) (solves : ∀ direction line,
