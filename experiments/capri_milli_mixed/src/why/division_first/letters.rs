@@ -1,11 +1,12 @@
 //! The rows of the table as functions of their numbers: what they say of the logarithms, and tables made to say it.
 //!
 //! `why division-first letters DIR[:UPDATE,UPDATE...]...` prints, of each model saved, the shares of the centered power of the rows
-//! of the 96 nonzero numbers at their three strongest characters, and of all 97 rows at their three strongest additive waves.
+//! of the 96 nonzero numbers at their three strongest characters, and of all 97 rows at their three strongest additive waves, and how much
+//! of the rows' mean square is that centered power.
 //! Rows without any order give each of the 48 characters, with its conjugate, about 2.1%, the last 1.05%.
 
 use super::reading::updates_of;
-use super::shares::powers;
+use super::readout::powers;
 use crate::Result;
 use crate::analysis::shape_of;
 use crate::data::Random;
@@ -75,37 +76,105 @@ impl Letters {
 /// How many characters or waves a made table has.
 const FREQUENCIES: usize = 4;
 
-/// The share of the centered power of `rows` at each frequency from 1 to half of their number, with its mirror.
-fn spectrum(rows: &[Vec<f64>]) -> Vec<f64> {
-    let (period, width) = (rows.len(), rows[0].len());
-    let mut mean = vec![0f64; width];
-    rows.iter().for_each(|row| mean.iter_mut().zip(row).for_each(|(sum, one)| *sum += one / period as f64));
-    let total: f64 = rows.iter().flat_map(|row| row.iter().zip(&mean).map(|(one, mean)| (one - mean).powi(2))).sum();
-    (1..=period / 2)
-        .map(|frequency| {
-            let (mut real, mut imaginary) = (vec![0f64; width], vec![0f64; width]);
-            for (at, row) in rows.iter().enumerate() {
-                let (sine, cosine) = (TAU * (frequency * at % period) as f64 / period as f64).sin_cos();
-                for (entry, one) in row.iter().enumerate() {
-                    real[entry] += cosine * one;
-                    imaginary[entry] += sine * one;
-                }
-            }
-            let power: f64 = real.iter().chain(&imaginary).map(|one| one * one).sum();
-            power * if 2 * frequency == period { 1.0 } else { 2.0 } / (period as f64 * total)
+/// `cos` and `sin` of the frequency `frequency` over `period` at each place.
+fn turns(frequency: usize, period: usize) -> Vec<[f64; 2]> {
+    (0..period)
+        .map(|at| {
+            let (sine, cosine) = (TAU * (frequency * at % period) as f64 / period as f64).sin_cos();
+            [cosine, sine]
         })
         .collect()
+}
+
+/// The sums of `rows` with the cosine and with the sine of `turns`, a number for each entry of a row.
+fn sums(rows: &[Vec<f64>], turns: &[[f64; 2]]) -> [Vec<f64>; 2] {
+    let mut sums = [vec![0f64; rows[0].len()], vec![0f64; rows[0].len()]];
+    for (row, turn) in rows.iter().zip(turns) {
+        for (part, sum) in sums.iter_mut().enumerate() {
+            sum.iter_mut().zip(row).for_each(|(sum, one)| *sum += turn[part] * one);
+        }
+    }
+    sums
+}
+
+/// How often a frequency counts, with its mirror.
+fn mirrored(frequency: usize, period: usize) -> f64 {
+    if 2 * frequency == period { 1.0 } else { 2.0 }
+}
+
+/// The centered power of `rows`.
+fn spread(rows: &[Vec<f64>]) -> f64 {
+    let mean = |entry: usize| rows.iter().map(|row| row[entry]).sum::<f64>() / rows.len() as f64;
+    (0..rows[0].len())
+        .map(|entry| (entry, mean(entry)))
+        .fold(0.0, |total, (entry, mean)| total + rows.iter().map(|row| (row[entry] - mean).powi(2)).sum::<f64>())
+}
+
+/// The share of the centered power of `rows` at each frequency from 1 to half of their number, with its mirror.
+fn spectrum(rows: &[Vec<f64>]) -> Vec<f64> {
+    let (period, total) = (rows.len(), spread(rows));
+    (1..=period / 2)
+        .map(|frequency| {
+            let power: f64 = sums(rows, &turns(frequency, period)).iter().flatten().map(|one| one * one).sum();
+            power * mirrored(frequency, period) / (period as f64 * total)
+        })
+        .collect()
+}
+
+/// The row of `number` as the network reads it.
+fn normalized(weights: &[f32], shape: Shape, number: usize) -> Vec<f64> {
+    let row = &weights[number * shape.width..][..shape.width];
+    rms_norm(&row.iter().map(|&one| f64::from(one)).collect::<Vec<_>>(), ROW_EPS)
 }
 
 /// The shares of the characters 1 to 48 in the normalized rows of the nonzero numbers, and of the additive waves
 /// 1 to 48 in those of all the numbers.
 pub(super) fn spectra(weights: &[f32], shape: Shape) -> [Vec<f64>; 2] {
-    let row = |number: usize| -> Vec<f64> {
-        let row = &weights[number * shape.width..][..shape.width];
-        rms_norm(&row.iter().map(|&one| f64::from(one)).collect::<Vec<_>>(), ROW_EPS)
-    };
-    [powers().iter().map(|&number| row(number)).collect::<Vec<_>>(), (0..P).map(row).collect()]
-        .map(|rows| spectrum(&rows))
+    [powers(), (0..P).collect()]
+        .map(|numbers| spectrum(&numbers.iter().map(|&number| normalized(weights, shape, number)).collect::<Vec<_>>()))
+}
+
+/// The share of the mean square of the normalized rows that they do not all share.
+pub(super) fn apart(weights: &[f32], shape: Shape) -> f64 {
+    let rows: Vec<Vec<f64>> = (0..P).map(|number| normalized(weights, shape, number)).collect();
+    spread(&rows) / rows.iter().flatten().map(|one| one * one).sum::<f64>()
+}
+
+/// What the characters of the nonzero numbers have of the centered power of their normalized rows beyond the share `most` each, half of
+/// it for 48, which is its own conjugate: a row for each logarithm, and the share of the power that they are.
+pub(super) fn beyond(weights: &[f32], shape: Shape, most: f64) -> (Vec<Vec<f64>>, f64) {
+    let rows: Vec<Vec<f64>> = powers().iter().map(|&number| normalized(weights, shape, number)).collect();
+    let mut parts = vec![vec![0f64; shape.width]; ORDER];
+    for (at, share) in spectrum(&rows).into_iter().enumerate() {
+        let (turns, counted) = (turns(at + 1, ORDER), mirrored(at + 1, ORDER));
+        let most = most * counted / 2.0;
+        if share <= most {
+            continue;
+        }
+        let [along, across] = sums(&rows, &turns);
+        let scale = counted / ORDER as f64 * (1.0 - (most / share).sqrt());
+        for (part, [cosine, sine]) in parts.iter_mut().zip(&turns) {
+            for (entry, value) in part.iter_mut().enumerate() {
+                *value += scale * (cosine * along[entry] + sine * across[entry]);
+            }
+        }
+    }
+    let share = parts.iter().flatten().map(|one| one * one).sum::<f64>() / spread(&rows);
+    (parts, share)
+}
+
+/// Takes `parts`, a row for each logarithm, from the normalized rows of the numbers with the logarithms `order`. Every row keeps its size.
+pub(super) fn take(weights: &mut [f32], shape: Shape, parts: &[Vec<f64>], order: &[usize]) {
+    let powers = powers();
+    for (part, &log) in parts.iter().zip(order) {
+        let number = powers[log];
+        let less: Vec<f64> =
+            normalized(weights, shape, number).iter().zip(part).map(|(one, part)| one - part).collect();
+        let row = &mut weights[number * shape.width..][..shape.width];
+        let square: f64 = row.iter().map(|&one| f64::from(one).powi(2)).sum();
+        let scale = (square / less.iter().map(|one| one * one).sum::<f64>()).sqrt();
+        row.iter_mut().zip(less).for_each(|(to, one)| *to = (one * scale) as f32);
+    }
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
@@ -118,13 +187,20 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         };
         let shape = shape_of(path)?.0;
         for update in updates {
-            let told = spectra(&saved(path, shape, update)?, shape).map(|shares| {
+            let weights = saved(path, shape, update)?;
+            let told = spectra(&weights, shape).map(|shares| {
                 let mut ranked: Vec<(usize, f64)> = shares.into_iter().enumerate().collect();
                 ranked.sort_by(|one, other| other.1.total_cmp(&one.1));
                 let of = |(at, share): &(usize, f64)| format!("{:>2}: {:4.1}%", at + 1, 100.0 * share);
                 ranked[..3].iter().map(of).collect::<Vec<_>>().join("  ")
             });
-            println!("{} {update:>6}  characters {}   waves {}", path.display(), told[0], told[1]);
+            println!(
+                "{} {update:>6}  characters {}   waves {}   apart {:.3}",
+                path.display(),
+                told[0],
+                told[1],
+                apart(&weights, shape)
+            );
         }
     }
     Ok(())
@@ -163,5 +239,39 @@ mod tests {
             assert_eq!(weights[..128], own[..128]);
             assert_eq!(weights[P * 128..], own[P * 128..]);
         }
+    }
+
+    /// The cap takes the four characters of a made table, an eighth of the power each, down to it and nothing else, and leaves rows without order, whose characters
+    /// are below it, as they are. The same parts taken from the rows of other numbers leave the four where they were.
+    #[test]
+    fn the_cap_takes_the_characters_down_to_it() {
+        let shape = Shape::new(128, 4, 128, 4);
+        let own = initial(3, shape);
+        assert_eq!(beyond(&own, shape, 0.05).1, 0.0);
+        let mut made = own.clone();
+        Letters::Characters.write(&mut made, shape, 3);
+        let (parts, share) = beyond(&made, shape, 0.026);
+        let highest = |weights: &[f32]| spectra(weights, shape)[0].iter().copied().fold(0.0, f64::max);
+        assert!((0.12..0.25).contains(&share) && highest(&made) > 0.1, "{share} {}", highest(&made));
+        let (mut capped, mut dealt) = (made.clone(), made.clone());
+        let order: Vec<usize> = (0..ORDER).collect();
+        // A step makes the shares of a smaller whole, so the first one stops a little above the cap.
+        for _ in 0..6 {
+            let parts = beyond(&capped, shape, 0.026).0;
+            take(&mut capped, shape, &parts, &order);
+        }
+        assert!(highest(&capped) < 0.027, "{}", highest(&capped));
+        let mut other = order.clone();
+        Random(5).shuffle(&mut other);
+        take(&mut dealt, shape, &parts, &other);
+        assert!(highest(&dealt) > 0.06, "{}", highest(&dealt));
+        let square = |weights: &[f32], number: usize| -> f64 {
+            weights[number * 128..][..128].iter().map(|&one| f64::from(one).powi(2)).sum()
+        };
+        assert!((0..P).all(|number| (square(&capped, number) / square(&made, number) - 1.0).abs() < 1e-4));
+        assert_eq!((&capped[..128], &capped[P * 128..]), (&made[..128], &made[P * 128..]));
+        // Character 48 is one real function, which chance gives half as much.
+        let sign = |weights: &[f32]| spectra(weights, shape)[0][47];
+        assert!(sign(&own) < 0.015, "{}", sign(&own));
     }
 }

@@ -2,16 +2,22 @@
 //! runs `PLAIN/sSEED` of the same seeds, and their ratios.
 //!
 //! `why division-first order READINGS.jsonl DIR...`: of each run, what the last model before the exit and the first
-//! after it know of the quotient by the lines that `read` wrote, and the first models that pass the marks.
+//! after it know of the quotient by the lines that `read` wrote, the counts over the runs at each of [`MARKS`], and the first models that pass [`MARKS`] at `b` and at `c`.
+//!
+//! `why division-first roads READINGS.jsonl DIR...`: how each run left the standstill, by its first model after the exit.
 
-use super::reading::lines_of;
+use super::reading::{largest, lines_of};
+use super::readout::classes;
 use super::training::LEFT;
 use crate::Result;
+use crate::spectral::ORDER;
 use serde_json::Value;
 use std::path::Path;
 
-/// The readout from which a character counts as readable.
-const READABLE: f64 = 0.4;
+/// The readouts from which a function of the quotient counts as readable. The middle one was chosen after a few seeds had been looked at, the other two when the
+/// review asked what hangs on it.
+const MARKS: [f64; 3] = [0.1, 0.4, 0.8];
+const MARK: f64 = MARKS[1];
 
 /// A stricter mark than [`LEFT`], set after two runs that are asked something at `b` had passed that one by drift, without
 /// leaving: what they know at `b` answers a few windows more, `c = 0` say, and their standstill is lower.
@@ -38,21 +44,32 @@ pub(super) fn reports(log: &str) -> Vec<Report> {
         .collect()
 }
 
-/// The first phase's length, as the first line of an arm's log has it; 0 of any other log.
-fn first_phase(log: &str) -> usize {
-    let words = log.lines().next().and_then(|line| line.split_once("first phase "));
-    words.and_then(|(_, rest)| rest.split(' ').next()?.parse().ok()).unwrap_or(0)
+/// The update that the waits of a run are counted from, as the first line of an arm's log has it: the end of its first phase, or its start from
+/// a saved model; 0 of any other log.
+fn counted_from(log: &str) -> usize {
+    let first_line = log.lines().next().unwrap_or("");
+    let after = |words: &str| {
+        let (_, rest) = first_line.split_once(words)?;
+        rest.split(' ').next()?.parse().ok()
+    };
+    after("first phase ").unwrap_or(0).max(after(", from ").unwrap_or(0))
 }
 
-/// The updates after the first phase until the first report below [`LEFT`], below [`CLEAR`] and with half of the answers right.
-fn exits(directory: &Path) -> Result<([Option<usize>; 3], usize)> {
+/// The updates of a run from the change to the plain windows until the first report below [`LEFT`], below [`CLEAR`] and with half of the answers right.
+struct Exits {
+    from: usize,
+    waits: [Option<usize>; 3],
+    last: usize,
+}
+
+fn exits(directory: &Path) -> Result<Exits> {
     let log = std::fs::read_to_string(directory.join("train.log"))?;
-    let (first, reports) = (first_phase(&log), reports(&log));
+    let (from, reports) = (counted_from(&log), reports(&log));
     let of = |test: &dyn Fn(&Report) -> bool| {
-        reports.iter().find(|one| one.update > first && test(one)).map(|one| one.update - first)
+        reports.iter().find(|one| one.update > from && test(one)).map(|one| one.update - from)
     };
-    let last = reports.last().map_or(0, |one| one.update - first);
-    Ok(([of(&|one| one.loss < LEFT), of(&|one| one.loss < CLEAR), of(&|one| one.accuracy >= 0.5)], last))
+    let waits = [of(&|one| one.loss < LEFT), of(&|one| one.loss < CLEAR), of(&|one| one.accuracy >= 0.5)];
+    Ok(Exits { from, waits, last: reports.last().map_or(0, |one| one.update - from) })
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -75,13 +92,12 @@ pub(super) fn run_exits(args: &[String]) -> Result<()> {
         for (mark, name) in [(0, LEFT), (1, CLEAR)] {
             let (mut waits, mut ratios, mut told) = (Vec::new(), Vec::new(), Vec::new());
             for seed in &seeds {
-                let (exits_of_arm, last) = exits(&Path::new(root).join(arm).join(format!("s{seed}")))?;
+                let of_arm = exits(&Path::new(root).join(arm).join(format!("s{seed}")))?;
                 // A run that never passed the mark counts as if it had at its end, a lower bound.
-                let wait = exits_of_arm[mark].unwrap_or(last) as f64;
-                let bound = if exits_of_arm[mark].is_none() { ">" } else { "" };
+                let wait = of_arm.waits[mark].unwrap_or(of_arm.last) as f64;
+                let bound = if of_arm.waits[mark].is_none() { ">" } else { "" };
                 waits.push(wait);
-                let of_plain =
-                    exits(&Path::new(plain).join(format!("s{seed}"))).ok().and_then(|(exits, _)| exits[mark]);
+                let of_plain = exits(&Path::new(plain).join(format!("s{seed}"))).ok().and_then(|one| one.waits[mark]);
                 let ratio = of_plain.map(|plain| wait / plain as f64);
                 ratios.extend(ratio);
                 let ratio = ratio.map_or("-".to_string(), |ratio| format!("{ratio:.2}"));
@@ -103,28 +119,81 @@ pub(super) fn run_exits(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// What a line of `read` says: the best readout at `b`, at `c`, and the route.
+/// A readout of `read`: the characters 1 to 48 of the quotient, its waves 1 to 48, and the best of the decoy's functions.
+struct Readout {
+    quotient: Vec<f64>,
+    decoy: f64,
+}
+
+impl Readout {
+    fn of(line: &Value) -> Self {
+        let quotient = line["quotient"].as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).collect();
+        Readout { quotient, decoy: line["decoy"].as_f64().unwrap() }
+    }
+
+    fn best(&self) -> f64 {
+        largest(&self.quotient).1
+    }
+
+    /// Whether some function of the quotient passes the mark, and none of the decoy's does.
+    fn passes(&self, mark: f64) -> bool {
+        self.best() >= mark && self.decoy < mark
+    }
+
+    /// The best function and its readout: a character `x` or a wave `w`.
+    fn named(&self) -> String {
+        let (at, best) = largest(&self.quotient);
+        if at > ORDER / 2 { format!("w{:<2} {best:5.2}", at - ORDER / 2) } else { format!("x{at:<2} {best:5.2}") }
+    }
+}
+
+/// What a line of `read` says. At `b` it is the readout after the block where the quotient is read best.
 struct Known {
     update: usize,
-    at_second: f64,
-    at_shift: f64,
+    at_second: Readout,
+    at_shift: Readout,
+    across: Readout,
     route: f64,
-    /// The loss of the triples of `routes`.
+    /// The loss and the share answered of the triples of the run's reports.
     loss: f64,
+    accuracy: f64,
+    character: (u64, f64),
+    wave: (u64, f64),
+    apart: f64,
 }
 
 fn known(line: &Value) -> Known {
-    let of = |readout: &Value, name: &str| readout[name][0][1].as_f64().unwrap_or(f64::MIN);
-    let best = |readout: &Value| of(readout, "characters").max(of(readout, "waves"));
-    let blocks = line["readable"]["b"].as_array().unwrap();
-    let loss = |name: &str| line["routes"][name][1].as_f64().unwrap();
+    let loss = |name: &str| line["routes"][name].as_f64().unwrap();
+    let blocks = line["readable"]["b"].as_array().unwrap().iter().map(Readout::of);
+    let strongest = |name: &str| {
+        let pair = &line["table"][name];
+        (pair[0].as_u64().unwrap(), pair[1].as_f64().unwrap())
+    };
     Known {
         update: line["update"].as_u64().unwrap() as usize,
-        at_second: blocks.iter().map(best).fold(f64::MIN, f64::max),
-        at_shift: best(&line["readable"]["c"]),
+        at_second: blocks.max_by(|one, other| one.best().total_cmp(&other.best())).unwrap(),
+        at_shift: Readout::of(&line["readable"]["c"]),
+        across: Readout::of(&line["readable"]["across"]),
         route: (loss("other") - loss("same")) / (loss("other") - loss("intact")),
-        loss: loss("intact"),
+        loss: line["held"]["loss"].as_f64().unwrap(),
+        accuracy: line["held"]["accuracy"].as_f64().unwrap(),
+        character: strongest("character"),
+        wave: strongest("wave"),
+        apart: line["table"]["apart"].as_f64().unwrap(),
     }
+}
+
+/// The readings of the models of a run, in the order of the updates.
+fn readings_of(lines: &[Value], directory: &str) -> Vec<Known> {
+    let mut of_run: Vec<Known> = lines.iter().filter(|line| line["directory"] == directory).map(known).collect();
+    of_run.sort_by_key(|one| one.update);
+    of_run
+}
+
+/// The exit of the run in `directory` as an update.
+fn exit_of(directory: &str) -> Result<Option<usize>> {
+    let exits = exits(Path::new(directory))?;
+    Ok(exits.waits[0].map(|wait| wait + exits.from))
 }
 
 pub(super) fn run_order(args: &[String]) -> Result<()> {
@@ -133,21 +202,17 @@ pub(super) fn run_order(args: &[String]) -> Result<()> {
     };
     let lines = lines_of(Path::new(readings))?;
     println!(
-        "run   exit | last model before: update, best readout at b, at c | first after: update, at b, at c, route F | first model readable at c, at b, F over 1/2, loss below {LEFT}"
+        "run     exit | last model before: update, best at b, at c | first after: update, at b, at c, classes at c, across c, F | first model readable at c, at b at {MARKS:?} | loss below {LEFT}"
     );
-    // Before the exit readable at `b`, at `c`; after it at `b`, at `c`, better at `c` than at `b`, `F` below 0.2.
-    let mut counts = [0; 6];
-    let mut runs = 0;
+    // At each mark: before the exit readable at `b`, at `c`, after it at `b`, at `c`, across `c`; and with the decoy left out of it, after at `b`, at `c`.
+    let mut counts = [[0; 7]; MARKS.len()];
+    let (mut runs, mut better, mut unused, mut sign, mut used) = (0, 0, 0, 0, 0);
     for directory in directories {
-        let mut of_run: Vec<Known> =
-            lines.iter().filter(|line| line["directory"] == directory.trim_end_matches('/')).map(known).collect();
-        of_run.sort_by_key(|one| one.update);
-        let Some(exit) = exits(Path::new(directory))?.0[0] else {
+        let directory = directory.trim_end_matches('/');
+        let of_run = readings_of(&lines, directory);
+        let Some(exit) = exit_of(directory)? else {
             println!("{directory} never left");
             continue;
-        };
-        let first = |test: &dyn Fn(&Known) -> bool| {
-            of_run.iter().find(|one| test(one)).map_or("-".to_string(), |one| one.update.to_string())
         };
         let (before, after) =
             (of_run.iter().rfind(|one| one.update < exit), of_run.iter().find(|one| one.update >= exit));
@@ -156,36 +221,110 @@ pub(super) fn run_order(args: &[String]) -> Result<()> {
             continue;
         };
         runs += 1;
-        let tests = [
-            before.at_second >= READABLE,
-            before.at_shift >= READABLE,
-            after.at_second >= READABLE,
-            after.at_shift >= READABLE,
-            after.at_shift > after.at_second,
-            after.route < 0.2,
-        ];
-        counts.iter_mut().zip(tests).for_each(|(count, test)| *count += usize::from(test));
+        for (counts, mark) in counts.iter_mut().zip(MARKS) {
+            let tests = [
+                before.at_second.passes(mark),
+                before.at_shift.passes(mark),
+                after.at_second.passes(mark),
+                after.at_shift.passes(mark),
+                after.across.passes(mark),
+                after.at_second.best() >= mark,
+                after.at_shift.best() >= mark,
+            ];
+            counts.iter_mut().zip(tests).for_each(|(count, test)| *count += usize::from(test));
+        }
+        let told = classes(&after.at_shift.quotient, MARK);
+        better += usize::from(after.at_shift.best() > after.at_second.best());
+        unused += usize::from(after.route < 0.2);
+        used += usize::from(after.route > 0.5);
+        sign += usize::from(told == 2);
+        let first = |test: &dyn Fn(&Known) -> bool| {
+            of_run.iter().find(|one| test(one)).map_or("-".to_string(), |one| one.update.to_string())
+        };
+        let firsts: Vec<String> = MARKS
+            .iter()
+            .map(|&mark| {
+                format!(
+                    "{:>6} {:>6}",
+                    first(&|one| one.at_shift.passes(mark)),
+                    first(&|one| one.at_second.passes(mark))
+                )
+            })
+            .collect();
         println!(
-            "{}  {exit:>6} | {:>6} {:>6.2} {:>6.2} | {:>6} {:>6.2} {:>6.2} {:>6.2} | {:>6} {:>6} {:>6} {:>6}",
-            directory.trim_end_matches('/').rsplit('/').next().unwrap_or(directory),
+            "{:>5} {exit:>6} | {:>6} {} {} | {:>6} {} {} {told:>3} {:>5.2} {:>5.2} | {} | {:>6}",
+            directory.rsplit('/').next().unwrap_or(directory),
             before.update,
-            before.at_second,
-            before.at_shift,
+            before.at_second.named(),
+            before.at_shift.named(),
             after.update,
-            after.at_second,
-            after.at_shift,
+            after.at_second.named(),
+            after.at_shift.named(),
+            after.across.best(),
             after.route,
-            first(&|one| one.at_shift >= READABLE),
-            first(&|one| one.at_second >= READABLE),
-            // Where swapping the quotient does no harm there is no route to share out.
-            first(&|one| one.route >= 0.5 && one.loss < LEFT),
+            firsts.join(" | "),
             first(&|one| one.loss < LEFT),
         );
     }
-    let [second, shift, second_after, shift_after, better, unused] = counts;
+    for (counts, mark) in counts.iter().zip(MARKS) {
+        let [second, shift, second_after, shift_after, across, second_all, shift_all] = counts;
+        println!(
+            "at {mark}, of {runs} runs: before the exit readable at b in {second}, at c in {shift}; after it at b in {second_after}, at c in {shift_after}, across c in {across}; with those whose decoy passes too, at b in {second_all}, at c in {shift_all}"
+        );
+    }
     println!(
-        "of {runs} runs: before the exit readable at b in {second}, at c in {shift}; after it at b in {second_after}, at c in {shift_after}, better at c in {better}, F below 0.2 in {unused}"
+        "after the exit better at c in {better}, F below 0.2 in {unused}, above 0.5 in {used}; at c the characters that pass {MARK} tell two classes apart in {sign}"
     );
+    Ok(())
+}
+
+/// How `c` comes by the quotient in a model, and which.
+fn road(one: &Known) -> &'static str {
+    let at_second = largest(&one.at_second.quotient).0 > ORDER / 2;
+    match (one.route >= 0.5, at_second, classes(&one.at_shift.quotient, MARK)) {
+        (true, true, _) => "wave from b",
+        (true, false, _) => "character from b",
+        (false, _, 1) => "unread",
+        (false, _, 2) => "sign made at c",
+        (false, ..) => "made at c",
+    }
+}
+
+pub(super) fn run_roads(args: &[String]) -> Result<()> {
+    let [readings, directories @ ..] = args else {
+        return Err("usage: why division-first roads READINGS.jsonl DIR...".into());
+    };
+    let lines = lines_of(Path::new(readings))?;
+    println!(
+        "run | exit | model | table: character, wave, apart | best at b, at c, classes | F | loss, answered | road"
+    );
+    for directory in directories {
+        let directory = directory.trim_end_matches('/');
+        let (of_run, exit) = (readings_of(&lines, directory), exit_of(directory)?);
+        let Some(one) = of_run.iter().find(|one| one.update >= exit.unwrap_or(0)).filter(|_| exit.is_some()) else {
+            println!(
+                "{directory} | {} | no model read after it",
+                exit.map_or("never".to_string(), |at| at.to_string())
+            );
+            continue;
+        };
+        let share = |(number, share): (u64, f64)| format!("{number:>2} {:4.1}%", 100.0 * share);
+        println!(
+            "{directory} | {:>6} | {:>6} | x{} w{} {:.2} | {} {} {:>3} | {:>5.2} | {:.2} {:4.1}% | {}",
+            exit.unwrap(),
+            one.update,
+            share(one.character),
+            share(one.wave),
+            one.apart,
+            one.at_second.named(),
+            one.at_shift.named(),
+            classes(&one.at_shift.quotient, MARK),
+            one.route,
+            one.loss,
+            100.0 * one.accuracy,
+            road(one)
+        );
+    }
     Ok(())
 }
 
@@ -195,15 +334,23 @@ mod tests {
 
     const LOG: &str = "# arm then-sum, seed 3, first phase 500 updates, cap 40000\n   250  train 9.0  seen 1.0 acc 0.5  held-out 4.0000 acc 0.5000  pairs 1.0 acc 0.1  beside 1 acc 1  0.2 s\n   750  train 9.0  seen 1.0 acc 0.5  held-out 4.6000 acc 0.0200  pairs 1.0 acc 0.1  0.2 s\n  1000  train 9.0  seen 1.0 acc 0.5  held-out 4.4000 acc 0.0300  pairs 1.0 acc 0.1  0.2 s\n  1250  train 9.0  seen 1.0 acc 0.5  held-out 3.0000 acc 0.5000  pairs 1.0 acc 0.1  0.2 s\n";
 
-    /// The exit is counted from the end of the first phase, and the reports of that phase are none.
+    /// The exit is counted from the end of the first phase, or from the start of a run that has none, and the reports before it are none.
     #[test]
     fn the_exits_are_read_from_a_log() {
         let directory = std::env::temp_dir().join("division-first-exits-test");
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("train.log"), LOG).unwrap();
-        assert_eq!(exits(&directory).unwrap(), ([Some(500), Some(750), Some(750)], 750));
+        let read = exits(&directory).unwrap();
+        assert_eq!((read.from, read.waits, read.last), (500, [Some(500), Some(750), Some(750)], 750));
+        std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(reports(LOG).len(), 4);
         assert_eq!((median(&[3.0, 1.0, 2.0]), median(&[4.0, 1.0, 2.0, 3.0])), (2.0, 2.5));
-        std::fs::remove_dir_all(&directory).unwrap();
+        let from = |first: usize, from: usize| {
+            format!("# arm plain, seed 3, first phase {first} updates, cap 40000, from {from}\n")
+        };
+        assert_eq!(
+            (counted_from(&from(0, 7500)), counted_from(&from(5000, 0)), counted_from("  250  train")),
+            (7500, 5000, 0)
+        );
     }
 }

@@ -1,28 +1,25 @@
 //! `why division-first read THREADS OUT.jsonl DIR[:UPDATE,UPDATE...]...`: what the models saved in the directories know of
 //! the quotient `x = a / b` at `b` and at `c`, a JSON line each; without updates, every model of the directory.
-//! A model that `OUT.jsonl` has already is passed over. All of it is on nonzero `a`.
+//! A model that `OUT.jsonl` has already is passed over.
 //!
-//! - `b` and `c`: at that position, after the table and after each of the eight writes, the share of the state's power
-//!   that is an interaction of `a` and `b`, and of that the share `quotient` that is a function of `a / b`, `chance` and
-//!   `highest`, the mean and the largest of the 48 twists, and `characters`, the three largest characters of the
-//!   quotient; see `shares.rs`. At `c` it is the mean over [`SHIFTS`], `c` held.
-//! - `readable`: how well a linear readout fitted on half of the pairs gives the characters of the quotient on the
-//!   other half, and its additive waves, `1 − error / power`: the three best of each, and `decoy`, the best of the same functions
-//!   twisted by a character of `b`, which is chance.
-//!   At `b` after blocks 1, 2 and 3, which is what the next block's attention lets `c` see, and at `c`
-//!   after the last attention, before the last FFN.
-//! - `routes`: the score on [`ASKED`] random triples, `intact` and with the memories that `c` reads taken from another
-//!   window: that of `b` from a pair of the same quotient (`same`); that of `b` from a pair of another
-//!   quotient `x'` (`other`; `follows` rates the answer `x' + c`); that of `a` from another window (`numerator`); and both from
-//!   one pair of the same quotient (`both`). Each is the share answered and the mean loss.
+//! - `readable`: how well a linear readout fitted on half of the pairs of nonzero `a` and `b` gives each character of the quotient on the
+//!   other half, and each additive wave of it, `1 − error / power`, and `decoy`, the best of the same functions
+//!   twisted by a character of `b`, which are none of the quotient; see `readout.rs`.
+//!   `b` is that after blocks 1, 2 and 3, which is what the next block's attention lets `c` see; `c` is after the last attention, before the last FFN, `c` held at
+//!   the first of [`SHIFTS`]; and `across` is fitted there at the first [`KNOWN`] of these values and asked at the others.
+//! - `routes`: the loss on [`ASKED`] random triples of nonzero `a`, `intact` and with the memory of `b` that `c` reads taken from a pair of the same quotient (`same`) or of another
+//!   quotient (`other`).
+//! - `held`: the loss and the share answered on the held-out triples of the run's own reports, `a = 0` among them.
+//! - `table`: the strongest character and the strongest additive wave of the table's rows with their shares, and how far the rows are apart; see `letters.rs`.
+use super::letters::{apart, spectra};
 use super::network::{Memory, Network, Place};
-use super::shares::{DECOY, PAIRS, Shares, TWISTS, powers, readable, shares};
-use crate::Result;
-use crate::analysis::shape_of;
-use crate::data::Random;
+use super::readout::{DECOY, PAIRS, drawn, powers, readable, readable_across};
+use crate::analysis::{hidden_of, shape_of};
+use crate::data::{Divide, Random};
 use crate::drift::saved;
 use crate::model::P;
 use crate::spectral::ORDER;
+use crate::{Result, SAMPLE};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::Write;
@@ -31,7 +28,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The values of `c` that the states at `c` are read for.
-const SHIFTS: [usize; 4] = [3, 31, 59, 87];
+const SHIFTS: [usize; 12] = [3, 11, 20, 31, 42, 50, 59, 66, 73, 80, 87, 94];
+/// How many of them `across` is fitted on, and on how many pairs it is.
+const KNOWN: usize = 8;
+const ACROSS: usize = 3072;
 /// The random triples of `routes`.
 const ASKED: usize = 4096;
 
@@ -40,31 +40,14 @@ fn after(places: &[Place], width: usize, write: usize) -> Vec<f32> {
     places.iter().flat_map(|place| place.states[write * width..][..width].iter().copied()).collect()
 }
 
-/// The largest `count` of `values`, each with its place counted from 1.
-fn largest(values: &[f64], count: usize) -> Vec<(usize, f64)> {
-    let mut ranked: Vec<(usize, f64)> = values.iter().enumerate().map(|(at, &value)| (at + 1, value)).collect();
-    ranked.sort_by(|one, other| other.1.total_cmp(&one.1));
-    ranked.truncate(count);
-    ranked
+/// The best of `values` and its number, counted from 1.
+pub(super) fn largest(values: &[f64]) -> (usize, f64) {
+    values.iter().enumerate().fold((0, f64::MIN), |best, (at, &one)| if one > best.1 { (at + 1, one) } else { best })
 }
 
-fn described(all: &[Shares]) -> Value {
-    let mean = |of: &dyn Fn(&Shares) -> f64| all.iter().map(of).sum::<f64>() / all.len() as f64;
-    let characters: Vec<f64> = (0..ORDER / 2).map(|at| mean(&|one| one.characters[at])).collect();
-    json!({
-        "interaction": mean(&|one| one.interaction),
-        "quotient": mean(&|one| one.quotient),
-        "chance": mean(&|one| one.twisted.iter().sum::<f64>() / TWISTS as f64),
-        "highest": mean(&|one| largest(&one.twisted, 1)[0].1),
-        "characters": largest(&characters, 3),
-    })
-}
-
-fn readout(states: &[f32], width: usize) -> Value {
-    let read = readable(states, width, 0);
-    let (characters, waves) = read.split_at(ORDER / 2);
-    let decoy = largest(&readable(states, width, DECOY), 1)[0].1;
-    json!({ "characters": largest(characters, 3), "waves": largest(waves, 3), "decoy": decoy })
+fn told(readout: &[f64], decoy: &[f64]) -> Value {
+    let short = |values: &[f64]| values.iter().map(|one| (one * 1e3).round() / 1e3).collect::<Vec<_>>();
+    json!({ "quotient": short(readout), "decoy": largest(decoy).1 })
 }
 
 /// The hits and the loss of the answer `sum` by the scores `scores`.
@@ -75,62 +58,94 @@ fn rated(scores: &[f32], sum: usize) -> [f64; 2] {
     [f64::from(u8::from(best == sum)), f64::from(top - scores[sum]) + total.ln()]
 }
 
-fn routes(network: &Network, numerators: &[Memory], pairs: &[Place]) -> Value {
+/// The places of the numerators and of the pairs `(a, b)`, by the logarithms, the pairs of the numerator 0 after the others.
+struct Places {
+    numerators: Vec<Memory>,
+    pairs: Vec<Place>,
+}
+
+impl Places {
+    fn new(network: &Network) -> Self {
+        let powers = powers();
+        let numerators: Vec<Memory> =
+            powers.iter().chain(&[0]).map(|&number| network.place(number, 0, &[]).memory).collect();
+        let pair = |pair: usize| network.place(powers[pair % ORDER], 1, &[&numerators[pair / ORDER]]);
+        let pairs = (0..PAIRS + ORDER).map(pair).collect();
+        Places { numerators, pairs }
+    }
+
+    /// The place of `shift` after the numerator and the denominator of the pair `pair`.
+    fn at_shift(&self, network: &Network, pair: usize, shift: usize) -> Place {
+        network.place(shift, 2, &[&self.numerators[pair / ORDER], &self.pairs[pair].memory])
+    }
+}
+
+/// The losses on random triples, intact and with the memory of `b` from another pair of the same quotient and of another one.
+fn routes(network: &Network, places: &Places) -> Value {
     let (powers, mut random) = (powers(), Random(0x726f757465730001));
-    let mut sums = [[0f64; 2]; 6];
+    let mut sums = [0f64; 3];
     for _ in 0..ASKED {
         let (numerator, denominator, shift) = (random.below(ORDER), random.below(ORDER), random.below(P));
         let quotient = (numerator + ORDER - denominator) % ORDER;
-        let other_quotient = (quotient + 1 + random.below(ORDER - 1)) % ORDER;
-        let (one, two, three) = (random.below(ORDER), random.below(ORDER), random.below(ORDER));
-        let own = &pairs[numerator * ORDER + denominator].memory;
-        let same = &pairs[(quotient + one) % ORDER * ORDER + one].memory;
-        let other = &pairs[(other_quotient + two) % ORDER * ORDER + two].memory;
-        let score = |first: &Memory, second: &Memory| network.scores(&network.place(shift, 2, &[first, second]));
-        let (right, wrong) = ((powers[quotient] + shift) % P, (powers[other_quotient] + shift) % P);
-        let swapped = score(&numerators[numerator], other);
-        let rows = [
-            rated(&score(&numerators[numerator], own), right),
-            rated(&score(&numerators[numerator], same), right),
-            rated(&swapped, right),
-            rated(&swapped, wrong),
-            rated(&score(&numerators[three], own), right),
-            rated(&score(&numerators[(quotient + one) % ORDER], same), right),
-        ];
-        for (sum, row) in sums.iter_mut().zip(rows) {
-            (0..2).for_each(|at| sum[at] += row[at] / ASKED as f64);
+        let other = (quotient + 1 + random.below(ORDER - 1)) % ORDER;
+        let sum = (powers[quotient] + shift) % P;
+        let of = |quotient: usize, denominator: usize| (quotient + denominator) % ORDER * ORDER + denominator;
+        let seen = [of(quotient, denominator), of(quotient, random.below(ORDER)), of(other, random.below(ORDER))];
+        for (total, pair) in sums.iter_mut().zip(seen) {
+            let memories = [&places.numerators[numerator], &places.pairs[pair].memory];
+            *total += rated(&network.scores(&network.place(shift, 2, &memories)), sum)[1] / ASKED as f64;
         }
     }
-    json!({ "intact": sums[0], "same": sums[1], "other": sums[2], "follows": sums[3], "numerator": sums[4], "both": sums[5] })
+    json!({ "intact": sums[0], "same": sums[1], "other": sums[2] })
+}
+
+/// The loss and the share answered on the held-out triples of the reports of the run in `directory`.
+fn held(network: &Network, places: &Places, directory: &Path) -> Result<Value> {
+    let (data, logs) = (Divide::hiding(shape_of(directory)?.1, hidden_of(directory)?), crate::analysis::logs());
+    let others = data.held.len() - data.hidden.len();
+    let rows = &data.held[..SAMPLE.min(others)];
+    let mut sums = [0f64; 2];
+    for &[a, b, c, q] in rows {
+        let numerator = if a == 0 { ORDER } else { logs[a as usize] };
+        let place = places.at_shift(network, numerator * ORDER + logs[b as usize], c as usize);
+        let one = rated(&network.scores(&place), q as usize);
+        (0..2).for_each(|at| sums[at] += one[at] / rows.len() as f64);
+    }
+    Ok(json!({ "accuracy": sums[0], "loss": sums[1] }))
 }
 
 /// The reading of the model saved in `directory` at `update`.
 fn read(directory: &Path, update: usize) -> Result<Value> {
     let (shape, _) = shape_of(directory)?;
-    let network = Network::new(shape, saved(directory, shape, update)?);
-    let (width, writes, powers) = (shape.width, 2 * shape.layers + 1, powers());
-    let numerators: Vec<Memory> = powers.iter().map(|&number| network.place(number, 0, &[]).memory).collect();
-    let pairs: Vec<Place> =
-        (0..PAIRS).map(|pair| network.place(powers[pair % ORDER], 1, &[&numerators[pair / ORDER]])).collect();
-    let mut at_shift: Vec<Vec<Shares>> = (0..writes).map(|_| Vec::new()).collect();
-    let mut readable_shift = Value::Null;
-    for (number, &shift) in SHIFTS.iter().enumerate() {
-        let places: Vec<Place> =
-            (0..PAIRS).map(|pair| network.place(shift, 2, &[&numerators[pair / ORDER], &pairs[pair].memory])).collect();
-        (0..writes).for_each(|write| at_shift[write].push(shares(&after(&places, width, write), width)));
-        if number == 0 {
-            readable_shift = readout(&after(&places, width, writes - 2), width);
-        }
-    }
-    let of_pairs = |write: usize| after(&pairs, width, write);
-    let blocks: Vec<Value> = (1..shape.layers).map(|block| readout(&of_pairs(2 * block), width)).collect();
+    let weights = saved(directory, shape, update)?;
+    let table = spectra(&weights, shape).map(|shares| largest(&shares));
+    let apart = apart(&weights, shape);
+    let network = Network::new(shape, weights);
+    let (width, places, pairs) = (shape.width, Places::new(&network), drawn(PAIRS));
+    let readout = |states: &[f32]| told(&readable(states, width, &pairs, 0), &readable(states, width, &pairs, DECOY));
+    let at_second = |block: usize| -> Vec<f32> {
+        pairs.iter().flat_map(|&pair| places.pairs[pair].states[2 * block * width..][..width].to_vec()).collect()
+    };
+    // Before the last FFN.
+    let last = 2 * shape.layers - 1;
+    let at_shift = |pairs: &[usize], shift: usize| -> Vec<f32> {
+        let all: Vec<Place> = pairs.iter().map(|&pair| places.at_shift(&network, pair, shift)).collect();
+        after(&all, width, last)
+    };
+    let few = &pairs[..ACROSS];
+    let across = |twist: usize, states: &[f32]| readable_across(states, width, few, KNOWN, twist);
+    let many: Vec<f32> = SHIFTS.iter().flat_map(|&shift| at_shift(few, shift)).collect();
     Ok(json!({
         "directory": directory.display().to_string(),
         "update": update,
-        "b": (0..writes).map(|write| described(&[shares(&of_pairs(write), width)])).collect::<Vec<_>>(),
-        "c": at_shift.iter().map(|all| described(all)).collect::<Vec<_>>(),
-        "readable": { "b": blocks, "c": readable_shift },
-        "routes": routes(&network, &numerators, &pairs),
+        "readable": {
+            "b": (1..shape.layers).map(|block| readout(&at_second(block))).collect::<Vec<_>>(),
+            "c": readout(&at_shift(&pairs, SHIFTS[0])),
+            "across": told(&across(0, &many), &across(DECOY, &many)),
+        },
+        "routes": routes(&network, &places),
+        "held": held(&network, &places, directory)?,
+        "table": { "character": table[0], "wave": table[1], "apart": apart },
     }))
 }
 
@@ -190,7 +205,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     }
 }
 
-/// The inverse of each number, as the training's windows need it.
+/// `numerator / denominator` by the table of inverses.
 pub(super) fn quotient(inverse: &[u32], numerator: u32, denominator: u32) -> u32 {
     numerator * inverse[denominator as usize] % P as u32
 }
