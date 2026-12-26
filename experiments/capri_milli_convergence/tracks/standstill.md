@@ -110,3 +110,5 @@ Two more, made when E1, E2, E8, E9 and E11 had come back and before any run of E
 if the arms leave sooner than the control; the walkers of E10 run on the seeds 101, 102 and 105.
 
 The walkers of E10 dropped for E12 before any of their runs.
+
+E0 cut to the seeds 102, 104 and 107, and the readings of `push` dropped, before either ran: the budget is spent.
