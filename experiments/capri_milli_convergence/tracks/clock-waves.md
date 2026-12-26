@@ -180,3 +180,14 @@ is the review's run from the same models without a change, which has 10% of the 
 - **T1.** By a rule in at most 2 of 6, as with 2.61 (1 of 6). Then the gain over the other waves is not what does it. With 5 or 6 it is, and "few directions" falls.
 
 **No card:** every number of the review that the corrected page uses is counted again by this track's own program.
+
+**What came of S, and what follows from it.** S1 held: the 18 runs whose rule treats all frequencies alike have an unevenness of 56.6 (p = 0.24) and go with the plain favourites by +0.12, where as many plain runs give +0.43 (95% within +0.24 and +0.61). S2 held far beyond its mark: the clock's
+mean ranks at 40,000 go with `S(k)` by +0.67, a sum without a free number, and no other of the 48 multiples of `k` reaches that. The ten recorded seeds, read after, give +0.47 at 50,000. A single run goes with it by 0.21 ± 0.03, from update 15,000 on. So the guess behind it is worth a direct look and a change
+of its cause. Written before either:
+
+- **E1 (no card).** The mean state at `c` of each quotient `x ≠ 0`, after the second block, in the first saved model at or after 10% of the held-out triples: the share of its variance over `x` that is even under `x → 1 / x` is at least 0.75 in the median of the 32 cohort runs. Chance: 0.505.
+- **E2 (card, 7 runs of 25,000 updates, seeds 100 to 106 of the cohort).** Every denominator is called by its inverse: the token at `b` is `1 / b`. The triples, answers, halves, hidden pairs, first weights and batches stay the seed's own. Now `x` is the product of the first two tokens, and a network that treats the
+  two alike loses nothing. The same share is within 0.40 and 0.60 in the median.
+- **E3 (the same runs).** The correlation of a run's clock with `S(k)` at 25,000, on the mean of the 7 runs, is under +0.10. Over 7 plain runs it lies within +0.10 and +0.31 in 95%, over 7 by chance within ±0.11.
+
+The card's share for E2 and H together leaves nothing for T, which is given up: it asks for a detail of an artificial start, this for what favours a wave in every run.

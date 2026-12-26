@@ -1,24 +1,30 @@
 //! Runs that go on from one model with its rows changed: when each switches, with which waves, and how many of them are the
 //! control's.
 
-use super::census::{Readings, multiple, readings, relations, reports, switched, winners};
+use super::census::{Reading, Readings, readings, relations, reports, switched, winners};
 use super::company::even_rank;
 use super::plant::planned;
 use super::read::FREQUENCIES;
 use crate::Result;
 use crate::data::Random;
-use crate::model::P;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// How many of `first` are in `second`, and how many are when `second` is multiplied by all 48 multiples, on the mean.
-fn shared(first: &[usize], second: &[usize]) -> (usize, f64) {
-    let common = |factor: usize| second.iter().filter(|&&at| first.contains(&multiple(at, factor))).count();
-    (common(1), (1..=(P - 1) / 2).map(common).sum::<usize>() as f64 / ((P - 1) / 2) as f64)
+/// How many of `first` are in `second`, and how many are in each of `others`, on the mean.
+fn shared(first: &[usize], second: &[usize], others: &[Vec<usize>]) -> (usize, f64) {
+    let common = |set: &[usize]| set.iter().filter(|at| first.contains(at)).count();
+    (common(second), others.iter().map(|set| common(set)).sum::<usize>() as f64 / others.len() as f64)
+}
+
+/// The power in the rows, or the amplitude in the clock, of `waves` together in `one` against `other`.
+fn against(one: &Reading, other: &Reading, waves: &[usize]) -> (f64, f64) {
+    let sum = |values: &[f64]| waves.iter().map(|&at| values[at]).sum::<f64>();
+    (sum(&one.rows) / sum(&other.rows), sum(&one.cosines) / sum(&other.cosines))
 }
 
 /// `forks STARTS CONTROL READINGS.jsonl...`: of each run `ARM-sSEED` that began from `STARTS/ARM-sSEED`, its switch, its winners at its last update, how many
-/// of them the run `CONTROL-sSEED`, or of the control `cohort` the run `sSEED`, has at its next reading from there on, and the amplitudes there of the waves that the start had raised.
+/// of them the run `CONTROL-sSEED`, or of the control `cohort` the run `sSEED`, has at its next reading from there on, or its last one, and the amplitudes there of the waves that the start had raised. By chance:
+/// how many winners it shares with the switched cohort runs `sSEED` of the readings that are of other seeds. Then of each update that both runs have the raised and the lowered waves against the control's, in the rows and the clock.
 pub fn forks(args: &[String]) -> Result<()> {
     let [starts, control, files @ ..] = args else {
         return Err("usage: forks STARTS CONTROL READINGS.jsonl...".into());
@@ -33,6 +39,13 @@ pub fn forks(args: &[String]) -> Result<()> {
         })
         .collect();
     let mut random = Random(0x666f726b73);
+    let mut switched_runs = Vec::new();
+    for (name, (run, readings)) in &runs {
+        let right = reports(Path::new(run))?.last().map_or(0.0, |report| report.2);
+        if right >= 0.9 && !name.contains('-') {
+            switched_runs.push((name.as_str(), winners(&readings.last_key_value().ok_or("a run without readings")?.1.clock)));
+        }
+    }
     println!(
         "run, 10%, 50%, 90% of the hidden pairs at; last update, share of them right, winners, how many of the control's (by chance), sums of three and doublings among them, loss rank; raised waves with their amplitudes there"
     );
@@ -46,9 +59,13 @@ pub fn forks(args: &[String]) -> Result<()> {
         let seed = name.rsplit_once('-').map_or(name.as_str(), |(_, seed)| seed);
         let own = if control == "cohort" { seed.to_string() } else { format!("{control}-{seed}") };
         let both =
-            match runs.get(&own).and_then(|(_, readings)| readings.range(last..).next().map(|(_, reading)| reading)) {
+            match runs.get(&own).and_then(|(_, readings)| {
+                readings.range(last..).next().or(readings.last_key_value()).map(|(_, reading)| reading)
+            }) {
                 Some(reading) => {
-                    let (common, chance) = shared(&won, &winners(&reading.clock));
+                    let others: Vec<Vec<usize>> =
+                        switched_runs.iter().filter(|(other, _)| *other != seed).map(|(_, won)| won.clone()).collect();
+                    let (common, chance) = shared(&won, &winners(&reading.clock), &others);
                     format!("{common} ({chance:.1})")
                 }
                 None => "-".into(),
@@ -71,6 +88,15 @@ pub fn forks(args: &[String]) -> Result<()> {
             raised.join(" "),
             won.iter().map(|at| (at + 1).to_string()).collect::<Vec<_>>().join(" ")
         );
+        let Some((_, beside)) = runs.get(&own) else { continue };
+        let of = |test: &dyn Fn(f64) -> bool| -> Vec<usize> { (0..FREQUENCIES).filter(|&at| test(gains[at])).collect() };
+        let (up, down) = (of(&|gain| gain > 1.0), of(&|gain| gain < 1.0));
+        for (update, reading) in readings {
+            let Some(other) = beside.get(update).filter(|_| !up.is_empty()) else { continue };
+            let (rows, clock) = against(reading, other, &up);
+            let (low_rows, low_clock) = against(reading, other, &down);
+            println!("{update:>24}: raised waves {rows:.2} times the control's in the rows, {clock:.2} in the clock; lowered ones {low_rows:.2} and {low_clock:.2}");
+        }
     }
     Ok(())
 }
@@ -80,10 +106,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_waves_are_counted_against_chance() {
-        let (common, chance) = shared(&[1, 5, 9], &[5, 9, 30, 31]);
+    fn shared_waves_are_counted_against_other_runs() {
+        let (common, chance) = shared(&[1, 5, 9], &[5, 9, 30, 31], &[vec![1, 2], vec![3, 4], vec![5, 9, 1]]);
         assert_eq!(common, 2);
-        // Each of the 48 multiples puts a wave on each frequency once.
-        assert!((chance - 12.0 / 48.0).abs() < 1e-12);
+        assert!((chance - 4.0 / 3.0).abs() < 1e-12);
     }
 }

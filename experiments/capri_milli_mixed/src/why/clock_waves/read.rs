@@ -19,7 +19,7 @@ use std::path::Path;
 /// The frequencies from 1 to 48, each with its mirror.
 pub(super) const FREQUENCIES: usize = (P - 1) / 2;
 /// Denominators read of each pair.
-const DENOMINATORS: usize = 4;
+pub(super) const DENOMINATORS: usize = 4;
 
 /// The windows `[a, b, c]` read, by `x`, then `c`, then their denominators.
 pub(super) fn windows() -> Vec<[u32; 3]> {
@@ -34,6 +34,16 @@ pub(super) fn windows() -> Vec<[u32; 3]> {
         }
     }
     windows
+}
+
+/// The file that a run whose denominators are called by their inverses has beside its weights.
+pub(super) const INVERSES: &str = "denominators-are-inverses.txt";
+
+/// The [`windows`] as the run of `dir` calls the numbers.
+pub(super) fn windows_of(dir: &Path) -> Result<Vec<[u32; 3]>> {
+    let (inverse, renamed) = (crate::data::inverses(), dir.join(INVERSES).try_exists()?);
+    let name = |b: u32| if renamed { inverse[b as usize] } else { b };
+    Ok(windows().into_iter().map(|[a, b, c]| [a, name(b), c]).collect())
 }
 
 /// The mean scores `G(x, c, q)` over the denominators read, less each triple's mean over the candidates, and the mean square of
@@ -173,7 +183,6 @@ pub(super) fn updates_of(dir: &Path) -> Result<Vec<usize>> {
 /// `all`.
 pub fn read(args: &[String]) -> Result<()> {
     let [out, sources @ ..] = args else { return Err("usage: read OUT.jsonl DIR[:UPDATE,...]...".into()) };
-    let windows = windows();
     let mut file = std::io::BufWriter::new(std::fs::File::create(out)?);
     let rounded = |values: Vec<f64>| -> Vec<f64> { values.iter().map(|value| (value * 1e6).round() / 1e6).collect() };
     for source in sources {
@@ -182,6 +191,7 @@ pub fn read(args: &[String]) -> Result<()> {
             None => (source.as_str(), updates_of(Path::new(source))?),
         };
         let shape = shape_of(Path::new(dir))?.0;
+        let windows = windows_of(Path::new(dir))?;
         for update in updates {
             let weights = saved(Path::new(dir), shape, update)?;
             let clock = clock_of(&weights, shape, &windows);

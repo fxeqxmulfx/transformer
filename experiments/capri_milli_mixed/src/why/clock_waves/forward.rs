@@ -110,9 +110,10 @@ impl Forward {
         Forward { shape, blocks, readout: turned(&rows, P, width), rows, angles }
     }
 
-    /// Runs `token` at the position after those that left `before`: its last state, and what it leaves.
+    /// Runs `token` at the position after those that left `before`: its last state, and what it leaves. The states after every block go to the end of
+    /// `after`, if given.
     #[target_feature(enable = "avx2,fma")]
-    fn step(&self, token: usize, before: &[&Left]) -> (Vec<f32>, Left) {
+    fn step(&self, token: usize, before: &[&Left], mut after: Option<&mut Vec<f32>>) -> (Vec<f32>, Left) {
         let (width, heads, head, bands) = (self.shape.width, self.shape.heads, self.shape.head(), self.shape.bands());
         let (position, gamma) = (before.len(), self.shape.gamma() as f32);
         let reach = self.shape.ssmax()[position] as f32;
@@ -171,14 +172,43 @@ impl Forward {
             norm(&mut write, ROW_EPS);
             state.iter_mut().zip(&write).for_each(|(state, write)| *state += gamma * write);
             left.push((key, value));
+            if let Some(after) = after.as_mut() {
+                after.extend(&state);
+            }
         }
         (state, left)
     }
 
     /// The 97 scores of each window `[a, b, c]`, one window after the other, on as many threads as the process may use.
     pub(super) fn scores(&self, windows: &[[u32; 3]]) -> Vec<f32> {
+        self.at_the_end(windows, P, &|token, before, out| {
+            // SAFETY: `new` checked that the processor has what they need.
+            let state = unsafe { self.step(token, before, None) }.0;
+            // SAFETY: as above.
+            unsafe { add_product(&self.readout, &state, out) };
+        })
+    }
+
+    /// The states at `c` of each window after every block, block by block.
+    pub(super) fn states(&self, windows: &[[u32; 3]]) -> Vec<f32> {
+        let count = self.blocks.len() * self.shape.width;
+        self.at_the_end(windows, count, &|token, before, out| {
+            let mut after = Vec::with_capacity(count);
+            // SAFETY: `new` checked that the processor has what it needs.
+            unsafe { self.step(token, before, Some(&mut after)) };
+            out.copy_from_slice(&after);
+        })
+    }
+
+    /// What `read` writes, `count` numbers of each window, of its last token and of what the two before it leave.
+    fn at_the_end(
+        &self,
+        windows: &[[u32; 3]],
+        count: usize,
+        read: &(dyn Fn(usize, &[&Left], &mut [f32]) + Sync),
+    ) -> Vec<f32> {
         // SAFETY: `new` checked that the processor has what they need.
-        let step = |token: usize, before: &[&Left]| unsafe { self.step(token, before) };
+        let step = |token: usize, before: &[&Left]| unsafe { self.step(token, before, None) };
         let first: Vec<Left> = (0..P).map(|a| step(a, &[]).1).collect();
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
         let mut pairs: Vec<usize> = windows.iter().map(|&[a, b, _]| a as usize * P + b as usize).collect();
@@ -199,22 +229,20 @@ impl Forward {
             workers.into_iter().flat_map(|worker| worker.join().unwrap()).collect()
         });
         done.into_iter().for_each(|(pair, left)| second[pair] = Some(left));
-        let mut scores = vec![0f32; windows.len() * P];
+        let mut out = vec![0f32; windows.len() * count];
         let size = shares(windows.len());
         std::thread::scope(|scope| {
-            for (some, out) in windows.chunks(size).zip(scores.chunks_mut(size * P)) {
+            for (some, out) in windows.chunks(size).zip(out.chunks_mut(size * count)) {
                 let (first, second) = (&first, &second);
                 scope.spawn(move || {
-                    for (&[a, b, c], out) in some.iter().zip(out.chunks_mut(P)) {
+                    for (&[a, b, c], out) in some.iter().zip(out.chunks_mut(count)) {
                         let (a, b) = (a as usize, b as usize);
-                        let state = step(c as usize, &[&first[a], second[a * P + b].as_ref().unwrap()]).0;
-                        // SAFETY: as above.
-                        unsafe { add_product(&self.readout, &state, out) };
+                        read(c as usize, &[&first[a], second[a * P + b].as_ref().unwrap()], out);
                     }
                 });
             }
         });
-        scores
+        out
     }
 }
 

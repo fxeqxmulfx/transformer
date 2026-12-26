@@ -3,9 +3,9 @@
 //! *The loss of a clock alone.* For `F(d) = Σ A_k cos(2π k d / 97)` the loss is `ln Σ_d e^{F(d)} − F(0)`. The first terms of its logarithm are the
 //! cumulants of `F` over the 97 distances, `ln 97 + κ₂ / 2 + κ₃ / 6 + …`, with `κ₂ = Σ A_k² / 2`. The third, the mean of `F³`, is `3/2 · A_i A_j A_k` for each sum
 //! `k = ± i ± j` and `3/4 · A_i² A_k` for each doubling `k = ± 2i`, and 0 without them: a set of waves with sums costs more loss than one without,
-//! at the same amplitudes. The pull of the loss on a wave is `1 − Σ_d p(d) cos(2π k d / 97)`, `p` the softmax of `F`.
+//! at the same amplitudes. That is the size of it only well below an amplitude of 1: see [`price`]. The pull of the loss on a wave is `1 − Σ_d p(d) cos(2π k d / 97)`, `p` the softmax of `F`.
 
-use super::census::{Reading, area, mean_error, readings, relations, reports, winners};
+use super::census::{Reading, area, mean_error, readings, relations, relations_of, reports, switched, winners};
 use super::read::FREQUENCIES;
 use crate::Result;
 use crate::data::Random;
@@ -16,6 +16,17 @@ use std::path::Path;
 /// The leading waves of the clock before the switch that are followed.
 const LEADING: usize = 12;
 const DRAWS: usize = 10_000;
+/// The times to the switch, from and up to, at which the leading waves are looked at, and how many.
+const WINDOWS: [(i64, i64); 7] = [
+    (-60_000, -40_000),
+    (-40_000, -20_000),
+    (-20_000, -10_000),
+    (-10_000, 0),
+    (0, 10_000),
+    (10_000, 30_000),
+    (30_000, 400_000),
+];
+const EIGHT: usize = 8;
 /// About the amplitude of a wave of a trained clock.
 const EVEN: f64 = 2.0;
 
@@ -107,6 +118,8 @@ pub fn company(args: &[String]) -> Result<()> {
     let (mut before, mut after, mut by_size) = (Vec::new(), Vec::new(), Vec::new());
     let (mut ranks_before, mut ranks_after) = (Vec::new(), Vec::new());
     let (mut even_before, mut even_after) = (Vec::new(), Vec::new());
+    // The leading waves by the time to the switch, of the runs with a table stage, and those of the last model before it with whether there was one.
+    let (mut by_time, mut last_sets) = (vec![Vec::new(); WINDOWS.len()], Vec::new());
     let mut random = Random(0x636f6d70616e79);
     println!(
         "run, last update before the switch, sums of three among the leading waves there and among as many winners; the leading waves, * for those that win"
@@ -125,6 +138,22 @@ pub fn company(args: &[String]) -> Result<()> {
             order
         };
         let won = winners(&end.clock);
+        let time = switched(&reports, 0.1).ok_or("a run right without a switch")?;
+        let held = reports.iter().find(|report| report.1 >= 0.9).map_or(usize::MAX, |report| report.0);
+        let leading = |reading: &Reading, count: usize| {
+            let mut set = order(reading)[..count].to_vec();
+            set.sort_unstable();
+            set
+        };
+        last_sets.push((time >= held, leading(pre, won.len())));
+        if time >= held {
+            for ((from, to), sets) in WINDOWS.iter().zip(&mut by_time) {
+                let inside = |update: &usize| (*from..*to).contains(&(*update as i64 - time as i64)) && *update > 0;
+                if let Some((_, reading)) = readings.iter().find(|(update, _)| inside(update)) {
+                    sets.push(leading(reading, EIGHT));
+                }
+            }
+        }
         let waves = order(pre)[..LEADING].to_vec();
         let count = |some: &[usize]| {
             let mut some = some.to_vec();
@@ -179,6 +208,14 @@ pub fn company(args: &[String]) -> Result<()> {
         show(&even_before),
         show(&even_after)
     );
+    println!("the leading waves of the last model before the switch, as many as there are winners:");
+    relations_of(&last_sets.iter().map(|one| one.1.clone()).collect::<Vec<_>>(), &mut random);
+    println!("of these with a table stage:");
+    relations_of(&last_sets.iter().filter(|one| one.0).map(|one| one.1.clone()).collect::<Vec<_>>(), &mut random);
+    for ((from, to), sets) in WINDOWS.iter().zip(&by_time).filter(|(_, sets)| !sets.is_empty()) {
+        println!("the {EIGHT} leading waves {from} to {to} updates from the switch, {} runs with a table stage:", sets.len());
+        relations_of(sets, &mut random);
+    }
     // The pull at the amplitudes as they are, and at those that the switch leads to, some 12 in all.
     let grown = |waves: &[usize], amplitudes: &[f64]| -> Vec<f64> {
         let sum: f64 = amplitudes.iter().sum();
@@ -203,6 +240,37 @@ pub fn company(args: &[String]) -> Result<()> {
         println!(
             "{name}: winners less losers {seen:+.4}, with frequencies drawn anew {mean:+.4} ± {spread:.4}, p {:.4}",
             (beyond + 1) as f64 / (DRAWS + 1) as f64
+        );
+    }
+    Ok(())
+}
+
+/// `price`: the loss of a clock of so many waves of one amplitude, by how many sums and doublings they have, over random sets, against what the third
+/// cumulant says, `A³ / 4` for a sum and `A³ / 8` for a doubling.
+pub fn price() -> Result<()> {
+    let mut random = Random(0x7072696365);
+    println!("waves, amplitude: the loss of sets without a sum or a doubling; what one sum adds, and one doubling; what the third cumulant says of each");
+    for (count, size) in [(3, 0.2), (3, 1.0), (3, 2.0), (8, 0.5), (8, 1.0), (8, 1.5), (8, 2.0)] {
+        let sizes = vec![size; count];
+        let mut kinds = [const { Vec::new() }; 3];
+        for _ in 0..DRAWS {
+            let mut set = drawn_waves(&mut random, count);
+            set.sort_unstable();
+            let kind = match relations(&set, 2) {
+                (0, 0) => 0,
+                (1, 0) => 1,
+                (0, 1) => 2,
+                _ => continue,
+            };
+            kinds[kind].push(loss(&set, &sizes));
+        }
+        let [free, sum, doubling] = kinds.map(|losses| mean_error(&losses).0);
+        println!(
+            "{count} {size}: {free:.5}  {:+.5} {:+.5}  {:+.5} {:+.5}",
+            sum - free,
+            doubling - free,
+            f64::powi(size, 3) / 4.0,
+            f64::powi(size, 3) / 8.0
         );
     }
     Ok(())

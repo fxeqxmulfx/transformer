@@ -83,7 +83,7 @@ pub(super) fn company(others: &[usize]) -> Vec<usize> {
 /// - `company:GAIN` and `alone:GAIN`: three waves outside the 8 largest of the clock, those with the most and with the fewest sums with two
 ///   of the 8 among the 20 whose power in the rows is nearest to the middle, times the gain;
 /// - `WAVES:GAIN`, frequencies from 1 to 48 with commas between, times the gain.
-fn gains(change: &str, powers: &[f64], clock: &dyn Fn() -> Vec<f64>) -> Result<Vec<f64>> {
+pub(super) fn gains(change: &str, powers: &[f64], clock: &dyn Fn() -> Vec<f64>) -> Result<Vec<f64>> {
     let mut gains = vec![1.0; FREQUENCIES];
     match change.split(':').collect::<Vec<_>>()[..] {
         ["draw", parts, seed] => {

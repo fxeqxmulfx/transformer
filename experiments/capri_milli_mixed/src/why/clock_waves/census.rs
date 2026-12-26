@@ -83,7 +83,8 @@ pub(super) fn winners(shares: &[f64]) -> Vec<usize> {
     (0..shares.len()).filter(|&at| shares[at] >= MARK).collect()
 }
 
-/// The wave of `at` under the map of the task that multiplies by `factor`.
+/// The wave whose frequency is that of `at` times `factor`. The map is a symmetry of the second step alone, `q = x + c`, and not of a run: see
+/// [`super::favoured`].
 pub(super) fn multiple(at: usize, factor: usize) -> usize {
     let product = (at + 1) * factor % P;
     product.min(P - product) - 1
@@ -130,7 +131,7 @@ pub(super) fn rank_correlation(first: &[f64], second: &[f64]) -> f64 {
 }
 
 /// The chi-square of the counts of the 48 waves in `sets` against even counts, and the share of random multiples of the sets
-/// that reach it.
+/// that reach it: a test against waves that all win alike, which keeps the relations within a set.
 pub(super) fn evenness(sets: &[Vec<usize>], random: &mut Random) -> (f64, f64) {
     let all: usize = sets.iter().map(Vec::len).sum();
     let even = all as f64 / FREQUENCIES as f64;
@@ -163,7 +164,7 @@ pub(super) fn relations(set: &[usize], factor: usize) -> (usize, usize) {
 }
 
 /// Prints how many relations the sets have, against random sets of the same sizes.
-fn relations_of(sets: &[Vec<usize>], random: &mut Random) {
+pub(super) fn relations_of(sets: &[Vec<usize>], random: &mut Random) {
     let drawn = |random: &mut Random| -> Vec<Vec<usize>> {
         let mut all: Vec<usize> = (0..FREQUENCIES).collect();
         let mut one = |size: usize| {
@@ -224,7 +225,7 @@ pub fn census(args: &[String]) -> Result<()> {
         );
         won.sort_unstable();
         if let (true, Some(time)) = (right >= 0.9, times[0]) {
-            done.push((readings, won, time, reports));
+            done.push((readings, won, time, reports, run.contains("hidden-pairs")));
         }
     }
     let sets: Vec<Vec<usize>> = done.iter().map(|one| one.1.clone()).collect();
@@ -246,11 +247,20 @@ pub fn census(args: &[String]) -> Result<()> {
         rank_correlation(&sizes, &times),
         sizes.len()
     );
-    // A run left by a rule if the hidden pairs pass 10% before the other held-out triples pass 90%.
-    for (name, by_rule) in [("by a rule", true), ("with a table stage", false)] {
+    // A run left by a rule if the hidden pairs pass 10% before the other held-out triples pass 90%. The recorded runs are of an earlier build
+    // and read at 441,047, the cohort at 160,000.
+    let every: &[bool] = &[true, false];
+    for (name, by_rule, recorded) in [
+        ("by a rule", true, every),
+        ("with a table stage", false, every),
+        ("recorded, by a rule", true, &every[..1]),
+        ("recorded, with a table stage", false, &every[..1]),
+        ("cohort, by a rule", true, &every[1..]),
+        ("cohort, with a table stage", false, &every[1..]),
+    ] {
         let picked = done.iter().zip(&sizes).filter(|(one, _)| {
             let held = one.3.iter().find(|report| report.1 >= 0.9).map_or(usize::MAX, |report| report.0);
-            (one.2 < held) == by_rule
+            (one.2 < held) == by_rule && recorded.contains(&one.4)
         });
         let picked: Vec<_> = picked.collect();
         let own: Vec<Vec<usize>> = picked.iter().map(|(one, _)| one.1.clone()).collect();
@@ -267,8 +277,8 @@ pub fn census(args: &[String]) -> Result<()> {
     }
     let spread: Vec<f64> = done
         .iter()
-        .map(|(readings, _, _, _)| {
-            let last = readings.last_key_value().unwrap().1;
+        .map(|one| {
+            let last = one.0.last_key_value().unwrap().1;
             1.0 / last.clock.iter().map(|share| share * share).sum::<f64>()
         })
         .collect();
@@ -329,21 +339,25 @@ pub fn census(args: &[String]) -> Result<()> {
             line(name.to_string(), &picked);
         }
     }
-    // The start's rows by an exact test: the winners' sets multiplied at random.
+    // The start's rows against the winners of other seeds, which are drawn from the same favoured waves.
     let starts: Vec<(&Reading, &Vec<usize>)> = done.iter().filter_map(|one| Some((one.0.get(&0)?, &one.1))).collect();
     if !starts.is_empty() {
-        let mean = |spin: &mut dyn FnMut() -> usize| {
-            let areas = starts.iter().map(|(reading, won)| {
-                let factor = spin();
-                area(&reading.rows, &won.iter().map(|&at| multiple(at, factor)).collect::<Vec<_>>())
-            });
-            areas.sum::<f64>() / starts.len() as f64
+        let mean = |order: &[usize]| {
+            starts.iter().zip(order).map(|((reading, _), &of)| area(&reading.rows, starts[of].1)).sum::<f64>()
+                / starts.len() as f64
         };
-        let seen = mean(&mut || 1);
-        let reached = (0..DRAWS).filter(|_| mean(&mut || 1 + random.below(P - 1)) >= seen).count();
+        let mut order: Vec<usize> = (0..starts.len()).collect();
+        let seen = mean(&order);
+        let drawn: Vec<f64> = (0..DRAWS)
+            .map(|_| {
+                random.shuffle(&mut order);
+                mean(&order)
+            })
+            .collect();
         println!(
-            "rows of update 0: {seen:.3}, reached by random multiples with {:.4}",
-            (reached + 1) as f64 / (DRAWS + 1) as f64
+            "rows of update 0: {seen:.3}, for the winners of other seeds {:.3}, which reach it with p {:.4}",
+            mean_error(&drawn).0,
+            (drawn.iter().filter(|value| **value >= seen).count() + 1) as f64 / (DRAWS + 1) as f64
         );
     }
     Ok(())
