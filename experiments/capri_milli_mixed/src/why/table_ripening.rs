@@ -37,6 +37,9 @@
 //!
 //! `why table-ripening blend OUT BASE FACTOR TO FROM PART,PART...`: the model `BASE` with `FACTOR` times the way from the model `FROM` to `TO` added in these parts, each a group,
 //! `upL` or `downL`, behind `half0-` or `half1-` one half of the units (`blend.rs`). `average OUT DIR:UPDATE...`: the mean of the weights of these models.
+//!
+//! `why table-ripening roads DIR UPDATE UPDATE UPDATE KEYS`: of the two steps between these models of a run how much lies in, and how steady it is in, the directions of the stream that hold `c` at the
+//! clock's frequencies, `x`, the rest of `c`, and nothing of these (`roads.rs`).
 
 mod blend;
 mod decode;
@@ -45,6 +48,7 @@ mod forge;
 mod forward;
 mod holders;
 mod readings;
+mod roads;
 mod sway;
 mod waves;
 mod weights;
@@ -93,7 +97,8 @@ pub fn run(args: &[String]) -> Result<()> {
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
                  sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W... | \
                  voice OUT DIR:UPDATE LAYER GAIN W,W... | sizes DIR:UPDATE... | \
-                 blend OUT BASE FACTOR TO FROM PART,PART... | average OUT DIR:UPDATE...";
+                 blend OUT BASE FACTOR TO FROM PART,PART... | average OUT DIR:UPDATE... | \
+                 roads DIR UPDATE UPDATE UPDATE KEYS";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -150,6 +155,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ("sizes", names) => weights::sizes(names),
         ("blend", [out, base, factor, to, from, parts]) => blend::blend(Path::new(out), base, factor.parse()?, to, from, parts),
         ("average", [out, names @ ..]) if !names.is_empty() => blend::average(Path::new(out), names),
+        ("roads", [dir, first, second, third, keys]) => {
+            roads::roads(Path::new(dir), [first.parse()?, second.parse()?, third.parse()?], &numbers(keys.split(','))?)
+        }
         ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             foretell::foretell(update.parse()?, known.parse()?, pairs)
         }
