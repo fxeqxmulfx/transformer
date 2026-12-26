@@ -2,7 +2,7 @@
 
 use super::pair;
 use crate::Result;
-use crate::data::{Divide, HALF, Random, Row};
+use crate::data::{Divide, HALF, Random, Row, mix64};
 use crate::model::P;
 
 /// What the values of `c` are shuffled by, with the seed.
@@ -23,12 +23,32 @@ pub struct Choice {
     /// This many values of `c`, those that `shifts` would leave, are drawn `times` as often as the others.
     pub often: usize,
     pub times: usize,
+    /// The `shifts` values that occur are of `c + tilt x`: of `c` itself at 0, of the answer at 1, of `c − x` at 96.
+    pub tilt: usize,
+    /// They are `step` apart, from a first one that the seed draws, in place of a random set, if not 0.
+    pub step: usize,
+    /// In place of all this, each value of `c` occurs with `scatter` values of `x`, a random set of its own, if not 0.
+    pub scatter: usize,
+    /// This many of the 9,312 pairs `(a, b)` are left out whole, whatever the pair `(x, c)`.
+    pub divisions: usize,
 }
 
 impl Choice {
     /// The plain recipe: half of the table, 500 pairs hidden.
     pub fn plain(seed: u64) -> Self {
-        Self { seed, triples: HALF, hide: 500, shifts: P, quotients: P, often: 0, times: 1 }
+        Self {
+            seed,
+            triples: HALF,
+            hide: 500,
+            shifts: P,
+            quotients: P,
+            often: 0,
+            times: 1,
+            tilt: 0,
+            step: 0,
+            scatter: 0,
+            divisions: 0,
+        }
     }
 
     pub fn parse(seed: u64, options: &[String]) -> Result<Self> {
@@ -43,6 +63,10 @@ impl Choice {
                 "--quotients" => choice.quotients = value,
                 "--often" => choice.often = value,
                 "--times" => choice.times = value,
+                "--tilt" => choice.tilt = value,
+                "--step" => choice.step = value,
+                "--scatter" => choice.scatter = value,
+                "--divisions" => choice.divisions = value,
                 other => return Err(format!("data-size: unknown option {other}").into()),
             }
         }
@@ -52,17 +76,23 @@ impl Choice {
         if choice.often > P || choice.times == 0 {
             return Err(format!("data-size: up to {P} values of c drawn at least once as often").into());
         }
+        if [choice.tilt, choice.step, choice.scatter].iter().any(|&value| value >= P) || choice.divisions > P * OF_PAIR
+        {
+            return Err("data-size: a tilt, a step or a scatter below 97, up to 9,312 pairs (a, b) left out".into());
+        }
         Ok(choice)
     }
 }
 
-/// The table in four sets: the triples trained on, the others of the same pairs `(x, c)`, those of the hidden pairs,
-/// and those with a value of `c` or of `x` that does not occur.
+/// The table in five sets: the triples trained on, the others of the same pairs `(x, c)`, those of the hidden pairs,
+/// those of the pairs that do not occur, and those of the pairs trained on whose `(a, b)`, `a` not 0, is left out. No
+/// other set has a triple of a pair `(a, b)` left out.
 pub struct Table {
     pub seen: Vec<Row>,
     pub others: Vec<Row>,
     pub hidden: Vec<Row>,
     pub absent: Vec<Row>,
+    pub divisions: Vec<Row>,
 }
 
 /// `count` of the 97 values, the first of a shuffle of their own; all of them without one.
@@ -74,14 +104,47 @@ fn occurring(seed: u64, count: usize) -> Vec<bool> {
     occurs
 }
 
+impl Choice {
+    /// The value of a pair `(x, c)` that only some of the residues occur of.
+    pub fn few(&self, [x, c]: [usize; 2]) -> usize {
+        if self.quotients < P { x } else { (c + self.tilt * x) % P }
+    }
+
+    /// Whether each pair occurs, `[x][c]`.
+    fn pairs(&self) -> Vec<Vec<bool>> {
+        let quotient = occurring(self.seed ^ 0x71756f7469656e74, self.quotients);
+        let shift = if self.step == 0 {
+            occurring(self.seed ^ SHIFTS, self.shifts)
+        } else {
+            let first = Random(self.seed ^ SHIFTS).below(P);
+            let mut occurs = vec![false; P];
+            (0..self.shifts).for_each(|at| occurs[(first + at * self.step) % P] = true);
+            occurs
+        };
+        let own: Vec<Vec<bool>> = (0..P as u64)
+            .map(|c| occurring(mix64(self.seed ^ SHIFTS ^ (c + 1)), if self.scatter == 0 { P } else { self.scatter }))
+            .collect();
+        let occurs = |x: usize, c: usize| quotient[x] && shift[(c + self.tilt * x) % P] && own[c][x];
+        (0..P).map(|x| (0..P).map(|c| occurs(x, c)).collect()).collect()
+    }
+
+    /// Whether each pair `(a, b)` is left out, `[a][b]`.
+    fn without(&self) -> Vec<[bool; P]> {
+        let mut divisions: Vec<usize> = (0..P * OF_PAIR).collect();
+        Random(self.seed ^ 0x6469766973696f6e).shuffle(&mut divisions);
+        let mut without = vec![[false; P]; P];
+        divisions[..self.divisions].iter().for_each(|at| without[at / OF_PAIR][at % OF_PAIR + 1] = true);
+        without
+    }
+}
+
 impl Table {
     /// Of the plain recipe the sets of [`Divide::hiding`], in their order. The triples trained on of a smaller number
     /// are among those of a larger one, and so are the hidden pairs.
     pub fn new(choice: Choice) -> Result<Self> {
-        let Choice { seed, triples, hide, shifts, quotients, .. } = choice;
-        let shift = occurring(seed ^ SHIFTS, shifts);
-        let quotient = occurring(seed ^ 0x71756f7469656e74, quotients);
-        let occurs = |&[x, c]: &[usize; 2]| quotient[x] && shift[c];
+        let Choice { seed, triples, hide, .. } = choice;
+        let present = choice.pairs();
+        let occurs = |&[x, c]: &[usize; 2]| present[x][c];
         // The order of `Divide::hiding`.
         let mut order: Vec<usize> = (0..P * P).collect();
         Random(seed ^ 0x6869646570616972).shuffle(&mut order);
@@ -114,7 +177,11 @@ impl Table {
         Random(seed ^ 0x6869646570616973).shuffle(&mut away);
         absent.extend(more_absent);
         Random(seed ^ 0x616273656e740001).shuffle(&mut absent);
-        Ok(Self { seen, others, hidden: away, absent })
+        let without = choice.without();
+        let gone = |row: &Row| without[row[0] as usize][row[1] as usize];
+        let divisions = seen.iter().chain(&others).filter(|row| gone(row) && row[0] != 0).copied().collect();
+        [&mut seen, &mut others, &mut away, &mut absent].into_iter().for_each(|set| set.retain(|row| !gone(row)));
+        Ok(Self { seen, others, hidden: away, absent, divisions })
     }
 
     /// What the windows are drawn from: the triples trained on, those of the values of `c` drawn more often `times` times.
@@ -124,19 +191,32 @@ impl Table {
         self.seen.iter().flat_map(|row| std::iter::repeat_n(*row, copies(row))).collect()
     }
 
+    /// The sets by their names in the reports.
+    pub fn sets(&self) -> [(&'static str, &[Row]); 5] {
+        [
+            ("seen", &self.seen),
+            ("held-out", &self.others),
+            ("pairs", &self.hidden),
+            ("absent", &self.absent),
+            ("divisions", &self.divisions),
+        ]
+    }
+
     /// How many triples, pairs and triples a pair the run sees.
     pub fn counts(&self) -> String {
         let mut of_pair = vec![0usize; P * P];
         self.seen.iter().map(pair).for_each(|[x, c]| of_pair[x * P + c] += 1);
         let pairs = of_pair.iter().filter(|&&count| count > 0).count();
+        let hidden = self.hidden.iter().map(pair).collect::<std::collections::HashSet<_>>().len();
         format!(
-            "{} triples of {pairs} pairs trained on, {:.2} of {OF_PAIR} a pair; {} others of them held out, {} of {} hidden pairs, {} absent",
+            "{} triples of {pairs} pairs trained on, {:.2} of {OF_PAIR} a pair; {} others of them held out, {} of {} hidden pairs, {} absent, {} of pairs (a, b) left out",
             self.seen.len(),
             self.seen.len() as f64 / pairs as f64,
             self.others.len(),
             self.hidden.len(),
-            self.hidden.len() / OF_PAIR,
-            self.absent.len()
+            hidden,
+            self.absent.len(),
+            self.divisions.len()
         )
     }
 
@@ -192,6 +272,55 @@ mod tests {
         assert!(seen.is_disjoint(&hidden) && seen.is_disjoint(&absent) && hidden.is_disjoint(&absent));
         assert_eq!(seen.iter().map(|p| p[1]).collect::<HashSet<_>>().len(), 24);
         assert_eq!(seen.iter().map(|p| p[0]).collect::<HashSet<_>>().len(), 60);
+    }
+
+    #[test]
+    fn few_values_of_another_line_and_a_scatter() {
+        let columns = Choice { triples: 105_936, hide: 121, shifts: 24, ..Choice::plain(5) };
+        let count = |values: &[usize]| values.iter().collect::<HashSet<_>>().len();
+        for (choice, few) in [
+            (columns, 24),
+            (Choice { step: 11, ..columns }, 24),
+            (Choice { tilt: 1, ..columns }, 24),
+            (Choice { tilt: 96, ..columns }, 24),
+            (Choice { shifts: P, scatter: 24, ..columns }, P),
+        ] {
+            let table = Table::new(choice).unwrap();
+            let pairs: Vec<[usize; 2]> =
+                table.seen.iter().chain(&table.hidden).map(pair).collect::<HashSet<_>>().into_iter().collect();
+            assert_eq!((table.seen.len(), pairs.len(), table.hidden.len()), (105_936, 24 * P, 121 * OF_PAIR));
+            let mut values: Vec<usize> = pairs.iter().map(|&pair| choice.few(pair)).collect();
+            assert_eq!(count(&values), few);
+            values.sort_unstable();
+            values.dedup();
+            if choice.step == 11 {
+                // All but one value have the next one of the progression.
+                let next = |value: &&usize| values.contains(&((*value + 11) % P));
+                assert_eq!(values.iter().filter(next).count(), 23);
+            }
+            let columns = count(&pairs.iter().map(|pair| pair[1]).collect::<Vec<_>>());
+            assert_eq!(columns, if choice.tilt == 0 && choice.scatter == 0 { 24 } else { P });
+            if columns == P {
+                assert!((0..P).all(|c| pairs.iter().filter(|pair| pair[1] == c).count() == 24));
+            }
+        }
+    }
+
+    #[test]
+    fn the_divisions_left_out_are_in_no_other_set() {
+        let choice = Choice { shifts: 24, hide: 121, triples: 105_936, divisions: 466, ..Choice::plain(5) };
+        let (table, whole) = (Table::new(choice).unwrap(), Table::new(Choice { divisions: 0, ..choice }).unwrap());
+        let division = |row: &Row| [row[0], row[1]];
+        let divisions = |rows: &[Row]| rows.iter().map(division).collect::<HashSet<_>>();
+        let without = divisions(&table.divisions);
+        assert!((455..=466).contains(&without.len()) && without.iter().all(|&[a, _]| a != 0));
+        for (name, rows) in &table.sets()[..4] {
+            assert!(divisions(rows).is_disjoint(&without), "{name}");
+        }
+        assert_eq!(divisions(&table.seen).len(), P * OF_PAIR - 466);
+        // The rest is as without the option, in its order.
+        let kept: HashSet<[u32; 2]> = divisions(&table.seen);
+        assert_eq!(table.seen, whole.seen.into_iter().filter(|row| kept.contains(&division(row))).collect::<Vec<_>>());
     }
 
     #[test]

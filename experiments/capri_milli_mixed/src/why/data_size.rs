@@ -1,17 +1,23 @@
 //! The track `data-size` of `experiments/capri_milli_convergence`: how much of the table must be seen?
 //!
-//! `why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] [--often C --times W]`
+//! `why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] [--often C --times W]
+//! [--tilt M] [--step D] [--scatter C] [--divisions K]`
 //! trains the plain recipe (4 blocks of width 128, rate and decay 0.01, 2,048 windows an update, the schedule of
 //! 441,047 updates whatever the number of triples) on `N` triples, up to update `STOP`: of the values of `c` and of
 //! `x = a / b` only `C` and `X` occur, and of the pairs `(x, c)` of those `K` are hidden whole. `--often` leaves
-//! nothing out: it draws the windows of `C` values of `c` `W` times as often as those of the others. Without options it
-//! is `recipe --hide-pairs 500 --trainer fused` bit for bit. A run whose hidden pairs are 99% right in 8 reports in a
-//! row has its answer and stops; without hidden pairs, one whose clock's shape is half of its scores.
+//! nothing out: it draws the windows of `C` values of `c` `W` times as often as those of the others. With `--tilt` the
+//! `C` values are of `c + M x`, with `--step` they are `D` apart, with `--scatter` every value of `c` occurs with `C`
+//! random values of `x`. `--divisions` leaves `K` pairs `(a, b)` out whole and scores their triples apart. Without
+//! options it is `recipe --hide-pairs 500 --trainer fused` bit for bit. A run whose hidden pairs are 99% right in 8
+//! reports in a row has its answer and stops; without hidden pairs, one whose clock's shape is half of its scores.
+//! `why data-size go-on DIR SEED STOP SOURCE UPDATE`, with the options of `train`, starts after update `UPDATE` from
+//! the weights saved in `SOURCE`, with the moments at 0.
 //!
 //! `why data-size shares DIR UPDATE...` gives the clock's shares of the saved models of `DIR`, to be held against
-//! `spectral`. `why data-size waves DIR UPDATE`, with the options of the run, ranks the waves of its clock among those
-//! of the values of `c` that it draws. `why data-size times LOG...` reads the times of the stages from the logs of
-//! either trainer.
+//! `spectral`. With the options of the run, `why data-size waves DIR UPDATE` ranks the waves of its clock among those
+//! of the set of values that occur, and `why data-size parts DIR UPDATE` says what the clock adds to the functions of
+//! one input and how much of each set of triples is right. `why data-size times LOG...` reads the times of the stages
+//! from the logs of either trainer.
 
 mod choice;
 mod clock;
@@ -40,18 +46,26 @@ const CLOCK_SAMPLE: usize = 4096;
 /// The same of `shares`, which reads them on this many threads of the processor.
 const READ_SAMPLE: usize = 2048;
 const THREADS: usize = 6;
+/// Triples of each set that `parts` answers.
+const PART: usize = 3000;
 
 pub fn run(args: &[String]) -> Result<()> {
     match args {
         [command, dir, seed, stop, options @ ..] if command == "train" => {
-            train(Path::new(dir), Choice::parse(seed.parse()?, options)?, stop.parse()?)
+            train(Path::new(dir), Choice::parse(seed.parse()?, options)?, stop.parse()?, None)
         }
+        [command, dir, seed, stop, source, update, options @ ..] if command == "go-on" => {
+            let source = (Path::new(source), update.parse()?);
+            train(Path::new(dir), Choice::parse(seed.parse()?, options)?, stop.parse()?, Some(source))
+        }
+        [command, dir, update, options @ ..] if command == "parts" => parts(Path::new(dir), update, options),
         [command, dir, update, options @ ..] if command == "waves" => waves(Path::new(dir), update, options),
         [command, dir, updates @ ..] if command == "shares" => shares(Path::new(dir), updates),
         [command, logs @ ..] if command == "times" => times::times(logs),
         _ => Err("usage: why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] \
-                  [--often C --times W] | \
-                  shares DIR UPDATE... | waves DIR UPDATE [the options of train] | times LOG..."
+                  [--often C --times W] [--tilt M] [--step D] [--scatter C] [--divisions K] | \
+                  go-on DIR SEED STOP SOURCE UPDATE [the options of train] | shares DIR UPDATE... | \
+                  waves DIR UPDATE [the options of train] | parts DIR UPDATE [the options of train] | times LOG..."
             .into()),
     }
 }
@@ -69,7 +83,11 @@ fn scored(model: &mut Recipe, name: &str, rows: &[Row]) -> Result<(String, f64)>
     Ok((format!("  {name} {loss:.4} acc {right:.4}"), right))
 }
 
-fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
+fn train(dir: &Path, choice: Choice, stop: usize, source: Option<(&Path, usize)>) -> Result<()> {
+    let from = source.map_or(0, |(_, update)| update);
+    if from % EVERY != 0 {
+        return Err(format!("data-size: go-on takes an update that is a multiple of {EVERY}").into());
+    }
     let (shape, seed, table) = (shape()?, choice.seed, Table::new(choice)?);
     println!("# data-size: {choice:?}, {shape:?}, rate {RATE}, decay {DECAY}, {stop} of {SCHEDULE} updates");
     println!("# {}", table.counts());
@@ -85,16 +103,22 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
         then: Then::Nothing,
         fewer: None,
         order: seed,
-        from: 0,
+        from,
         trainer: Trainer::Fused,
     };
     let drawn = table.drawn(choice);
     let cuda = Cuda::new()?;
-    let weights = data::initial(seed as u32, shape);
+    let weights = match source {
+        Some((dir, update)) => {
+            println!("# from update {update} of {}", dir.display());
+            crate::drift::saved(dir, shape, update)?
+        }
+        None => data::initial(seed as u32, shape),
+    };
     let mut model = Recipe::new(&cuda, shape, &weights, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     let sample = table.sample(seed, CLOCK_SAMPLE);
-    let (start, mut step, mut held) = (Instant::now(), 0, 0);
-    saved(dir, shape, seed, choice.hide, 0, &model)?;
+    let (start, mut step, mut held) = (Instant::now(), from, 0);
+    saved(dir, shape, seed, choice.hide, from, &model)?;
     while step < stop && held < HELD {
         let count = EVERY.min(stop - step);
         let (tokens, targets, scalars) = run.windows(drawn.len(), |i| asked(drawn[i], false), step, count);
@@ -104,9 +128,7 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
         let trained = model.train_loss()? / (count * BATCH) as f64;
         let mut line = format!("{step:6}  train {trained:.4}");
         let mut pairs = 0.0;
-        for (name, rows) in
-            [("seen", &table.seen), ("held-out", &table.others), ("pairs", &table.hidden), ("absent", &table.absent)]
-        {
+        for (name, rows) in table.sets() {
             let (part, right) = scored(&mut model, name, rows)?;
             line += &part;
             pairs = if name == "pairs" { right } else { pairs };
@@ -155,14 +177,14 @@ fn shares(dir: &Path, updates: &[String]) -> Result<()> {
 }
 
 /// The waves of the clock of a model, the largest first, each with its share of the clock's shape and its rank among
-/// the waves of the shares of the windows that each value of `c` has, `|p̂(k)|²`.
+/// the waves of the shares `p` of the windows that each residue has, `|p̂(k)|²`, of the input that few values occur of.
 fn waves(dir: &Path, update: &str, options: &[String]) -> Result<()> {
     let (shape, seed) = crate::analysis::shape_of(dir)?;
     let choice = Choice::parse(seed, options)?;
     let table = Table::new(choice)?;
     let sample = table.sample(seed, READ_SAMPLE);
     let mut windows = [0.0; P];
-    table.drawn(choice).iter().for_each(|row| windows[row[2] as usize] += 1.0);
+    table.drawn(choice).iter().for_each(|row| windows[choice.few(pair(row))] += 1.0);
     let hint = clock::powers(&windows);
     let clock = clock::powers(&clock::of_distance(&read(dir, update, shape, &sample)?, &sample).0);
     let ranked = clock::ranked(&hint);
@@ -175,6 +197,28 @@ fn waves(dir: &Path, update: &str, options: &[String]) -> Result<()> {
         dir.display(),
         largest[..8].iter().map(text).collect::<Vec<_>>().join(", ")
     );
+    Ok(())
+}
+
+/// What the clock adds to the functions of one input, and the share right of the first `PART` triples of each set.
+fn parts(dir: &Path, update: &str, options: &[String]) -> Result<()> {
+    let (shape, seed) = crate::analysis::shape_of(dir)?;
+    let table = Table::new(Choice::parse(seed, options)?)?;
+    let sample = table.sample(seed, READ_SAMPLE);
+    let scores = read(dir, update, shape, &sample)?;
+    let ([form, spike], [lone, adds]) = (clock::shares(&scores, &sample), clock::beyond(&scores, &sample));
+    print!("{} {update}: clock {form:.3} spike {spike:.3} one input {lone:.3} clock adds {adds:.3}", dir.display());
+    for (name, rows) in table.sets() {
+        let rows = &rows[..PART.min(rows.len())];
+        if rows.is_empty() {
+            continue;
+        }
+        let scores = read(dir, update, shape, rows)?;
+        let right = |(scores, row): &(&[f32], &Row)| scores.iter().all(|&score| score <= scores[row[3] as usize]);
+        let count = scores.chunks(P).zip(rows).filter(right).count();
+        print!("  {name} {:.4}", count as f64 / rows.len() as f64);
+    }
+    println!();
     Ok(())
 }
 

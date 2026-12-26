@@ -3,6 +3,9 @@
 use crate::Result;
 use crate::model::P;
 
+/// The loss on the hidden pairs, by which the track `roads` tells how a run adds: above 6 by rote, below by a rule.
+const HIDDEN_LOSS: &str = "hidden loss at the exit";
+
 /// A report: the update, and the shares answered or of the clock that it names.
 struct Report {
     update: usize,
@@ -16,11 +19,14 @@ impl Report {
         let mut values = Vec::new();
         for (at, &name) in words.iter().enumerate() {
             let value = match name {
-                "seen" | "held-out" | "pairs" | "absent" => words.get(at + 3),
+                "seen" | "held-out" | "pairs" | "absent" | "divisions" => words.get(at + 3),
                 "clock" => words.get(at + 1),
                 _ => continue,
             };
             values.push((name.to_string(), value?.parse().ok()?));
+            if name == "pairs" {
+                values.push((HIDDEN_LOSS.to_string(), words.get(at + 1)?.parse().ok()?));
+            }
         }
         (words.get(1) == Some(&"train")).then_some(Self { update, values })
     }
@@ -63,7 +69,7 @@ const EVENTS: [(&str, f64); 10] = [
     ("clock", 0.10),
     ("clock", 0.50),
 ];
-const LAST: [&str; 5] = ["seen", "held-out", "pairs", "absent", "clock"];
+const LAST: [&str; 6] = ["seen", "held-out", "pairs", "absent", "divisions", "clock"];
 
 fn first(reports: &[Report], name: &str, share: f64) -> Option<usize> {
     reports.iter().find(|report| report.of(name).is_some_and(|value| value >= share)).map(|report| report.update)
@@ -73,8 +79,8 @@ fn first(reports: &[Report], name: &str, share: f64) -> Option<usize> {
 /// the update of each event, `-` for none, then the last update and its shares.
 pub fn times(logs: &[String]) -> Result<()> {
     let names = EVENTS.map(|(name, share)| format!("{name} {:.0}%", 100.0 * share));
-    println!("| log | left at | {} | last | {} |", names.join(" | "), LAST.join(" | "));
-    println!("|{}", " --- |".repeat(EVENTS.len() + LAST.len() + 3));
+    println!("| log | left at | {} | {HIDDEN_LOSS} | last | {} |", names.join(" | "), LAST.join(" | "));
+    println!("|{}", " --- |".repeat(EVENTS.len() + LAST.len() + 4));
     let text = |at: Option<usize>| at.map_or("-".into(), |at: usize| at.to_string());
     for name in logs {
         let log = std::fs::read_to_string(name)?;
@@ -82,8 +88,11 @@ pub fn times(logs: &[String]) -> Result<()> {
         let Some(last) = reports.last() else { continue };
         let left = text(first(&reports, if last.of("held-out").is_some() { "held-out" } else { "seen" }, left(&log)));
         let events = EVENTS.map(|(name, share)| text(first(&reports, name, share)));
+        // The exit of `roads`: a tenth of the held-out triples of the pairs trained on.
+        let exit = reports.iter().find(|report| report.of("held-out").is_some_and(|value| value >= 0.1));
+        let loss = exit.and_then(|report| report.of(HIDDEN_LOSS)).map_or("-".into(), |loss| format!("{loss:.2}"));
         let end = LAST.map(|name| last.of(name).map_or("-".into(), |value| format!("{value:.4}")));
-        println!("| {name} | {left} | {} | {} | {} |", events.join(" | "), last.update, end.join(" | "));
+        println!("| {name} | {left} | {} | {loss} | {} | {} |", events.join(" | "), last.update, end.join(" | "));
     }
     Ok(())
 }
@@ -107,6 +116,7 @@ mod tests {
         assert_eq!(first(&reports, "seen", 0.9), None);
         assert_eq!((reports[1].of("clock"), reports[1].of("absent")), (Some(0.6), Some(0.01)));
         assert_eq!(reports[0].of("clock"), None);
+        assert_eq!(reports[1].of(HIDDEN_LOSS), Some(6.3));
     }
 
     #[test]
