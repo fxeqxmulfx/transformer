@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.HiddenPairs.DecayLeastSets
 public import Transformer.TwoBases.HiddenPairs.DecaySilentLine
 public import Transformer.TwoBases.HiddenPairs.DecayWitness
 public import Transformer.TwoBases.HiddenPairs.FewSeenRight
@@ -58,13 +59,14 @@ of the line right when fewer are seen, but at least one, is open.
 **With the ordinary weight decay**, the sum of the squares of all weights, in place of the cost. The
 clock has `3 |G| ^ (4/3)`.
 
-* `DecayLevels`, `DecayCost`: a layer that fits the seen pairs has at least `3 ∑ (n z) ^ (1/3)`, with the
-  number `n z` of seen pairs with the answer `z`: with at most a tenth of each answer hidden, at least
-  `0.965` times what the clock has.
-* `DecayExcess`, `LeastDecay`: a layer that fits the seen pairs with no more weight decay than the clock
-  answers `h` hidden pairs, as long as `h² / |G| ^ (3/2)` is small and few of them share a line. Modulo 97
-  any `7` pairs may be hidden, or `20` with at most three on each line. The `500` of the runs are far
-  beyond this bound. For them only the lower bound `3 ∑ (n z) ^ (1/3)` is proved.
+* `DecayVolume`, `DecayAttained`, `DecayLeast`: under the condition above **no layer that fits the seen
+  pairs has less weight decay than the clock, and one with no more is made of single characters and
+  answers every hidden pair.** So the condition is the same as for the cost.
+* `DecayLeastSets`: this for the sets above, among them the `500` pairs of each of the ten recorded seeds.
+* `DecayLevels`, `DecayCost`: without any condition on the hidden pairs a layer that fits the seen ones has
+  at least `3 ∑ (n z) ^ (1/3)`, with the number `n z` of seen pairs with the answer `z`.
+* `DecayExcess`, `LeastDecay`: an older way to right answers, through the cost. It covers `7` hidden pairs
+  modulo 97, or `20` with at most three on each line, and `DecayLeastSets` covers these too.
 * `SmallWeightDecay`, `SmallWeightDecayRight`, `SmallWeightDecayNumbers`: the same without an exact fit,
   for a layer that is no worse than the clock for half the squared errors of the seen pairs plus a small
   coefficient times the weight decay. For any three hidden pairs modulo 97 the coefficient `1 / 100000`
@@ -76,6 +78,6 @@ clock has `3 |G| ^ (4/3)`.
 **What it does not say.** It speaks of the best layers and of those near them, not of where training
 ends. The hypothesis on the size does the work: the runs of the recorded seeds without weight decay
 hide the same pairs and answer them as by guessing (`RecordedRuns`). It is about one operation with
-`a / b` given and about complex weights. Whether the clock itself has the least weight decay when only a
-few pairs are hidden is open. The network with attention and rectified units is not covered.
+`a / b` given and about complex weights. For two layers that have to find `a / b` themselves nothing is
+proved about hidden pairs. The network with attention and rectified units is not covered.
 -/
