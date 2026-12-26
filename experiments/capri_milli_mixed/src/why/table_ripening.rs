@@ -24,6 +24,11 @@
 //!
 //! `why table-ripening foretell UPDATE KNOWN [READ.jsonl TRAIN.log]...`: the rank correlation of each reading at `UPDATE` with the wait from there to
 //! the switch, over the runs with `KNOWN` of the pairs trained on right by then (`foretell.rs`).
+//!
+//! `why table-ripening sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP...`: the model with what these groups write along the directions of the waves
+//! `W` of `x` in the state `STATE` of the stream at `c`, 0 to 8, times `FACTOR` (`sway.rs`).
+//!
+//! `why table-ripening rows OUT DIR:UPDATE FACTOR W,W...`: the model with the waves `W` along the number of its table of 97 rows times `FACTOR`.
 
 mod decode;
 mod foretell;
@@ -31,6 +36,7 @@ mod forge;
 mod forward;
 mod holders;
 mod readings;
+mod sway;
 mod waves;
 mod weights;
 
@@ -75,7 +81,8 @@ pub fn run(args: &[String]) -> Result<()> {
                  quotient W:V,W:V... SIZE]... | \
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
-                 foretell UPDATE KNOWN [READ.jsonl TRAIN.log]...";
+                 foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
+                 sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -120,6 +127,12 @@ pub fn run(args: &[String]) -> Result<()> {
             refit(&on, update.parse()?, Path::new(out), tables)
         }
         ("graft", [out, stock, scion, names]) => weights::graft(Path::new(out), stock, scion, names),
+        ("sway", [out, model, state, factor, frequencies, groups]) => {
+            sway::sway(Path::new(out), model, state.parse()?, factor.parse()?, &numbers(frequencies.split(','))?, groups)
+        }
+        ("rows", [out, model, factor, frequencies]) => {
+            sway::rows(Path::new(out), model, factor.parse()?, &numbers(frequencies.split(','))?)
+        }
         ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             foretell::foretell(update.parse()?, known.parse()?, pairs)
         }
