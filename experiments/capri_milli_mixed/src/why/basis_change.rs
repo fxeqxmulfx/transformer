@@ -5,6 +5,7 @@
 //! `why basis-change relearn DIR UPDATE ...` trains it on with some blocks held, see `relearn.rs`;
 //! `why basis-change table FILE...` prints the median and the range of each number over the networks.
 
+mod alone;
 mod function;
 mod means;
 mod network;

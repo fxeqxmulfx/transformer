@@ -26,7 +26,9 @@ pub struct Network {
     pub rows: Vec<f32>,
     blocks: Vec<Block>,
     /// The cosine and the sine of each band at each position.
-    turns: Vec<(Vec<f32>, Vec<f32>)>,
+    pub turns: Vec<(Vec<f32>, Vec<f32>)>,
+    /// The state at `a` before each block, by `a`.
+    pub states_a: Vec<Vec<f32>>,
     /// The keys and the values of each block at `a`, by `a`.
     first: Vec<(Vec<f32>, Vec<f32>)>,
 }
@@ -160,7 +162,7 @@ fn mean_square(row: &[f32]) -> f32 {
 }
 
 /// The softmax of `scores` in place.
-fn softmax(scores: &mut [f32]) {
+pub fn softmax(scores: &mut [f32]) {
     let top = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     scores.iter_mut().for_each(|score| *score = (*score - top).exp());
     let total: f32 = scores.iter().sum();
@@ -235,8 +237,16 @@ impl Network {
             })
             .collect();
         let rows = crate::model::rows(weights, shape).into_iter().flatten().map(|value| value as f32).collect();
-        let mut network = Network { shape, gamma: shape.gamma() as f32, rows, blocks, turns, first: Vec::new() };
-        network.first = network.first_position();
+        let mut network = Network {
+            shape,
+            gamma: shape.gamma() as f32,
+            rows,
+            blocks,
+            turns,
+            states_a: Vec::new(),
+            first: Vec::new(),
+        };
+        (network.first, network.states_a) = network.first_position();
         network
     }
 
@@ -281,15 +291,18 @@ impl Network {
         self.shape.activation.of(f64::from(input)) as f32
     }
 
-    /// Runs the position of `a`, which sees itself alone, and keeps its keys and values.
-    fn first_position(&self) -> Vec<(Vec<f32>, Vec<f32>)> {
+    /// Runs the position of `a`, which sees itself alone, and keeps its keys and values and its states before the blocks.
+    #[allow(clippy::type_complexity)]
+    fn first_position(&self) -> (Vec<(Vec<f32>, Vec<f32>)>, Vec<Vec<f32>>) {
         let Shape { width, ffn, layers, .. } = self.shape;
         let mut kept = vec![(vec![0f32; P * width], vec![0f32; P * width]); layers];
+        let mut states = vec![vec![0f32; P * width]; layers];
         let (mut spare, mut input) = (vec![0f32; width], vec![0f32; ffn]);
         for a in 0..P {
             let mut state = self.rows[a * width..(a + 1) * width].to_vec();
             for (l, block) in self.blocks.iter().enumerate() {
                 let part = a * width..(a + 1) * width;
+                states[l][part.clone()].copy_from_slice(&state);
                 self.headed(&block.key, &state, 0, &mut kept[l].0[part.clone()]);
                 product(&block.value, &state, &mut kept[l].1[part.clone()]);
                 let mixed = kept[l].1[part].to_vec();
@@ -299,7 +312,7 @@ impl Network {
                 self.write(&block.down, &input, &mut state, None, &mut spare);
             }
         }
-        kept
+        (kept, states)
     }
 
     /// Runs the pair `(x · b, b)` with every `c`.

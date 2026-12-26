@@ -1,6 +1,7 @@
 //! `why basis-change relearn`: training with some blocks held, the last one drawn anew if asked, on the task or on one whose
 //! values of `x` have other names.
 
+use super::alone::Alone;
 use super::option;
 use crate::analysis::{hidden_of, shape_of};
 use crate::data::{Divide, Random, Row, initial};
@@ -88,10 +89,68 @@ fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f
     Ok(weights)
 }
 
+/// What trains: the card, with the gains and the offsets it holds, or the processor.
+enum Learner {
+    Card(Box<Recipe>, Vec<Range<usize>>),
+    Processor(Box<Alone>),
+}
+
+impl Learner {
+    /// The updates of a run of batches, and their mean loss. `weights` are those held.
+    fn learn(
+        &mut self,
+        (tokens, targets, hyper): (Vec<u32>, Vec<u32>, Vec<f32>),
+        batch: usize,
+        weights: &[f32],
+    ) -> Result<f64> {
+        let updates = hyper.len() / 3;
+        match self {
+            Learner::Card(model, scalars) => {
+                model.load(&tokens, &targets, &hyper)?;
+                for i in 0..updates {
+                    model.update(i)?;
+                    for range in &*scalars {
+                        model.set(range.start, &weights[range.clone()])?;
+                    }
+                }
+                Ok(model.train_loss()? / (updates * batch) as f64)
+            }
+            Learner::Processor(alone) => {
+                let run = 3 * batch;
+                let losses = (0..updates).map(|i| {
+                    let (tokens, targets) = (&tokens[i * run..(i + 1) * run], &targets[i * run..(i + 1) * run]);
+                    let row = |w: usize| [tokens[w], tokens[batch + w], tokens[2 * batch + w], targets[2 * batch + w]];
+                    alone.update(&(0..batch).map(row).collect::<Vec<Row>>(), &hyper[3 * i..3 * i + 3])
+                });
+                Ok(losses.sum::<f64>() / updates as f64)
+            }
+        }
+    }
+
+    fn right(&mut self, rows: &[Row]) -> Result<f64> {
+        match self {
+            Learner::Card(model, _) => Ok(answered(model, rows, false)?.1),
+            Learner::Processor(alone) => Ok(alone.answered(rows)),
+        }
+    }
+
+    fn weights(&self, first: &[f32]) -> Result<Vec<f32>> {
+        match self {
+            Learner::Card(model, _) => model.weights(),
+            Learner::Processor(alone) => {
+                let mut weights = first.to_vec();
+                alone.put_back(&mut weights);
+                Ok(weights)
+            }
+        }
+    }
+}
+
 /// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|under-N|block-N|rows|nothing]
-/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
+/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR] [--processor THREADS]`: trains from a saved network at the rate 0.01, after a
 /// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
-/// `--report` updates, 250 at most, with every hidden pair right.
+/// `--report` updates, 250 at most, with every hidden pair right. With `--processor` the last block alone is trained, on so many threads and
+/// in FP32, everything before it held.
 pub fn relearn(args: &[String]) -> Result<()> {
     let [dir, update, rest @ ..] = args else { return Err("usage: why basis-change relearn DIR UPDATE ...".into()) };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
@@ -111,10 +170,19 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let whole = Divide::hiding(seed, hidden_of(dir)?);
     let [seen, held_out, hidden] = [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names, &target));
     let others = held_out.len() - hidden.len();
-    let cuda = Cuda::new()?;
     let batch = 2048;
-    let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
-    model.freeze(range);
+    let threads: usize = option(rest, "--processor", 0)?;
+    let mut learner = if threads > 0 {
+        if range != (0..shape.q(shape.layers - 1)) {
+            return Err("the processor holds everything before the last block".into());
+        }
+        Learner::Processor(Box::new(Alone::new(&weights, shape, threads)?))
+    } else {
+        let mut model =
+            Recipe::new(&Cuda::new()?, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
+        model.freeze(range);
+        Learner::Card(Box::new(model), scalars.clone())
+    };
     #[rustfmt::skip]
     let run = Run { seed: draw, batch, updates: 441_047, longer: 0, warmup: Some(1000), rate: 1e-2, decay: 1e-2, decay_until: usize::MAX,
                     then: Then::Nothing, fewer: None, order: draw, from: 0, trainer: Trainer::Fused };
@@ -124,21 +192,14 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let levels = [0.1, 0.5, 0.9, 0.99];
     let mut step = 0;
     while step < updates {
-        let (tokens, targets, hyper) = run.windows(seen.len(), |i| asked(seen[i], false), step, every);
-        model.load(&tokens, &targets, &hyper)?;
-        for i in 0..every {
-            model.update(i)?;
-            for range in &scalars {
-                model.set(range.start, &weights[range.clone()])?;
-            }
-        }
+        let batches = run.windows(seen.len(), |i| asked(seen[i], false), step, every);
+        let loss = learner.learn(batches, batch, &weights)?;
         step += every;
-        let loss = model.train_loss()? / (every * batch) as f64;
         let sampled = |rows: &[Row]| rows[..SAMPLE.min(rows.len())].to_vec();
         let mut right = [0.0; 3];
         for (right, rows) in right.iter_mut().zip([sampled(&seen), sampled(&held_out[..others]), sampled(&hidden)]) {
             if !rows.is_empty() {
-                *right = answered(&mut model, &rows, false)?.1;
+                *right = learner.right(&rows)?;
             }
         }
         println!(
@@ -157,7 +218,7 @@ pub fn relearn(args: &[String]) -> Result<()> {
             break;
         }
     }
-    let after = model.weights()?;
+    let after = learner.weights(&weights)?;
     let moved = scalars.iter().flat_map(|range| range.clone()).filter(|&i| after[i] != weights[i]).count();
     println!("held gains and offsets that moved: {moved}");
     println!(
