@@ -1,0 +1,15 @@
+two/plain/s100 --seed 100 --layers 2 --stop-at 40000
+two/plain/s101 --seed 101 --layers 2 --stop-at 40000
+two/plain/s102 --seed 102 --layers 2 --stop-at 40000
+two/plain/s103 --seed 103 --layers 2 --stop-at 40000
+two/plain/s104 --seed 104 --layers 2 --stop-at 40000
+three/plain/s100 --seed 100 --layers 3 --stop-at 40000
+three/plain/s101 --seed 101 --layers 3 --stop-at 40000
+three/plain/s102 --seed 102 --layers 3 --stop-at 40000
+three/plain/s103 --seed 103 --layers 3 --stop-at 40000
+three/plain/s104 --seed 104 --layers 3 --stop-at 40000
+one/plain/s100 --seed 100 --layers 1 --stop-at 40000
+one/plain/s101 --seed 101 --layers 1 --stop-at 40000
+one/plain/s102 --seed 102 --layers 1 --stop-at 40000
+one/plain/s103 --seed 103 --layers 1 --stop-at 40000
+one/plain/s104 --seed 104 --layers 1 --stop-at 40000

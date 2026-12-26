@@ -1,0 +1,50 @@
+retrain/nothing/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000  --stop-at 360000
+retrain/nothing/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000  --stop-at 360000
+retrain/nothing/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000  --stop-at 360000
+retrain/nothing/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000  --stop-at 360000
+retrain/nothing/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000  --stop-at 360000
+retrain/block-2/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without drop:2 --stop-at 360000
+retrain/block-2/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without drop:2 --stop-at 360000
+retrain/block-2/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without drop:2 --stop-at 360000
+retrain/block-2/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without drop:2 --stop-at 360000
+retrain/block-2/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without drop:2 --stop-at 360000
+retrain/block-3/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without drop:3 --stop-at 360000
+retrain/block-3/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without drop:3 --stop-at 360000
+retrain/block-3/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without drop:3 --stop-at 360000
+retrain/block-3/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without drop:3 --stop-at 360000
+retrain/block-3/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without drop:3 --stop-at 360000
+retrain/blocks-2-3/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without drop:2,drop:3 --stop-at 360000
+retrain/blocks-2-3/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without drop:2,drop:3 --stop-at 360000
+retrain/blocks-2-3/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without drop:2,drop:3 --stop-at 360000
+retrain/blocks-2-3/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without drop:2,drop:3 --stop-at 360000
+retrain/blocks-2-3/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without drop:2,drop:3 --stop-at 360000
+retrain/attention-2-3-4/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without attention:2,attention:3,attention:4 --stop-at 360000
+retrain/attention-2-3-4/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without attention:2,attention:3,attention:4 --stop-at 360000
+retrain/attention-2-3-4/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without attention:2,attention:3,attention:4 --stop-at 360000
+retrain/attention-2-3-4/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without attention:2,attention:3,attention:4 --stop-at 360000
+retrain/attention-2-3-4/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without attention:2,attention:3,attention:4 --stop-at 360000
+retrain/feed-forward-1/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without feed-forward:1 --stop-at 360000
+retrain/feed-forward-1/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without feed-forward:1 --stop-at 360000
+retrain/feed-forward-1/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without feed-forward:1 --stop-at 360000
+retrain/feed-forward-1/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without feed-forward:1 --stop-at 360000
+retrain/feed-forward-1/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without feed-forward:1 --stop-at 360000
+retrain/feed-forward-4/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without feed-forward:4 --stop-at 360000
+retrain/feed-forward-4/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without feed-forward:4 --stop-at 360000
+retrain/feed-forward-4/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without feed-forward:4 --stop-at 360000
+retrain/feed-forward-4/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without feed-forward:4 --stop-at 360000
+retrain/feed-forward-4/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without feed-forward:4 --stop-at 360000
+retrain/units-64/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without units:64 --stop-at 360000
+retrain/units-64/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without units:64 --stop-at 360000
+retrain/units-64/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without units:64 --stop-at 360000
+retrain/units-64/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without units:64 --stop-at 360000
+retrain/units-64/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without units:64 --stop-at 360000
+retrain/units-32/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without units:32 --stop-at 360000
+retrain/units-32/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without units:32 --stop-at 360000
+retrain/units-32/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without units:32 --stop-at 360000
+retrain/units-32/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without units:32 --stop-at 360000
+retrain/units-32/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without units:32 --stop-at 360000
+retrain/heads-1/s0 --seed 0 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s0:350000 --without heads:1 --stop-at 360000
+retrain/heads-1/s1 --seed 1 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s1:350000 --without heads:1 --stop-at 360000
+retrain/heads-1/s2 --seed 2 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s2:350000 --without heads:1 --stop-at 360000
+retrain/heads-1/s3 --seed 3 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s3:350000 --without heads:1 --stop-at 360000
+retrain/heads-1/s4 --seed 4 --from runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500/s4:350000 --without heads:1 --stop-at 360000
