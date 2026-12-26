@@ -3,18 +3,20 @@ module
 public import Transformer.TwoBases.TablePrice.Layers
 
 /-!
-# Where the order of the table and the clock turns
+# Where the order of one unit a pair and the clock turns
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, for layers of product units.
 
-* `isLeast_table`: the least price of a table that leads by `1` at the seen pairs is
-  `√(1 - 1 / |G|) · n`, on a line with their number `n`.
+* `isLeast_readsOnePair`: the least price of a layer whose units each read one pair and that leads
+  by `1` at the seen pairs is `√(1 - 1 / |G|) · n`, on a line with their number `n`.
 * `isLeast_clock`: the least price of a clock that leads by `1` at some pair is `(|G| - 1) √|G|`,
   whatever the number of the seen pairs.
-* `table_price_lt_iff`, `clock_price_lt_iff`: so the table is the cheaper one while
-  `n² < |G|² (|G| - 1)`, and the clock from there on.
+* `onePair_price_lt_iff`, `clock_price_lt_iff`: so units of one pair each are the cheaper ones while
+  `n² < |G|² (|G| - 1)`, and the clock from there on. This is not where every layer with the scores
+  of a table becomes the dearer one (`SameScores.lean`).
 * `isLeast_of_summands`: with every `x` and some of the summands seen, `(|G| - 1) √|summands|` is
-  the least price of *any* layer, and it is that of the clock that reads those summands only.
+  the least price of *any* layer, and it is that of the clock that reads those summands only. By its
+  scores that clock is the table of the seen pairs (`scores_clockLayer_eq`).
 * `clock_price_lt_of_reads`: the clock is cheaper than every layer whose units read at most `count`
   values each, as soon as `count · |G|³ < n²`.
 -/
@@ -28,14 +30,16 @@ open Transformer.TwoBases.SelfFound
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {seen : Finset (G × G)}
 
-/-- **The least price of a table** that leads by `1` at the seen pairs. -/
-theorem isLeast_table (seen : Finset (G × G)) :
-    IsLeast (Layer.price '' {layer : Layer G | layer.Leads seen ∧ layer.IsTable})
+/-- **The least price of a layer whose units each read one pair**, if it leads by `1` at the seen
+pairs. It is not the least of the scores of a table: above `(|G|² + |G| √(|G| - 1)) / 2` seen pairs
+other units have the same scores for less (`exists_same_scores`). -/
+theorem isLeast_readsOnePair (seen : Finset (G × G)) :
+    IsLeast (Layer.price '' {layer : Layer G | layer.Leads seen ∧ layer.ReadsOnePair})
       (√(1 - 1 / (Fintype.card G : ℝ)) * #seen) := by
-  refine ⟨⟨tableLayer seen, ⟨leads_tableLayer seen, isTable_tableLayer seen⟩,
+  refine ⟨⟨tableLayer seen, ⟨leads_tableLayer seen, readsOnePair_tableLayer seen⟩,
     price_tableLayer seen⟩, ?_⟩
   rintro _ ⟨layer, ⟨leads, table⟩, rfl⟩
-  exact leads.table_price_ge table
+  exact leads.onePair_price_ge table
 
 omit [DecidableEq G] in
 /-- `(|G| - 1) √count` in the form in which the bounds give it. -/
@@ -53,12 +57,11 @@ lemma le_of_root_mul_le {count price : ℝ} (count_nonneg : 0 ≤ count) (price_
           field_simp
       _ ≤ _ := h
 
-omit [AddCommGroup G] [DecidableEq G] in
-lemma Layer.price_nonneg (layer : Layer G) : 0 ≤ layer.price :=
-  sum_nonneg fun _ _ => mul_nonneg (mul_nonneg (zero_le_size _) (zero_le_size _)) (zero_le_size _)
 
 /-- **With every `x` and some of the summands seen, the cheapest of all layers** costs
-`(|G| - 1) √|summands|`, and the clock that reads only those summands attains it. -/
+`(|G| - 1) √|summands|`, and the clock that reads only those summands attains it. That layer has the
+scores of the table of the seen pairs and is silent at the other summands
+(`scores_clockLayer_eq`). No pair with a seen summand is hidden here. -/
 theorem isLeast_of_summands (summands : Finset G) :
     IsLeast (Layer.price '' {layer : Layer G | layer.Leads (univ ×ˢ summands)})
       ((Fintype.card G - 1) * √(#summands : ℝ)) := by
@@ -104,8 +107,8 @@ lemma sq_prices (count factor : ℕ) :
 
 omit [DecidableEq G] in
 /-- **The order turns at `n² = |G|² (|G| - 1)`** for complex weights, `factor = 1`, and at twice
-that for real ones, `factor = 2`: below it the table is the cheaper one. -/
-theorem table_price_lt_iff (nontrivial : 1 < Fintype.card G) (count factor : ℕ) :
+that for real ones, `factor = 2`: below it units of one pair each are the cheaper ones. -/
+theorem onePair_price_lt_iff (nontrivial : 1 < Fintype.card G) (count factor : ℕ) :
     √(1 - 1 / (Fintype.card G : ℝ)) * count <
         (Fintype.card G - 1) * √(factor * Fintype.card G : ℝ) ↔
       count ^ 2 < factor * (Fintype.card G ^ 2 * (Fintype.card G - 1)) := by
@@ -160,19 +163,34 @@ theorem clock_price_lt_of_reads {layer : Layer G} (leads : layer.Leads seen) {co
 
 /-! The witnesses: the table of all pairs of remainders modulo 5, and the clock. -/
 
+example := (onePair_price_lt_iff (G := ZMod 5) (by rw [ZMod.card]; norm_num) 9 1).mpr
+  (by rw [ZMod.card]; norm_num)
+
+example := (clock_price_lt_iff (G := ZMod 5) (by rw [ZMod.card]; norm_num) 11 1).mpr
+  (by rw [ZMod.card]; norm_num)
+
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).onePair_price_ge
+  (readsOnePair_tableLayer univ)
+
+example : let layer := tableLayer (univ : Finset (ZMod 5 × ZMod 5))
+    ∃ pairs : Fin layer.width → ZMod 5 × ZMod 5, √(1 - 1 / (Fintype.card (ZMod 5) : ℝ)) ≤
+      ∑ j with pairs j = 0, size (layer.left j) * size (layer.right j) * size (layer.out j) := by
+  choose pairs reads using readsOnePair_tableLayer (univ : Finset (ZMod 5 × ZMod 5))
+  exact ⟨pairs, (leads_tableLayer univ).onePair_ge reads (mem_univ 0)⟩
+
 example := isLeast_clock (G := ZMod 5) (singleton_nonempty (0, 0))
 
 example := (isClock_clockLayer (G := ZMod 5)).leads_univ (singleton_nonempty (0, 0)) fun pair _ =>
   leads_clockLayer univ pair (by simp)
 
 example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).card_le_of_reads
-  (isTable_tableLayer univ).readsAtMost_one
+  (readsOnePair_tableLayer univ).readsAtMost_one
 
 example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).card_le_of_lines (most := 25)
   fun _ => card_le_univ _
 
 example := clock_price_lt_of_reads (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5)))
-  (isTable_tableLayer univ).readsAtMost_one (by rw [ZMod.card]; norm_num) (by
+  (readsOnePair_tableLayer univ).readsAtMost_one (by rw [ZMod.card]; norm_num) (by
     rw [card_univ, Fintype.card_prod, ZMod.card]
     norm_num)
 

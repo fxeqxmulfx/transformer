@@ -19,10 +19,17 @@ the answer `x + c` in a finite abelian group `G`, `ZMod 97` in the experiment.
 * `Layer.Leads seen` says that at each seen pair the answer leads every other candidate by at least
   `1`. What is compared are the real parts, as the weights may be complex. `Layer.IsReal` asks for
   real weights.
-* `Layer.IsTable`: every unit reads one pair, a single value of `x` and a single value of `c`.
+* `Layer.ReadsOnePair`: every unit reads one pair, a single value of `x` and a single value of `c`.
   `Layer.ReadsAtMost count` is a wider class: every unit reads at most `count` values of `x`, or at
   most `count` values of `c`.
-* `Layer.IsClock`: the scores are a function of `q - x - c`. Nothing is asked of the units.
+* `Layer.IsClock`: the scores are a function of `q - x - c`.
+
+**Units and scores.** `ReadsOnePair` speaks of the units, and `IsClock` of the scores. They are not
+opposites: with every pair seen the table of one unit a pair is a clock (`isClock_tableLayer_univ`).
+A table in the sense of the experiment is a kind of scores, right at the seen pairs and silent or
+wrong at the hidden ones, and other units may write it for less (`SameScores.lean`). So where a
+theorem has `ReadsOnePair` it prices this way to build a table and not every layer that knows the
+seen pairs only. `Recorded.lean` is about those.
 -/
 
 @[expose] public section
@@ -52,8 +59,9 @@ variable {G : Type*}
 def scores (layer : Layer G) (first second answer : G) : ℂ :=
   unitScores layer.left layer.right layer.out first second answer
 
-/-- Every unit reads one pair only. -/
-def IsTable (layer : Layer G) : Prop :=
+/-- **Every unit reads one pair only**, one value of `x` and one of `c`. This is the plainest way to
+build a table of pairs. It says nothing of the scores. -/
+def ReadsOnePair (layer : Layer G) : Prop :=
   ∀ j, ∃ pair : G × G, (∀ x, x ≠ pair.1 → layer.left j x = 0) ∧
     ∀ c, c ≠ pair.2 → layer.right j c = 0
 
@@ -70,7 +78,8 @@ def Leads (layer : Layer G) (seen : Finset (G × G)) : Prop :=
   ∀ pair ∈ seen, ∀ answer, answer ≠ pair.1 + pair.2 →
     (layer.scores pair.1 pair.2 answer).re + 1 ≤ (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re
 
-/-- The scores are a function of the distance of the candidate from the answer. -/
+/-- The scores are a function of the distance of the candidate from the answer. It says nothing of
+the units. -/
 def IsClock (layer : Layer G) : Prop :=
   ∃ clock : G → ℂ, ∀ x c q, layer.scores x c q = clock (q - x - c)
 
@@ -111,8 +120,9 @@ def ReadsAtMost (layer : Layer G) (count : ℕ) : Prop :=
 lemma readsAtMost_card (layer : Layer G) : layer.ReadsAtMost (Fintype.card G) := fun _ =>
   .inl (card_le_univ _)
 
-/-- A table reads one value of `x` in each unit. -/
-lemma IsTable.readsAtMost_one {layer : Layer G} (table : layer.IsTable) : layer.ReadsAtMost 1 := by
+/-- A unit that reads one pair reads one value of `x`. -/
+lemma ReadsOnePair.readsAtMost_one {layer : Layer G} (table : layer.ReadsOnePair) :
+    layer.ReadsAtMost 1 := by
   classical
   refine fun j => .inl (card_le_one.mpr ?_)
   obtain ⟨pair, reads, -⟩ := table j
@@ -139,6 +149,9 @@ lemma scores_ofUnits (left right out : k → G → ℂ) (first second answer : G
       ∑ j, left j first * right j second * out j answer :=
   Equiv.sum_comp (Fintype.equivFin k).symm fun j => left j first * right j second * out j answer
 
+lemma price_nonneg [Fintype G] (layer : Layer G) : 0 ≤ layer.price :=
+  sum_nonneg fun _ _ => mul_nonneg (mul_nonneg (zero_le_size _) (zero_le_size _)) (zero_le_size _)
+
 lemma price_ofUnits [Fintype G] (left right out : k → G → ℂ) :
     (ofUnits left right out).price = ∑ j, size (left j) * size (right j) * size (out j) :=
   Equiv.sum_comp (Fintype.equivFin k).symm fun j => size (left j) * size (right j) * size (out j)
@@ -153,9 +166,9 @@ end OfUnits
 end Layer
 
 /-- One unit of three ones on the group of one element leads at its only pair, for there is no other
-candidate, and is a table and a clock with real weights. -/
+candidate. It reads one pair and is a clock with real weights. -/
 example : let layer : Layer (ZMod 1) := .ofUnits (k := Unit) (fun _ => 1) (fun _ => 1) fun _ => 1
-    layer.Leads univ ∧ layer.IsTable ∧ layer.IsClock ∧ layer.IsReal :=
+    layer.Leads univ ∧ layer.ReadsOnePair ∧ layer.IsClock ∧ layer.IsReal :=
   ⟨fun _ _ answer wrong => (wrong (Subsingleton.elim _ _)).elim,
     fun _ => ⟨0, fun x other => (other (Subsingleton.elim _ _)).elim,
       fun c other => (other (Subsingleton.elim _ _)).elim⟩,
@@ -165,23 +178,6 @@ example : let layer : Layer (ZMod 1) := .ofUnits (k := Unit) (fun _ => 1) (fun _
 section Pairs
 
 variable {G : Type*} [DecidableEq G]
-
-/-- The weight `1` on every seen pair. -/
-def onSeen (seen : Finset (G × G)) (pair : G × G) : ℝ := if pair ∈ seen then 1 else 0
-
-lemma sum_onSeen [Fintype G] (seen : Finset (G × G)) : ∑ pair, onSeen seen pair = #seen := by
-  simp [onSeen]
-
-lemma onSeen_nonneg (seen : Finset (G × G)) (pair : G × G) : 0 ≤ onSeen seen pair := by
-  unfold onSeen
-  split_ifs <;> norm_num
-
-lemma onSeen_sq_le (seen : Finset (G × G)) (pair : G × G) : onSeen seen pair ^ 2 ≤ 1 := by
-  unfold onSeen
-  split_ifs <;> norm_num
-
-lemma onSeen_hidden (seen : Finset (G × G)) : ∀ pair ∉ seen, onSeen seen pair = 0 :=
-  fun _ outside => ite_eq_right outside
 
 /-- The size of a label is one. -/
 lemma size_single [Fintype G] (x : G) : size (Pi.single x 1 : G → ℂ) = 1 := by

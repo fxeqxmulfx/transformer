@@ -9,12 +9,11 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. All lower b
 are drawn here, by duality. Give every seen pair a weight, and pair each unit with the table of the
 answers so weighed.
 
-* `weighedPairing` is that pairing, `centered` a function less its mean.
+* `weighedPairing` is that pairing, `centered` a function less its mean, and `Layer.lift` what the
+  answer of a pair is above the mean of the candidates.
 * `Layer.Leads.weight_le_price`: if no unit gets more out of the weighed pairs than `bound` times
   the product of its sizes, a layer that leads by `1` at the seen pairs has
-  `(1 - 1 / |G|) · (the sum of the weights) ≤ bound · price`.
-* `norm_weighedPairing_le`: `bound` may be the root of the largest sum of the squares of the weights
-  over the pairs with one answer whose `x` the unit reads.
+  `(1 - 1 / |G|) · (the sum of the weights) ≤ bound · price`. `UnitPairing.lean` has such bounds.
 -/
 
 @[expose] public section
@@ -29,6 +28,14 @@ variable {G : Type*} [AddCommGroup G] [Fintype G]
 /-- A function less its mean. -/
 noncomputable def centered (function : G → ℂ) (x : G) : ℂ :=
   function x - (∑ y, function y) / Fintype.card G
+
+omit [AddCommGroup G] in
+/-- A function less its mean sums to zero. -/
+lemma sum_centered [Nonempty G] (function : G → ℂ) : ∑ x, centered function x = 0 := by
+  have card_ne : (Fintype.card G : ℂ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  simp only [centered, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul]
+  field_simp
+  ring
 
 /-- A unit against the answers of the pairs, each pair with a weight. -/
 def weighedPairing (weight : G × G → ℝ) (left right out : G → ℂ) : ℂ :=
@@ -78,11 +85,14 @@ lemma sum_weighedPairing (layer : Layer G) (weight : G × G → ℝ) :
   rw [mean, sum_div]
   simp only [Layer.scores, unitScores, mul_sub, ← sum_sub_distrib, mul_div_assoc]
 
+/-- **The lift of an answer**: by how much its score is above the mean score of the candidates. The
+experiment measures the parts of the scores by it (`experiments/capri_milli_mixed/README.md`). -/
+noncomputable def Layer.lift (layer : Layer G) (pair : G × G) : ℝ :=
+  (centered (layer.scores pair.1 pair.2) (pair.1 + pair.2)).re
+
 /-- An answer that leads every candidate by `1` leads their mean by `1 - 1 / |G|`. -/
-lemma Layer.Leads.le_centered {layer : Layer G} {seen : Finset (G × G)} (leads : layer.Leads seen)
-    {pair : G × G} (member : pair ∈ seen) :
-    1 - 1 / (Fintype.card G : ℝ) ≤
-      (centered (layer.scores pair.1 pair.2) (pair.1 + pair.2)).re := by
+lemma Layer.Leads.le_lift {layer : Layer G} {seen : Finset (G × G)} (leads : layer.Leads seen)
+    {pair : G × G} (member : pair ∈ seen) : 1 - 1 / (Fintype.card G : ℝ) ≤ layer.lift pair := by
   classical
   have card_pos : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
   have total : ∑ q, (if q = pair.1 + pair.2 then (0 : ℝ) else 1) ≤
@@ -96,7 +106,7 @@ lemma Layer.Leads.le_centered {layer : Layer G} {seen : Finset (G × G)} (leads 
         1 - if q = pair.1 + pair.2 then 1 else 0 := fun q => by split_ifs <;> norm_num
     simp [h, sum_sub_distrib]
   rw [count, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul] at total
-  rw [centered, Complex.sub_re, Complex.div_natCast_re, Complex.re_sum,
+  rw [Layer.lift, centered, Complex.sub_re, Complex.div_natCast_re, Complex.re_sum,
     show 1 - 1 / (Fintype.card G : ℝ) = (Fintype.card G - 1) / Fintype.card G by field_simp,
     div_le_iff₀ card_pos, sub_mul, div_mul_cancel₀ _ card_pos.ne']
   linarith
@@ -113,7 +123,7 @@ theorem Layer.Leads.weight_le_sum {layer : Layer G} {seen : Finset (G × G)}
   refine sum_le_sum fun pair _ => ?_
   rw [Complex.re_ofReal_mul]
   by_cases member : pair ∈ seen
-  · exact mul_le_mul_of_nonneg_left (leads.le_centered member) (nonneg pair)
+  · exact mul_le_mul_of_nonneg_left (leads.le_lift member) (nonneg pair)
   · simp [hidden pair member]
 
 /-- **Weights on the seen pairs bound the price from below.** -/
@@ -127,69 +137,5 @@ theorem Layer.Leads.weight_le_price {layer : Layer G} {seen : Finset (G × G)}
   rw [Layer.price]
   exact (leads.weight_le_sum nonneg hidden).trans
     ((sum_le_sum fun j _ => unit_le j).trans_eq (mul_sum _ _ _).symm)
-
-/-- The pairing sorted by the answer. -/
-lemma weighedPairing_eq_sum (weight : G × G → ℝ) (left right out : G → ℂ) :
-    weighedPairing weight left right out =
-      ∑ answer, (∑ x, weight (x, answer - x) * (left x * right (answer - x))) * out answer := by
-  simp only [weighedPairing, Fintype.sum_prod_type, sum_mul]
-  rw [Finset.sum_comm (s := (univ : Finset G)) (t := (univ : Finset G))
-    (f := fun answer x =>
-      (weight (x, answer - x) : ℂ) * (left x * right (answer - x)) * out answer)]
-  refine sum_congr rfl fun x _ => ?_
-  rw [← Equiv.sum_comp (Equiv.addLeft x) fun answer =>
-    (weight (x, answer - x) : ℂ) * (left x * right (answer - x)) * out answer]
-  refine sum_congr rfl fun c _ => ?_
-  simp only [Equiv.coe_addLeft, add_sub_cancel_left]
-  ring
-
-/-- `x` and `c` may trade places. -/
-lemma weighedPairing_swap (weight : G × G → ℝ) (left right out : G → ℂ) :
-    weighedPairing (fun pair => weight pair.swap) right left out =
-      weighedPairing weight left right out := by
-  rw [weighedPairing, weighedPairing, ← Equiv.sum_comp (Equiv.prodComm G G)]
-  refine sum_congr rfl fun pair _ => ?_
-  simp only [Equiv.prodComm_apply, Prod.swap_swap, Prod.fst_swap, Prod.snd_swap]
-  rw [add_comm pair.2, mul_comm (right _)]
-
-open Classical in
-/-- **What a unit gets out of the weighed pairs**: at most the root of the largest sum of the
-squares of the weights over the pairs with one answer whose `x` it reads, times its sizes. -/
-theorem norm_weighedPairing_le {weight : G × G → ℝ} {left right out : G → ℂ} {limit : ℝ}
-    (line : ∀ answer, ∑ x with left x ≠ 0, weight (x, answer - x) ^ 2 ≤ limit) :
-    ‖weighedPairing weight left right out‖ ≤
-      √limit * (size left * size right * size out) := by
-  set products : G → ℂ := fun answer =>
-    ∑ x, weight (x, answer - x) * (left x * right (answer - x)) with products_def
-  have limit_nonneg : 0 ≤ limit := (sum_nonneg fun _ _ => sq_nonneg _).trans (line 0)
-  have square : ∀ answer, ‖products answer‖ ^ 2 ≤
-      limit * ∑ x, ‖left x * right (answer - x)‖ ^ 2 := fun answer => by
-    have reads : products answer = ∑ x with left x ≠ 0,
-        weight (x, answer - x) * (left x * right (answer - x)) :=
-      (sum_filter_of_ne (p := fun x => left x ≠ 0) fun x _ nonzero (zero : left x = 0) =>
-        nonzero (by rw [zero]; ring)).symm
-    calc ‖products answer‖ ^ 2
-        ≤ (∑ x with left x ≠ 0, |weight (x, answer - x)| * ‖left x * right (answer - x)‖) ^ 2 := by
-          rw [reads]
-          refine pow_le_pow_left₀ (norm_nonneg _) ((norm_sum_le _ _).trans_eq ?_) 2
-          exact sum_congr rfl fun x _ => by rw [norm_mul, Complex.norm_real, Real.norm_eq_abs]
-      _ ≤ (∑ x with left x ≠ 0, |weight (x, answer - x)| ^ 2) *
-          ∑ x with left x ≠ 0, ‖left x * right (answer - x)‖ ^ 2 := sum_mul_sq_le_sq_mul_sq _ _ _
-      _ ≤ limit * ∑ x, ‖left x * right (answer - x)‖ ^ 2 := by
-          refine mul_le_mul ?_ (sum_le_univ_sum_of_nonneg fun _ => sq_nonneg _)
-            (sum_nonneg fun _ _ => sq_nonneg _) limit_nonneg
-          simpa only [sq_abs] using line answer
-  have total : √(∑ answer, ‖products answer‖ ^ 2) ≤ √limit * (size left * size right) := by
-    have sizes := mul_nonneg (zero_le_size left) (zero_le_size right)
-    rw [Real.sqrt_le_left (by positivity), mul_pow, Real.sq_sqrt limit_nonneg, mul_pow,
-      ← sum_meeting_squares, mul_sum]
-    exact sum_le_sum fun answer _ => square answer
-  have h := Transformer.Grokking.FlatSpectrum.norm_sum_star_mul_le univ
-    (fun answer => star (products answer)) out
-  simp only [star_star, norm_star] at h
-  rw [weighedPairing_eq_sum]
-  calc _ ≤ √limit * (size left * size right) * size out :=
-        h.trans (mul_le_mul_of_nonneg_right total (zero_le_size out))
-    _ = _ := by ring
 
 end Transformer.TwoBases.TablePrice

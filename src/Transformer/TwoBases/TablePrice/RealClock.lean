@@ -12,7 +12,7 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. On a group 
 * `isLeast_real_clock`: this is the least price of a clock with real weights that leads by `1` at
   some pair, and `isLeast_real_of_all_seen`: that of any layer with real weights that leads by `1`
   at every pair.
-* `isLeast_real_table`: a table costs with real weights what it costs with complex ones.
+* `isLeast_real_readsOnePair`: the price of units that read one pair each is the complex one.
 -/
 
 @[expose] public section
@@ -181,13 +181,20 @@ theorem isLeast_real_clock (odd : Odd (Fintype.card G)) {seen : Finset (G × G)}
   rintro _ ⟨layer, ⟨leads, clock, real⟩, rfl⟩
   exact (clock.leads_univ nonempty leads).real_price_ge real odd
 
-/-- **The least price of a table with real weights** is that with complex ones. -/
-theorem isLeast_real_table (seen : Finset (G × G)) :
-    IsLeast (Layer.price '' {layer : Layer G | layer.Leads seen ∧ layer.IsTable ∧ layer.IsReal})
+/-- **The least price of units with real weights that read one pair each** is that with complex
+ones. Other units may have the same scores for less (`exists_same_scores_real`). -/
+theorem isLeast_real_readsOnePair (seen : Finset (G × G)) :
+    IsLeast
+      (Layer.price '' {layer : Layer G | layer.Leads seen ∧ layer.ReadsOnePair ∧ layer.IsReal})
       (√(1 - 1 / (Fintype.card G : ℝ)) * #seen) := by
-  refine ⟨⟨tableLayer seen, ⟨leads_tableLayer seen, isTable_tableLayer seen,
+  refine ⟨⟨tableLayer seen, ⟨leads_tableLayer seen, readsOnePair_tableLayer seen,
     isReal_tableLayer seen⟩, price_tableLayer seen⟩, ?_⟩
   rintro _ ⟨layer, ⟨leads, table, -⟩, rfl⟩
-  exact leads.table_price_ge table
+  exact leads.onePair_price_ge table
+
+example := price_realClockLayer (G := ZMod 5) (by rw [ZMod.card]; decide)
+
+example := (leads_realClockLayer (univ : Finset (ZMod 5 × ZMod 5))).real_price_ge
+  isReal_realClockLayer (by rw [ZMod.card]; decide)
 
 end Transformer.TwoBases.TablePrice

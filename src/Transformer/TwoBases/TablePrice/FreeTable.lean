@@ -4,7 +4,7 @@ public import Transformer.Grokking.FlatSpectrum.OneHotFill
 public import Transformer.TwoBases.TablePrice.FreePairs
 
 /-!
-# When every pair has weights of its own, the table is always the cheaper one
+# When every pair has weights of its own, the scores of a table are the cheaper ones
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, for the nuclear norm of the
 scores as a matrix of pairs and candidates (`FreePairs.lean`).
@@ -15,8 +15,13 @@ scores as a matrix of pairs and candidates (`FreePairs.lean`).
 * `isLeast_nuclearNorm`: if every answer has the same number of seen pairs, no scores are cheaper.
 * `hidden_zero_of_least`: the cheapest scores of all are zero at every hidden pair.
 
-So hypothesis E is false in this measure. What makes the clock the cheaper one for product units is
-that a unit there must build its pair out of `x` and `c` by a product.
+So hypothesis E is false in this measure. A unit there need not build its pair out of `x` and `c` by
+a product. Here both sides are given by their scores, unlike in `Turn.lean`, where the table is
+given by its units.
+
+The gap is small when few pairs are hidden: with 8,909 of the 9,409 pairs seen the table needs at
+most `96 √(8909 / 97)`, about 920, and a clock at least `96 √97`, about 945.5, 2.7 percent more
+(`recorded_freeTable` in `Recorded.lean`).
 -/
 
 @[expose] public section
@@ -91,8 +96,9 @@ theorem nuclearNorm_freeTable_le (seen : Finset (G × G)) :
   field_simp
   ring
 
-/-- **The order never turns**: while some pair is hidden, the table with free pairs is cheaper than
-every clock that leads by `1` at some pair. -/
+/-- **The order never turns**: while some pair is hidden, the scores of the table are cheaper in the
+nuclear norm than those of every clock that leads by `1` at some pair. By how much depends on the
+number of the hidden pairs, and for the recorded 500 it is a few percent. -/
 theorem freeTable_lt_clock (some_hidden : seen ≠ univ) (nontrivial : 1 < Fintype.card G)
     {clock : G → ℂ} (value : ∀ pair q, scores pair q = clock (q - pair.1 - pair.2))
     {led : Finset (G × G)} (nonempty : led.Nonempty) (leads : MatrixLeads scores led) :

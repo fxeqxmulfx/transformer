@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.SelfFound.SizeQuotientWaves
 public import Transformer.TwoBases.TablePrice.Layers
 
 /-!
@@ -9,7 +10,8 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. Parseval's 
 functions of a unit, in the form that the prices of real and of nearly complete tables need.
 
 * `transform function character` is the sum of the function times the character.
-* `sum_norm_sq_transform`: the squares sum to `|G|` times the square of the size.
+* `sum_norm_sq_transform`: the squares sum to `|G|` times the square of the size, which is
+  `SelfFound.sum_norm_sq_character_sum`.
 * `card_mul_weighedPairing_one`: a unit against all pairs alike is the sum over the characters of
   the products of the three transforms, over `|G|`.
 * `sum_norm_mul_transform_le`: Cauchy–Schwarz for two transforms.
@@ -34,11 +36,7 @@ lemma transform_zero (function : G → ℂ) : transform function 0 = ∑ x, func
 
 /-- A function less its mean has nothing of the trivial character. -/
 lemma transform_centered_zero (function : G → ℂ) : transform (centered function) 0 = 0 := by
-  have card_ne : (Fintype.card G : ℂ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
-  rw [transform_zero]
-  simp only [centered, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul]
-  field_simp
-  ring
+  rw [transform_zero, sum_centered]
 
 /-- The characters at a difference, summed over all of them. -/
 lemma sum_character_mul_conj [DecidableEq G] (x y : G) :
@@ -54,29 +52,7 @@ theorem sum_norm_sq_transform (function : G → ℂ) :
     ∑ character : AddChar G ℂ, ‖transform function character‖ ^ 2 =
       Fintype.card G * size function ^ 2 := by
   classical
-  have complex : ∑ character : AddChar G ℂ,
-      transform function character * conj (transform function character) =
-        Fintype.card G * ∑ x, function x * conj (function x) := by
-    calc _ = ∑ character : AddChar G ℂ, ∑ x, ∑ y,
-          function x * conj (function y) * (character x * conj (character y)) := by
-          refine sum_congr rfl fun character _ => ?_
-          rw [transform, map_sum, sum_mul_sum]
-          refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
-          rw [map_mul]
-          ring
-      _ = ∑ x, ∑ y, function x * conj (function y) *
-          ∑ character : AddChar G ℂ, character x * conj (character y) := by
-          rw [Finset.sum_comm]
-          refine sum_congr rfl fun x _ => ?_
-          rw [Finset.sum_comm]
-          exact sum_congr rfl fun y _ => (mul_sum _ _ _).symm
-      _ = _ := by
-          simp only [sum_character_mul_conj, mul_ite, mul_zero, sum_ite_eq, mem_univ, ite_true]
-          rw [mul_sum]
-          exact sum_congr rfl fun x _ => mul_comm _ _
-  simp only [Complex.mul_conj'] at complex
-  rw [size_sq_eq_sum]
-  exact_mod_cast complex
+  exact sum_norm_sq_character_sum function
 
 /-- **A unit against all pairs alike, character by character.** -/
 theorem card_mul_weighedPairing_one (left right out : G → ℂ) :

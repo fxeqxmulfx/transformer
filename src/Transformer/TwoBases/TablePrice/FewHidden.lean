@@ -15,7 +15,12 @@ units of any kind, and nothing is asked of their scores at the hidden pairs.
 * `isClock_of_few_hidden`: every layer that attains it is a clock and leads by `1` at each hidden
   pair as well.
 
-For the group of 97 remainders this is two hidden pairs on each line, 194 of the 9,409 at most.
+For the group of 97 remainders this is two hidden pairs on each line, 194 of the 9,409 at most, so
+no split with 500 hidden pairs meets the condition. A group of 48 elements or fewer meets it only
+with no pair hidden. `Recorded.lean` has the weaker statement that holds for the recorded splits.
+
+The preference is weak: a layer that is silent at one hidden pair costs at most `√(1 - 1 / |G|)`
+more than the least price (`exists_one_silent`), about a thousandth of it for 97 remainders.
 -/
 
 @[expose] public section
@@ -99,7 +104,9 @@ that leads by `1` at the seen pairs at the least price is a clock, and it leads 
 pair.
 
 It promises this for every layer of the least price, whatever its units. It does not promise it for
-a layer that is only close to the least price, nor that training ends at one. -/
+a layer that is only close to the least price: one unit of the price more, of about 945 for 97
+remainders, is enough to be wrong at a hidden pair (`exists_one_silent`). Nor does it say that
+training ends at a least price. -/
 theorem isClock_of_few_hidden (few : FewHidden seen most)
     (spread : 97 * most ≤ 2 * Fintype.card G) {layer : Layer G} (leads : layer.Leads seen)
     (cheapest : layer.price = (Fintype.card G - 1) * √(Fintype.card G : ℝ)) :

@@ -137,10 +137,17 @@ theorem decay_even (layer : Layer G) : layer.even.decay ≤ 3 * layer.rootSum :=
     (square (layer.out j))
   exact h.trans_eq (by ring)
 
-/-- **At the same scores the least weight decay is three times the sum of the roots.** The layer
-that attains it keeps the units, so that a table stays a table and real weights stay real. -/
+lemma rootSum_ofUnits {k : Type*} [Fintype k] (left right out : k → G → ℂ) :
+    (Layer.ofUnits left right out).rootSum =
+      ∑ j, (size (left j) * size (right j) * size (out j)) ^ (2 / 3 : ℝ) :=
+  Equiv.sum_comp (Fintype.equivFin k).symm fun j =>
+    (size (left j) * size (right j) * size (out j)) ^ (2 / 3 : ℝ)
+
+/-- **A layer can have its scores at a weight decay of three times the sum of the roots.** The layer
+that does keeps the units, so that one that reads one pair still does and real weights stay real.
+It is the least for these units (`rootSum_le_decay`) and not for the scores. -/
 theorem exists_balanced (layer : Layer G) : ∃ other : Layer G,
-    (∀ x c q, other.scores x c q = layer.scores x c q) ∧ (layer.IsTable → other.IsTable) ∧
+    (∀ x c q, other.scores x c q = layer.scores x c q) ∧ (layer.ReadsOnePair → other.ReadsOnePair) ∧
       (layer.IsReal → other.IsReal) ∧ other.decay = 3 * layer.rootSum := by
   refine ⟨layer.even, layer.scores_even, fun table j => ?_, fun real j x => ?_,
     le_antisymm layer.decay_even ?_⟩

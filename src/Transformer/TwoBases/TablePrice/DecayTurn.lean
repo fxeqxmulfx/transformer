@@ -4,14 +4,14 @@ public import Transformer.TwoBases.TablePrice.Decay
 public import Transformer.TwoBases.TablePrice.RealClock
 
 /-!
-# The table against the clock in the plain weight decay
+# One unit a pair against the clock, in the plain weight decay
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, for the sum of the squares of
 all weights of a layer of product units.
 
-* `isLeast_decay_table`: a table that leads by `1` at `n` seen pairs needs
-  `3 (1 - 1 / |G|) ^ (1/3) · n` at least, and one with real weights attains it
-  (`exists_table_decay_eq`).
+* `isLeast_decay_readsOnePair`: a layer whose units read one pair each and that leads by `1` at `n`
+  seen pairs needs `3 (1 - 1 / |G|) ^ (1/3) · n` at least, and one with real weights attains it
+  (`exists_onePair_decay_eq`).
 * `exists_clock_decay_eq`: some clock that leads by `1` at every pair has the weight decay
   `3 (|G| - 1) |G| ^ (1/3)`, and `exists_real_clock_decay_eq`: some clock with real weights has
   twice that. These are bounds from above only: fewer and louder waves need less
@@ -30,12 +30,6 @@ open Transformer.TwoBases.SelfFound
 
 variable {G : Type*} [AddCommGroup G] [Fintype G]
 
-omit [AddCommGroup G] in
-lemma Layer.rootSum_ofUnits {k : Type*} [Fintype k] (left right out : k → G → ℂ) :
-    (Layer.ofUnits left right out).rootSum =
-      ∑ j, (size (left j) * size (right j) * size (out j)) ^ (2 / 3 : ℝ) :=
-  Equiv.sum_comp (Fintype.equivFin k).symm fun j =>
-    (size (left j) * size (right j) * size (out j)) ^ (2 / 3 : ℝ)
 
 /-- A root to the power `2/3` is a cube root. -/
 lemma sqrt_rpow_two_thirds {value : ℝ} (nonneg : 0 ≤ value) :
@@ -57,9 +51,10 @@ lemma rootSum_tableLayer (seen : Finset (G × G)) :
   simp only [size_single, unit, one_mul, sum_const, card_univ, Fintype.card_coe, nsmul_eq_mul]
   rw [sqrt_rpow_two_thirds one_sub_nonneg, mul_comm]
 
-/-- **A table pays `(1 - 1 / |G|) ^ (1/3)` for each seen pair** in the sum of the roots. -/
-theorem Layer.Leads.table_rootSum_ge {layer : Layer G} (leads : layer.Leads seen)
-    (table : layer.IsTable) :
+/-- **Units of one pair each pay `(1 - 1 / |G|) ^ (1/3)` for each seen pair** in the sum of the
+roots. -/
+theorem Layer.Leads.onePair_rootSum_ge {layer : Layer G} (leads : layer.Leads seen)
+    (table : layer.ReadsOnePair) :
     (1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) * #seen ≤ layer.rootSum := by
   choose pairs reads using table
   calc _ = ∑ _pair ∈ seen, (1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) := by
@@ -67,30 +62,31 @@ theorem Layer.Leads.table_rootSum_ge {layer : Layer G} (leads : layer.Leads seen
     _ ≤ ∑ pair ∈ seen, ∑ j with pairs j = pair, layer.unitPrice j ^ (2 / 3 : ℝ) := by
         refine sum_le_sum fun pair member => ?_
         rw [← sqrt_rpow_two_thirds one_sub_nonneg]
-        exact (Real.rpow_le_rpow (Real.sqrt_nonneg _) (leads.table_pair_ge reads member)
+        exact (Real.rpow_le_rpow (Real.sqrt_nonneg _) (leads.onePair_ge reads member)
           (by norm_num)).trans (Real.rpow_sum_le_sum_rpow _ (fun j _ => layer.unitPrice_nonneg j)
             (by norm_num) (by norm_num))
     _ ≤ _ := Layer.sum_pairs_le pairs (fun j => Real.rpow_nonneg (layer.unitPrice_nonneg j) _) seen
 
-/-- A table with real weights and equal sizes in each unit. -/
-theorem exists_table_decay_eq (seen : Finset (G × G)) :
-    ∃ layer : Layer G, layer.Leads seen ∧ layer.IsTable ∧ layer.IsReal ∧
+/-- Real units that read one pair each and have three equal sizes. -/
+theorem exists_onePair_decay_eq (seen : Finset (G × G)) :
+    ∃ layer : Layer G, layer.Leads seen ∧ layer.ReadsOnePair ∧ layer.IsReal ∧
       layer.decay = 3 * ((1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) * #seen) := by
   obtain ⟨other, same, table, real, decay⟩ := (tableLayer seen).exists_balanced
-  refine ⟨other, fun pair member answer wrong => ?_, table (isTable_tableLayer seen),
+  refine ⟨other, fun pair member answer wrong => ?_, table (readsOnePair_tableLayer seen),
     real (isReal_tableLayer seen), by rw [decay, rootSum_tableLayer]⟩
   rw [same, same]
   exact leads_tableLayer seen pair member answer wrong
 
-/-- **The least weight decay of a table** that leads by `1` at the seen pairs. -/
-theorem isLeast_decay_table (seen : Finset (G × G)) :
-    IsLeast (Layer.decay '' {layer : Layer G | layer.Leads seen ∧ layer.IsTable})
+/-- **The least weight decay of a layer whose units each read one pair**, if it leads by `1` at the
+seen pairs. Other units may have the same scores for less (`exists_same_scores_decay`). -/
+theorem isLeast_decay_readsOnePair (seen : Finset (G × G)) :
+    IsLeast (Layer.decay '' {layer : Layer G | layer.Leads seen ∧ layer.ReadsOnePair})
       (3 * ((1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) * #seen)) := by
   constructor
-  · obtain ⟨layer, leads, table, -, decay⟩ := exists_table_decay_eq seen
+  · obtain ⟨layer, leads, table, -, decay⟩ := exists_onePair_decay_eq seen
     exact ⟨layer, ⟨leads, table⟩, decay⟩
   · rintro _ ⟨layer, ⟨leads, table⟩, rfl⟩
-    exact le_trans (by linarith [leads.table_rootSum_ge table]) layer.rootSum_le_decay
+    exact le_trans (by linarith [leads.onePair_rootSum_ge table]) layer.rootSum_le_decay
 
 omit [DecidableEq G] in
 /-- A clock that leads everywhere, with equal sizes in each unit. -/
@@ -130,14 +126,12 @@ theorem exists_clock_decay_eq (G : Type*) [AddCommGroup G] [Fintype G] [Decidabl
     congrArg (· ^ (2 / 3 : ℝ)) (clock_unit_price univ character), sum_nontrivial_rpow, card_univ,
     sqrt_rpow_two_thirds (Nat.cast_nonneg _)]
 
-/-- **A clock of all waves with real weights** needs twice as much, on a group of odd order. -/
-theorem exists_real_clock_decay_eq (odd : Odd (Fintype.card G)) :
-    ∃ layer : Layer G, layer.Leads univ ∧ layer.IsClock ∧ layer.IsReal ∧
-      layer.decay = 6 * ((Fintype.card G - 1) * (Fintype.card G : ℝ) ^ (1 / 3 : ℝ)) := by
+omit [DecidableEq G] in
+/-- The sum of the roots of the clock with real weights. -/
+lemma rootSum_realClockLayer (odd : Odd (Fintype.card G)) :
+    (realClockLayer G).rootSum =
+      2 * ((Fintype.card G - 1) * (Fintype.card G : ℝ) ^ (1 / 3 : ℝ)) := by
   classical
-  obtain ⟨other, leads, clock, real, decay⟩ := exists_balanced_clock
-    (layer := realClockLayer G) (leads_realClockLayer univ) isClock_realClockLayer
-  refine ⟨other, leads, clock, real isReal_realClockLayer, ?_⟩
   have quarter : (√(2 * Fintype.card G : ℝ) / 4) ^ (2 / 3 : ℝ) =
       (Fintype.card G : ℝ) ^ (1 / 3 : ℝ) / 2 := by
     have root : √(2 * Fintype.card G : ℝ) / 4 = √(Fintype.card G / 8 : ℝ) := by
@@ -146,10 +140,20 @@ theorem exists_real_clock_decay_eq (odd : Odd (Fintype.card G)) :
     rw [root, sqrt_rpow_two_thirds (by positivity), Real.div_rpow (by positivity) (by norm_num),
       show (8 : ℝ) = 2 ^ (3 : ℝ) by norm_num, ← Real.rpow_mul (by norm_num)]
     norm_num
-  rw [decay, realClockLayer, Layer.rootSum_ofUnits, Fintype.sum_prod_type]
+  rw [realClockLayer, Layer.rootSum_ofUnits, Fintype.sum_prod_type]
   simp only [real_clock_unit_price odd, sum_const, card_univ, Fintype.card_prod, Fintype.card_bool]
   rw [← smul_sum, sum_nontrivial_rpow, quarter, nsmul_eq_mul]
   push_cast
+  ring
+
+/-- **A clock of all waves with real weights** needs twice as much, on a group of odd order. -/
+theorem exists_real_clock_decay_eq (odd : Odd (Fintype.card G)) :
+    ∃ layer : Layer G, layer.Leads univ ∧ layer.IsClock ∧ layer.IsReal ∧
+      layer.decay = 6 * ((Fintype.card G - 1) * (Fintype.card G : ℝ) ^ (1 / 3 : ℝ)) := by
+  obtain ⟨other, leads, clock, real, decay⟩ := exists_balanced_clock
+    (layer := realClockLayer G) (leads_realClockLayer univ) isClock_realClockLayer
+  refine ⟨other, leads, clock, real isReal_realClockLayer, ?_⟩
+  rw [decay, rootSum_realClockLayer odd]
   ring
 
 omit [AddCommGroup G] [DecidableEq G] in
@@ -178,7 +182,7 @@ theorem le_decay_of_isClock_of_isReal (odd : Odd (Fintype.card G)) (nonempty : s
   three_mul_rpow_le_decay (mul_nonneg (card_sub_one_nonneg G) (Real.sqrt_nonneg _))
     ((isLeast_real_clock odd nonempty).2 ⟨layer, ⟨leads, clock, real⟩, rfl⟩)
 
-example := isLeast_decay_table (univ : Finset (ZMod 5 × ZMod 5))
+example := isLeast_decay_readsOnePair (univ : Finset (ZMod 5 × ZMod 5))
 
 example := exists_real_clock_decay_eq (G := ZMod 5) (by rw [ZMod.card]; decide)
 
@@ -188,7 +192,7 @@ example := le_decay_of_isClock (G := ZMod 5) univ_nonempty (leads_realClockLayer
 example := le_decay_of_isClock_of_isReal (G := ZMod 5) (by rw [ZMod.card]; decide) univ_nonempty
   (leads_realClockLayer univ) isClock_realClockLayer isReal_realClockLayer
 
-example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).table_rootSum_ge
-  (isTable_tableLayer univ)
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).onePair_rootSum_ge
+  (readsOnePair_tableLayer univ)
 
 end Transformer.TwoBases.TablePrice

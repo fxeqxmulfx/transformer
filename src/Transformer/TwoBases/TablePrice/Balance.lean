@@ -186,4 +186,8 @@ theorem exists_balance_eq (few : FewHidden seen most) (spread : 97 * most ≤ 2 
   · simpa using bounded values 1 zero_le_one (fun pair => by simp [solved]) pair
   · exact congrFun solved ⟨pair, hidden⟩
 
+/-- With no pair hidden there is nothing to balance. -/
+example := exists_balance_eq (seen := (univ : Finset (ZMod 5 × ZMod 5))) (most := 0)
+  ⟨fun _ => by simp, fun _ => by simp, fun _ => by simp⟩ (by simp)
+
 end Transformer.TwoBases.TablePrice

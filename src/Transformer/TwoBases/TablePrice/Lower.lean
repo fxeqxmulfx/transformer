@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.TablePrice.Pairing
+public import Transformer.TwoBases.TablePrice.UnitPairing
 
 /-!
 # What `n` seen pairs cost at least
@@ -13,7 +13,7 @@ by `1` at `n` seen pairs, over a group of `|G|` values. Every seen pair is given
 * `Layer.Leads.card_le_of_reads`: if every unit reads at most `count` values of `x`, or at most
   `count` values of `c`, then `(1 - 1 / |G|) · n ≤ √count · price`. With one value for each unit the
   price grows on a line with `n`. The saving of units that read all values is `√|G|`.
-* `Layer.Leads.table_price_ge`: a table, whose units read one pair each, costs at least
+* `Layer.Leads.onePair_price_ge`: a layer whose units read one pair each costs at least
   `√(1 - 1 / |G|) · n`.
 -/
 
@@ -118,9 +118,9 @@ lemma root_mul_root : √(1 - 1 / (Fintype.card G : ℝ)) * √(1 - 1 / (Fintype
   rw [sub_nonneg, div_le_one (by exact_mod_cast Fintype.card_pos)]
   exact_mod_cast Fintype.card_pos)
 
-/-- **What a table pays for one pair**: if unit `j` reads the pair `pairs j` only, the units that
-read a seen pair cost at least `√(1 - 1 / |G|)` together. -/
-theorem Leads.table_pair_ge (leads : layer.Leads seen) {pairs : Fin layer.width → G × G}
+/-- **What units of one pair each pay for a pair**: if unit `j` reads the pair `pairs j` only, the
+units that read a seen pair cost at least `√(1 - 1 / |G|)` together. -/
+theorem Leads.onePair_ge (leads : layer.Leads seen) {pairs : Fin layer.width → G × G}
     (reads : ∀ j, (∀ x, x ≠ (pairs j).1 → layer.left j x = 0) ∧
       ∀ c, c ≠ (pairs j).2 → layer.right j c = 0) {pair : G × G} (member : pair ∈ seen) :
     √(1 - 1 / (Fintype.card G : ℝ)) ≤
@@ -163,20 +163,21 @@ theorem Leads.table_pair_ge (leads : layer.Leads seen) {pairs : Fin layer.width 
   · exact le_of_mul_le_mul_left h positive
 
 omit [AddCommGroup G] in
-/-- A sum over the units of a table is at least the one over the units that read seen pairs. -/
+/-- A sum over units of one pair each is at least the one over the units that read seen pairs. -/
 lemma sum_pairs_le {width : ℕ} (pairs : Fin width → G × G) {cost : Fin width → ℝ}
     (nonneg : ∀ j, 0 ≤ cost j) (seen : Finset (G × G)) :
     ∑ pair ∈ seen, ∑ j with pairs j = pair, cost j ≤ ∑ j, cost j := by
   rw [← sum_fiberwise univ pairs cost]
   exact sum_le_univ_sum_of_nonneg fun _ => sum_nonneg fun j _ => nonneg j
 
-/-- **A table costs at least `√(1 - 1 / |G|)` for each seen pair.** -/
-theorem Leads.table_price_ge (leads : layer.Leads seen) (table : layer.IsTable) :
+/-- **Units that read one pair each cost at least `√(1 - 1 / |G|)` for each seen pair.** This is a
+bound for such units. From other units the same scores may be cheaper (`exists_same_scores`). -/
+theorem Leads.onePair_price_ge (leads : layer.Leads seen) (table : layer.ReadsOnePair) :
     √(1 - 1 / (Fintype.card G : ℝ)) * #seen ≤ layer.price := by
   choose pairs reads using table
   calc _ = ∑ _pair ∈ seen, √(1 - 1 / (Fintype.card G : ℝ)) := by
         rw [sum_const, nsmul_eq_mul, mul_comm]
-    _ ≤ _ := sum_le_sum fun pair member => leads.table_pair_ge reads member
+    _ ≤ _ := sum_le_sum fun pair member => leads.onePair_ge reads member
     _ ≤ _ := sum_pairs_le pairs (fun _ => mul_nonneg (mul_nonneg (zero_le_size _)
         (zero_le_size _)) (zero_le_size _)) seen
 

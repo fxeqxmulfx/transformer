@@ -10,10 +10,12 @@ with their prices.
 
 * `tableLayer seen` has one unit for each seen pair, which writes `1` at the answer, less the mean.
   It leads by `1` at the seen pairs, is `0` at the hidden ones, and costs `√(1 - 1 / |G|)` for each
-  pair (`price_tableLayer`), the least that a table can.
+  pair (`price_tableLayer`), the least that units of one pair each can. Its scores may be cheaper
+  from other units (`SameScores.lean`).
 * `clockLayer summands` has one unit for each character of `G` but the trivial one, and reads only
   the summands in the given set. It leads by `1` at every pair with such a summand and costs
-  `(|G| - 1) √|summands|` (`price_clockLayer`). With all summands it is a clock.
+  `(|G| - 1) √|summands|` (`price_clockLayer`). With all summands it is a clock. With some it has
+  the scores of the table of the pairs with these summands (`scores_clockLayer_eq`).
 -/
 
 @[expose] public section
@@ -63,7 +65,7 @@ lemma scores_tableLayer (seen : Finset (G × G)) (first second answer : G) :
   · exact sum_eq_zero fun pair _ => ite_eq_right fun same : pair.1 = (first, second) =>
       member (same ▸ pair.2)
 
-lemma isTable_tableLayer (seen : Finset (G × G)) : (tableLayer seen).IsTable := fun j =>
+lemma readsOnePair_tableLayer (seen : Finset (G × G)) : (tableLayer seen).ReadsOnePair := fun j =>
   ⟨((Fintype.equivFin seen).symm j).1, fun _ other => Pi.single_eq_of_ne other _,
     fun _ other => Pi.single_eq_of_ne other _⟩
 

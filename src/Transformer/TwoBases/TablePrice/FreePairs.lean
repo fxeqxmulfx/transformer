@@ -38,11 +38,11 @@ def MatrixLeads (scores : Matrix (G × G) G ℂ) (seen : Finset (G × G)) : Prop
 variable [Fintype G] [DecidableEq G] {seen : Finset (G × G)} {scores : Matrix (G × G) G ℂ}
 
 /-- An answer that leads by `1` leads the mean by `1 - 1 / |G|`. -/
-lemma MatrixLeads.le_centered (leads : MatrixLeads scores seen) {pair : G × G}
+lemma MatrixLeads.le_lift (leads : MatrixLeads scores seen) {pair : G × G}
     (member : pair ∈ seen) :
     1 - 1 / (Fintype.card G : ℝ) ≤ (centered (scores pair) (pair.1 + pair.2)).re := by
   -- one unit for each candidate writes the row
-  have h := Layer.Leads.le_centered (seen := {pair}) (pair := pair)
+  have h := Layer.Leads.le_lift (seen := {pair}) (pair := pair)
     (layer := .ofUnits (k := G) (fun _ _ => 1) (fun _ _ => 1)
       fun answer => Pi.single answer (scores pair answer)) (fun other same answer wrong => by
         rw [mem_singleton] at same
@@ -76,7 +76,7 @@ theorem card_le_nuclearNorm (leads : MatrixLeads scores seen) {most : ℕ}
   have row_le : ∀ pair ∈ seen, 1 - 1 / (Fintype.card G : ℝ) ≤
       √(∑ i, ‖first pair i‖ ^ 2) * √(∑ i, ‖shifted (pair.1 + pair.2) i‖ ^ 2) :=
     fun pair member => by
-      refine (leads.le_centered member).trans ((Complex.re_le_norm _).trans ?_)
+      refine (leads.le_lift member).trans ((Complex.re_le_norm _).trans ?_)
       rw [entry]
       have h := norm_sum_star_mul_le univ (fun i => star (first pair i))
         (shifted (pair.1 + pair.2))
@@ -165,5 +165,10 @@ lemma sum_centered_single_mul [Nonempty G] (first second : G) :
 
 example := card_le_nuclearNorm (matrixLeads_freeTable (univ : Finset (ZMod 5 × ZMod 5)))
   (most := 25) fun _ => card_le_univ _
+
+example := clock_le_nuclearNorm (scores := freeTable (univ : Finset (ZMod 5 × ZMod 5)))
+  (clock := centered (Pi.single 0 1)) (fun pair q => by
+    rw [freeTable, Matrix.of_apply, ite_eq_left (mem_univ pair), centered_single, centered_single,
+      if_congr sub_sub_eq_zero rfl rfl]) univ_nonempty (matrixLeads_freeTable univ)
 
 end Transformer.TwoBases.TablePrice
