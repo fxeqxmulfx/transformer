@@ -3,6 +3,7 @@ module
 public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
 public import Transformer.TwoBases.TablePrice.HeightFalls
+public import Transformer.TwoBases.TablePrice.PairWeightsLimit
 public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
 public import Transformer.TwoBases.TablePrice.RecordedPairTerm
@@ -55,7 +56,7 @@ would be the cheaper ones, by at least 2.6 percent.
   the mean costs more than `1.008` clocks with real weights (`recorded_real_dearer`), and some layer
   with those scores less than `1.38`. One that is no dearer than the clock lifts the hidden
   answers by more than `0.32` on the mean (`recorded_real_hidden_lift`). Whatever it does there, a
-  layer that leads at the seen pairs costs more than `0.988` clocks (`recorded_real_least`).
+  layer that leads at the seen pairs costs more than `0.994` clocks (`recorded_real_least`).
 * **By how much of a clock there is.** The mean lift of all 9,409 answers is the lift of the clock
   part of the scores (`sum_lift_eq_clockPart`), `96 / 97` for the whole clock. With real weights a
   layer that leads at the seen pairs and has less than `0.95` of it is dearer than the clock
@@ -79,7 +80,9 @@ would be the cheaper ones, by at least 2.6 percent.
 * **A wrong winner at each hidden pair** is another matter, for the answer may be lifted all the
   same. Some layer with real weights that leads at the seen pairs has a wrong candidate that wins,
   by little, at each hidden pair, for less than `1.17` clocks (`strict_wrong_winner_price`). Whether
-  every such layer with real weights costs more than one clock is open: more than `0.988` is proved.
+  every such layer with real weights costs more than one clock is open: more than `0.994` is proved,
+  and weights on the pairs alone, the method of these bounds, prove less than one clock whatever
+  they are (`pair_weights_below_clock`).
 
 ## One unit for each pair
 

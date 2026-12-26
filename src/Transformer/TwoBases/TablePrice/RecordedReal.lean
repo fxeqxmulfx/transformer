@@ -27,7 +27,6 @@ That `6.539` is the best factor is not said, so `1.008` need not be the best bou
   than `1.008` clocks with real weights.
 * `recorded_real_hidden_lift`: and if it is no dearer than that clock, it lifts the hidden answers
   by more than `0.32` on the mean. The clock lifts each by `96 / 97`.
-* `recorded_real_least`: whatever it does at the hidden pairs, it costs more than `0.988` clocks.
 
 This is the order by the product of the three sizes and against layers that do not lift the hidden
 answers on the mean. By the plain weight decay the order is open, and so it is against layers with a
@@ -123,30 +122,6 @@ theorem recorded_real_hidden_lift (leads : layer.Leads (recordedSeen seed)) (rea
     32 / 100 * 500 < ∑ pair ∈ (recordedSeen seed)ᶜ, layer.lift pair := by
   linarith [recorded_real_card_le leads real, price_realClock_lt]
 
-/-- The lifts of the seen answers, and of all, for any 8,909 seen pairs. -/
-lemma sum_hidden_lift_real_le {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909)
-    (leads : layer.Leads seen) (real : layer.IsReal) :
-    96 / 97 * 8909 + ∑ pair ∈ seenᶜ, layer.lift pair ≤ 69643 / 10000 * layer.price := by
-  have all := real.sum_lift_le odd_card
-  rw [← sum_add_sum_compl seen] at all
-  have lifted : #seen • (1 - 1 / (Fintype.card (ZMod 97) : ℝ)) ≤ ∑ pair ∈ seen, layer.lift pair :=
-    card_nsmul_le_sum _ _ _ fun pair member => leads.le_lift member
-  rw [count, nsmul_eq_mul, cast_card_97] at lifted
-  rw [cast_card_97] at all
-  have half : √(97 / 2 : ℝ) < 69643 / 10000 := (Real.sqrt_lt' (by norm_num)).mpr (by norm_num)
-  have paid : √(97 / 2 : ℝ) * layer.price ≤ 69643 / 10000 * layer.price :=
-    mul_le_mul_of_nonneg_right half.le layer.price_nonneg
-  norm_num at lifted
-  linarith
-
-/-- **Leading at the seen pairs alone costs almost a clock**: more than `0.988` clocks with real
-weights, whatever the layer does at the hidden pairs. Whether some layer does it for less than one
-clock is not said. -/
-theorem recorded_real_least (leads : layer.Leads (recordedSeen seed)) (real : layer.IsReal) :
-    988 / 1000 * (realClockLayer (ZMod 97)).price < layer.price := by
-  linarith [recorded_real_card_le leads real, price_realClock_lt,
-    sum_hidden_lift_real_le (recorded_card seed) leads real]
-
 /-- **The price of the scores of a table on a recorded split with real weights, from both sides**:
 between `1.008` and `1.38` clocks. The scores are those of `tableLayer`, zero at the 500 hidden
 pairs. -/
@@ -167,7 +142,5 @@ example := recorded_real_dearer (leads_tableLayer (recordedSeen 4)) (isReal_tabl
 
 example := recorded_real_hidden_lift (leads_realClockLayer (recordedSeen 4)) isReal_realClockLayer
   le_rfl
-
-example := recorded_real_least (leads_realClockLayer (recordedSeen 4)) isReal_realClockLayer
 
 end Transformer.TwoBases.TablePrice
