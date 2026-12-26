@@ -1,9 +1,9 @@
 //! Runs of the recipe out of the standstill: from a model on, on batches of any order, until the held-out loss falls.
 
-use super::editing::Bench;
+use super::editing::{Bench, matrices};
 use super::reading::{Survey, kinds};
 use super::{Result, threads};
-use crate::data::Divide;
+use crate::data::{Divide, Random};
 use crate::model::Shape;
 use crate::recipe::{Recipe, Trainer};
 use crate::{EVERY, Run, SAMPLE, SCORE_WINDOWS, Then, answered, asked};
@@ -30,12 +30,15 @@ pub struct Course {
     pub rate: f64,
     /// The weights that it holds as they are, if any.
     pub held: Option<std::ops::Range<usize>>,
+    /// Times the variance of the walk that independent steps of the rate make, which it adds to every weight of the table and the matrices after
+    /// each report, keeping the size of each matrix. It then goes on with fresh moments, also when it adds 0 of them.
+    pub walk: Option<f64>,
 }
 
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
 /// reports' losses and the lifts read.
 pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: &Course) -> Result<Value> {
-    let run = Run {
+    let mut run = Run {
         seed: course.order,
         batch: 2048,
         updates: SCHEDULE,
@@ -52,6 +55,7 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
     };
     let mut model = Recipe::new(cuda, shape, weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     let bench = Bench { cuda, shape, kinds: kinds(data) };
+    let mut random = Random(course.order ^ 0x77616c6b);
     if let Some(held) = &course.held {
         model.freeze(held.clone());
     }
@@ -65,6 +69,12 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
         let train = model.train_loss()? / (EVERY * run.batch) as f64;
         let held = answered(&mut model, &data.held[..SAMPLE], false)?;
         losses.push(json!([step, train, held.0, held.1]));
+        if let Some(times) = course.walk {
+            let size = run.rate * (times * EVERY as f64).sqrt();
+            let walked = walked(shape, &model.weights()?, size, &mut random);
+            model = Recipe::new(cuda, shape, &walked, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
+            run.from = step;
+        }
         if held.0 < LEFT && left.is_none() {
             left = Some(step);
         }
@@ -76,4 +86,39 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
     // What it knows at its end.
     let end = bench.survey(&model.weights()?)?;
     Ok(json!({"left": left, "losses": losses, "lifts": lifts, "end": end.value()}))
+}
+
+/// `weights` with a normal draw of deviation `size` added to each of the table and the matrices, each matrix then scaled back to the size it had.
+fn walked(shape: Shape, weights: &[f32], size: f64, random: &mut Random) -> Vec<f32> {
+    let mut out = weights.to_vec();
+    let square = |weights: &[f32]| weights.iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>();
+    for range in matrices(shape) {
+        let steps = random.normals(range.len(), size);
+        out[range.clone()].iter_mut().zip(steps).for_each(|(weight, step)| *weight += step);
+        let back = (square(&weights[range.clone()]) / square(&out[range.clone()])).sqrt() as f32;
+        out[range].iter_mut().for_each(|weight| *weight *= back);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The walk turns each matrix by the angle that its steps make against its size, and leaves its size, the gains and the offsets.
+    #[test]
+    fn the_walk_turns_each_matrix_and_keeps_its_size() {
+        let shape = Shape::new(128, 4, 128, 2);
+        let weights = crate::data::initial(4, shape);
+        let after = walked(shape, &weights, 0.05, &mut Random(1));
+        let product = |one: &[f32], other: &[f32]| one.iter().zip(other).map(|(a, b)| f64::from(a * b)).sum::<f64>();
+        for range in matrices(shape) {
+            let (one, other) = (&weights[range.clone()], &after[range]);
+            let own = product(one, one);
+            assert!((product(other, other) / own - 1.0).abs() < 1e-4);
+            // Of sizes 0.0884 and 0.05, the cosine is 1 / √(1 + 0.05² · 128).
+            assert!((product(one, other) / own - 1.0 / 1.32f64.sqrt()).abs() < 0.02);
+        }
+        assert_eq!(weights[shape.gains()..], after[shape.gains()..]);
+    }
 }

@@ -61,6 +61,7 @@ comparison of one change.
 | E5, doors opened | from 7,500: `open:0`, the queries and keys of the first block as they were before any update, at the size they have now, with gains of 1; `open:3`, the same of the last block, is the sham |
 | E6, doors held | from update 0: `hold:0`, the queries and keys of the first block held as they start; `hold:3`, those of the last block, is the sham |
 | E7, rows | from 7,500: `rows:11:0.08`, the part of the table's rows in the pair of characters 11 made so large that it has 8% of their power (2.1% is chance, 5 to 19% what the leading character has at the exit), with and without `open:0`; the sham `scrambled:11:0.08` is a function as large and as rough that is no character |
+| E8, wear | from 7,500: `walk:1` and `walk:3` add to every weight, after each 250 updates, the random walk that so many times the variance of independent steps of the rate make, and scale each matrix back to its size: the gradients and the size of the steps stay, the wear is 2 and 4 times as much; `walk:0`, the same restarts with nothing added, is the control |
 
 ## Predictions
 
@@ -80,3 +81,5 @@ comparison of one change.
 7. E6: `hold:0` leaves before update 10,000 in at least 4 of 6 seeds; `hold:3` as the recorded runs do.
 8. E7 (written when the first two seeds of E4 to E6 had come back, which break prediction 6): `rows:11:0.08` leaves sooner than the control in at least 5 of 6 seeds, by
    3,000 updates in the median, and in at least 4 of 6 the largest part of the lift at the exit is that of character 11; the sham leaves within the spread of E1.
+9. E8 (written when E4 to E6 were back and nothing else): `walk:1` leaves later than `walk:0`, or not by 30,000, in at least 5 of 6 seeds, and `walk:3` not by 30,000 in at
+   least 5 of 6.

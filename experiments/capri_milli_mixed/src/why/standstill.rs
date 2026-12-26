@@ -155,7 +155,8 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
 /// `open:BLOCK` for starting with the queries and keys that the block had before any update, at the size they have now, and its gains
 /// 1, so that its heads look at every position again; `hold:BLOCK` for holding the block's queries and keys as they start; and
 /// `rows:INDEX:SHARE` for starting with that share of the power of the table's rows in one pair of characters, `scrambled:INDEX:SHARE` in a
-/// function as rough that is no character, see [`reading::implanted`].
+/// function as rough that is no character, see [`reading::implanted`]; and `walk:TIMES` for adding a random walk of that many times the variance of
+/// independent steps of the rate, 250 updates at a time.
 #[derive(Default)]
 struct Settings {
     whole: bool,
@@ -164,6 +165,7 @@ struct Settings {
     scale: Option<f32>,
     open: Option<usize>,
     hold: Option<usize>,
+    walk: Option<f64>,
     rows: Option<(usize, f64, bool)>,
 }
 
@@ -179,6 +181,7 @@ impl Settings {
                 Some(("scale", factor)) => out.scale = Some(factor.parse()?),
                 Some(("open", block)) => out.open = Some(block.parse()?),
                 Some(("hold", block)) => out.hold = Some(block.parse()?),
+                Some(("walk", times)) => out.walk = Some(times.parse()?),
                 Some((kind @ ("rows" | "scrambled"), rest)) => {
                     let (index, share) = rest.split_once(':').ok_or("why standstill: rows:INDEX:SHARE")?;
                     out.rows = Some((index.parse()?, share.parse()?, kind == "scrambled"));
@@ -253,6 +256,7 @@ fn exits(out: &str, [until, every, after]: [usize; 3], settings: &str, models: &
                 after,
                 rate: 1e-2 * with.rate.unwrap_or(1.0),
                 held: held.clone(),
+                walk: with.walk,
             };
             let mut line: Value = training::train(&cuda, shape, &weights, &data, &course)?;
             (line["dir"], line["seed"], line["from"], line["order"], line["settings"]) =
