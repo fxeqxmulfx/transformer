@@ -1,0 +1,35 @@
+two/plain/s100 --seed 100 --layers 2 --stop-at 40000
+two/plain/s101 --seed 101 --layers 2 --stop-at 40000
+two/plain/s102 --seed 102 --layers 2 --stop-at 40000
+two/plain/s103 --seed 103 --layers 2 --stop-at 40000
+two/plain/s104 --seed 104 --layers 2 --stop-at 40000
+three/plain/s100 --seed 100 --layers 3 --stop-at 40000
+three/plain/s101 --seed 101 --layers 3 --stop-at 40000
+three/plain/s102 --seed 102 --layers 3 --stop-at 40000
+three/plain/s103 --seed 103 --layers 3 --stop-at 40000
+three/plain/s104 --seed 104 --layers 3 --stop-at 40000
+two/hot/s100 --seed 100 --from runs/why/depth/two/plain/s100:40000 --heat 40000:2 --stop-at 70000
+two/hot/s101 --seed 101 --from runs/why/depth/two/plain/s101:40000 --heat 40000:2 --stop-at 70000
+two/hot/s102 --seed 102 --from runs/why/depth/two/plain/s102:40000 --heat 40000:2 --stop-at 70000
+two/hot/s103 --seed 103 --from runs/why/depth/two/plain/s103:40000 --heat 40000:2 --stop-at 70000
+two/hot/s104 --seed 104 --from runs/why/depth/two/plain/s104:40000 --heat 40000:2 --stop-at 70000
+three/hot/s100 --seed 100 --from runs/why/depth/three/plain/s100:40000 --heat 40000:2 --stop-at 70000
+three/hot/s101 --seed 101 --from runs/why/depth/three/plain/s101:40000 --heat 40000:2 --stop-at 70000
+three/hot/s102 --seed 102 --from runs/why/depth/three/plain/s102:40000 --heat 40000:2 --stop-at 70000
+three/hot/s103 --seed 103 --from runs/why/depth/three/plain/s103:40000 --heat 40000:2 --stop-at 70000
+three/hot/s104 --seed 104 --from runs/why/depth/three/plain/s104:40000 --heat 40000:2 --stop-at 70000
+one/plain/s100 --seed 100 --layers 1 --stop-at 40000
+one/plain/s101 --seed 101 --layers 1 --stop-at 40000
+one/plain/s102 --seed 102 --layers 1 --stop-at 40000
+one/plain/s103 --seed 103 --layers 1 --stop-at 40000
+one/plain/s104 --seed 104 --layers 1 --stop-at 40000
+two-wide/plain/s100 --seed 100 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s101 --seed 101 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s102 --seed 102 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s103 --seed 103 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s104 --seed 104 --layers 2 --ffn 512 --stop-at 40000
+narrow/plain/s100 --seed 100 --width 64 --stop-at 40000
+narrow/plain/s101 --seed 101 --width 64 --stop-at 40000
+narrow/plain/s102 --seed 102 --width 64 --stop-at 40000
+narrow/plain/s103 --seed 103 --width 64 --stop-at 40000
+narrow/plain/s104 --seed 104 --width 64 --stop-at 40000

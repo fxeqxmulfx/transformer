@@ -79,3 +79,11 @@ So how small can a network be and still hold a solution? Five more cuts of the s
 | `block-1-alone` | block 1 | 10,000 | no seed at 10% |
 | `two-units-64` | blocks 1 and 4, 64 units each | 20,000 | at least 1 of 5 at 99% |
 | `two-attention-1` | blocks 1 and 4, the attention of block 1 alone | 20,000 | at most 1 of 5 at 99% |
+
+**What came of the five cuts**, before any network was trained from the start. Three of four two-block networks go on to 99%, by 367,250, 372,000 and 376,000, so with the first cut
+4 of 5 do, as I expected. No network of one block has 10% of the hidden pairs, in ten; the best has 11% of the held-out triples. With two blocks and 64 units no seed
+gets to 99%, where I expected one: the best has 82%. With two blocks and one attention none does, as expected; the best has 75%.
+
+**What is left of the budget**, counted in card time, goes to the runs from the start. The 40,000 plain updates of all five smaller networks, as designed, and the
+30,000 heated ones of `two` and `three` alone; `one`, `two-wide` and `narrow` are judged by what they are at 40,000 against the cohort there. After `whole` I expect less
+than at first: of the heated, 10% of the hidden pairs in 0 of 5 for `two` and in at most 2 of 5 for `three`. The first predictions stand beside it.
