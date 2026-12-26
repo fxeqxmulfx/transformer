@@ -1,8 +1,8 @@
-//! The forward pass at the position of `b`, of all windows `(a, b)` with a fast product in FP32 on the processor. The
-//! position of `a` sees `a` alone, so its states are those of 97 windows; the first block's Q, K and V at `b` are those of
-//! 97 rows; and the products run down the columns of a matrix, which the compiler makes of vector instructions.
+//! The forward pass of windows with a fast product in FP32 on the processor. A position sees those before it and not
+//! those after it, so what `a` gives the later ones is kept for the 97 numbers, and what `b` gives for all `c`. The
+//! products run down the columns of a matrix, which the compiler makes of vector instructions.
 
-use crate::model::{self, P, QK_EPS, ROW_EPS, Shape};
+use crate::model::{self, QK_EPS, ROW_EPS, Shape};
 
 /// A matrix, a column after the other.
 struct Columns {
@@ -40,23 +40,26 @@ struct Block {
     out: Columns,
     up: Columns,
     down: Columns,
-    gains: Vec<f32>,
+    gains: Vec<f64>,
 }
 
-/// The model, and of each token at the position of `a` its keys and values in each block.
+/// What a position gives the later ones: of each block its keys and its values.
+pub(super) type Given = Vec<(Vec<f32>, Vec<f32>)>;
+
+/// The model.
 pub(super) struct Passes {
     shape: Shape,
     blocks: Vec<Block>,
     rows: Vec<Vec<f32>>,
-    /// The cosine and the sine of each band's angle at the position of `b`; at that of `a` the angle is 0.
-    turns: Vec<(f32, f32)>,
-    first: Vec<Vec<(Vec<f32>, Vec<f32>)>>,
+    /// The cosine and the sine of each band's angle at each position.
+    turns: Vec<Vec<(f32, f32)>>,
+    /// `ln(t + e)/√head` of each position `t`.
+    scales: Vec<f64>,
 }
 
 impl Passes {
     pub(super) fn new(weights: &[f64], shape: Shape) -> Self {
-        let Shape { width, heads, ffn, layers, .. } = shape;
-        let scale = shape.ssmax()[1];
+        let Shape { width, heads, ffn, layers, positions, .. } = shape;
         let square = |at: usize| Columns::new(&weights[at..at + width * width], width);
         let blocks: Vec<Block> = (0..layers)
             .map(|l| Block {
@@ -66,63 +69,57 @@ impl Passes {
                 out: square(shape.out(l)),
                 up: Columns::new(&weights[shape.up(l)..shape.down(l)], ffn),
                 down: Columns::new(&weights[shape.down(l)..shape.down(l) + width * ffn], width),
-                gains: (0..heads).map(|h| (weights[shape.gains() + l * heads + h] * scale) as f32).collect(),
+                gains: weights[shape.gains() + l * heads..][..heads].to_vec(),
             })
             .collect();
         let offsets = &weights[shape.offsets()..];
-        let turns = shape.base().into_iter().zip(offsets).map(|(base, offset)| {
-            let (sine, cosine) = (base * offset.exp()).sin_cos();
-            (cosine as f32, sine as f32)
-        });
-        let single = |row: &[f64]| row.iter().map(|&value| value as f32).collect::<Vec<f32>>();
-        let rows = model::rows(weights, shape).iter().map(|row| single(row)).collect();
-        let mut passes = Passes { shape, blocks, rows, turns: turns.collect(), first: Vec::new() };
-        passes.first = (0..P as u32)
-            .map(|token| {
-                let trace = model::trace(weights, shape, &[token]);
-                let of_block = |l: usize| {
-                    let state = single(&trace.states[2 * l][0]);
-                    (passes.heads(&passes.blocks[l].key.times(&state), false), passes.blocks[l].value.times(&state))
-                };
-                (0..layers).map(of_block).collect()
-            })
-            .collect();
-        passes
+        let frequencies: Vec<f64> = shape.base().iter().zip(offsets).map(|(base, offset)| base * offset.exp()).collect();
+        let turn = |position: usize| {
+            let angles = frequencies.iter().map(|frequency| (position as f64 * frequency).sin_cos());
+            angles.map(|(sine, cosine)| (cosine as f32, sine as f32)).collect()
+        };
+        let rows = model::rows(weights, shape).iter().map(|row| row.iter().map(|&value| value as f32).collect()).collect();
+        Passes { shape, blocks, rows, turns: (0..positions).map(turn).collect(), scales: shape.ssmax() }
     }
 
-    /// Each head of a projection to Q or K normalized, and turned as at the position of `b` if `second`.
-    fn heads(&self, projected: &[f32], second: bool) -> Vec<f32> {
+    /// Each head of a projection to Q or K normalized, and turned as at the position.
+    fn heads(&self, projected: &[f32], position: usize) -> Vec<f32> {
         let half = self.shape.head() / 2;
         let mut all = Vec::with_capacity(projected.len());
         for head in projected.chunks_exact(self.shape.head()) {
             let mut head = normalized(head, QK_EPS);
-            if second {
-                for (band, &(cosine, sine)) in self.turns.iter().enumerate() {
-                    let (left, right) = (head[band], head[band + half]);
-                    (head[band], head[band + half]) = (left * cosine - right * sine, right * cosine + left * sine);
-                }
+            for (band, &(cosine, sine)) in self.turns[position].iter().enumerate() {
+                let (left, right) = (head[band], head[band + half]);
+                (head[band], head[band + half]) = (left * cosine - right * sine, right * cosine + left * sine);
             }
             all.extend(head);
         }
         all
     }
 
-    /// The states at the position of `b` of the window `(a, b)`, after the table and after each write.
-    pub(super) fn states(&self, numerator: usize, denominator: usize) -> Vec<Vec<f32>> {
-        let (size, step) = (self.shape.head(), self.shape.gamma() as f32);
-        let mut state = self.rows[denominator].clone();
+    /// The states of `token` at the position after those that gave `before`, after the table and after each write, and
+    /// what it gives.
+    pub(super) fn states(&self, token: usize, before: &[&Given]) -> (Vec<Vec<f32>>, Given) {
+        let (size, step, position) = (self.shape.head(), self.shape.gamma() as f32, before.len());
+        let mut state = self.rows[token].clone();
         let mut states = vec![state.clone()];
-        for (block, (first_key, first_value)) in self.blocks.iter().zip(&self.first[numerator]) {
-            let query = self.heads(&block.query.times(&state), true);
-            let key = self.heads(&block.key.times(&state), true);
-            let value = block.value.times(&state);
-            let mut mixed = vec![0.0; value.len()];
+        let mut given = Given::with_capacity(self.blocks.len());
+        for (l, block) in self.blocks.iter().enumerate() {
+            let query = self.heads(&block.query.times(&state), position);
+            given.push((self.heads(&block.key.times(&state), position), block.value.times(&state)));
+            let seen: Vec<_> = before.iter().map(|given| &given[l]).chain([&given[l]]).collect();
+            let mut mixed = vec![0.0; query.len()];
             for (h, gain) in block.gains.iter().enumerate() {
                 let head = h * size..(h + 1) * size;
-                let score = |key: &[f32]| gain * query[head.clone()].iter().zip(key).map(|(q, k)| q * k).sum::<f32>();
-                let to_first = 1.0 / (1.0 + (score(&key[head.clone()]) - score(&first_key[head.clone()])).exp());
-                for channel in head {
-                    mixed[channel] = to_first * first_value[channel] + (1.0 - to_first) * value[channel];
+                let scale = (gain * self.scales[position]) as f32;
+                let score = |key: &[f32]| scale * query[head.clone()].iter().zip(key).map(|(q, k)| q * k).sum::<f32>();
+                let scores: Vec<f32> = seen.iter().map(|(key, _)| score(&key[head.clone()])).collect();
+                let top = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                let total: f32 = scores.iter().map(|score| (score - top).exp()).sum();
+                for (score, (_, value)) in scores.iter().zip(&seen) {
+                    let weight = (score - top).exp() / total;
+                    let into = mixed[head.clone()].iter_mut();
+                    into.zip(&value[head.clone()]).for_each(|(sum, value)| *sum += weight * value);
                 }
             }
             let mut add = |write: Vec<f32>, state: &mut Vec<f32>| {
@@ -134,7 +131,7 @@ impl Passes {
                 block.up.times(&state).iter().map(|&input| self.shape.activation.of(f64::from(input)) as f32).collect();
             add(block.down.times(&units), &mut state);
         }
-        states
+        (states, given)
     }
 }
 
@@ -142,7 +139,7 @@ impl Passes {
 mod tests {
     use super::*;
 
-    /// The states of `model::trace`, with gains and offsets away from 1 and 0.
+    /// The states of `model::trace` at the three positions, with gains and offsets away from 1 and 0.
     #[test]
     fn the_fast_pass_is_the_reference() {
         let shape = Shape::new(32, 2, 48, 3);
@@ -151,11 +148,16 @@ mod tests {
             *weight += 0.3 * (i as f64 + 1.0).sin();
         }
         let passes = Passes::new(&weights, shape);
-        for (numerator, denominator) in [(0, 1), (5, 96), (61, 13)] {
-            let trace = model::trace(&weights, shape, &[numerator as u32, denominator as u32]);
-            for (state, reference) in passes.states(numerator, denominator).iter().zip(&trace.states) {
-                for (value, reference) in state.iter().zip(&reference[1]) {
-                    assert!((f64::from(*value) - reference).abs() < 2e-5, "{value} {reference}");
+        for window in [[0u32, 1, 2], [5, 96, 0], [61, 13, 77]] {
+            let trace = model::trace(&weights, shape, &window);
+            let (first, of_first) = passes.states(window[0] as usize, &[]);
+            let (second, of_second) = passes.states(window[1] as usize, &[&of_first]);
+            let (third, _) = passes.states(window[2] as usize, &[&of_first, &of_second]);
+            for (position, states) in [first, second, third].iter().enumerate() {
+                for (state, reference) in states.iter().zip(&trace.states) {
+                    for (value, reference) in state.iter().zip(&reference[position]) {
+                        assert!((f64::from(*value) - reference).abs() < 2e-5, "{value} {reference}");
+                    }
                 }
             }
         }

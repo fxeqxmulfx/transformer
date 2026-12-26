@@ -55,3 +55,14 @@ reading of the cohort run with a leader.
   so the planted character leads first in at most 2 of 5, and in none with noise.
 
 Cost: 240,000 + 320,000 + 480,000 + 300,000 = 1,340,000 updates.
+
+## Amended before any run of mine was trained: the characters win at `c`, not at `b`
+
+Read since: cohort runs 103 to 106 at `b`, and 100, 101, 102 and 104 at the position of `c`. In the table stage under 0.01 of the variance at `b` is a function of `x`. At `c`, with `c` held, it is
+0.74 to 0.97 from the first good answers on. So `a` meets `b` at `c`. The reading at `c` is of the state after the second block (place 4), at six values of `c`, their powers added; the marks 0.20 and 0.05 and
+the divisor are the same. There the winners come as a family: one character and its multiples (43 has 10 = 96 − 2·43 and 33 = 3·43 − 96 beside it; 28 has 40 and 12).
+
+- **R1 to R6 and C1 to C4 are judged at both positions.** Their numbers stay. What they say of the choice I now expect to hold at `c`, and at `b` only once `x` is there.
+- **R7**, runs 107 to 131. At the first reading with 0.2 or more of the seen triples answered, `x` has 0.5 or more of the variance at `c` and 0.02 or less at `b`, in at least 80% of the runs.
+- **R8**, the same runs. 5,000 updates after a character first leads at `c`, or at the next save, the second strongest there is twice or three times the first (folded into 1 to 48), or the first is twice or three
+  times the second, in at least 50% of the runs. Even chance is 4 of 47 at most, 0.09.
