@@ -6,10 +6,10 @@ public import Transformer.CapriMilli.Renaming.Multiplied
 /-!
 # Capri-Milli v3: the waves of a network under new names
 
-Source: `experiments/capri_milli_convergence/tracks/clock-waves.md`: "A wave **wins** if it has 5%
-or more of the clock's power", for the clock of the scores of
-`experiments/capri_milli_mixed/README.md` and for the rows of the table. The theorems are not in the
-source.
+Source: `experiments/capri_milli_convergence/tracks/clock-waves.md` (commit `53e4a9965`, branch
+`why-clock-waves`): "A wave **wins** if it has 5% or more of the clock's power", for the clock of
+the scores of `experiments/capri_milli_mixed/README.md` and for the rows of the table. The theorems
+are not in the source.
 
 A reading gives some numbers to each residue: the normalized row of the token (`tableReading`), or
 the mean score of the candidate at a distance from the answer (`clockReading`). `wavePower` is the
@@ -142,7 +142,9 @@ theorem mem_clockWaves_scaled (activation : ℝ → ℝ) (share : ℝ) (multipli
     (questionLesson_scaled multiplier factor) (fun _ => (scaledNames_token _ _).symm)
       (multipliedAnswer_scaled multiplier factor) weights) share frequency
 
-/-! The witness: a reading that is `1` at the residue `1` and `0` elsewhere, moved by `m`. -/
+/-! The witnesses: a reading that is `1` at the residue `1` and `0` elsewhere, moved by `m`, and two
+questions with the answers `1` and `2` that change places, each with the score `1` at the distance
+`3` from its answer. -/
 
 example (multiplier : (ZMod 97)ˣ) (frequency : ZMod 97) := mem_leadingWaves_moved multiplier
   (first := fun residue (_ : Unit) => if residue = 1 then (1 : ℝ) else 0)
@@ -161,5 +163,10 @@ example (multiplier factor : (ZMod 97)ˣ) (weights : Weights (divisionShape trai
   clockReading_moved Landscape.Neural.silu multiplier (questionLesson_scaled multiplier factor)
     (fun residue => (scaledNames_token multiplier residue).symm)
     (multipliedAnswer_scaled multiplier factor) weights distance
+
+example := clockMean_moved (Equiv.swap (0 : Fin 2) 1) (first := ![1, 2]) (second := ![2, 1])
+  (old := fun one residue => if residue = ![1, 2] one + 3 then 1 else 0)
+  (new := fun one residue => if residue = ![2, 1] one + 3 then 1 else 0) (distance := 3)
+  (other := 3) fun one => by fin_cases one <;> simp
 
 end Transformer.CapriMilli.Renaming

@@ -5,9 +5,10 @@ public import Transformer.CapriMilli.Renaming.Waves
 /-!
 # Capri-Milli v3: what the names say of the waves of `a / b + c`
 
-Source: the reading 1 of `experiments/capri_milli_convergence/tracks/clock-waves.md`, "No frequency
-is favoured"; `experiments/capri_milli_v3/capri_milli_v3.cu` and
-`experiments/capri_milli_mixed/src/data.rs` for the training. The theorems are not in the source.
+Source: the reading 1 of `experiments/capri_milli_convergence/tracks/clock-waves.md` (commit
+`53e4a9965`, branch `why-clock-waves`), "No frequency is favoured";
+`experiments/capri_milli_v3/capri_milli_v3.cu` and `experiments/capri_milli_mixed/src/data.rs` for
+the training. The theorems are not in the source.
 
 A rule reads a set of waves from the weights. It may know the task, as the clock does, and it moves
 with the names: `k` is among the waves of the renamed checkpoint, read for `m n (a / b) + c`,
@@ -22,6 +23,10 @@ For every such rule and after every update:
   wave `1` for `k (a / b) + c`. The question whether all waves are as likely for the one task is the
   question whether the `96` tasks find the wave `1` as often as each other. The names leave it open.
 * `sum_chance_wave_eq`: over the `96` tasks together all waves but the constant are as likely.
+
+The source counts the waves of the cohort only in the runs that got 90% of the hidden pairs right. A
+rule of this file sees the weights and not the draw, so it cannot say which pairs were hidden.
+`WavesCounted` has the first two theorems' content for the runs that count.
 -/
 
 @[expose] public section
@@ -101,7 +106,12 @@ theorem sum_chance_wave_eq (moves : MovesWithNames rule) (first second : (ZMod 9
   rw [each, each]
 
 /-! The witnesses: the clock's waves with 5% of the power, counted as in the source, at the recorded
-shape and with the recipe of the ten seeds. -/
+shape and with the recipe of the ten seeds. The first compares the wave `3` for `- (a / b) + c` with
+the wave `-3` for `a / b + c`. -/
+
+example (places : ℕ → Fin 2048 → ℕ) := chance_wave_multiplied
+  (movesWithNames_clock (shape := trainedShape) Landscape.Neural.silu (1 / 40)) (-1) 1
+  (recordedRecipe places) 441047 3
 
 example (frequency : (ZMod 97)ˣ) (places : ℕ → Fin 2048 → ℕ) := chance_wave_eq_chance_one
   (movesWithNames_clock (shape := trainedShape) Landscape.Neural.silu (1 / 40)) frequency
