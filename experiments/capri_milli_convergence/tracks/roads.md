@@ -161,3 +161,17 @@ held-out ones added to them (`roads-plans/swap.txt`, 16 runs). What the memory i
 0.4 to 0.5 of before.
 
 22. By a rule: 4 of 4 at 25%, 2 of 4 at 50%, at most 1 of 4 at 75% and with all.
+
+## Stage 3d, which half is by rote? Design and prediction
+
+Written after `erase` and after a reading of `s115` at 30,000 (`analyze`, `why roads bases`), before any run of it. The reading: when `s115` leaves by a rule one additive wave, frequency 4, takes 40% of the
+rows' power, which had 3% before; at `b` the third FFN writes `x = a / b` with 83% of it in that one wave, and the last attention adds it to `c`. No character of `a`, `b` or `x` stands out. But a wave
+of `a / b` cannot be had from waves of `a` and `b` by any product: it needs a table of the 9,216 divisions. The runs that leave by rote have one character in the rows in place of the wave (9 to 28% of the power).
+
+**The guess: both roads learn one half by a rule and the other by rote.** One divides by a rule, characters, and adds by rote, a table of pairs `(x, c)`: there the hidden pairs are wrong. The other divides by rote, a table of
+pairs `(a, b)`, and adds by a rule, waves: there the hidden pairs come right. The memory of single triples would then be what the table of divisions is made from: it tells `(a, b)` apart.
+
+**The test**: from shortly before their exit on, `s115` and `s122`, which leave by a rule, and `s101`, `s108` and `s127`, which leave by rote, no longer see any triple of 500 of the divisions
+(`roads-plans/divisions.txt`). The reports score held-out triples of those apart.
+
+23. Where the run leaves by a rule, the left-out divisions are at the last report right at most a quarter as often as the other held-out triples; where it leaves by rote, at least three quarters as often.

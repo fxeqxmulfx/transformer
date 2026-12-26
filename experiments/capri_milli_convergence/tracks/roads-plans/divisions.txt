@@ -1,0 +1,6 @@
+# 500 of the 9,216 divisions a / b left out from shortly before the exit on: two seeds that leave by a rule, three by rote.
+divisions-115 start=runs/why/cohort/s115@25000 split=115 order=115 data=without/500 stop=never limit=36000 save=end
+divisions-122 start=runs/why/cohort/s122@22500 split=122 order=122 data=without/500 stop=never limit=31000 save=end
+divisions-101 start=runs/why/cohort/s101@22500 split=101 order=101 data=without/500 stop=never limit=34000 save=end
+divisions-108 start=runs/why/cohort/s108@17500 split=108 order=108 data=without/500 stop=never limit=28000 save=end
+divisions-127 start=runs/why/cohort/s127@20000 split=127 order=127 data=without/500 stop=never limit=31000 save=end

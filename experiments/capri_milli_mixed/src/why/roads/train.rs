@@ -20,9 +20,9 @@
 
 use super::reports;
 use crate::data::{Divide, Random, Row, initial};
-use crate::model::Shape;
+use crate::model::{P, Shape};
 use crate::recipe::{Recipe, Trainer};
-use crate::{EVERY, Phases, Result, Run, SAMPLE, SCORE_WINDOWS, Then, asked, saved};
+use crate::{EVERY, Phases, Result, Run, SAMPLE, SCORE_WINDOWS, Then, answered, asked, saved};
 use kernite_cuda::Cuda;
 use std::ops::Range;
 use std::path::Path;
@@ -51,6 +51,9 @@ enum Drawn {
     Half(usize),
     /// `swapped/P`, the half with the last `P` percent of it taken out and as many of the others put in.
     Swapped(usize),
+    /// `without/N`, the half but for every triple of `N` of the pairs `(a, b)`, `a` and `b` not 0: divisions that are
+    /// not trained on. The reports score held-out triples of theirs apart, as `absent`.
+    Without(usize),
     /// `others`, the held-out triples: a run that has seen the half has none of them by rote.
     Others,
     /// `all`, both: 93% of the table.
@@ -148,12 +151,27 @@ fn holding<T: Copy>(sequence: &[(usize, T)], step: usize) -> T {
     sequence.iter().rfind(|(after, _)| *after <= step).expect("a first one, after update 0").1
 }
 
+/// The index of the pair `(a, b)` of a triple.
+fn division(&[a, b, _, _]: &Row) -> usize {
+    a as usize * P + b as usize
+}
+
+/// Whether each pair `(a, b)` is one of the `count` that `split` draws from the 9,216 with neither 0.
+fn absent(split: u64, count: usize) -> Vec<bool> {
+    let mut pairs: Vec<usize> = (1..P).flat_map(|a| (1..P).map(move |b| a * P + b)).collect();
+    Random(split ^ 0x726f616473000004).shuffle(&mut pairs);
+    let mut marks = vec![false; P * P];
+    pairs[..count].iter().for_each(|&pair| marks[pair] = true);
+    marks
+}
+
 impl Drawn {
     fn of(text: &str) -> Result<Self> {
         match text {
             "half" => Ok(Drawn::Half(1)),
             "others" => Ok(Drawn::Others),
             "all" => Ok(Drawn::All),
+            other if other.starts_with("without/") => Ok(Drawn::Without(other["without/".len()..].parse()?)),
             other => match other.strip_prefix("half/").map(str::parse) {
                 Some(Ok(parts)) if parts > 0 => Ok(Drawn::Half(parts)),
                 _ if other.starts_with("swapped/") => match other["swapped/".len()..].parse() {
@@ -165,13 +183,17 @@ impl Drawn {
         }
     }
 
-    fn rows(self, data: &Divide) -> Vec<Row> {
+    fn rows(self, data: &Divide, split: u64) -> Vec<Row> {
         let others = || &data.held[SAMPLE..data.held.len() - data.hidden.len()];
         match self {
             Drawn::Half(parts) => data.seen[..data.seen.len() / parts].to_vec(),
             Drawn::Swapped(percent) => {
                 let out = data.seen.len() * percent / 100;
                 data.seen[..data.seen.len() - out].iter().chain(&others()[..out]).copied().collect()
+            }
+            Drawn::Without(count) => {
+                let absent = absent(split, count);
+                data.seen.iter().copied().filter(|row| !absent[division(row)]).collect()
             }
             Drawn::Others => others().to_vec(),
             Drawn::All => data.seen.iter().chain(others()).copied().collect(),
@@ -262,7 +284,14 @@ fn trained(cuda: &Cuda, planned: &Planned, out: &Path) -> Result<String> {
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut log, mut found) = (String::new(), Vec::new());
     let mut drawn = holding(&planned.data, from);
-    let mut rows = drawn.rows(&data);
+    let mut rows = drawn.rows(&data, planned.split);
+    // The held-out triples of the divisions that some of the data leave out.
+    let missing =
+        planned.data.iter().find_map(|(_, drawn)| if let Drawn::Without(count) = drawn { Some(*count) } else { None });
+    let missing: Option<Vec<Row>> = missing.map(|count| {
+        let (absent, others) = (absent(planned.split, count), data.held.len() - data.hidden.len());
+        data.held[..others].iter().copied().filter(|row| absent[division(row)]).take(SAMPLE).collect()
+    });
     let mut step = from;
     let keep =
         |step: usize, model: &Recipe| saved(&out.join(&planned.label), shape, planned.split, HIDDEN, step, model);
@@ -281,14 +310,18 @@ fn trained(cuda: &Cuda, planned: &Planned, out: &Path) -> Result<String> {
         run.order = holding(&planned.orders, step);
         if holding(&planned.data, step) != drawn {
             drawn = holding(&planned.data, step);
-            rows = drawn.rows(&data);
+            rows = drawn.rows(&data, planned.split);
         }
         let (tokens, targets, hyper) = run.windows(rows.len(), |i| asked(rows[i], false), step, EVERY);
         model.load(&tokens, &targets, &hyper)?;
         (0..EVERY).try_for_each(|j| model.update(j))?;
         step += EVERY;
         let train = model.train_loss()? / (EVERY * BATCH) as f64;
-        let line = phases.scores(&mut model, &data, SAMPLE, step)?.0;
+        let mut line = phases.scores(&mut model, &data, SAMPLE, step)?.0;
+        if let Some(missing) = &missing {
+            let (loss, right) = answered(&mut model, missing, false)?;
+            line += &format!("  absent {loss:.4} acc {right:.4}");
+        }
         let line = format!("{step:6}  train {train:.4}  {line}\n");
         found.extend(reports::parsed(&line));
         log += &line;
@@ -354,7 +387,7 @@ mod tests {
     #[test]
     fn the_data_are_what_their_names_say() {
         let data = Divide::hiding(100, HIDDEN);
-        let sets = |drawn: Drawn| drawn.rows(&data).into_iter().collect::<std::collections::HashSet<Row>>();
+        let sets = |drawn: Drawn| drawn.rows(&data, 100).into_iter().collect::<std::collections::HashSet<Row>>();
         let (half, quarter, others, all) =
             (sets(Drawn::Half(1)), sets(Drawn::Half(2)), sets(Drawn::Others), sets(Drawn::All));
         assert_eq!((half.len(), quarter.len(), others.len(), all.len()), (451_632, 225_816, 387_248, 838_880));
