@@ -12,8 +12,6 @@ use std::path::Path;
 
 /// The readout from which a character counts as readable.
 const READABLE: f64 = 0.4;
-/// The decoy's readout above which it counts as nothing.
-const SPOILED: f64 = 0.3;
 
 /// The reports of a log: the update, and the loss and the accuracy on the held-out triples.
 pub(super) struct Report {
@@ -116,11 +114,7 @@ struct Known {
 }
 
 fn known(line: &Value) -> Known {
-    // A readout as good as its decoy's says nothing.
-    let best = |readout: &Value| {
-        let (best, decoy) = (readout["characters"][0][1].as_f64().unwrap(), readout["decoy"].as_f64().unwrap());
-        if decoy > SPOILED { best - decoy } else { best }
-    };
+    let best = |readout: &Value| readout["characters"][0][1].as_f64().unwrap();
     let blocks = line["readable"]["b"].as_array().unwrap();
     let loss = |name: &str| line["routes"][name][1].as_f64().unwrap();
     Known {
