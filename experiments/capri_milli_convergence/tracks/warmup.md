@@ -108,3 +108,27 @@ The logs agree: at update 5,000 the training loss is 4.507–4.510 in `short`, 4
 
 `switched` against `continued` is the intervention: the same standing weights, and only the training triples differ. If both stand, a collapsed
 table is a state that the signal cannot undo; if both leave, the restart does it.
+
+Counted exactly on the triples trained on (`why warmup alone SEED PAIRS...`, seeds 100–102), the answer that can be had from `c` alone, over a
+guess among the 96 left, and from `a` alone:
+
+| Hidden pairs `(x, c)` | 0 | 100 | 200 | 500 | 1,000 | 2,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nats from `c` | 0.0052 | 0.016 | 0.026 | 0.059 | 0.116 | 0.241 |
+| nats from `a` | 0.0052 | 0.0052 | 0.0052 | 0.0052 | 0.0052 | 0.0052 |
+
+The 0.0052 is the chance of the random half, `96² / (4 · 451,632)`; it does not carry over to the held-out half.
+
+## Design of stage 2c, before its runs
+
+Is it that whole pairs are hidden, or that the hidden pairs tell something of `q` from one input? `--hide-by numerator` hides 500 pairs `(a, c)`:
+as many triples, as whole, but every answer still follows every `c`. `--hide-by numerator-answer` hides 500 pairs `(a, q)`, which tells 0.059
+nats from `a` alone and nothing from `c`. Both in the recipe of `v3-bounded` (warmup 1,000, bounded SiLU), seeds 100–102, the ones that stand
+there with no pair hidden, stopped at 45,000 (every one of the 15 seeds that left so far did by 37,750).
+
+| Arm | Predicted to leave |
+| --- | --- |
+| `numerator` | at most 1 of 3 |
+| `numerator-answer` | at least 2 of 3, less sure: the network must look at `a` first |
+
+To keep the budget, stage 2a loses its seed 102, before any of its runs.

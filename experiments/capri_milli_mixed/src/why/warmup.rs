@@ -4,6 +4,9 @@
 //! `why warmup times LOG...`: of each log of `recipe`, the first report above some shares of the held-out triples and
 //! of the triples trained on, and the last report.
 //!
+//! `why warmup alone SEED PAIRS...`: what the answers trained on can be known from `c` alone and from `a` alone, with that many pairs
+//! `(x, c)` hidden; see [`alone`].
+//!
 //! `why warmup state OUT.jsonl DIR:UPDATE...`: the state of the weights that `recipe --save DIR` wrote at the update, a
 //! line each; see [`state`]. Every number is of the windows of a grid, all of [`GRID`]'s values of `a` with all of its
 //! values of `b` and of `c`, so that the sums over the grid split exactly by what they are functions of.
@@ -14,6 +17,7 @@
 
 use crate::Result;
 use crate::analysis::{shape_of, weights_of};
+use crate::data::{Divide, Row};
 use crate::model::{self, P, QK_EPS, Shape, rms_norm, turn};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -329,12 +333,39 @@ fn times(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// How much of the answer, in nats, the best guess from `c` alone and from `a` alone has of the triples `rows`: `ln 97` less the entropy of
+/// the answers after each value, over the triples whose `a` is not 0, which leave every answer possible but `q = c`.
+fn alone(rows: &[Row]) -> [f64; 2] {
+    [2, 0].map(|input| {
+        let mut counts = vec![0u32; P * P];
+        rows.iter().filter(|row| row[0] != 0).for_each(|row| counts[row[input] as usize * P + row[3] as usize] += 1);
+        let total: u32 = counts.iter().sum();
+        let entropy: f64 = counts
+            .chunks(P)
+            .map(|row| {
+                let all: u32 = row.iter().sum();
+                let surprise = |&count: &u32| f64::from(count) * (f64::from(all) / f64::from(count)).ln();
+                row.iter().filter(|&&count| count > 0).map(surprise).sum::<f64>()
+            })
+            .sum();
+        let uniform = if input == 2 { P - 1 } else { P } as f64;
+        uniform.ln() - entropy / f64::from(total)
+    })
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args {
         [what, rest @ ..] if what == "times" => times(rest),
         [what, rest @ ..] if what == "state" => states(rest),
         [what, rest @ ..] if what == "graft" => graft(rest),
-        _ => Err("usage: why warmup times|state|graft ...".into()),
+        [what, seed, counts @ ..] if what == "alone" => {
+            for count in counts {
+                let [shift, numerator] = alone(&Divide::hiding(seed.parse()?, count.parse()?).seen);
+                println!("{count} pairs hidden: {shift:.4} nats of the answer from c, {numerator:.4} from a");
+            }
+            Ok(())
+        }
+        _ => Err("usage: why warmup times|state|graft|alone ...".into()),
     }
 }
 

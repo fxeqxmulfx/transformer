@@ -500,7 +500,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// `--hide-pairs K` holds out every triple of `K` pairs `(x, c)` of quotient and shift, as
 /// [`Divide::hiding`] chooses them; the reports score those apart, as `pairs`, and their
 /// held-out accuracy is of the other held-out triples, and without `--hold` the run trains
-/// its whole schedule.
+/// its whole schedule. `--hide-by numerator` or `numerator-answer` hides pairs `(a, c)` or `(a, q)` in their place.
 /// `--decay-until N` takes the decay away after update `N`. As a run is the same bit for bit every
 /// time, it is then the run without the option up to update `N`, and differs from it by the decay
 /// alone after it. With `--then-decay unseen` the decay stays on the weights whose scale the scores do
@@ -532,7 +532,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut source, mut order, mut frozen) = (None::<(std::path::PathBuf, usize)>, None::<u64>, None::<String>);
     let mut stop_at = usize::MAX;
     let (mut warmup, mut start_seed, mut split) = (None::<usize>, None::<u64>, None::<u64>);
-    let mut save_at = Vec::<usize>::new();
+    let (mut save_at, mut hide_by) = (Vec::<usize>::new(), None::<String>);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -581,6 +581,7 @@ fn recipe(args: &[String]) -> Result<()> {
             "--save" => save = Some(value()?.into()),
             "--save-every" => save_every = value()?.parse()?,
             "--hide-pairs" => hide = value()?.parse()?,
+            "--hide-by" => hide_by = Some(value()?.clone()),
             "--hold" => {
                 let epochs = args.get(i + 2).ok_or("--hold needs an accuracy and a number of epochs")?;
                 hold = Some((value()?.parse()?, epochs.parse()?));
@@ -636,7 +637,15 @@ fn recipe(args: &[String]) -> Result<()> {
     let shape = Shape::new(width, heads, ffn, layers).with_activation(activation).check()?;
     // The seeds of the first weights and of the halves with their hidden pairs.
     let (start_seed, split) = (start_seed.unwrap_or(seed), split.unwrap_or(seed));
-    let data = Divide::hiding(split, hide);
+    let data = match hide_by.as_deref() {
+        None => Divide::hiding(split, hide),
+        Some("numerator") => Divide::hiding_by(split, hide, |&[a, _, c, _]| a as usize * model::P + c as usize),
+        Some("numerator-answer") => Divide::hiding_by(split, hide, |&[a, _, _, q]| a as usize * model::P + q as usize),
+        Some(other) => return Err(format!("recipe: --hide-by {other} is not known").into()),
+    };
+    if let Some(name) = &hide_by {
+        println!("the hidden pairs are by {name}, not (x, c)");
+    }
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {

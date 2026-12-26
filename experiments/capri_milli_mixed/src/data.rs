@@ -145,6 +145,12 @@ impl Divide {
     /// size; the held-out half keeps its other triples first, in their order, and ends with
     /// `hidden`, the triples of the hidden pairs, shuffled.
     pub fn hiding(seed: u64, count: usize) -> Self {
+        // The pair of a triple `(a, b, c, q)`: `x = q − c` and `c`.
+        Self::hiding_by(seed, count, |&[_, _, c, q]| (q as usize + P - c as usize) % P * P + c as usize)
+    }
+
+    /// [`Divide::hiding`] with other pairs, a triple's by its number `pair` below `97 · 97`.
+    pub fn hiding_by(seed: u64, count: usize, pair: impl Fn(&Row) -> usize) -> Self {
         let mut data = Self::new(seed);
         if count == 0 {
             return data;
@@ -153,8 +159,7 @@ impl Divide {
         Random(seed ^ 0x6869646570616972).shuffle(&mut order);
         let mut chosen = vec![false; P * P];
         order[..count].iter().for_each(|&i| chosen[i] = true);
-        // The pair of a triple `(a, b, c, q)`: `x = q − c` and `c`.
-        let hidden = |&[_, _, c, q]: &Row| chosen[(q as usize + P - c as usize) % P * P + c as usize];
+        let hidden = |row: &Row| chosen[pair(row)];
         let (moved, kept): (Vec<Row>, Vec<Row>) = data.seen.into_iter().partition(hidden);
         let (mut away, mut others): (Vec<Row>, Vec<Row>) = data.held.into_iter().partition(hidden);
         let back = others.split_off(others.len() - moved.len());

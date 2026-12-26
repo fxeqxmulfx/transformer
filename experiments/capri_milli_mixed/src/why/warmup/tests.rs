@@ -116,3 +116,28 @@ fn a_report_is_read() {
     assert_eq!(report(line), Some((250, 0.0128, 0.0115)));
     assert_eq!(report("final  seen 5.0934 acc 0.0128  held-out 5.1211 acc 0.0115"), None);
 }
+
+/// Pairs `(a, c)` hidden take no answer from any `c` and pairs `(a, q)` none either, where pairs `(x, c)` take about 5% from
+/// each: `alone` of the triples trained on says how much an answer is known from `c` and from `a` alone.
+#[test]
+fn only_hidden_pairs_of_the_answer_tell_it_from_one_input() {
+    let by = |pair: fn(&Row) -> usize| alone(&Divide::hiding_by(7, 500, pair).seen);
+    let sampled = alone(&Divide::new(7).seen);
+    let shift = by(|&[_, _, c, q]| (q as usize + P - c as usize) % P * P + c as usize);
+    assert_eq!(shift, alone(&Divide::hiding(7, 500).seen));
+    let numerator = by(|&[a, _, c, _]| a as usize * P + c as usize);
+    let answer = by(|&[a, _, _, q]| a as usize * P + q as usize);
+    // What a random half gives by chance: `96 · 96` free numbers over twice 451,632 triples, and half of that as the half is
+    // drawn without replacement.
+    let chance = (96.0 * 96.0) / (4.0 * 451_632.0);
+    for (name, known, expected) in [
+        ("none", sampled, [chance, chance]),
+        ("(x, c)", shift, [chance + 0.055, chance]),
+        ("(a, c)", numerator, [chance, chance]),
+        ("(a, q)", answer, [chance, chance + 0.055]),
+    ] {
+        for (one, about) in known.iter().zip(expected) {
+            assert!((one - about).abs() < 0.003, "{name}: {known:?} for {expected:?}");
+        }
+    }
+}
