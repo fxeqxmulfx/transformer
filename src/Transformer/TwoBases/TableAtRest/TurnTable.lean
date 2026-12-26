@@ -1,0 +1,160 @@
+module
+
+public import Mathlib.Data.ZMod.Basic
+public import Transformer.TwoBases.TableAtRest.Turn
+
+/-!
+# A table of one unit for each pair is no local minimum
+
+Source: `experiments/capri_milli_convergence/task.md`, *What is known*, 2 and 3. The table alone was
+guessed to be a local minimum of loss plus decay. Here it is a layer with a unit for each seen pair
+`(x, c)`, whose three functions depend on `x` alone, on `c` alone and on the answer `x + c` alone
+(`pairTable`). The plainest one reads the pair and writes its answer.
+
+* `out_add_out_eq_zero`: four units in a box. Two write the same, the third reads as the first does
+  of `x` and as the second does of `c`, and the fourth the other way round. At a local minimum what
+  the third and the fourth write adds up to zero.
+* `exists_box`: if fewer than a quarter of the pairs are hidden, some box of four pairs is seen.
+* `pairTable_not_isLocalMin`: so such a table, writing a peak at the answer, is no local minimum, for
+  any loss with a derivative and any decay but zero.
+
+So the silent units beside a table are not its only way out (`Beside.lean`): it can turn its own.
+How far down that way leads is not said here.
+-/
+
+@[expose] public section
+
+namespace Transformer.TwoBases.TableAtRest
+
+open Finset
+
+section Box
+
+variable {k G : Type*} [Fintype k] [DecidableEq k] [Fintype G] {loss : Scores G → ℝ} {decay : ℝ}
+  {weights : Weights k G}
+
+/-- **A box of four units at a local minimum.** The units `first` and `second` write the same. The
+unit `third` reads of `x` what `first` reads and of `c` what `second` reads, and `fourth` the other
+way round. Then `third` and `fourth` write functions that add up to zero. The loss only needs a
+derivative at the scores of the layer. -/
+theorem out_add_out_eq_zero (smooth : DifferentiableAt ℝ loss (layerScores weights))
+    (decays : decay ≠ 0) (rest : IsLocalMin (objective loss decay) weights)
+    {first second third fourth : k} (apart : first ≠ second)
+    (same : weights.2.2 first = weights.2.2 second) (third_left : weights.1 third = weights.1 first)
+    (third_right : weights.2.1 third = weights.2.1 second)
+    (fourth_left : weights.1 fourth = weights.1 second)
+    (fourth_right : weights.2.1 fourth = weights.2.1 first) (candidate : G) :
+    weights.2.2 third candidate + weights.2.2 fourth candidate = 0 := by
+  set together : G → ℝ := fun q => weights.2.2 third q + weights.2.2 fourth q with together_def
+  have crossed := slope_crossed_eq_zero smooth rest apart same together
+  have one := slope_out_of_rest smooth rest third together
+  have two := slope_out_of_rest smooth rest fourth together
+  rw [third_left, third_right] at one
+  rw [fourth_left, fourth_right] at two
+  rw [map_add] at crossed
+  have squares : decay * ∑ q, together q ^ 2 = 0 := by
+    have split : ∑ q, together q ^ 2 = ∑ q, weights.2.2 third q * together q +
+        ∑ q, weights.2.2 fourth q * together q := by
+      rw [← sum_add_distrib]
+      exact sum_congr rfl fun q _ => by rw [together_def]; ring
+    rw [split]
+    linarith
+  exact pow_eq_zero_iff two_ne_zero |>.mp ((sum_eq_zero_iff_of_nonneg fun q _ => sq_nonneg _).mp
+    ((mul_eq_zero.mp squares).resolve_left decays) candidate (mem_univ _))
+
+end Box
+
+variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
+
+/-- **A table with a unit for each seen pair.** The unit of `(x, c)` reads a function of the first
+number that depends on `x`, a function of the second that depends on `c`, and writes a function that
+depends on the answer `x + c`. -/
+def pairTable (seen : Finset (G × G)) (reads others writes : G → G → ℝ) : Weights seen G :=
+  (fun pair => reads pair.1.1, fun pair => others pair.1.2, fun pair => writes (pair.1.1 + pair.1.2))
+
+/-- A function with one value at the answer and another elsewhere. -/
+def peak (top bottom : ℝ) (answer : G) : G → ℝ := fun q => if q = answer then top else bottom
+
+/-- **A box of seen pairs**: with fewer than a quarter of all pairs hidden, some two seen pairs with
+one answer, and the two that cross them, are seen. -/
+lemma exists_box {seen : Finset (G × G)} (few : 4 * #seenᶜ < Fintype.card (G × G)) (step : G) :
+    ∃ x c, (x, c) ∈ seen ∧ (x + step, c - step) ∈ seen ∧ (x, c - step) ∈ seen ∧
+      (x + step, c) ∈ seen := by
+  by_contra! none
+  let outside : (G × G → G × G) → Finset (G × G) := fun move => {pair | move pair ∉ seen}
+  have part : ∀ move, Function.Injective move → #(outside move) ≤ #seenᶜ := fun move injective =>
+    card_le_card_of_injOn move (fun pair member => by simpa [outside] using member)
+      injective.injOn
+  have first := part id Function.injective_id
+  have second := part (fun pair => (pair.1 + step, pair.2 - step)) fun one two same => by
+    simpa [Prod.ext_iff] using same
+  have third := part (fun pair => (pair.1, pair.2 - step)) fun one two same => by
+    simpa [Prod.ext_iff] using same
+  have fourth := part (fun pair => (pair.1 + step, pair.2)) fun one two same => by
+    simpa [Prod.ext_iff] using same
+  have cover : univ ⊆ ((outside id ∪ outside fun pair => (pair.1 + step, pair.2 - step)) ∪
+      outside fun pair => (pair.1, pair.2 - step)) ∪ outside fun pair => (pair.1 + step, pair.2) :=
+    fun ⟨x, c⟩ _ => by
+      simp only [outside, mem_union, mem_filter_univ, id]
+      by_contra! all
+      exact none x c all.1.1.1 all.1.1.2 all.1.2 all.2
+  have total := card_le_card cover
+  rw [card_univ] at total
+  have joined := card_union_le ((outside id ∪ outside fun pair => (pair.1 + step, pair.2 - step)) ∪
+    outside fun pair => (pair.1, pair.2 - step)) (outside fun pair => (pair.1 + step, pair.2))
+  have inner := card_union_le (outside id ∪ outside fun pair => (pair.1 + step, pair.2 - step))
+    (outside fun pair => (pair.1, pair.2 - step))
+  have innermost := card_union_le (outside id)
+    (outside fun pair => (pair.1 + step, pair.2 - step))
+  omega
+
+/-- **A table of one unit for each seen pair is no local minimum of loss plus decay.** The group has
+odd order, fewer than a quarter of the pairs are hidden, and the unit of a pair writes one value at
+its answer and another elsewhere, not both zero. What the units read may be anything that depends on
+`x` alone and on `c` alone. The loss may be any function of the scores with a derivative at the
+table, and the decay any number but zero.
+
+The way down turns two units with one answer into one another. That the descent from there ends at a
+clock is not said, nor that a table of other units is no local minimum. -/
+theorem pairTable_not_isLocalMin [Nontrivial G] (odd : Odd (Fintype.card G))
+    {seen : Finset (G × G)} (few : 4 * #seenᶜ < Fintype.card (G × G)) (reads others : G → G → ℝ)
+    {top bottom : ℝ} (peaked : top ≠ 0 ∨ bottom ≠ 0) {loss : Scores G → ℝ} {decay : ℝ}
+    (decays : decay ≠ 0)
+    (smooth : DifferentiableAt ℝ loss (layerScores (pairTable seen reads others (peak top bottom)))) :
+    ¬IsLocalMin (objective loss decay) (pairTable seen reads others (peak top bottom)) := by
+  intro rest
+  obtain ⟨step, moves⟩ := exists_ne (0 : G)
+  obtain ⟨x, c, one, two, three, four⟩ := exists_box few step
+  have twice : step + step ≠ 0 := fun zero => moves (by
+    obtain ⟨half, half_eq⟩ := odd
+    have all := card_nsmul_eq_zero (x := step)
+    rwa [half_eq, add_nsmul, one_nsmul, mul_comm, mul_nsmul, two_nsmul, ← nsmul_add, zero,
+      nsmul_zero, zero_add] at all)
+  have zero := fun candidate => out_add_out_eq_zero (first := ⟨_, one⟩) (second := ⟨_, two⟩)
+    (third := ⟨_, three⟩) (fourth := ⟨_, four⟩) smooth decays rest
+    (fun same => moves (by simpa using congrArg (fun pair : seen => pair.1.1) same))
+    (by simp only [pairTable]; rw [show x + step + (c - step) = x + c by abel]) rfl rfl rfl rfl
+    candidate
+  simp only [pairTable, peak] at zero
+  have differ : x + (c - step) ≠ x + step + c := fun same => twice (by
+    have h : x + step + c - (x + (c - step)) = 0 := sub_eq_zero.mpr same.symm
+    rwa [show x + step + c - (x + (c - step)) = step + step by abel] at h)
+  have at_answer := zero (x + (c - step))
+  rw [ite_eq_left rfl, ite_eq_right differ] at at_answer
+  -- A third candidate, which is the answer of neither.
+  have elsewhere := zero (x + c)
+  rw [ite_eq_right fun same => moves (by
+    have h := add_left_cancel same
+    rw [← sub_sub_cancel c step, ← h, sub_self]), ite_eq_right fun same => moves (by
+    have h : x + step + c - (x + c) = 0 := sub_eq_zero.mpr same.symm
+    rwa [show x + step + c - (x + c) = step by abel] at h)] at elsewhere
+  rcases peaked with h | h <;> exact h (by linarith)
+
+/-- The table of three numbers with every pair seen, for a loss that asks for nothing. -/
+example : ¬IsLocalMin (objective (fun _ => 0) 1)
+    (pairTable (univ : Finset (ZMod 3 × ZMod 3)) (peak 1 0) (peak 1 0) (peak 1 0)) := by
+  have : Fact (1 < 3) := ⟨by norm_num⟩
+  exact pairTable_not_isLocalMin (by rw [ZMod.card]; decide) (by simp) _ _ (.inl one_ne_zero)
+    one_ne_zero (differentiableAt_const _)
+
+end Transformer.TwoBases.TableAtRest
