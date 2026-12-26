@@ -172,3 +172,42 @@ sets the time. The first half of the prediction holds, the second does not.
 waves `W` of `x` than it does, by the line on its units that tells them best. In the early model of seed 107 with the clock's five and gain 1 a line on the stream after that FFN tells 24.4% of these waves in place of 22.3%, with five others
 22.1%, and 85 to 87% of the seen pairs stay right in both. In the late one with gain −1 it tells 26.3% in place of 29.9%, with five others 28.8%. **Foretold** if the waves of `x` ripen, by the waits of `q-others` and `late` against the same reading: early 15,000 to 20,000 with the
 clock's five against 23,000 or more with five others; late 9,000 to 15,000 against 5,000 to 8,000.
+
+**What came of the fifth part, tests 2 to 4** (seed 107, order 107; the untouched model waits 25,750, the one refitted to its own scores 27,500):
+
+| Model | Waves of `x` told at first, after 2,000 | Wait | Foretold if the waves of `x` ripen |
+| --- | ---: | ---: | ---: |
+| refit, the late clock's shape | 22.6%, 23.0% | 25,250 | |
+| refit, waves of `x` at the clock's five asked for | 25.4%, 23.4% | 26,750 | below 20,000 |
+| refit, waves of `x` at five others | 22.6%, 22.5% | 27,250 | 23,500 or more |
+| `voice`, the clock's five louder in FFN 2 | 24.4%, 22.8% | 25,250 | 15,000 to 20,000 |
+| `voice`, five others louder | 22.1%, 22.8% | 25,750 | 23,000 or more |
+| late, `voice`, the clock's five silent in FFN 2 | 26.3% | 5,250 | 9,000 to 15,000 |
+| late, five others silent | 28.8% | 5,500 | 5,000 to 8,000 |
+| FFNs 1 to 3 of the late model | 24.0%, 28.2% | **9,000** | |
+| FFNs 1 to 3 of the younger model | 21.2%, 22.1% | 29,750 | |
+| FFN 1, 2 or 3 alone of the late model | 22.3 to 23.4% | 20,000, 19,500, 17,500 | |
+
+So the waves of `x` are not it: made larger or smaller they go back within 2,000 updates and the wait stays. They follow, as the clock's share, its fragility and the rows do. The groups of weights do what was foretold: the FFNs of layers 1 to 3 without a refit carry
+16,750 of the 20,000 updates between the models, the younger ones cost 4,000, and no layer has it alone: 5,750, 6,250 and 8,250, which add up to 20,250.
+
+## Design, seventh part: what is slow in the FFNs of layers 1 to 3?
+
+Of all groups of weights only the rows and these three FFNs walk in one direction: the cosine of their move over 10,000 updates with that over the 10,000 before is +0.08 to +0.34 while there is a table, in seeds 103, 107 and 112, that of the
+attention and of FFN 0 between −0.34 and +0.20, and it goes to 0 with the switch. So the age may be how far they have come on a road, and then it can be made longer by hand.
+
+**A quick measure.** After 2,000 updates the followers stand where the state of the FFNs puts them. The clock's share then goes with the wait over ten models of seed 107: 4.5% for 29,750, 5.4 to 5.6% for 25,750 to 27,500, 6.5, 7.2 and 7.0% for 20,000, 19,500 and 17,500, 12.4%
+for 11,000, 13.9% for 9,000, 16.5% for 8,500. The one that does not fit is the refit with a larger clock, 7.0% for 25,250. So models changed in the FFNs alone are read after 2,000 updates, and the ones that matter are run to the switch.
+
+All of seed 107, FFNs 1 to 3 changed (`blend`), `E`, `L` the early and the late model, `W` the run's model at an update in thousands. Foretold shares, if the road is straight enough and everything on it counts alike:
+
+| Change | Foretold | Change | Foretold |
+| --- | --- | --- | --- |
+| `E + t (L − E)`, `t` = 0.25, 0.5, 0.75 | 6.5, 8.5, 11 | Up alone from `L`; Down alone | 8 each |
+| the same, `t` = 1.5, 2: past the late model | above 16, above 18 | one half of the units from `L`; the other | 8 each |
+| `E + (E − W90)`: on by its own last steps | 6.5 to 8 | `E + (W90 − W70)`, `E − (W90 − W70)` | above 6, below 5 |
+
+To the switch: the late model with the FFNs 1 to 3 of the early one, foretold above 15,000. And in seed 112 (early 70,000, late 90,000; the cohort's waits 30,250 and 10,250) the early model with the late FFNs, below 17,000, and the late one with the early FFNs,
+above 22,000.
+
+Also eight orders of the batches for 8,000 updates from `E`: the mean of their weights has the road and an eighth of the wandering, for the next part.
