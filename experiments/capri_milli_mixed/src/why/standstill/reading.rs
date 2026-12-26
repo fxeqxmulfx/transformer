@@ -345,7 +345,7 @@ pub fn state(weights: &[f32], shape: Shape, shift: Option<u32>, threads: usize) 
 }
 
 /// The table's rows of the numbers: the share of their power about their mean, of the 96 nonzero numbers, in each pair of characters, and that
-/// of the 97 numbers in each pair of additive waves.
+/// of the 97 numbers in each pair of additive waves; and `apart`, the part of the normed rows' mean square that they do not share.
 pub fn rows_of_table(weights: &[f32], shape: Shape) -> Value {
     let (log, turns) = (logs(), Turns::new());
     let mut power = [0usize; ORDER];
@@ -366,7 +366,16 @@ pub fn rows_of_table(weights: &[f32], shape: Shape) -> Value {
         let all: f64 = powers.iter().sum();
         powers.into_iter().map(|power| power / all).collect::<Vec<_>>()
     };
-    json!({"characters": shares(characters), "waves": shares(waves)})
+    // The rows as the network reads them, each at a mean square of 1.
+    let normed: Vec<Vec<f64>> = (0..P)
+        .map(|v| {
+            let row: Vec<f64> = (0..shape.width).map(|channel| entry(v, channel)).collect();
+            crate::model::rms_norm(&row, crate::model::ROW_EPS)
+        })
+        .collect();
+    let mean = |channel: usize| normed.iter().map(|row| row[channel]).sum::<f64>() / P as f64;
+    let alike = (0..shape.width).map(|channel| mean(channel).powi(2)).sum::<f64>() / shape.width as f64;
+    json!({"characters": shares(characters), "waves": shares(waves), "apart": 1.0 - alike})
 }
 
 /// `weights` with the part of the table's rows in one pair of characters, of index `index`, made so large that its share of the power of the
@@ -402,6 +411,40 @@ pub fn implanted(weights: &mut [f32], shape: Shape, index: usize, share: f64, sc
     let growth = (share * (all - own) / ((1.0 - share) * own)).sqrt() - 1.0;
     for v in 1..P {
         (0..shape.width).for_each(|channel| weights[v * shape.width + channel] += (growth * value(v, channel)) as f32);
+    }
+}
+
+/// The table with the differences of its rows of the numbers from their mean made so large that `apart` of their mean square is not shared, at
+/// the size that the table had; or `turned`, the mean row laid in a direction drawn at random, at its length, the differences as they are.
+pub fn part_rows(weights: &mut [f32], shape: Shape, apart: f64) {
+    let (mean, size) = mean_row(weights, shape);
+    let shared = mean.iter().map(|one| one * one).sum::<f64>() * P as f64;
+    let (own, all) = ((size - shared) / size, size);
+    let growth = (apart * (1.0 - own) / ((1.0 - apart) * own)).sqrt();
+    each_entry(weights, shape, |value, channel| mean[channel] + growth * (value - mean[channel]));
+    let back = (all / mean_row(weights, shape).1).sqrt();
+    each_entry(weights, shape, |value, _| value * back);
+}
+
+pub fn turn_rows(weights: &mut [f32], shape: Shape, seed: u64) {
+    let (mean, _) = mean_row(weights, shape);
+    let other = crate::data::Random(seed ^ 0x7475726e).normals(shape.width, 1.0);
+    let length = |row: &mut dyn Iterator<Item = f64>| row.map(|one| one * one).sum::<f64>().sqrt();
+    let times = length(&mut mean.iter().copied()) / length(&mut other.iter().map(|&one| f64::from(one)));
+    each_entry(weights, shape, |value, channel| value - mean[channel] + times * f64::from(other[channel]));
+}
+
+/// The mean of the rows of the numbers, and the sum of the squares of all their entries.
+fn mean_row(weights: &[f32], shape: Shape) -> (Vec<f64>, f64) {
+    let rows = &weights[..P * shape.width];
+    let entry = |v: usize, channel: usize| f64::from(rows[v * shape.width + channel]);
+    let mean = (0..shape.width).map(|channel| (0..P).map(|v| entry(v, channel)).sum::<f64>() / P as f64).collect();
+    (mean, rows.iter().map(|&one| f64::from(one).powi(2)).sum())
+}
+
+fn each_entry(weights: &mut [f32], shape: Shape, value: impl Fn(f64, usize) -> f64) {
+    for (at, weight) in weights[..P * shape.width].iter_mut().enumerate() {
+        *weight = value(f64::from(*weight), at % shape.width) as f32;
     }
 }
 
@@ -521,5 +564,27 @@ mod tests {
             assert!(scrambled.iter().all(|&share| share < 0.04), "{scrambled:?}");
             assert!((own.iter().sum::<f64>() - 1.0).abs() < 1e-9);
         }
+    }
+
+    /// The rows are parted as far as asked, at the size of the table; and a turn of their mean leaves them as far apart as they were.
+    #[test]
+    fn the_rows_are_parted_as_asked() {
+        let shape = Shape::new(128, 4, 128, 2);
+        let mut weights = crate::data::initial(3, shape);
+        let apart = |weights: &[f32]| rows_of_table(weights, shape)["apart"].as_f64().unwrap();
+        let size = mean_row(&weights, shape).1;
+        assert!((apart(&weights) - 96.0 / 97.0).abs() < 0.01);
+        for value in [0.1, 0.22] {
+            part_rows(&mut weights, shape, value);
+            assert!((apart(&weights) - value).abs() < 0.01, "{}", apart(&weights));
+            assert!((mean_row(&weights, shape).1 / size - 1.0).abs() < 1e-3);
+        }
+        let mean = mean_row(&weights, shape).0;
+        turn_rows(&mut weights, shape, 1);
+        let turned = mean_row(&weights, shape).0;
+        assert!((apart(&weights) - 0.22).abs() < 0.02);
+        let product = |one: &[f64], other: &[f64]| one.iter().zip(other).map(|(a, b)| a * b).sum::<f64>();
+        assert!((product(&turned, &turned) / product(&mean, &mean) - 1.0).abs() < 1e-3);
+        assert!(product(&turned, &mean).abs() < 0.3 * product(&mean, &mean));
     }
 }

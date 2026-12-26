@@ -30,6 +30,11 @@ predictions lean on was seen here first.
   from `b` (nine of the eleven seeds 100 to 110; in seeds 100 and 106 a head of the second block does part of it).
 - A character of the table's rows: the largest share that one of the 48 pairs of characters has of the rows' power is 2.5 to 3%, what chance gives, from 7,500 until
   2,500 to 5,000 updates before the exit, and 5 to 19% at the exit (13 seeds, 100 to 112). The track `foretelling` found this first.
+- One thing does grow all through the standstill, by nearly the same factor in every seed. The 97 rows of the table become alike in the warmup: the part of the
+  normed rows' mean square that they do not share falls from 0.98 at update 1,000 to 0.09 at 5,000 (the track `warmup` found this first), and then rises, 0.10, 0.12, 0.14, 0.16, 0.19,
+  0.22 at 7,500 to 20,000, within 0.02 over 31 seeds as long as they stand.
+- Wear, measured: 100 independent steps of the rate on every weight take 17 to 28% of the lift of the leading character at the last snapshot before the exit (seven seeds), 25 steps 4 to 5%
+  and 400 steps 50 to 65% (three seeds): an exponential decay by 0.0017 to 0.0034 an update. The table's rows alone make 0.0013 to 0.0016 of it, all the other matrices together 0.0003 to 0.0008 (four seeds).
 - The matrices grow from 0.089 to 0.70 root mean square, as a walk of independent steps of the rate against the decay does:
   `√(rate / (2 · decay)) = 0.707`. So the drift that the loss gives a weight is small against the noise of the batches.
 
@@ -63,6 +68,7 @@ comparison of one change.
 | E7, rows | from 7,500: `rows:11:0.08`, the part of the table's rows in the pair of characters 11 made so large that it has 8% of their power (2.1% is chance, 5 to 19% what the leading character has at the exit), with and without `open:0`; the sham `scrambled:11:0.08` is a function as large and as rough that is no character |
 | E8, wear | from 7,500: `walk:1` and `walk:3` add to every weight, after each 250 updates, the random walk that so many times the variance of independent steps of the rate make, and scale each matrix back to its size: the gradients and the size of the steps stay, the wear is 2 and 4 times as much; `walk:0`, the same restarts with nothing added, is the control |
 | E9, less of it | from 7,500 to 40,000: `walk:0.5`, half as much wear again |
+| E10, where it wears | from 7,500: `apart:0.22`, the differences between the table's rows 1.5 times as large against what the rows share, as they are at 20,000; `turned`, what they share laid another way, is the sham. And `walk:rows:1`, `walk:rest:1`, the added wear of E8 in the table's rows alone and in the matrices alone, to 22,500 |
 
 ## Predictions
 
@@ -86,3 +92,8 @@ comparison of one change.
    least 5 of 6.
 10. E9 (written when E8 had come back: `walk:0` left in 6 of 6, `walk:1` and `walk:3` in 0 of 6): `walk:0.5` leaves, in at least 4 of 6 seeds, and later than `walk:0` in at least 5 of 6:
    its wait from 7,500 is 1.5 times as long or more in the median.
+11. E10 (written when E4 to E6, E8 and E9 had come back): `apart:0.22` leaves sooner than the recorded order's control in at least 5 of 6 seeds, its wait at most 0.7 times as
+    long in the median; `turned` does not. `walk:rows:1` does not leave by 22,500 in at least 5 of 6, `walk:rest:1` does in at least 4 of 6.
+
+Changes made before the runs they touch: E0 on five seeds (100, 102, 103, 104, 107) and E1 on three orders (the recorded one, 1 and 2), as the queue for the card is long;
+the runs from the implants of E3 to the exit and the arm `open:0` of E7 dropped, as E5 showed that opening the heads does nothing.

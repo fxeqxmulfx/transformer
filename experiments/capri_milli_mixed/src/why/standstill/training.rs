@@ -32,7 +32,35 @@ pub struct Course {
     pub held: Option<std::ops::Range<usize>>,
     /// Times the variance of the walk that independent steps of the rate make, which it adds to every weight of the table and the matrices after
     /// each report, keeping the size of each matrix. It then goes on with fresh moments, also when it adds 0 of them.
-    pub walk: Option<f64>,
+    pub walk: Option<(f64, Walkers)>,
+}
+
+/// The weights that a walk by hand moves: the table and all matrices, the table's rows alone, or the matrices alone.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Walkers {
+    All,
+    Rows,
+    Rest,
+}
+
+impl Walkers {
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "all" => Ok(Self::All),
+            "rows" => Ok(Self::Rows),
+            "rest" => Ok(Self::Rest),
+            other => Err(format!("why standstill: no walkers {other}").into()),
+        }
+    }
+
+    /// Whether the weight `at` is one of them.
+    pub fn take(self, shape: Shape, at: usize) -> bool {
+        match self {
+            Self::All => at < shape.gains(),
+            Self::Rows => at < shape.q(0),
+            Self::Rest => (shape.q(0)..shape.gains()).contains(&at),
+        }
+    }
 }
 
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
@@ -69,9 +97,9 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
         let train = model.train_loss()? / (EVERY * run.batch) as f64;
         let held = answered(&mut model, &data.held[..SAMPLE], false)?;
         losses.push(json!([step, train, held.0, held.1]));
-        if let Some(times) = course.walk {
+        if let Some((times, walkers)) = course.walk {
             let size = run.rate * (times * EVERY as f64).sqrt();
-            let walked = walked(shape, &model.weights()?, size, &mut random);
+            let walked = walked(shape, &model.weights()?, size, walkers, &mut random);
             model = Recipe::new(cuda, shape, &walked, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
             run.from = step;
         }
@@ -89,10 +117,10 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
 }
 
 /// `weights` with a normal draw of deviation `size` added to each of the table and the matrices, each matrix then scaled back to the size it had.
-fn walked(shape: Shape, weights: &[f32], size: f64, random: &mut Random) -> Vec<f32> {
+fn walked(shape: Shape, weights: &[f32], size: f64, walkers: Walkers, random: &mut Random) -> Vec<f32> {
     let mut out = weights.to_vec();
     let square = |weights: &[f32]| weights.iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>();
-    for range in matrices(shape) {
+    for range in matrices(shape).into_iter().filter(|range| walkers.take(shape, range.start)) {
         let steps = random.normals(range.len(), size);
         out[range.clone()].iter_mut().zip(steps).for_each(|(weight, step)| *weight += step);
         let back = (square(&weights[range.clone()]) / square(&out[range.clone()])).sqrt() as f32;
@@ -110,7 +138,7 @@ mod tests {
     fn the_walk_turns_each_matrix_and_keeps_its_size() {
         let shape = Shape::new(128, 4, 128, 2);
         let weights = crate::data::initial(4, shape);
-        let after = walked(shape, &weights, 0.05, &mut Random(1));
+        let after = walked(shape, &weights, 0.05, Walkers::All, &mut Random(1));
         let product = |one: &[f32], other: &[f32]| one.iter().zip(other).map(|(a, b)| f64::from(a * b)).sum::<f64>();
         for range in matrices(shape) {
             let (one, other) = (&weights[range.clone()], &after[range]);

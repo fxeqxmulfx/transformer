@@ -18,7 +18,7 @@
 //!
 //! `why standstill push OUT.jsonl DIR:UPDATE,UPDATE...`...: how fast the loss makes the lift grow; see `pushing.rs`.
 //!
-//! `why standstill blur OUT.jsonl UPDATES DRAWS SHIFTS DIR:UPDATE...`: what is left of the lift when every weight of the table and the matrices
+//! `why standstill blur OUT.jsonl UPDATES DRAWS SHIFTS all|rows|rest DIR:UPDATE...`: what is left of the lift when every weight of the table and the matrices
 //! walks `UPDATES` independent steps of the rate, read over so many shifts on the processor.
 
 mod editing;
@@ -38,6 +38,7 @@ use reading::Survey;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
+use training::Walkers;
 
 /// `work` of each number below `count`, in their order, on `threads` threads.
 fn spread<T: Send>(count: usize, threads: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
@@ -156,7 +157,9 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
 /// 1, so that its heads look at every position again; `hold:BLOCK` for holding the block's queries and keys as they start; and
 /// `rows:INDEX:SHARE` for starting with that share of the power of the table's rows in one pair of characters, `scrambled:INDEX:SHARE` in a
 /// function as rough that is no character, see [`reading::implanted`]; and `walk:TIMES` for adding a random walk of that many times the variance of
-/// independent steps of the rate, 250 updates at a time.
+/// independent steps of the rate, 250 updates at a time, `walk:rows:TIMES` to the table's rows alone and `walk:rest:TIMES` to the matrices alone;
+/// `apart:PART` for starting with that part of the mean square of the table's rows not shared by all of them, and `turned` with their mean laid
+/// another way, see [`reading::part_rows`] and [`reading::turn_rows`].
 #[derive(Default)]
 struct Settings {
     whole: bool,
@@ -165,7 +168,9 @@ struct Settings {
     scale: Option<f32>,
     open: Option<usize>,
     hold: Option<usize>,
-    walk: Option<f64>,
+    walk: Option<(f64, Walkers)>,
+    apart: Option<f64>,
+    turned: bool,
     rows: Option<(usize, f64, bool)>,
 }
 
@@ -181,7 +186,12 @@ impl Settings {
                 Some(("scale", factor)) => out.scale = Some(factor.parse()?),
                 Some(("open", block)) => out.open = Some(block.parse()?),
                 Some(("hold", block)) => out.hold = Some(block.parse()?),
-                Some(("walk", times)) => out.walk = Some(times.parse()?),
+                Some(("walk", times)) => {
+                    let (walkers, times) = times.split_once(':').unwrap_or(("all", times));
+                    out.walk = Some((times.parse()?, Walkers::named(walkers)?));
+                }
+                Some(("apart", part)) => out.apart = Some(part.parse()?),
+                None if one == "turned" => out.turned = true,
                 Some((kind @ ("rows" | "scrambled"), rest)) => {
                     let (index, share) = rest.split_once(':').ok_or("why standstill: rows:INDEX:SHARE")?;
                     out.rows = Some((index.parse()?, share.parse()?, kind == "scrambled"));
@@ -211,6 +221,12 @@ impl Settings {
             }
             let gains = shape.gains() + block * shape.heads;
             weights[gains..gains + shape.heads].fill(1.0);
+        }
+        if let Some(apart) = self.apart {
+            reading::part_rows(&mut weights, shape, apart);
+        }
+        if self.turned {
+            reading::turn_rows(&mut weights, shape, 1);
         }
         if let Some((index, share, scrambled)) = self.rows {
             reading::implanted(&mut weights, shape, index, share, scrambled.then_some(1));
@@ -286,7 +302,8 @@ fn sizes(shape: Shape, weights: &[f32]) -> Value {
 }
 
 /// `blur`: the lifts of a model, and their mean over `draws` walks of `updates` independent steps of the rate, each way.
-fn blur(out: &str, [updates, draws, count]: [usize; 3], models: &[String]) -> Result<()> {
+fn blur(out: &str, [updates, draws, count]: [usize; 3], who: &str, models: &[String]) -> Result<()> {
+    let walkers = Walkers::named(who)?;
     let mut file = appended(out)?;
     let size = 1e-2 * (updates as f64).sqrt();
     for model in models {
@@ -299,14 +316,15 @@ fn blur(out: &str, [updates, draws, count]: [usize; 3], models: &[String]) -> Re
         for draw in 0..draws {
             let step: Vec<f64> = Random(0x77616c6b + draw as u64)
                 .normals(shape.gains(), size)
-                .iter()
-                .map(|&one| f64::from(one))
+                .into_iter()
+                .enumerate()
+                .map(|(at, one)| if walkers.take(shape, at) { f64::from(one) } else { 0.0 })
                 .collect();
             for side in [1.0, -1.0] {
                 walked.push(read(&walk(&weights, &step, side)));
             }
         }
-        let line = json!({"model": model, "seed": seed, "updates": updates, "start": read(&weights), "walked": walked});
+        let line = json!({"model": model, "seed": seed, "updates": updates, "walkers": who, "start": read(&weights), "walked": walked});
         writeln!(file, "{line}")?;
     }
     Ok(())
@@ -343,8 +361,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["exits", out, until, every, after, which, _, ..] => {
             exits(out, [until.parse()?, every.parse()?, after.parse()?], which, &args[6..])
         }
-        ["blur", out, updates, draws, shifts, _, ..] => {
-            blur(out, [updates.parse()?, draws.parse()?, shifts.parse()?], &args[5..])
+        ["blur", out, updates, draws, shifts, who, _, ..] => {
+            blur(out, [updates.parse()?, draws.parse()?, shifts.parse()?], who, &args[6..])
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(
