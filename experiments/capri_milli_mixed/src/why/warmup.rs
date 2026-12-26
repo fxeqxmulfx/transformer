@@ -273,8 +273,9 @@ fn states(args: &[String]) -> Result<()> {
 }
 
 /// The weights with the mean of the table's rows taken from each, so that they have nothing in common, or with `turned`, a random
-/// direction of its length in its place, the same for every row: a larger move of the table that leaves the rows as alike as they were. Then
-/// the table is brought back to its size, which the scores do not see and AdamW's steps are measured by.
+/// direction of its length in its place, the same for every row and every run: a larger move of the table that leaves the rows as
+/// alike as they were, and yet a far smaller blow to the loss. Then the table is brought back to its size, which the scores do not see
+/// and AdamW's steps are measured by.
 fn parted(weights: &[f64], shape: Shape, turned: bool) -> Vec<f64> {
     let width = shape.width;
     let table = &weights[..shape.q(0)];
