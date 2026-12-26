@@ -1,7 +1,358 @@
-//! The track `batch-noise` of `experiments/capri_milli_convergence`.
+//! The track `batch-noise` of `experiments/capri_milli_convergence`: does training need the noise of the batches?
+//!
+//! `why batch-noise train --out DIR [--seed S] [--from DIR:UPDATE] [--windows W] [--passes K] [--draws KIND] [--order N]
+//! [--faster F] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
+//! --trainer fused --layers 4 --rate 1e-2 --decay 1e-2 --hide-pairs 500` does, with `K` passes of `W` windows an update, whose
+//! mean gradient is that of all `K W` ([`Recipe::update_over`]), drawn by [`Draws`]. The schedule has 441,047 updates
+//! whatever the windows. `--faster F` takes the decay away and holds the steps at `F` times their size against the
+//! weights at the start, as `recipe --then-decay relative:F`. The run ends at the first report above `--until`. Its lines
+//! are those of `recipe` with the root mean square of the table and the matrices, and how far the last update and the
+//! last report's updates moved them against it. With `--draws fresh` and one pass of 2,048 windows it is `recipe`, bit for
+//! bit.
+//!
+//! `why batch-noise read LOG...` prints the first reports above the accuracies that end the stages.
+//!
+//! `why batch-noise path ...` is in [`path`].
 
-use crate::Result;
+mod path;
 
-pub fn run(_: &[String]) -> Result<()> {
-    Err("why batch-noise: nothing here yet".into())
+use crate::data::{self, Divide, Random};
+use crate::drift::saved;
+use crate::model::Shape;
+use crate::recipe::accumulate::Total;
+use crate::recipe::{NONE, Recipe, Trainer};
+use crate::{Phases, Result, SAMPLE, SCORE_WINDOWS, asked, scalars, size, wsd};
+use kernite_cuda::Cuda;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// The updates of the plain recipe: 2,000 epochs of 2,048 windows.
+const UPDATES: usize = 441_047;
+const RATE: f64 = 1e-2;
+const DECAY: f64 = 1e-2;
+const HIDDEN: usize = 500;
+
+/// How the windows of an update are drawn from the triples trained on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Draws {
+    /// Each by itself, with replacement, as `recipe` does, and each batch for so many updates in a row.
+    Fresh(usize),
+    /// Out of one shuffled list, cut in batches that cover it, the same batches in the same order for ever: the
+    /// noise of a step stays, and its sum over a pass of the list is 0 but for the few triples that two batches share.
+    Cycle,
 }
+
+impl Draws {
+    fn named(name: &str) -> Result<Self> {
+        match name.split_once(':') {
+            None if name == "fresh" => Ok(Self::Fresh(1)),
+            None if name == "cycle" => Ok(Self::Cycle),
+            Some(("repeat", times)) => Ok(Self::Fresh(times.parse::<usize>()?.max(1))),
+            _ => Err(format!("batch-noise: --draws {name} is not known").into()),
+        }
+    }
+}
+
+/// The windows of every update.
+struct Order {
+    draws: Draws,
+    order: u64,
+    /// Windows of an update.
+    windows: usize,
+    /// The triples trained on, by the cycle's list.
+    list: Vec<u32>,
+}
+
+impl Order {
+    fn new(draws: Draws, order: u64, windows: usize, count: usize) -> Self {
+        let mut list: Vec<u32> = (0..count as u32).collect();
+        Random(order ^ 0x6e6f697365).shuffle(&mut list);
+        Self { draws, order, windows, list }
+    }
+
+    /// The updates until the batches come again.
+    fn period(&self) -> usize {
+        self.list.len().div_ceil(self.windows)
+    }
+
+    /// The triple of window `window` of update `step`, counted from 0.
+    fn triple(&self, step: usize, window: usize) -> usize {
+        let count = self.list.len();
+        match self.draws {
+            Draws::Fresh(times) => data::drawn(self.order, (step / times) as u64, self.windows, window, count),
+            Draws::Cycle => {
+                let start = step % self.period() * count / self.period();
+                self.list[(start + window) % count] as usize
+            }
+        }
+    }
+}
+
+/// A run of `train`.
+struct Plan {
+    seed: u64,
+    from: Option<(PathBuf, usize)>,
+    windows: usize,
+    passes: usize,
+    draws: Draws,
+    order: Option<u64>,
+    faster: Option<f64>,
+    updates: usize,
+    stop_at: usize,
+    until: Option<(String, f64)>,
+    every: usize,
+    save_at: Vec<usize>,
+    out: PathBuf,
+}
+
+/// `DIR:UPDATE`.
+fn place(value: &str) -> Result<(PathBuf, usize)> {
+    let (dir, update) = value.rsplit_once(':').ok_or("batch-noise: a model is DIR:UPDATE")?;
+    Ok((dir.into(), update.parse()?))
+}
+
+impl Plan {
+    fn new(args: &[String]) -> Result<Self> {
+        let mut plan = Plan {
+            seed: 0,
+            from: None,
+            windows: 2048,
+            passes: 1,
+            draws: Draws::Fresh(1),
+            order: None,
+            faster: None,
+            updates: UPDATES,
+            stop_at: usize::MAX,
+            until: None,
+            every: crate::EVERY,
+            save_at: Vec::new(),
+            out: PathBuf::new(),
+        };
+        for pair in args.chunks(2) {
+            let [name, value] = pair else { return Err(format!("batch-noise: {} needs a value", pair[0]).into()) };
+            match name.as_str() {
+                "--seed" => plan.seed = value.parse()?,
+                "--from" => plan.from = Some(place(value)?),
+                "--windows" => plan.windows = value.parse()?,
+                "--passes" => plan.passes = value.parse()?,
+                "--draws" => plan.draws = Draws::named(value)?,
+                "--order" => plan.order = Some(value.parse()?),
+                "--faster" => plan.faster = Some(value.parse()?),
+                "--updates" => plan.updates = value.parse()?,
+                "--stop-at" => plan.stop_at = value.parse()?,
+                "--until" => {
+                    let (name, share) = value.split_once(':').ok_or("batch-noise: --until takes held:A or pairs:A")?;
+                    plan.until = Some((name.into(), share.parse()?));
+                }
+                "--every" => plan.every = value.parse()?,
+                "--save-at" => {
+                    plan.save_at = value.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?
+                }
+                "--out" => plan.out = value.into(),
+                other => return Err(format!("batch-noise: unknown option {other}").into()),
+            }
+        }
+        if plan.out.as_os_str().is_empty() || plan.windows * plan.passes * plan.every == 0 {
+            return Err("batch-noise: --out, and windows, passes and updates a report above 0".into());
+        }
+        if plan.until.as_ref().is_some_and(|(name, _)| !["held", "pairs"].contains(&name.as_str())) {
+            return Err("batch-noise: --until takes held:A or pairs:A".into());
+        }
+        Ok(plan)
+    }
+}
+
+/// The shape of the study's runs.
+fn shape() -> Shape {
+    Shape::new(128, 4, 128, 4)
+}
+
+/// The windows and targets of `passes` passes for each of the updates after `step`, slot after slot.
+fn windows_of(
+    order: &Order,
+    triples: &[data::Row],
+    step: usize,
+    updates: usize,
+    passes: usize,
+) -> (Vec<u32>, Vec<u32>) {
+    let windows = order.windows / passes;
+    let rows = 3 * windows;
+    let (mut tokens, mut targets) = (vec![0; updates * passes * rows], vec![NONE; updates * passes * rows]);
+    let slots = tokens.chunks_mut(rows).zip(targets.chunks_mut(rows));
+    for (slot, (tokens, targets)) in slots.enumerate() {
+        let (update, pass) = (slot / passes, slot % passes);
+        for window in 0..windows {
+            let (token, target) = asked(triples[order.triple(step + update, pass * windows + window)], false);
+            for position in 0..3 {
+                tokens[position * windows + window] = token[position];
+                targets[position * windows + window] = target[position];
+            }
+        }
+    }
+    (tokens, targets)
+}
+
+/// The root mean square of `after − before` over that of `after`, over the table and the matrices.
+fn moved(before: &[f32], after: &[f32]) -> f64 {
+    let count = shape().gains();
+    let moves: Vec<f32> = after[..count].iter().zip(&before[..count]).map(|(one, other)| one - other).collect();
+    size(&moves) / size(&after[..count])
+}
+
+fn train(args: &[String]) -> Result<()> {
+    let plan = Plan::new(args)?;
+    std::fs::create_dir_all(&plan.out)?;
+    std::fs::write(
+        plan.out.join("command.txt"),
+        format!("capri-milli-mixed why batch-noise train {}\n", args.join(" ")),
+    )?;
+    let commit = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output()?;
+    std::fs::write(plan.out.join("commit.txt"), commit.stdout)?;
+    let mut log = std::fs::File::create(plan.out.join("train.log"))?;
+    let mut say = |line: String| -> Result<()> {
+        println!("{line}");
+        Ok(writeln!(log, "{line}")?)
+    };
+    let shape = shape();
+    let data = Divide::hiding(plan.seed, HIDDEN);
+    let order = Order::new(plan.draws, plan.order.unwrap_or(plan.seed), plan.windows * plan.passes, data.seen.len());
+    let cuda = Cuda::new()?;
+    let (weights, from) = match &plan.from {
+        Some((dir, update)) => (saved(dir, shape, *update)?, *update),
+        None => (data::initial(plan.seed as u32, shape), 0),
+    };
+    let first = size(&weights[..shape.gains()]);
+    let slots = plan.every * plan.passes;
+    let mut model =
+        Recipe::new(&cuda, shape, &weights, plan.windows, SCORE_WINDOWS, slots)?.with_trainer(Trainer::Fused);
+    let mut total = Total::new(&cuda, &model)?;
+    say(format!(
+        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, faster {:?}, the batches come \
+         again after {} updates if cycled",
+        plan.seed,
+        order.windows,
+        plan.passes,
+        plan.draws,
+        order.order,
+        plan.faster,
+        order.period()
+    ))?;
+    let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
+    let (start, mut step, mut before) = (Instant::now(), from, weights);
+    let last = plan.updates.min(plan.stop_at);
+    while step < last {
+        let updates = plan.every.min(last - step);
+        let (tokens, targets) = windows_of(&order, &data.seen, step, updates, plan.passes);
+        let decay = if plan.faster.is_some() { 0.0 } else { DECAY };
+        let hyper = |by: f64| -> Vec<f32> {
+            let one = |update: usize| {
+                let [shrink, rate, root] = scalars(update - from, wsd(update, plan.updates), RATE, decay);
+                [shrink, (f64::from(rate) * by) as f32, root]
+            };
+            (step + 1..=step + updates).flat_map(one).collect()
+        };
+        model.load(&tokens, &targets, &hyper(plan.faster.unwrap_or(1.0)))?;
+        if let Some(times) = plan.faster {
+            model.load_hyper_of_weights(&hyper(times * size(&before[..shape.gains()]) / first))?;
+        }
+        let mut last_but_one = Vec::new();
+        for update in 0..updates {
+            if update + 1 == updates {
+                last_but_one = model.weights()?;
+            }
+            let slots = update * plan.passes..(update + 1) * plan.passes;
+            if plan.passes == 1 { model.update(update)? } else { model.update_over(slots, update, &mut total)? }
+        }
+        step += updates;
+        let after = model.weights()?;
+        let loss = model.train_loss()? / (updates * order.windows) as f64;
+        let (line, held) = phases.scores(&mut model, &data, SAMPLE, step)?;
+        let (one, all) = (moved(&last_but_one, &after), moved(&before, &after));
+        say(format!(
+            "{step:6}  train {loss:.4}  {line}  size {:.4} one {one:.3e} all {all:.3e}  {:6.1} s",
+            size(&after[..shape.gains()]),
+            start.elapsed().as_secs_f64()
+        ))?;
+        before = after;
+        if plan.save_at.contains(&step) {
+            crate::saved(&plan.out, shape, plan.seed, HIDDEN, step, &model)?;
+        }
+        let pairs = Report::read(&line).map_or(0.0, |report| report.pairs);
+        if plan
+            .until
+            .as_ref()
+            .is_some_and(|(name, share)| if name == "held" { held >= *share } else { pairs >= *share })
+        {
+            break;
+        }
+    }
+    say(format!("ended after update {step}, {:.1} s", start.elapsed().as_secs_f64()))
+}
+
+/// What a line of a log says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Report {
+    update: usize,
+    loss: f64,
+    held: f64,
+    pairs: f64,
+}
+
+impl Report {
+    /// The report of `line`, whose update and training loss are 0 if it has none.
+    fn read(line: &str) -> Option<Self> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let after = |name: &str, more: usize| -> Option<f64> {
+            words.get(words.iter().position(|word| *word == name)? + more)?.parse().ok()
+        };
+        Some(Self {
+            update: words.first()?.parse().unwrap_or(0),
+            loss: after("train", 1).unwrap_or(0.0),
+            held: after("held-out", 3)?,
+            pairs: after("pairs", 3).unwrap_or(0.0),
+        })
+    }
+}
+
+/// The accuracies that end the stages: the other held-out triples' or the hidden pairs'.
+const ENDS: [(&str, f64); 6] =
+    [("held", 0.04), ("held", 0.5), ("held", 0.9), ("pairs", 0.1), ("pairs", 0.5), ("pairs", 0.99)];
+
+/// The first report at or above each of [`ENDS`].
+fn ends(reports: &[Report]) -> [Option<usize>; 6] {
+    ENDS.map(|(name, share)| {
+        let above = |report: &&Report| if name == "held" { report.held >= share } else { report.pairs >= share };
+        reports.iter().find(above).map(|report| report.update)
+    })
+}
+
+/// `read LOG...`
+fn read(logs: &[String]) -> Result<()> {
+    println!("{:58}  held 4%    50%    90%  pairs 10%    50%    99%   last  mean loss", "log");
+    for log in logs {
+        let text = std::fs::read_to_string(log)?;
+        let reports: Vec<Report> = text.lines().filter_map(Report::read).filter(|report| report.update > 0).collect();
+        let Some(last) = reports.last() else { continue };
+        let firsts: String = ends(&reports)
+            .iter()
+            .map(|end| format!(" {:>6}", end.map_or("-".into(), |update| update.to_string())))
+            .collect();
+        let loss = reports.iter().map(|report| report.loss).sum::<f64>() / reports.len() as f64;
+        let name = Path::new(log).parent().unwrap_or(Path::new(log)).display().to_string();
+        println!("{name:58} {firsts} {:>6}  {loss:.4}", last.update);
+    }
+    Ok(())
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    match args.split_first() {
+        Some((mode, rest)) if mode == "train" => train(rest),
+        Some((mode, rest)) if mode == "read" => read(rest),
+        Some((mode, rest)) if mode == "path" => path::path(rest),
+        _ => Err("usage: why batch-noise train ... | read LOG... | path ...".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

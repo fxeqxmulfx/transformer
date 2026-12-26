@@ -1050,5 +1050,6 @@ impl Recipe {
     }
 }
 
+pub mod accumulate;
 #[cfg(test)]
 mod tests;
