@@ -41,8 +41,9 @@ What this does not give.
 * The recorded networks with SiLU do not meet the condition, at `ε = 10⁻⁸` and decay `0.01`: their
   penalty alone is above it (`ActivationTraining` has the numbers). The weight files of the runs
   with the bounded SiLU were not read for this. `StaysWrong` has a bound without the condition.
-* `rateBound` is positive but not computed, so nothing here places the rates `0.003` and `0.01` of
-  the recorded runs below it. Those runs also draw 2048 triples for an update, not all of `seen`.
+* `rateBound` is positive and not computed, and the rates `0.003` and `0.01` of the recorded runs
+  are far above the one that the proof gives (`StaysLyapunov`). Those runs also draw 2048 triples
+  for an update, not all of `seen`.
 * The activation is the bounded SiLU. `ActivationTraining` has the theorem for SiLU.
 -/
 

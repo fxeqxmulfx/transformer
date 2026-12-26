@@ -22,18 +22,19 @@ every schedule of rates in `[0, rateBound]`:
   for as long as no offset and no gain passes `bound`.
 
 The ten seeds do not meet the condition of the second. `log 2 / N` is `1.53 · 10⁻⁶` for their
-`N = 451632` seen triples. In their weight files from the update `50000` on, and in those of 21
-other runs of the recipe from the update `5000` on, `ε` times the penalty of the decay alone is
-`1.5` to `6.6` times that. After the last update of the ten seeds all seen triples are right,
-and yet the mean loss alone is above it for seven of them. So this theorem does not say why these
-runs keep their answers. `StaysWrong` has what the energy does say of them, a bound of the number of
-wrong triples, and `StaysZeros` a case with `9312` triples in which the condition holds.
+`N = 451632` seen triples. In their files from the update `50000` on, and in those of 32 other runs
+of the recipe from `5000` on, `ε` times the penalty of the decay alone is `1.5` to `6.6` times
+that. After the last update of the ten seeds all seen triples are right, and yet the mean loss
+alone is above it for seven of them. So this theorem says nothing of these runs, whose answers do
+not stay right before the cooldown (`StaysHalf`). `StaysWrong` bounds the number of wrong triples,
+`StaysWhile` has a weaker condition, which three of the ten meet after the last update, and
+`StaysZeros` a case with `9312` triples in which the condition here holds.
 
-What is not here. `rateBound` is positive and not computed, so the rate `0.01` of the seeds is not
-covered; their updates see 2048 drawn windows; nothing says that a run reaches an energy below
-`log 2 / N`; nothing is said of triples that are not seen, so neither of the held-out triples nor
-of the hidden pairs. The theorems on starts that end right (`ExistsTraining`, `RightAnswers`) are
-for the bounded SiLU only; one on starts that fail with SiLU is in `Wide.JointTrapSilu`.
+What is not here. `rateBound` is not computed, and that of the proof is far below the rate `0.01` of
+the seeds (`StaysLyapunov`); their updates see 2048 drawn windows; nothing says that a run reaches
+an energy below `log 2 / N`; nothing is said of triples that are not seen, so neither of the
+held-out triples nor of the hidden pairs. The theorems on starts that end right (`ExistsTraining`,
+`RightAnswers`) are for the bounded SiLU only; `Wide.JointTrapSilu` has starts that fail with SiLU.
 -/
 
 @[expose] public section
@@ -156,7 +157,6 @@ theorem meanLossWith_eq_of_down_eq_zero (first second : ℝ → ℝ) (seen : Fin
       meanLossWith second seen (WithLp.toLp 2 weights) :=
   congrArg (fun scores => Landscape.Neural.meanCrossEntropy seen scores fun question =>
     residueToken (answer question)) (questionLogitsWith_eq_of_down_eq_zero first second zero)
-
 
 /-! The witnesses, for SiLU at the trained shape and the constants of the seeds. The last example
 has the program's whole schedule for any number of updates, from the checkpoint `summandRow` with
