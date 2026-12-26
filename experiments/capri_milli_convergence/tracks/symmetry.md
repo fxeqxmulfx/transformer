@@ -169,3 +169,7 @@ At most 300,000 updates, in this order; a later stage gets what the earlier ones
 
 On the processor, no training: the basis of `x` at `b` in all 42 plain runs at 150,000 or 160,000 (*prediction, from the review's 13 readings:* six waves hold at least 0.7 in the 6 that add by a rule and at most 0.5 in at least 33 of the other 36); the scores of the Latin runs only on hidden
 pairs with two symbols left or more; whether quadrangles of seen pairs fix the hidden answers of every rule with a group behind it, the dihedral one too, when nothing is known but that it is a group.
+
+**Added after stage 1 was seen** (69,750 updates; stage 2 not yet seen). Prediction 1 failed: `L` is 10,000, 11,000 and 11,750 in three runs, and three stand at 12,000 with a loss of 4.32 to 4.39. All six are later than all six random-quotient runs (8,750 to 9,500), so the row of 0 does cost
+time, by at least 1,000 to 3,000 updates. Whether the rest of the gap to latin-quotient (31,250 and more) is what one token tells needs the end of the standstill: 100, 101, 103 and 104 go on to their exit or 20,000 (at most 32,000 updates, some 8,000 expected).
+*Prediction:* all four have `L` ≤ 16,000 and exit by a rule.
