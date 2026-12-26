@@ -149,3 +149,30 @@ target/release/capri-milli-mixed why depth hand two
 ```
 
 Checks: `stages` gives the table of the ten recorded seeds in `task.md`; the reports of `train` are those of `recipe` to the last digit over 2,000 updates, plain from the start and heated from 40,000 (`check/`); the tests cover the cuts, the stages, the probe on a known stream and on noise, and the two networks by hand.
+
+## After the review: what decides, and what I expect of it
+
+Written before the runs of `depth-plans/eighth.txt`, after the review and after the logs and weights of the runs up to 70,000.
+
+The review shows that seed 103 of `two` does switch if its heated half goes on: at 92,750. So "fail" may be "are slower", and the track stopped too early to tell. What decides is where
+all five seeds of `two` and the whole networks of the same seeds are at one later end.
+
+**The heat runs down**, which neither the track nor the review had seen. It holds the steps at twice their ratio to the weights, and without decay the weights then grow by the same factor every 1,000 updates. The gradients fall
+as the weights grow, and AdamW's `ε = 10⁻⁸` does not. The logarithm of the weights' size in the review's run of seed 103 grows by 2.83, 2.75 and 2.54 in the three times 10,000 updates up to 70,000, and then by 1.70, 0.88, 0.62 and 0.23.
+By the law of `capri_milli_mixed/README.md`, *How long the switch takes without the decay*, plain training is worth a growth of `rate · decay = 10⁻⁴` an update. So the 30,000 heated updates were worth
+77,000 to 83,000 plain ones for `two`, 85,000 to 90,000 for `whole` and 68,000 to 90,000 for `two-wide`, not 120,000, and the 40,000 of the review after them only 34,000.
+
+So the runs go on from the weights at 70,000 in a steady way: at the rate and the decay 0.02, twice each, which hold the size and are worth four plain updates each. The weights are then taken as numbers of a unit, how many times they
+had grown since 40,000: the steps are larger by the unit and `ε` smaller by it (`--unit-of`), and a test holds weights 1,024 times as large to the same training. Eight runs of 36,000 updates, 288,000 in all: seeds 100 to 104 of `two`,
+and of the whole networks 101, 102 and 104, as 100 and 103 have switched. All end at 106,000 updates, worth 260,000 to 270,000 plain ones by the law. The units are ReLU by now, in both shapes, as Up has grown 1,000 times and more.
+
+Predictions:
+
+1. The size of the weights stays within 20% of that at 70,000 in all eight runs. If not, the account of the unit is wrong.
+2. Seed 103 of `two` switches between 74,000 and 84,000. The review's run had grown by 2.7 when it switched, 27,000 plain updates' worth, which is 6,800 of these.
+3. At least 3 of 5 `two` have 10% of the hidden pairs by 106,000: 103, 100 and one more. If at most 2, "converges in most seeds" is not shown for two blocks with 128 units.
+4. Of the three whole networks at least 2 switch, 102 the first, so 4 of 5 or more by then.
+5. At most one of `two`'s seeds 102 and 104, which left the standstill last, at 68,000 and later, is among the switched.
+
+And of the reading of `x` before the last feed-forward layer, triple by triple, at 40,000, over the 20 networks from random weights (I know the review's shares of `x` found, not this): of the triples answered wrong by a network, `x` is
+found in less than a quarter where the network has less than 40% right, in most such networks, and in more than a quarter in most of those with 40 to 90%. So the first lack `x`, and the second have it and do not add it.
