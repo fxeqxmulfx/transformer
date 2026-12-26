@@ -1,0 +1,17 @@
+# parts.txt on the four runs of lent.txt, with the cohort's model of 7,500, which each of them went on from, for the early one.
+late-101-early-attention start=runs/why/roads/lent/l101@18500+attention:runs/why/cohort/s101@7500 split=101 order=101 limit=28500 save=end
+late-101-early-ffn start=runs/why/roads/lent/l101@18500+ffn:runs/why/cohort/s101@7500 split=101 order=101 limit=28500 save=end
+late-102-early-attention start=runs/why/roads/lent/l102@24500+attention:runs/why/cohort/s102@7500 split=102 order=102 limit=34500 save=end
+late-102-early-ffn start=runs/why/roads/lent/l102@24500+ffn:runs/why/cohort/s102@7500 split=102 order=102 limit=34500 save=end
+late-105-early-attention start=runs/why/roads/lent/l105@23000+attention:runs/why/cohort/s105@7500 split=105 order=105 limit=33000 save=end
+late-105-early-ffn start=runs/why/roads/lent/l105@23000+ffn:runs/why/cohort/s105@7500 split=105 order=105 limit=33000 save=end
+late-109-early-attention start=runs/why/roads/lent/l109@15500+attention:runs/why/cohort/s109@7500 split=109 order=109 limit=25500 save=end
+late-109-early-ffn start=runs/why/roads/lent/l109@15500+ffn:runs/why/cohort/s109@7500 split=109 order=109 limit=25500 save=end
+early-101-late-attention start=runs/why/cohort/s101@7500+attention:runs/why/roads/lent/l101@18500 split=101 order=101 limit=17500 save=end
+early-101-late-ffn start=runs/why/cohort/s101@7500+ffn:runs/why/roads/lent/l101@18500 split=101 order=101 limit=17500 save=end
+early-102-late-attention start=runs/why/cohort/s102@7500+attention:runs/why/roads/lent/l102@24500 split=102 order=102 limit=17500 save=end
+early-102-late-ffn start=runs/why/cohort/s102@7500+ffn:runs/why/roads/lent/l102@24500 split=102 order=102 limit=17500 save=end
+early-105-late-attention start=runs/why/cohort/s105@7500+attention:runs/why/roads/lent/l105@23000 split=105 order=105 limit=17500 save=end
+early-105-late-ffn start=runs/why/cohort/s105@7500+ffn:runs/why/roads/lent/l105@23000 split=105 order=105 limit=17500 save=end
+early-109-late-attention start=runs/why/cohort/s109@7500+attention:runs/why/roads/lent/l109@15500 split=109 order=109 limit=17500 save=end
+early-109-late-ffn start=runs/why/cohort/s109@7500+ffn:runs/why/roads/lent/l109@15500 split=109 order=109 limit=17500 save=end

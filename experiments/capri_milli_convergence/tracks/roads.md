@@ -198,3 +198,12 @@ Written after those. Both roads end with a clock. One of them gets there with th
 22,500 to 62,500; `s120`, by rote, whose hidden pairs come right as early as 27,000, from 12,500 to 42,500, through its switch to the clock.
 
 26. In `s122` the left-out divisions are still right at most a quarter as often as the others at 62,500. In `s120` they are right at least three quarters as often, also when 90% of the hidden pairs are right.
+
+**Outcomes of the third turn** (`onward`, `twins`, `all`, `parts`). 14 held (1 of 6), 17 held (0 of 10), 26 held in both. **20 failed**: not the FFNs but the attentions. The late model with early attentions leaves by rote in both seeds; with early
+FFNs by a rule in `s115` and by rote in `s122`; with early rows by a rule in both. The model of 10,000 with the late attentions of `s115` leaves by a rule after 2,500 updates, with its FFNs or rows by rote.
+
+## Stage 3g, the parts on four more seeds: design and prediction
+
+Written after those. `parts-on-four`: the four runs of `lent` with their attentions or FFNs of 7,500, where they began, and the models of 7,500 with the late ones; 16 runs, the last for the budget.
+
+27. The late model with early attentions leaves by rote in at least 3 of 4, with early FFNs in at most 2. The early model with late attentions leaves by a rule in at least 2 of 4, with late FFNs in at most 1.
