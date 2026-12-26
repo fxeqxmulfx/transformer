@@ -259,30 +259,34 @@ impl Subject<'_> {
         self.narrowness(readings, &name, &parts.of_quotient, &weights);
     }
 
-    /// The four best characters of `x` taken out of the state at `b`, after the first attention and where `x` needs the fewest; the control gives each value
-    /// what is taken from another one.
+    /// The four best characters of `x` taken out of the state at `b`, after each write in front of the last block; the control gives each value what
+    /// is taken from another one. With each, how much of the state's variance over the pairs `(x, b)` is a function of `x` at all.
     pub fn characters_taken(&self, readings: &mut Readings) {
         let width = self.network.shape.width;
-        let states: Vec<Vec<f32>> = (1..=2 * self.last()).map(|i| centered(&self.means.states_b[i])).collect();
-        let spectra: Vec<Spectrum> = states.iter().map(|table| Spectrum::of(table, Basis::Characters)).collect();
-        let narrowest = (0..states.len()).min_by_key(|&i| spectra[i].holding(0.9).len()).unwrap_or(0);
-        readings.put("x at b is narrowest after write", (narrowest + 1) as f64);
-        readings.put("x at b there: characters for 90%", spectra[narrowest].holding(0.9).len() as f64);
+        let count = self.sample.count() as f64;
         let mut random = Random(self.seed ^ 0x74616b656e);
-        for (i, place) in [(0, "after attention 1".to_string()), (narrowest, "where x is narrowest".to_string())] {
-            let best = &spectra[i].order()[..4];
-            let taken = projected(&states[i], &functions_of(Basis::Characters, best));
+        for i in 1..=2 * self.last() {
+            let place = format!("x at b after {}", write_name(i));
+            let visit = |squares: &mut f64, run: &Run| *squares += power(&run.states_b[i]);
+            let squares: f64 =
+                self.network.fold(self.threads, &self.sample, &Change::default(), |_| 0.0, visit).iter().sum();
+            let table = centered(&self.means.states_b[i]);
+            let mean = power(&self.means.states_b[i]) - power(&table);
             readings.put(
-                format!("x at b {place}: share of its 4 best characters"),
-                100.0 * power(&taken) / power(&states[i]),
+                format!("{place}: share of the state's variance"),
+                100.0 * power(&table) / P as f64 / (squares / count - mean / P as f64),
             );
+            let spectrum = Spectrum::of(&table, Basis::Characters);
+            readings.put(format!("{place}: characters for 90%"), spectrum.holding(0.9).len() as f64);
+            let taken = projected(&table, &functions_of(Basis::Characters, &spectrum.order()[..4]));
+            readings.put(format!("{place}: share of its 4 best characters"), 100.0 * power(&taken) / power(&table));
             let try_out = |table: Vec<f32>| {
-                let (right, inputs) = self.run(&Change { shift_b: vec![(i + 1, negated(table))], ..Change::default() });
+                let (right, inputs) = self.run(&Change { shift_b: vec![(i, negated(table))], ..Change::default() });
                 (100.0 * right, 100.0 * self.waves_read(&inputs))
             };
             let (right, waves) = try_out(taken.clone());
-            readings.put(format!("right: x at b {place} without its 4 best characters"), right);
-            readings.put(format!("waves: x at b {place} without its 4 best characters"), waves);
+            readings.put(format!("right: {place} without its 4 best characters"), right);
+            readings.put(format!("waves: {place} without its 4 best characters"), waves);
             let dealt: Vec<(f64, f64)> = (0..3)
                 .map(|_| {
                     let mut values: Vec<usize> = (0..P).collect();
@@ -290,12 +294,10 @@ impl Subject<'_> {
                     try_out(values.iter().flat_map(|&x| taken[x * width..(x + 1) * width].to_vec()).collect())
                 })
                 .collect();
-            let [right, waves] =
-                [dealt.iter().map(|one| one.0).collect::<Vec<_>>(), dealt.iter().map(|one| one.1).collect()];
-            readings.put(format!("right: x at b {place}, those of another value taken"), median(&right));
-            readings.put(format!("waves: x at b {place}, those of another value taken"), median(&waves));
+            let (right, waves): (Vec<f64>, Vec<f64>) = dealt.into_iter().unzip();
+            readings.put(format!("right: {place}, those of another value taken"), median(&right));
+            readings.put(format!("waves: {place}, those of another value taken"), median(&waves));
         }
-        println!("x is narrowest at b after {}", write_name(narrowest + 1));
     }
 
     /// The columns of Down exchanged between the units of two values, over all values with a unit of their own, in four pairings.
