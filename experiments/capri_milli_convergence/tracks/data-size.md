@@ -71,3 +71,14 @@ seeing the first ones, so the claims about a threshold rest on the later seeds.
 5. `h0`: leaves the standstill within a factor of 1.5 of the control. At decay 0 hiding made a difference: all ten recorded seeds without
    hidden pairs pass 4% (10,750 to 49,750), five of the ten with 500 hidden never do (Fisher's exact test, one-sided, 0.016). I expect that the
    decay removes that.
+
+### Found in the recorded logs, before any run of this track had started
+
+**Hidden pairs give a hint.** If the pair `(x, c)` is hidden, the answer `q = x + c` never occurs at that `c`. So with hidden pairs `q` depends on
+`c` alone a little, and a table of `(c, q)` pays without any division. A guess that knows it has the loss `ln (M / 97)`: 4.52 with 500 hidden pairs,
+3.88 with 4,704 and 3.19 with 7,057, where one without it has 4.57; and it is right for `97 / M`: 1.1%, 2.1% and 4.1%. (Of `a = 0`
+it knows the answer besides, one triple in 97.) That is why the loss on the hidden pairs climbs to 8.5 while seed 100 stands still.
+
+So 4% of the held-out triples is not the end of the standstill in the cells with many hidden pairs. I call the standstill over at **four times
+`97 / M`** plus the 1% of `a = 0`: 5.4%, 9.2% and 17.5%. `c24` has whole columns taken away, so its hint is only that of its own 121 hidden pairs: 24 values of
+`c` with all `x`. It and `h7057-t12` have the same triples, the same pairs and the same `n`, and differ in the hint and in the shape of the set.
