@@ -59,9 +59,9 @@ impl Front {
     }
 }
 
-/// `i(x, c)` of the states at `c`, by `x`, `b` and `c`: their mean over `b` without its functions of `x` and of `c`; and the share of the
-/// variance of the mean that it holds.
-fn rest_of(states: &[f32], width: usize) -> (Vec<f64>, f64) {
+/// `i(x, c)` of the states at `c`, by `x`, `b` and `c`: their mean over `b` without its functions of `x` and of `c`; and its variance
+/// and the whole mean's.
+fn rest_of(states: &[f32], width: usize) -> (Vec<f64>, [f64; 2]) {
     let at = |x: usize, b: usize, c: usize| ((x * P + b) * P + c) * width;
     let mut rest = vec![0f64; P * P * width];
     for (x, all) in rest.chunks_exact_mut(P * width).enumerate() {
@@ -86,7 +86,7 @@ fn rest_of(states: &[f32], width: usize) -> (Vec<f64>, f64) {
             }
         }
     }
-    (rest, own / whole)
+    (rest, [own, whole])
 }
 
 /// The states before block `last`: at `b` by `x` and `b`, and at `c` by `x`, `b` and `c`.
@@ -234,8 +234,15 @@ struct Forms {
 }
 
 impl Alone {
-    /// The last block of `weights` on the states that the blocks before it give, changed as `front` says, by the network of the weights `other`.
-    pub fn new(weights: &[f32], shape: Shape, threads: usize, front: Front, other: Option<&[f32]>) -> Result<Self> {
+    /// The last block of `weights` on the states that the blocks before it give, changed as `front` says, by the network of the weights
+    /// `other`, whose table is scaled to hold the share of the variance beside it, or left as it is by a share of 0.
+    pub fn new(
+        weights: &[f32],
+        shape: Shape,
+        threads: usize,
+        front: Front,
+        other: Option<(&[f32], f64)>,
+    ) -> Result<Self> {
         if shape.activation != Activation::Silu {
             return Err("the processor trains blocks of SiLU alone".into());
         }
@@ -245,16 +252,22 @@ impl Alone {
             |weights: &[f32]| Network::new(&weights.iter().map(|&value| f64::from(value)).collect::<Vec<f64>>(), shape);
         let network = network_of(weights);
         let (at_b, mut at_c) = states_before(&network, last, threads);
-        let (rest, share) = rest_of(&at_c, width);
-        let table = other.map(|weights| rest_of(&states_before(&network_of(weights), last, threads).1, width).0);
+        let (rest, [own, whole]) = rest_of(&at_c, width);
+        let table = other.map(|(weights, share)| {
+            let (mut table, [size, _]) = rest_of(&states_before(&network_of(weights), last, threads).1, width);
+            let factor = if share > 0.0 { (share / (1.0 - share) * (whole - own) / size).sqrt() } else { 1.0 };
+            table.iter_mut().for_each(|value| *value *= factor);
+            table
+        });
         if matches!(front, Front::WithTable | Front::WithDealt(_)) && table.is_none() {
             return Err("a front with a table needs the network it is of".into());
         }
         front.apply(&mut at_c, width, &rest, table.as_deref().unwrap_or(&[]));
+        let (_, [now, of]) = rest_of(&at_c, width);
         println!(
             "# the front at c, {front:?}: {:.1}% of its variance over (x, c) was neither of x nor of c, now {:.1}%",
-            100.0 * share,
-            100.0 * rest_of(&at_c, width).1
+            100.0 * own / whole,
+            100.0 * now / of
         );
         let start = shape.q(last);
         let place = |at: usize, outputs: usize, inputs: usize| (at - start, outputs, inputs);
@@ -585,12 +598,16 @@ mod tests {
                 of_x[x * width + v] + of_c[c * width + v] + rest[(x * P + c) * width + v]
             })
             .collect();
-        let (own, share) = rest_of(&states, width);
+        let share_of = |states: &[f32]| {
+            let (_, [own, whole]) = rest_of(states, width);
+            own / whole
+        };
+        let (own, share) = (rest_of(&states, width).0, share_of(&states));
         assert!((share - 1.0 / 3.0).abs() < 0.05);
         let after = |front: Front| {
             let mut changed = states.clone();
             front.apply(&mut changed, width, &own, &own);
-            ((), rest_of(&changed, width).1, changed)
+            ((), share_of(&changed), changed)
         };
         assert!(after(Front::Whole).2 == states);
         // Twice the rest: four times its variance.
