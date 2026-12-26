@@ -82,7 +82,7 @@ a part of the clock. What the clock adds to all functions of one input (`parts`)
 
 ## After the review: design and predictions
 
-*As committed before the runs (`856d4aefd`, `24229e5f3`, `e2b155234`); the outcomes were added.* What set it off: a reviewer hid 466 of the 9,312 pairs `(a, b)` on 12 and 24 values of `c`, and their triples are 1% right. So few values of `c` send
+*Committed before the runs in `856d4aefd`, `24229e5f3` and `e2b155234`; here the text of parts 1 and 4 is shortened and the outcomes are added, the predictions are as they were.* What set it off: a reviewer hid 466 of the 9,312 pairs `(a, b)` on 12 and 24 values of `c`, and their triples are 1% right. So few values of `c` send
 the network down the rarer of the two roads that the track `roads` found: a table of the pairs `(a, b)` and a rule for `c`. By that track's mark, the loss on the hidden pairs at the exit
 (below 6 by a rule, above by rote; read off the logs before the design), the runs on 24 to 88 values of `c` part like the cohort's: 3.8 to 5.7 where the clock comes at once (one more, with divisions left out, 6.03), 9.2 to 10.0 where it does not. (On 12 values of `c` and 24 of `x` the mark fails: 9.5 to 11.7 and 6.7 to 8.5 with the clock at once.)
 

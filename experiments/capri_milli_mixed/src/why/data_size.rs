@@ -218,7 +218,10 @@ fn parts_of(table: &Table, dir: &Path, update: &str, shape: Shape, seed: u64) ->
     let scores = read(dir, update, shape, &sample)?;
     let ([form, spike], (lone, adds)) = (clock::shares(&scores, &sample), clock::beyond(&scores, &sample));
     let lone = lone.map(|share| format!("{share:.3}")).join(" ");
-    print!("{} {update}: clock {form:.3} spike {spike:.3} of q, x, c, 2x, 2c {lone} clock adds {adds:.3}", dir.display());
+    print!(
+        "{} {update}: clock {form:.3} spike {spike:.3} of q, x, c, 2x, 2c {lone} clock adds {adds:.3}",
+        dir.display()
+    );
     for (name, rows) in table.sets() {
         let rows = &rows[..PART.min(rows.len())];
         if rows.is_empty() {
