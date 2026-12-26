@@ -16,6 +16,7 @@ parabola that comes back to its start only at the time `2 / bend` (`le_parabola_
 to then the ray cannot leave the sublevel set.
 
 * `BendsAtMost`: the second derivative along every line through the sublevel set is at most `bend`.
+* `gradientStep_le_of_ray`: one step, when the bend is bounded only between its ends.
 * `gradientStep_le_of_level`: a gradient step with `rate * bend ≤ 2` from a point of the sublevel
   set lowers the loss by at least `rate * (1 - rate * bend / 2) * ‖gradient‖²`.
 * `run_antitone_of_level`: so the loss never rises along a run, with any rates of this kind.
@@ -44,15 +45,21 @@ lemma BendsAtMost.mono (bends : BendsAtMost loss level bend) {lower : ℝ} (le :
 
 variable [CompleteSpace E]
 
-/-- **One step from the sublevel set.** The step may be as long as `2 / bend`. -/
-theorem gradientStep_le_of_level (smooth : ContDiff ℝ 2 loss)
-    (bends : BendsAtMost loss level bend) (rate_nonneg : 0 ≤ rate) (rate_le : rate * bend ≤ 2)
-    (low : loss point ≤ level) :
+/-- **One step along a ray on which the loss bends little.** Only the points between `point` and the
+next one count, and only those with a loss of at most `level`. -/
+theorem gradientStep_le_of_ray (smooth : ContDiff ℝ 2 loss) (rate_nonneg : 0 ≤ rate)
+    (rate_le : rate * bend ≤ 2) (low : loss point ≤ level)
+    (bends : ∀ time ∈ Icc 0 rate, loss (gradientStep loss time point) ≤ level →
+      deriv (deriv fun later : ℝ => loss (gradientStep loss time point +
+        later • -gradient loss point)) 0 ≤ bend * ‖gradient loss point‖ ^ 2) :
     loss (gradientStep loss rate point) ≤
       loss point - rate * (1 - rate * bend / 2) * ‖gradient loss point‖ ^ 2 := by
   by_cases still : gradient loss point = 0
   · simp [gradientStep, still]
   set direction := -gradient loss point with direction_eq
+  have stepped (time : ℝ) : gradientStep loss time point = point + time • direction := by
+    rw [gradientStep, sub_eq_add_neg, ← smul_neg]
+  simp only [stepped] at bends
   have line : ContDiff ℝ 2 fun time : ℝ => loss (point + time • direction) :=
     smooth.comp (contDiff_const.add (contDiff_id.smul contDiff_const))
   have slopes : ContDiff ℝ 1 (deriv fun time : ℝ => loss (point + time • direction)) :=
@@ -68,8 +75,8 @@ theorem gradientStep_le_of_level (smooth : ContDiff ℝ 2 loss)
   have h := le_parabola_of_level (level := level) (bend := bend) (last := rate)
     (fun time => (line.differentiable two_ne_zero time).hasDerivAt)
     (fun time => (slopes.differentiable one_ne_zero time).hasDerivAt) (by simpa using low) falls
-    (by positivity) (fun time under => by
-      have here := bends (point + time • direction) under direction
+    (by positivity) (fun time inside under => by
+      have here := bends time inside under
       have shift : (fun later : ℝ => loss (point + time • direction + later • direction)) =
           fun later => loss (point + (time + later) • direction) :=
         funext fun later => by rw [add_smul, add_assoc]
@@ -77,11 +84,20 @@ theorem gradientStep_le_of_level (smooth : ContDiff ℝ 2 loss)
           fun later => deriv (fun moment : ℝ => loss (point + moment • direction)) (time + later) :=
         funext fun later =>
           deriv_comp_const_add (fun moment : ℝ => loss (point + moment • direction)) time later
-      rw [shift, once, deriv_comp_const_add, add_zero, direction_eq, norm_neg] at here
+      rw [shift, once, deriv_comp_const_add, add_zero] at here
       exact here) rate_nonneg rate_le
-  rw [gradientStep, sub_eq_add_neg, ← smul_neg]
+  rw [stepped]
   simp only [zero_smul, add_zero] at h
   linarith
+
+/-- **One step from the sublevel set.** The step may be as long as `2 / bend`. -/
+theorem gradientStep_le_of_level (smooth : ContDiff ℝ 2 loss)
+    (bends : BendsAtMost loss level bend) (rate_nonneg : 0 ≤ rate) (rate_le : rate * bend ≤ 2)
+    (low : loss point ≤ level) :
+    loss (gradientStep loss rate point) ≤
+      loss point - rate * (1 - rate * bend / 2) * ‖gradient loss point‖ ^ 2 :=
+  gradientStep_le_of_ray smooth rate_nonneg rate_le low fun time _ under => by
+    simpa only [norm_neg] using bends _ under (-gradient loss point)
 
 /-- **The loss never rises along a run** that starts in the sublevel set, when every rate is at most
 `2 / bend`. The rates may differ from step to step. -/
@@ -145,6 +161,13 @@ lemma bendsAtMost_half_mul_norm_sq (level : ℝ) :
   rw [once, (((hasDerivAt_id' (0 : ℝ)).mul_const direction).const_add point |>.mul_const
     direction).deriv, Real.norm_eq_abs, sq_abs]
   linarith [sq direction]
+
+/-- One step on the line with the rate `3 / 2`, from `1` to `-1 / 2`. -/
+example := gradientStep_le_of_ray (loss := fun point : ℝ => (1 / 2 : ℝ) * ‖point‖ ^ 2) (point := 1)
+  (level := 1 / 2) (rate := 3 / 2) (bend := 1) (by simp only [Real.norm_eq_abs, sq_abs]; fun_prop)
+  (by norm_num) (by norm_num) (by norm_num) fun _ _ under => by
+    simpa only [norm_neg] using bendsAtMost_half_mul_norm_sq _ _ under
+      (-gradient (fun point : ℝ => (1 / 2 : ℝ) * ‖point‖ ^ 2) 1)
 
 /-- With the rate `3 / 2`, which is more than `1 / bend`, the run on the line from `1` still
 converges. -/

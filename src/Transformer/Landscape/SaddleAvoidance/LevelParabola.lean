@@ -22,19 +22,19 @@ open scoped Topology
 namespace Transformer.Landscape.SaddleAvoidance
 
 /-- **Below the level the parabola wins.** A function of the time starts at most at `level` and
-falls at the speed `pull`. Whenever it is at most `level`, its second derivative is at most
-`bend * pull`. Then it is below the parabola with this second derivative up to the time
-`2 / bend`. -/
+falls at the speed `pull`. Up to the time `last`, whenever it is at most `level`, its
+second derivative is at most `bend * pull`. Then it is below the parabola with this second
+derivative up to the time `2 / bend`. -/
 theorem le_parabola_of_level {height slope curve : ℝ → ℝ} {level bend pull last : ℝ}
     (first : ∀ time, HasDerivAt height (slope time) time)
     (second : ∀ time, HasDerivAt slope (curve time) time) (start : height 0 ≤ level)
     (falls : slope 0 = -pull) (pull_pos : 0 < pull)
-    (bent : ∀ time, height time ≤ level → curve time ≤ bend * pull) (last_nonneg : 0 ≤ last)
-    (short : last * bend ≤ 2) :
+    (bent : ∀ time ∈ Icc 0 last, height time ≤ level → curve time ≤ bend * pull)
+    (last_nonneg : 0 ≤ last) (short : last * bend ≤ 2) :
     height last ≤ height 0 - pull * last * (1 - last * bend / 2) := by
   have continuous : Continuous height := continuous_iff_continuousAt.mpr fun time =>
     (first time).continuousAt
-  have below {time : ℝ} (time_nonneg : 0 ≤ time)
+  have below {time : ℝ} (time_nonneg : 0 ≤ time) (time_le : time ≤ last)
       (low : ∀ earlier ∈ Icc 0 time, height earlier ≤ level) :
       height time ≤ height 0 - pull * time * (1 - time * bend / 2) := by
     have speed : AntitoneOn (fun moment => slope moment - bend * pull * moment) (Icc 0 time) := by
@@ -43,7 +43,8 @@ theorem le_parabola_of_level {height slope curve : ℝ → ℝ} {level bend pull
         (fun moment _ => ((second moment).continuousAt.sub (by fun_prop)).continuousWithinAt)
         (fun moment _ => ((second moment).sub
           ((hasDerivAt_id moment).const_mul (bend * pull))).hasDerivWithinAt) fun moment inside => ?_
-      linarith [bent moment (low moment (interior_subset inside))]
+      linarith [bent moment ⟨(interior_subset inside).1,
+        (interior_subset inside).2.trans time_le⟩ (low moment (interior_subset inside))]
     have fall : AntitoneOn (fun moment => height moment + pull * moment -
         bend * pull / 2 * moment ^ 2) (Icc 0 time) := by
       refine antitoneOn_of_hasDerivWithinAt_nonpos (convex_Icc 0 time)
@@ -60,7 +61,7 @@ theorem le_parabola_of_level {height slope curve : ℝ → ℝ} {level bend pull
     have := fall (left_mem_Icc.mpr time_nonneg) (right_mem_Icc.mpr time_nonneg) time_nonneg
     simp only at this
     linarith
-  refine below last_nonneg ?_
+  refine below last_nonneg le_rfl ?_
   by_contra leaves
   push Not at leaves
   set out := {time ∈ Icc 0 last | level < height time}
@@ -95,7 +96,7 @@ theorem le_parabola_of_level {height slope curve : ℝ → ℝ} {level bend pull
         have : other = sInf out :=
           le_antisymm (member.1.2.trans same.ge) (csInf_le bounded member)
         exact exit_low.not_gt (this ▸ member.2)
-      have parabola := below exit_nonneg fun time h => by
+      have parabola := below exit_nonneg inside.le fun time h => by
         rcases h.2.eq_or_lt with same | early
         · rwa [same]
         · exact before h.1 early
