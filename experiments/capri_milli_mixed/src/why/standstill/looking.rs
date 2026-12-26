@@ -1,5 +1,5 @@
 //! Where the attention looks: the share of its weight that each head of `b` gives to `a`, and that each head of `c` gives to `a` and
-//! to `b`, meaned over windows.
+//! to `b`, meaned over windows of `a` not 0, and over windows of `a = 0`.
 
 use crate::data::Random;
 use crate::model::{P, QK_EPS, Shape, rms_norm, trace, turn};
@@ -8,17 +8,24 @@ use serde_json::{Value, json};
 /// Windows that the means are over.
 const WINDOWS: usize = 256;
 
-/// By block and head, the weights at `b` on `a`, at `c` on `a` and at `c` on `b`.
+/// What the heads look at in windows of `a` not 0, `looks`, and in windows of `a = 0`, `looks_of_zero`.
 pub fn looking(weights: &[f32], shape: Shape) -> Value {
     let weights: Vec<f64> = weights.iter().map(|&weight| f64::from(weight)).collect();
+    let of = |zero| meaned(&weights, shape, zero);
+    json!({"looks": of(false), "looks_of_zero": of(true)})
+}
+
+/// By block and head, the weights at `b` on `a`, at `c` on `a` and at `c` on `b`.
+fn meaned(weights: &[f64], shape: Shape, zero: bool) -> Vec<Vec<[f64; 3]>> {
     let mut random = Random(0x6c6f6f6b);
     let mut sums = vec![vec![[0.0; 3]; shape.heads]; shape.layers];
     let turns: Vec<f64> =
         shape.base().iter().zip(&weights[shape.offsets()..]).map(|(base, offset)| base * offset.exp()).collect();
     let (head, ssmax) = (shape.head(), shape.ssmax());
     for _ in 0..WINDOWS {
-        let window = [random.below(P) as u32, 1 + random.below(P - 1) as u32, random.below(P) as u32];
-        let states = trace(&weights, shape, &window).states;
+        let numerator = if zero { 0 } else { 1 + random.below(P - 1) as u32 };
+        let window = [numerator, 1 + random.below(P - 1) as u32, random.below(P) as u32];
+        let states = trace(weights, shape, &window).states;
         for (l, sums) in sums.iter_mut().enumerate() {
             let state = &states[2 * l];
             for (h, sums) in sums.iter_mut().enumerate() {
@@ -47,7 +54,7 @@ pub fn looking(weights: &[f32], shape: Shape) -> Value {
             }
         }
     }
-    json!({"looks": sums})
+    sums
 }
 
 #[cfg(test)]
