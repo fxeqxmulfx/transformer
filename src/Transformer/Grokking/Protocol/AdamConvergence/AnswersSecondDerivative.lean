@@ -3,6 +3,7 @@ module
 public import Mathlib.Analysis.Calculus.Deriv.Abs
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSecondOrder
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersWitness
+public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchDivergence
 public import Transformer.Grokking.Protocol.AdamConvergence.RateLoss
 
 /-!
@@ -155,10 +156,24 @@ example := hasDerivAt_penaltySlope (decay := 1) (coordinate := 0) (by norm_num)
 
 example := hasDerivAt_penaltySlope (decay := 1) (coordinate := 1 / 2) (by norm_num [abs_of_pos])
 
-/-- The loss `0` on two coordinates at its limit `0`. -/
-example := hasDerivAt_deriv_penalizedLoss (loss := fun _ : EuclideanSpace ℝ (Fin 2) => (0 : ℝ))
-  contDiff_const (eps := 1) (decay := 1) one_pos one_pos (limit := 0)
-  (fun i => by simp [lossField]) 1
+/-- The loss `(x - 1)² / 2` with `ε = 1/2` and decay `1` has the limit `1/2`: the gradient there is
+`-1/2`, and `1/2 = (1/2) / (1/2 + 1/2)`. The second derivative of `loss + ε h` is `3`, of which the
+loss has `1` and the penalty `2`. -/
+example : HasDerivAt (deriv fun time : ℝ => penalizedLoss (shiftedSquare 1) (1 / 2) 1
+    (WithLp.toLp 2 ((fun _ : Unit => (1 / 2 : ℝ)) + time • fun _ => 1))) 3 0 := by
+  have field : lossField (shiftedSquare 1) = fun point _ => point () - 1 := by
+    funext point coordinate
+    exact lossField_shiftedSquare 1 point coordinate
+  have derivative (point : Unit → ℝ) : HasFDerivAt (fun (point : Unit → ℝ) (_ : Unit) => point () - 1)
+      (ContinuousLinearMap.pi fun _ => ContinuousLinearMap.proj (R := ℝ) ()) point :=
+    hasFDerivAt_pi.2 fun _ => (ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Unit => ℝ)
+      ()).hasFDerivAt.sub_const 1
+  refine (hasDerivAt_deriv_penalizedLoss (contDiff_iff_contDiffAt.2 fun point =>
+    (analyticAt_shiftedSquare 1 point).contDiffAt) (by norm_num) one_pos (fun coordinate => by
+      rw [lossField_shiftedSquare]
+      norm_num [abs_of_neg]) _).congr_deriv ?_
+  rw [penalizedCurvature, field, (derivative _).fderiv]
+  norm_num [abs_of_neg]
 
 /-- The loss `(x₀ x₁ - 1)²` with a saddle at `0`, the source's moment decays, warmup and `ε`, weight
 decay `1` and the starts with `|x i| ≤ 1/2`. -/
