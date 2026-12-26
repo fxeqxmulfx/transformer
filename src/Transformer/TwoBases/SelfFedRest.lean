@@ -18,9 +18,9 @@ moves the log of a part by a fixed amount it is in proportion to the part (`Self
 * `balance_atRest`: while the margin rests, the log of the clock over the table goes at `(clock +
   table) (tableBlur · clockPull − clockBlur · tablePull) / (clock · clockPull + table · tablePull)`.
   The pull, and the loss with it, cancels.
-* `balance_ratio_le`: with products of two factors that rate stays within the ratio of the two pulls
-  per size at all shares. So it can be in proportion to the clock's share over no wider range of the
-  shares than that.
+* `balance_ratio_le`: with products of two factors, and a clock that does not lose, that rate stays
+  within the ratio of the two pulls per size at all shares. So it can be in proportion to the
+  clock's share over no wider range of the shares than that.
 
 From 5.2% to 67% the rate that seed 4 is read at goes up 23 times. By the second theorem the pulls
 per size are then apart by a factor of 23, with the table's the larger, and the clock can gain only
@@ -54,8 +54,9 @@ theorem balance_atRest (hpositive : 0 < clock * clockPull + table * tablePull)
 
 /-- **Products of two factors have an even balance**: their pulls per size are constants, and then
 the rates at rest at any two pairs of sizes are within the ratio of the two pulls per size of each
-other, whatever the blurs are. A rate in proportion to the clock's share goes up as the share does,
-so it can be of this kind over no wider a range of the shares. -/
+other, for all blurs under which the clock does not lose (`hlead`). A rate in proportion to the
+clock's share goes up as the share does, so it can be of this kind over no wider a range of the
+shares. -/
 theorem balance_ratio_le {clock' table' : ℝ} (hclock : 0 < clock) (htable : 0 < table)
     (hclock' : 0 < clock') (htable' : 0 < table') (hclockPull : 0 < clockPull)
     (htablePull : 0 < tablePull) (hlead : clockBlur * tablePull ≤ tableBlur * clockPull) :

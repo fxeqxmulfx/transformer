@@ -12,6 +12,9 @@ public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
 public import Transformer.TwoBases.SelfFedEven
+public import Transformer.TwoBases.SelfFedEvenApart
+public import Transformer.TwoBases.SelfFedEvenLegs
+public import Transformer.TwoBases.SelfFedEvenRoot
 public import Transformer.TwoBases.SelfFedEvenRun
 public import Transformer.TwoBases.SelfFedPrice
 public import Transformer.TwoBases.SelfFedRest
@@ -65,8 +68,11 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
 * `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that
-  are products of two factors and noisy steps of a fixed size, the two cannot both go faster,
-  whatever the loss. The network's do.
+  are products of two factors and noisy steps of a fixed size, the log of the clock and the sum of
+  those of the table's entries cannot both go faster, whatever the loss.
+* `SelfFedEvenRoot`, `SelfFedEvenLegs`, `SelfFedEvenApart`: the same of the table's root mean
+  square, which the runs read, while the clock grows and speeds up, if each pair is pulled by the
+  loss of its own margin. Under other pulls it is not so.
 * `SelfFedRest`, `SelfFedTie`: the rate of the two while the margin rests, in which no loss is left.
   In this model a slow switch means that the loss and the blur nearly cancel in both parts at every
   share.

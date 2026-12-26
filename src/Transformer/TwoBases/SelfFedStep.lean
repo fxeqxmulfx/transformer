@@ -16,16 +16,18 @@ clock grow by its share*. The two assumptions of `SelfFedEven.lean`, on the loss
 * `crossEntropy_of_margin`: a question whose answer stands `margin` above each of `rivals` other
   candidates has the cross-entropy `seenLoss rivals margin = log (1 + rivals · e^(−margin))`.
 * `hasDerivAt_seenLoss`: it pulls the margin up by `seenPull`, the probability that the rivals hold,
-  which is above 0 at every margin. So a pair whose label is right never asks for less margin.
+  which is never below 0 (`seenPull_nonneg`). So a pair whose label is right never asks for less
+  margin.
 * `reading_step`, `integral_reading_step`: weights that are seen through their direction, moved by a
   step at a right angle whose size against them is `step`. Whatever the direction in which they are
   read, a clock or a table, the reading loses the same factor `1 / √(1 + step²)`, and the move adds
   what it has in that direction. On the mean over the noise only the mean move adds.
-* `half_log_le`, `le_half_log`: in the log that is `step² / 2` for each layer of weights that a part
-  is read through, up to a fourth power of the step.
+* `half_log_le`, `le_half_log`: in the log that is `step² / 2`, up to a fourth power of the step.
 
-So the blur of a part goes by the square of the step and the number of layers, and not by the part's
-size. In the network a step takes eight times as much of the clock as of the table.
+So for one layer that is read linearly the blur of a part goes by the square of the step and not by
+the part's size. If a part is a product of readings of several layers, each takes its factor; that
+is how the models here count the layers, and it is not proved for a network. There a step takes
+eight times as much of the clock as of the table.
 -/
 
 @[expose] public section

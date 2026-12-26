@@ -16,25 +16,32 @@ about the loss and the steps alone:
 * the loss is the mean of any function of the margins of the seen pairs, and the margin of a pair is
   `clockGain · clock² + tableGain · entry²`, each part a product of two equal factors, the clock one
   number for all pairs and the table an entry for each (`seenMean`);
-* the weights go down this loss (`hasDerivAt_seenMean_clock`, `hasDerivAt_seenMean_table`), and the
-  steps, whose size against the weights is fixed, take a part of every factor that does not depend
-  on its size (`integral_reading_step`): `clockBlur` of the clock and `tableBlur` of the table.
+* the weights go down this loss (`hasDerivAt_seenMean_clock`, `hasDerivAt_seenMean_table`), all
+  gradients over one denominator, which is part of the pace, and the steps, whose size against the
+  weights is fixed, take a part of every factor that does not depend on its size
+  (`integral_reading_step`): `clockBlur` of the clock and `tableBlur` of the table.
 
 `TakeoverLaw.lean` has one pair and one blur for both.
 
 * `IsBlurred.even_law`: then `tableGain · log clock − clockGain · Σ log entry` goes at a constant
   rate, whatever the loss, the margins and the sizes of the clock and of the table are. The pulls,
   which may change with the time in any way, cancel.
-* `IsBlurred.no_speed_up`: so of two legs of one length, the table falls less in the one in which
-  the clock grows more.
+* `IsBlurred.no_speed_up`: so of two legs of one length, the logs of the entries fall less, in sum,
+  in the one in which the clock grows more.
 
-**The network breaks this.** In seed 4 the logs of the root mean squares of the clock and of the
-table go by `+0.249` and `−0.024` from update 100,000 to 110,000, and by `+0.440` and `−0.084` in
-the next 10,000: both go faster in the second leg. No gains, no blurs and no loss mend that. So what
-makes the clock speed up is not in a model of this kind: in the network a pull or a blur has to
-change with the sizes by more than a product of two factors gives. `SelfFedRest.lean` has the other
-products, and `SelfFedWall.lean` a road with walls. (The table's log is here the sum of those of its
-entries, and in the network that of a root mean square.)
+**What was read in the network is another thing.** In seed 4 the logs of the root mean squares of
+the clock and of the table go by `+0.249` and `−0.024` from update 100,000 to 110,000, and by
+`+0.440` and `−0.084` in the next 10,000: both go faster in the second leg. But the log of a root
+mean square is not the sum of the logs, and under pulls that go any way with the time it can speed
+up along with the clock (`exists_both_speed_up`). If each pair is pulled by the loss of its own
+margin it cannot, at any moment at which the clock grows and speeds up (`IsBlurred.rootRate_turn`).
+So the readings speak against a model of this kind and do not refute it: that takes the mean of the
+logs of the entries, which was not read, or readings closer in time.
+
+Two more things keep this from the network. AdamW divides each weight's gradient by its own number,
+and then the gains change with the time and no longer cancel. And the network's table is rewritten
+all the time, 10,000 updates later it correlates with itself by 0.67, where here an entry only grows
+or shrinks. `SelfFedRest.lean` has other pulls per size, and `SelfFedWall.lean` a road with walls.
 -/
 
 @[expose] public section
