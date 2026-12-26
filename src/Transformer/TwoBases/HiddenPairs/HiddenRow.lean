@@ -137,4 +137,10 @@ lemma exists_balanced_of_hidden_row {seen : Finset (G × G)} {top : G}
       have eight : 8 ≤ Fintype.card G := by nlinarith
       exact_mod_cast eight
 
+/-! The witness: every pair is seen. `HiddenLine` has one with hidden pairs. -/
+
+example := exists_balanced_of_hidden_row (G := ZMod 97) (seen := univ) (top := 0) (values := univ)
+  (fun x y outside => absurd (mem_univ _) outside) (fun y => by simp only [mem_univ])
+  (by rw [card_univ, ZMod.card]; norm_num)
+
 end Transformer.TwoBases.HiddenPairs

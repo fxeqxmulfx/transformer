@@ -117,6 +117,13 @@ lemma sum_hidden (seen : Finset (G × G)) (direction : Fin 3) (function : G × G
   rw [sum_lines direction, ← sum_filter]
   exact sum_congr (by ext; simp) fun _ _ => rfl
 
+/-- The counts of the lines of a direction add up to the number of all hidden pairs. -/
+lemma sum_card_hiddenOn (seen : Finset (G × G)) (direction : Fin 3) :
+    ∑ line, #(hiddenOn seen direction line) = #seenᶜ := by
+  have ones := sum_hidden seen direction fun _ => 1
+  simp only [sum_const, nsmul_eq_mul, mul_one] at ones
+  exact_mod_cast ones
+
 /-- What the hidden pairs of a line have in the direction of the line. -/
 lemma sum_hidden_place (seen : Finset (G × G)) (direction : Fin 3) (function : G → ℝ) :
     ∑ pair ∈ seenᶜ, function (place direction pair) =
@@ -133,7 +140,7 @@ theorem irregularity_eq (seen : Finset (G × G)) : irregularity seen =
   have card_ne : (Fintype.card G : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have total (direction : Fin 3) :
       ∑ line, (#(hiddenOn seen direction line) : ℝ) = #seenᶜ := by
-    simpa using sum_hidden seen direction fun _ => 1
+    exact_mod_cast sum_card_hiddenOn seen direction
   have one (direction : Fin 3) :
       ∑ line, (#(hiddenOn seen direction line) - (#seenᶜ : ℝ) / Fintype.card G) ^ 2 =
         ∑ line, (#(hiddenOn seen direction line) : ℝ) ^ 2 -

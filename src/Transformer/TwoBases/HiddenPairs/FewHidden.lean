@@ -20,8 +20,7 @@ in each row, each column and each answer." For product units and the least cost 
 Modulo 97 that is up to `9` hidden pairs on a line, so any `9` of the `9409` pairs may be hidden
 (`fitsLabels_of_nine_hidden`), and up to `873` in all if they are spread evenly. The recorded runs
 hide `500` at random. These have `5.2` on a line in the mean, but `9` to `16` on the fullest line of a
-direction, so this theorem does not cover them. `fitsLabels_of_least_cost` does, with weights
-computed for the given set; see `README.md` of `experiments/hidden_pair_margin`.
+direction, so this theorem does not cover them. `FiveHundred` and `Recorded` do.
 -/
 
 @[expose] public section
