@@ -94,8 +94,9 @@ lemma networkWeights_near (nonneg : 0 ≤ precision) (question : Question) (cand
 them, weights at most `r ≥ 1`, and scores within `δ` of the labels of `a / b + c`, where
 `208 · 97⁶ R¹² δ < 1` with `R = 97 m r⁴`. Every unit of the first layer is a Dirichlet character in
 `b` and, off `a = 0`, in `a`, and every unit of the second is an additive wave in `c` and in the
-answer, up to distances linear in `δ`. All characters and waves occur, and the multiples in `b`, in
-`c` and in the answer are not zero. -/
+answer, up to distances linear in `δ`. All characters and waves occur. The multiples in `b` and in
+`c` are at least `1 / (388 R²)` in size and those in the answer at least `1 / R²`, so none of them
+is zero. Of the multiples in `a` nothing is said, for one unit may answer to `a = 0` only. -/
 theorem two_bases_within_precision [Nonempty channel] (firstWidth : Fintype.card k = 97)
     (secondWidth : Fintype.card l = 97) (one_le : 1 ≤ weightBound)
     (bounded : ‖weights‖ ≤ weightBound) {largest : ℝ}
@@ -104,21 +105,22 @@ theorem two_bases_within_precision [Nonempty channel] (firstWidth : Fintype.card
     (near : ∀ question candidate, ‖weightScores weights question candidate -
       (if candidate = answer question then 1 else 0)‖ ≤ precision) :
     (∃ character : k → MulChar (ZMod 97) ℂ, Function.Surjective character ∧ ∀ j,
-      (∃ scale ≠ 0, ∀ b, ‖weights.2.1 j b - scale * conj (character j b)‖ ≤
-        8 * 97 ^ 3 * largest ^ 4 * precision) ∧
+      (∃ scale, 1 ≤ 388 * largest ^ 2 * ‖scale‖ ∧ ∀ b, ‖weights.2.1 j b - scale *
+        conj (character j b)‖ ≤ 8 * 97 ^ 3 * largest ^ 4 * precision) ∧
       ∃ scale, ∀ a ≠ 0, ‖weights.1 j a - scale * character j a‖ ≤
         24 * 97 ^ 4 * largest ^ 7 * precision) ∧
     ∃ wave : l ≃ AddChar (ZMod 97) ℂ, ∀ unit,
-      (∃ scale ≠ 0, ∀ c, ‖weights.2.2.2.2.1 unit c - scale * wave unit c‖ ≤
-        8 * 97 ^ 3 * largest ^ 4 * precision) ∧
-      ∃ scale ≠ 0, ∀ q, ‖weights.2.2.2.2.2 unit q - scale * conj (wave unit q)‖ ≤
-        100 * 97 ^ 6 * largest ^ 10 * precision := by
+      (∃ scale, 1 ≤ 388 * largest ^ 2 * ‖scale‖ ∧ ∀ c, ‖weights.2.2.2.2.1 unit c - scale *
+        wave unit c‖ ≤ 8 * 97 ^ 3 * largest ^ 4 * precision) ∧
+      ∃ scale, 1 ≤ largest ^ 2 * ‖scale‖ ∧ ∀ q, ‖weights.2.2.2.2.2 unit q - scale *
+        conj (wave unit q)‖ ≤ 100 * 97 ^ 6 * largest ^ 10 * precision := by
   obtain ⟨hnumerator, hdenominator, -, -, hsummand, hout⟩ := weights_le bounded
   have hchannel : (1 : ℝ) ≤ Fintype.card channel := Nat.one_le_cast.mpr Fintype.card_pos
-  have hbound : weightBound ≤ largest := by
+  have hwide : 97 * weightBound ≤ largest := by
     rw [hlargest]
-    calc weightBound = 1 * 1 * weightBound ^ 1 := by ring
-      _ ≤ 97 * Fintype.card channel * weightBound ^ 4 := by gcongr <;> norm_num
+    calc 97 * weightBound = 97 * 1 * weightBound ^ 1 := by ring
+      _ ≤ 97 * Fintype.card channel * weightBound ^ 4 := by gcongr; norm_num
+  have hbound : weightBound ≤ largest := by linarith
   have hone := one_le.trans hbound
   constructor
   · obtain ⟨character, surjective, units⟩ := quotient_units_within_precision firstWidth hone
@@ -127,10 +129,8 @@ theorem two_bases_within_precision [Nonempty channel] (firstWidth : Fintype.card
       fun a b y => by
         have h := near ((a, b), 0) y
         rwa [weightScores, scores_at_summand_zero, answer, add_zero] at h
-    refine ⟨character, surjective, fun j => ⟨⟨_, fun h => ?_, (units j).2.1⟩, _, (units j).2.2⟩⟩
-    have hlarge := (units j).1
-    rw [h, norm_zero, mul_zero] at hlarge
-    exact absurd hlarge (by norm_num)
+    refine ⟨character, surjective, fun j => ⟨⟨_, ?_, (units j).2.1⟩, _, (units j).2.2⟩⟩
+    linarith [(units j).1, mul_nonneg (sq_nonneg largest) (norm_nonneg (weights.2.1 j 1))]
   · have hcard : ((Fintype.card (ZMod 97) : ℕ) : ℝ) = 97 := by rw [ZMod.card]; norm_num
     obtain ⟨wave, units⟩ := units_within_precision (G := ZMod 97)
       (left := firstLayerReading weights.1 weights.2.1 weights.2.2.1 weights.2.2.2.1)
@@ -143,12 +143,24 @@ theorem two_bases_within_precision [Nonempty channel] (firstWidth : Fintype.card
     rw [hcard] at units
     refine ⟨wave, fun unit => ?_⟩
     obtain ⟨hlarge, -, hright, hanswer⟩ := units unit
-    have nonzero : firstLayerReading weights.1 weights.2.1 weights.2.2.1 weights.2.2.2.1 unit 0 *
-        weights.2.2.2.2.1 unit 0 ≠ 0 := fun h => by
-      rw [h, norm_zero, mul_zero] at hlarge
-      exact absurd hlarge (by norm_num)
-    exact ⟨⟨_, right_ne_zero_of_mul nonzero, hright⟩, ⟨_, inv_ne_zero (mul_ne_zero
-      (Nat.cast_ne_zero.mpr Fintype.card_ne_zero) nonzero), hanswer⟩⟩
+    have hreading := (norm_firstLayerReading_le firstWidth bounded unit 0).trans hlargest.ge
+    have hown := (hsummand unit 0)
+    have hlargest_nonneg : 0 ≤ largest := zero_le_one.trans hone
+    rw [norm_mul] at hlarge
+    refine ⟨⟨_, ?_, hright⟩, ⟨_, ?_, hanswer⟩⟩
+    · refine hlarge.trans (le_of_le_of_eq (mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_right hreading (norm_nonneg _)) (by positivity)) ?_)
+      ring
+    · have product := mul_le_mul hreading hown (norm_nonneg _) hlargest_nonneg
+      have positive : 0 < ‖firstLayerReading weights.1 weights.2.1 weights.2.2.1 weights.2.2.2.1
+          unit 0‖ * ‖weights.2.2.2.2.1 unit 0‖ :=
+        pos_of_mul_pos_right (one_pos.trans_le hlarge) (by positivity)
+      rw [norm_inv, norm_mul, norm_mul, ZMod.card, Complex.norm_natCast, ← div_eq_mul_inv,
+        one_le_div₀ (by positivity)]
+      calc _ ≤ 97 * (largest * weightBound) := by push_cast; linarith
+        _ = largest * (97 * weightBound) := by ring
+        _ ≤ largest * largest := mul_le_mul_of_nonneg_left hwide hlargest_nonneg
+        _ = largest ^ 2 := (sq largest).symm
 
 example := two_bases_within_precision (weights := networkWeights) (weightBound := 1)
   (precision := 1 / 10 ^ 63) card_quotientLayer (AddChar.card_eq.trans (ZMod.card 97)) le_rfl
