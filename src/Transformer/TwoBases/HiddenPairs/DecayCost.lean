@@ -95,8 +95,8 @@ lemma answerRoot_sq (seen : Finset (G × G)) (z : G) :
 
 /-- `sum_min_level_le` for the cube roots. -/
 lemma levels_of_fits (fits : FitsSeen seen left right out) (level : ℝ) (level_nonneg : 0 ≤ level) :
-    ∑ z, min (answerRoot seen z ^ 3) level ≤ ∑ j, min (unitRoot left right out j ^ 3) level := by
-  simp only [answerRoot_cube, unitRoot_cube]
+    1 * ∑ z, min (answerRoot seen z ^ 3) level ≤ ∑ j, min (unitRoot left right out j ^ 3) level := by
+  simp only [answerRoot_cube, unitRoot_cube, one_mul]
   exact sum_min_level_le fits level_nonneg
 
 /-- **What the seen pairs cost in weight decay**: at least `3 ∑ (n z) ^ (1/3)`, at any width, with the
@@ -105,8 +105,8 @@ theorem sum_seen_le_weightDecay (fits : FitsSeen seen left right out) :
     3 * ∑ z, (#(seenOn seen 2 z) : ℝ) ^ (1 / 3 : ℝ) ≤ weightDecay left right out := by
   refine le_trans ?_ (sum_unitRoot_sq_le left right out)
   simp only [← answerRoot_sq]
-  exact mul_le_mul_of_nonneg_left (sum_sq_le_of_levels (answerRoot_nonneg seen)
-    (unitRoot_nonneg left right out) (levels_of_fits fits)) zero_le_three
+  exact mul_le_mul_of_nonneg_left ((one_mul _).symm.trans_le (sum_sq_le_of_levels
+    (answerRoot_nonneg seen) (unitRoot_nonneg left right out) (levels_of_fits fits))) zero_le_three
 
 /-- **With at most a tenth of each answer hidden no layer has less than `0.965` times the weight decay of
 the clock**, which is `3 |G| ^ (4/3)`. -/

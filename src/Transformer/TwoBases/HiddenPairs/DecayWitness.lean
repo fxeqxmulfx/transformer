@@ -33,8 +33,9 @@ example : ∃ left right out : Fin 11 → ZMod 11 → ℂ,
         (Fintype.card (ZMod 11) : ℝ) ^ (3 / 2 : ℝ) := by
   obtain ⟨left, right, out, fits, attained⟩ := exists_least_decay (G := ZMod 11) (k := Fin 11) (by simp)
   have seen_fits := fitsSeen_of_fitsLabels fits {((0 : ZMod 11), (0 : ZMod 11))}ᶜ
-  refine ⟨left, right, out, fun more more_nonneg => cost_le_of_near_decay (few_hidden_eleven 2) seen_fits
-    more_nonneg ?_, cost_le_of_decay (few_hidden_eleven 2) seen_fits attained.le,
+  refine ⟨left, right, out, fun more more_nonneg => cost_le_of_near_decay (few_hidden_eleven 2)
+    more_nonneg ?_ (by simp [misfit_eq_zero seen_fits]),
+    cost_le_of_decay (few_hidden_eleven 2) seen_fits attained.le,
     norm_error_le_of_few_hidden_of_squares few_hidden_eleven (pair := (0, 0)) (by simp) seen_fits
       attained.le⟩
   rw [attained, rpow_four_thirds (by simp)]

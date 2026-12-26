@@ -12,9 +12,9 @@ Source: the linear algebra of `DecayLevels`, for the ordinary weight decay on th
 
 `exists_test_functions`: let some functions on a finite set be `cut` out of a family. For every place
 `z` there is a test function that all of the cut ones pair to `0` with. It has the value `1 - share z`
-at `z`, and the shares add up to no more than the number of the cut functions. The other functions of
-the family do not get larger. The test function of `z` is the spike at `z` less its projection to the
-span of the cut functions, and `share z` is the squared size of the projection.
+at `z` and a size of at most `1`, and the shares add up to no more than the number of the cut functions.
+The other functions of the family do not get larger. The test function of `z` is the spike at `z` less
+its projection to the span of the cut functions, and `share z` is the squared size of the projection.
 -/
 
 @[expose] public section
@@ -52,7 +52,7 @@ lemma sum_norm_sq_projection (space : Submodule ℂ (EuclideanSpace ℂ G)) :
 theorem exists_test_functions (out : k → G → ℂ) (cut : Finset k) :
     ∃ (share : G → ℝ) (test : G → G → ℂ), (∀ z, 0 ≤ share z) ∧ (∀ z, share z ≤ 1) ∧
       ∑ z, share z ≤ #cut ∧ (∀ z, test z z = (1 - share z : ℝ)) ∧
-      (∀ j ∈ cut, ∀ z, ∑ w, out j w * test z w = 0) ∧
+      (∀ z, ∑ w, ‖test z w‖ ^ 2 ≤ 1) ∧ (∀ j ∈ cut, ∀ z, ∑ w, out j w * test z w = 0) ∧
       ∀ j, ∑ z, ‖∑ w, out j w * test z w‖ ^ 2 ≤ size (out j) ^ 2 := by
   classical
   set turned : k → EuclideanSpace ℂ G := fun j => WithLp.toLp 2 fun w => conj (out j w) with turned_eq
@@ -72,7 +72,8 @@ theorem exists_test_functions (out : k → G → ℂ) (cut : Finset k) :
     simp [spike_eq]
   refine ⟨fun z => ‖space.starProjection (spike z)‖ ^ 2,
     fun z w => (spike z - space.starProjection (spike z)) w, fun z => sq_nonneg _,
-    fun z => pow_le_one₀ (norm_nonneg _) (small z), ?_, fun z => ?_, fun j mem z => ?_, fun j => ?_⟩
+    fun z => pow_le_one₀ (norm_nonneg _) (small z), ?_, fun z => ?_, fun z => ?_,
+    fun j mem z => ?_, fun j => ?_⟩
   · rw [sum_norm_sq_projection]
     exact_mod_cast (finrank_span_finset_le_card _).trans card_image_le
   · have value : space.starProjection (spike z) z =
@@ -87,6 +88,11 @@ theorem exists_test_functions (out : k → G → ℂ) (cut : Finset k) :
     dsimp only
     rw [PiLp.sub_apply, value, spike_eq]
     simp
+  · rw [← EuclideanSpace.norm_sq_eq]
+    have less := Submodule.norm_sq_eq_add_norm_sq_starProjection (spike z) space
+    rw [Submodule.starProjection_orthogonal_val] at less
+    have one : ‖spike z‖ ^ 2 = 1 := by simp [spike_eq]
+    linarith [sq_nonneg ‖space.starProjection (spike z)‖]
   · rw [pairing, moved, Submodule.starProjection_eq_self_iff.mpr (Submodule.subset_span
       (mem_coe.mpr (mem_image_of_mem _ mem))), sub_self]
     simp

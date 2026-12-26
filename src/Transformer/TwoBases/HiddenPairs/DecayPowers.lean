@@ -11,7 +11,8 @@ the power `2/3` is a square.
 * `integral_level`: the square of a root is an integral over the levels at which its cube is cut off.
 * `sum_cube_sub_le`: let two families of numbers, all at most `top ^ 3`, be such that at every level the
   first, cut off there, adds up to no more than the second. **If the second is larger by some amount in
-  the squares of the roots, it is larger in the cubes by at most `3/2 · top` times that amount.**
+  the squares of the roots, it is larger in the cubes by at most `3/2 · top` times that amount.** The
+  first family may be counted with a `part`, the same for all its numbers.
 * `sum_sq_le_of_levels`: and in the squares the second is never smaller.
 -/
 
@@ -94,31 +95,36 @@ variable {first second : Type*} [Fintype first] [Fintype second] {small : first 
   {large : second → ℝ} {top : ℝ}
 
 /-- **More in the squares by some amount is more in the cubes by at most `3/2 · top` times it.** -/
-theorem sum_cube_sub_le (top_pos : 0 < top) (small_nonneg : ∀ i, 0 ≤ small i)
+theorem sum_cube_sub_le {part : ℝ} (top_pos : 0 < top) (small_nonneg : ∀ i, 0 ≤ small i)
     (large_nonneg : ∀ j, 0 ≤ large j) (small_le : ∀ i, small i ≤ top) (large_le : ∀ j, large j ≤ top)
-    (levels : ∀ level, 0 ≤ level → ∑ i, min (small i ^ 3) level ≤ ∑ j, min (large j ^ 3) level) :
-    ∑ j, large j ^ 3 - ∑ i, small i ^ 3 ≤
-      3 / 2 * top * (∑ j, large j ^ 2 - ∑ i, small i ^ 2) := by
-  have integrals : ∫ level in 0..top, ∑ i, levelPart (small i) level ≤
+    (levels : ∀ level, 0 ≤ level →
+      part * ∑ i, min (small i ^ 3) level ≤ ∑ j, min (large j ^ 3) level) :
+    ∑ j, large j ^ 3 - part * ∑ i, small i ^ 3 ≤
+      3 / 2 * top * (∑ j, large j ^ 2 - part * ∑ i, small i ^ 2) := by
+  have integrals : ∫ level in 0..top, part * ∑ i, levelPart (small i) level ≤
       ∫ level in 0..top, ∑ j, levelPart (large j) level := by
-    refine integral_mono_on top_pos.le (intervalIntegrable_sum_levelPart small_nonneg small_le)
+    refine integral_mono_on top_pos.le
+      ((intervalIntegrable_sum_levelPart small_nonneg small_le).const_mul part)
       (intervalIntegrable_sum_levelPart large_nonneg large_le) fun level mem => ?_
     simp only [levelPart, ← sum_div]
+    rw [← mul_div_assoc]
     exact div_le_div_of_nonneg_right (levels _ (pow_nonneg mem.1 3)) (sq_nonneg _)
-  rw [integral_finsetSum fun i _ => intervalIntegrable_levelPart (small_nonneg i) (small_le i),
+  rw [intervalIntegral.integral_const_mul,
+    integral_finsetSum fun i _ => intervalIntegrable_levelPart (small_nonneg i) (small_le i),
     integral_finsetSum fun j _ => intervalIntegrable_levelPart (large_nonneg j) (large_le j),
     sum_congr rfl fun i _ => integral_level (small_nonneg i) top_pos (small_le i),
     sum_congr rfl fun j _ => integral_level (large_nonneg j) top_pos (large_le j)] at integrals
   simp only [sum_sub_distrib, ← mul_sum, ← sum_div] at integrals
   have scaled := mul_le_mul_of_nonneg_left integrals top_pos.le
   have cancel (total : ℝ) : top * (total / top) = total := mul_div_cancel₀ _ top_pos.ne'
-  rw [mul_sub, mul_sub, cancel, cancel] at scaled
+  rw [mul_left_comm, mul_sub, mul_sub, cancel, mul_sub, cancel] at scaled
   linarith
 
 /-- **In the squares the second family is never smaller.** -/
-theorem sum_sq_le_of_levels (small_nonneg : ∀ i, 0 ≤ small i) (large_nonneg : ∀ j, 0 ≤ large j)
-    (levels : ∀ level, 0 ≤ level → ∑ i, min (small i ^ 3) level ≤ ∑ j, min (large j ^ 3) level) :
-    ∑ i, small i ^ 2 ≤ ∑ j, large j ^ 2 := by
+theorem sum_sq_le_of_levels {part : ℝ} (small_nonneg : ∀ i, 0 ≤ small i)
+    (large_nonneg : ∀ j, 0 ≤ large j) (levels : ∀ level, 0 ≤ level →
+      part * ∑ i, min (small i ^ 3) level ≤ ∑ j, min (large j ^ 3) level) :
+    part * ∑ i, small i ^ 2 ≤ ∑ j, large j ^ 2 := by
   set top := 1 + (∑ i, small i + ∑ j, large j) with top_eq
   have small_sum := sum_nonneg fun i (_ : i ∈ univ) => small_nonneg i
   have large_sum := sum_nonneg fun j (_ : j ∈ univ) => large_nonneg j
@@ -135,9 +141,9 @@ theorem sum_sq_le_of_levels (small_nonneg : ∀ i, 0 ≤ small i) (large_nonneg 
 
 /-- The witness: one number against itself and another one. -/
 example := sum_cube_sub_le (small := fun _ : Fin 1 => 1) (large := fun _ : Fin 2 => 1) (top := 1)
-  one_pos (fun _ => zero_le_one) (fun _ => zero_le_one) (fun _ => le_rfl) (fun _ => le_rfl)
+  (part := 1) one_pos (fun _ => zero_le_one) (fun _ => zero_le_one) (fun _ => le_rfl) (fun _ => le_rfl)
   fun level level_nonneg => by
-    simp only [one_pow, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+    simp only [one_pow, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, one_mul]
     push_cast
     nlinarith [le_min zero_le_one level_nonneg]
 
