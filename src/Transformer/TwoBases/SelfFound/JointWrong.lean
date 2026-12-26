@@ -12,9 +12,9 @@ Near a network with one wave and a table of the denominators in `living` the sco
 denominators are small, but the largest of small scores could still be the right one.
 
 * `IsOneWaveTable.exists_wrong`: it is not. For every denominator `b` that is not in the table, and
-  every `c`, there is an `a` for which `a / b + c` does not have the largest score. What the units
-  of the table give for `b` is made of the waves of `a / b'` for other `b'`, and these have no
-  amount of the wave of `a / b`.
+  every `c`, there is an `a` for which `a / b + c` does not have the strictly largest score. What
+  the units of the table give for `b` is made of the waves of `a / b'` for other `b'`, and these
+  have no amount of the wave of `a / b`.
 -/
 
 @[expose] public section
@@ -31,7 +31,9 @@ variable {k l : Type*} [Fintype k] [Fintype l] {living : Finset (ZMod 97)ˣ}
   {wave : AddChar (ZMod 97) ℂ}
 
 /-- **A denominator that is not in the table is answered wrong**: for every `c` there is an `a` for
-which the right answer does not have the strictly largest score. -/
+which the right answer does not have the strictly largest score. A tie counts as wrong here, also
+the one of a network that gives all `97` candidates of a question the score `0`. The theorem does
+not say for how many `a` this is so. -/
 theorem IsOneWaveTable.exists_wrong {tolerance : ℝ} (small : tolerance ≤ 1 / 400)
     (wave_ne : wave ≠ 1) {weights : AllWeights k l}
     (near : IsOneWaveTable tolerance living wave weights) {b : (ZMod 97)ˣ} (unlisted : b ∉ living)

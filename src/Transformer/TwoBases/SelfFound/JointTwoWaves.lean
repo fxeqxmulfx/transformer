@@ -7,8 +7,10 @@ public import Transformer.TwoBases.SelfFound.SizeCharacters
 # What asks for the characters: units that serve two waves
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself. `joint_descent_finds_right_answers` of `JointMain` has right answers without the Dirichlet
-characters, when a single additive wave is in use. This file says what changes with a second one.
+itself. With a single additive wave right answers do not need the Dirichlet characters
+(`joint_descent_finds_right_answers` of `JointMain`), and a table of the denominators and the
+characters have the same scores and the same loss (`JointBasis`). This file says what changes with a
+second wave.
 
 For one wave every function of the denominators has numerators that suit it perfectly, its
 `partner`, and none is better than another (`norm_partner`). For two waves at once:
@@ -20,8 +22,10 @@ For one wave every function of the denominators has numerators that suit it perf
   denominators of the unit are a multiple of one Dirichlet character.
 * `partner_character`: every Dirichlet character serves all waves in this way.
 
-This is algebra and says nothing about training. It names a reason for characters: a unit that
+This is algebra and says nothing about training. It names one reason for characters: a unit that
 serves many waves of the quotient with the same numerators. That trained units do so is not proved.
+There are others: an exact fit with the least number of units (`two_bases_forced`), and the least
+weight decay (`two_bases_of_least_decay`).
 -/
 
 @[expose] public section

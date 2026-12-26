@@ -51,8 +51,8 @@ depends on the loss at the start, converges to a critical point, from almost eve
 is not a strict saddle (`joint_descent_converges` in `TrainingJoint`). One such point is the network
 without weights, and a whole ball of starts ends in it (`joint_descent_empties` in
 `TrainingJointEmpty`), so there not almost every start finds the two bases. The other limits need
-not have a single character in every unit either: `joint_descent_finds_right_answers` in `JointMain`
-has an open set of starts whose runs end with all answers right and a table of the denominators.
+not have them either: `JointMain` has open sets of starts whose runs end with a single wave, with
+and without all answers right. `JointTwoBases` has one whose runs end with the two bases.
 -/
 
 @[expose] public section

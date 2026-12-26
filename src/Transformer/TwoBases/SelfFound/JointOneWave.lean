@@ -10,6 +10,8 @@ itself, for the training of all units at once in `TrainingJoint`.
 
 * `IsOneWaveTable`: weights that are near one wave and a table of the denominators.
 * `IsOneWaveTable.no_character`: then no unit of the first layer has a Dirichlet character.
+* `IsOneWaveTable.character_share_le`: nor is it near one. Of the squares of its denominators each
+  character has a share of about `1 / 96`, the same for all.
 * `eventually_lines`: near a network `tableNetwork` the units keep their lines and the wave.
 -/
 
@@ -46,7 +48,8 @@ def IsOneWaveTable (tolerance : ℝ) (living : Finset (ZMod 97)ˣ) (wave : AddCh
 
 omit [Fintype k] [Fintype l] in
 /-- **No unit of the first layer has a Dirichlet character**, for the table or its conjugate: a
-character has the same size at every denominator. -/
+character has the same size at every denominator. This excludes exact multiples of a character only;
+`IsOneWaveTable.character_share_le` says how far the units are from one. -/
 theorem IsOneWaveTable.no_character {tolerance : ℝ} (small : tolerance ≤ 1)
     {weights : AllWeights k l} (near : IsOneWaveTable tolerance living wave weights) (j : k)
     (character : MulChar (ZMod 97) ℂ) {scale : ℂ} (scale_ne : scale ≠ 0) :
@@ -67,6 +70,46 @@ theorem IsOneWaveTable.no_character {tolerance : ℝ} (small : tolerance ≤ 1)
       rw [denominators, idle j used, norm_zero]
     rw [size] at zero
     exact scale_ne (norm_eq_zero.mp zero)
+
+omit [Fintype k] [Fintype l] in
+/-- **No unit of the first layer is near a Dirichlet character.** By the inequality of Cauchy and
+Schwarz the left side is at most `96` times the squares of the denominators of the unit, and it is
+that much for a multiple of the character alone. Near a table it is about once the squares, for
+every character. -/
+theorem IsOneWaveTable.character_share_le {tolerance : ℝ} {weights : AllWeights k l}
+    (near : IsOneWaveTable tolerance living wave weights) (j : k)
+    (character : MulChar (ZMod 97) ℂ) :
+    ‖∑ b : (ZMod 97)ˣ, denominators weights j b * conj (character (b : ZMod 97))‖ ^ 2 ≤
+      (1 + 95 * tolerance) ^ 2 * size (denominators weights j) ^ 2 := by
+  obtain ⟨place, -, idle, -, lines, -⟩ := near
+  by_cases used : j ∈ Set.range place
+  · obtain ⟨b, rfl⟩ := used
+    rw [← mul_pow]
+    refine pow_le_pow_left₀ (norm_nonneg _) ?_ 2
+    set own := ‖denominators weights (place b) b‖ with hown
+    have each (other : (ZMod 97)ˣ) : ‖denominators weights (place b) other‖ ≤
+        tolerance * own + if other = b then own - tolerance * own else 0 := by
+      split_ifs with same
+      · rw [same, add_sub_cancel]
+      · rw [add_zero]
+        exact ((lines b).2.1 other same).le
+    have own_le : own ≤ size (denominators weights (place b)) := norm_apply_le_size _ _
+    have total : ‖∑ other : (ZMod 97)ˣ, denominators weights (place b) other *
+        conj (character (other : ZMod 97))‖ ≤ (1 + 95 * tolerance) * own := by
+      refine (norm_sum_le _ _).trans ?_
+      simp only [norm_mul, RCLike.norm_conj, DirichletCharacter.unit_norm_eq_one, mul_one]
+      refine (sum_le_sum fun other _ => each other).trans_eq ?_
+      rw [sum_add_distrib, sum_const, card_univ, card_nonzero, sum_ite_eq',
+        ite_eq_left (mem_univ _), nsmul_eq_mul]
+      push_cast
+      ring
+    refine total.trans (mul_le_mul_of_nonneg_left own_le ?_)
+    by_contra negative
+    have := (norm_nonneg _).trans total
+    have := norm_pos_iff.mpr (lines b).1
+    nlinarith
+  · have zero (b) : denominators weights j b = 0 := idle j used _
+    simp [zero, size]
 
 /-- Near a network `tableNetwork` the units of the table keep their denominators and the wave. -/
 lemma eventually_lines (first second : Fin 3 → ℂ) (numerator_ne : first 0 ≠ 0)
@@ -133,5 +176,15 @@ example (character : MulChar (ZMod 97) ℂ) :=
       fun _ outside => second_table_eq_zero _ _ _ _ _ outside,
       (eventually_lines _ _ one_ne_zero one_ne_zero one_ne_zero one_ne_zero one_pos).self_of_nhds⟩
     ⟨1, mem_singleton_self _⟩ character (scale := 1) one_ne_zero
+
+/-- The same unit is as far from a character as a table is. -/
+example (character : MulChar (ZMod 97) ℂ) :=
+  IsOneWaveTable.character_share_le (k := ({1} : Finset (ZMod 97)ˣ)) (l := Unit)
+    (tolerance := 1 / 100) (living := {1}) (wave := ZMod.stdAddChar)
+    (weights := tableNetwork ZMod.stdAddChar (Function.Embedding.refl _) () (fun _ => 1) fun _ => 1)
+    ⟨Function.Embedding.refl _, (), fun _ outside => first_table_eq_zero _ _ _ _ _ outside,
+      fun _ outside => second_table_eq_zero _ _ _ _ _ outside,
+      (eventually_lines _ _ one_ne_zero one_ne_zero one_ne_zero one_ne_zero
+        (by norm_num)).self_of_nhds⟩ ⟨1, mem_singleton_self _⟩ character
 
 end Transformer.TwoBases.SelfFound

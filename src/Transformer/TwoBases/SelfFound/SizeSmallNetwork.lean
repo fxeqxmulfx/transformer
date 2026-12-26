@@ -19,9 +19,8 @@ objective is the squared error against the plain labels over all questions and c
   whether it is a minimum or not.
 * `exists_minimum_network`: the objective has a global minimum at every positive `rate`.
 
-The convergence is that of the global minima as `rate` goes to zero, uniformly over all of them.
-The bound on `rate` comes from compactness and has no formula here. Whether gradient descent reaches
-a global minimum is another question, and it is not answered here.
+The convergence is uniform over all global minima as `rate` goes to zero. The bound on `rate` comes
+from compactness and has no formula here. `JointTwoBases` says when gradient descent ends in one.
 
 What is built in: a unit multiplies one function of each input, the first layer sees `a` and `b`
 only, the second sees `c` and the channels, the weights are complex, and the loss sees all
