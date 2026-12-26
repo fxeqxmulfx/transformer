@@ -17,7 +17,7 @@
 //! the triples trained on are first answered, what holds `x` at `b` at updates 50,000 and 160,000, and from the log
 //! `RUNS/s*/train.log` whether it had a table stage: the held-out triples passed 90% before the hidden pairs passed 10%.
 //!
-//! `why characters compare b|c|any UPDATE FOLDER ARM ARM` pairs the runs of two arms that have one seed,
+//! `why characters compare b|c|any UPDATE FOLDER ARM ARM` pairs the runs of two arms that have one seed, the second arm may be several, `ARM,ARM`,
 //! and prints how far they have the same winners at the update, or at the last reading of each run with `last` in its place: the correlation over the 48 characters
 //! of winning (0 on the mean for sets drawn at random, 1 for equal ones), of the shares, and of the shares of the
 //! table's power; how often the same character led first; and the same of the pairs of runs of different seeds, which is what
@@ -415,9 +415,13 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
         return Err("usage: why characters compare b|c|any UPDATE FOLDER ARM ARM".into());
     };
     let at = if update == "last" { None } else { Some(update.parse()?) };
-    let (ones, others) = (outcomes(position, folder, one, at)?, outcomes(position, folder, other, at)?);
+    let ones = outcomes(position, folder, one, at)?;
+    let mut others = Vec::new();
+    for arm in other.split(',') {
+        others.extend(outcomes(position, folder, arm, at)?);
+    }
     let pairs: Vec<(&Outcome, &Outcome)> =
-        ones.iter().filter_map(|one| Some((one, others.iter().find(|other| other.seed == one.seed)?))).collect();
+        others.iter().filter_map(|other| Some((ones.iter().find(|one| one.seed == other.seed)?, other))).collect();
     let measures: [(&str, fn(&Outcome, &Outcome) -> Option<f64>); 4] = [
         ("winning", |one, other| correlation(&one.winning, &other.winning)),
         ("shares", |one, other| correlation(&one.shares, &other.shares)),
@@ -429,7 +433,8 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
         let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
         let own: Vec<f64> = pairs.iter().filter_map(|(one, other)| measure(one, other)).collect();
         let strange: Vec<f64> = (0..pairs.len())
-            .flat_map(|i| (0..pairs.len()).filter(move |&j| j != i).map(move |j| (i, j)))
+            .flat_map(|i| (0..pairs.len()).map(move |j| (i, j)))
+            .filter(|&(i, j)| pairs[i].0.seed != pairs[j].0.seed)
             .filter_map(|(i, j)| measure(pairs[i].0, pairs[j].1))
             .collect();
         let deviation =
@@ -451,6 +456,8 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
             mean(&strange),
             as_well as f64 / 10_000.0
         );
+        let each = pairs.iter().filter_map(|(one, other)| Some(format!("{} {:.2}", one.seed, measure(one, other)?)));
+        println!("    {}", each.collect::<Vec<_>>().join(", "));
     }
     Ok(())
 }

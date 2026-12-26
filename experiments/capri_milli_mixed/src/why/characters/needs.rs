@@ -14,6 +14,9 @@
 //! - `b alone`, the states at `b` averaged over `a`, so that `b` tells `c` of itself and nothing of `a`;
 //! - `a unseen`, those at `a` averaged over `a`, so that `c` knows of `a` only through `b`.
 //!
+//! `slips` are the shares of the plain wrong answers that take `x` for `x` times a number of an order that divides 2, 3, 4 and 8, which is all that a
+//! network that has only characters divisible by that number can mistake; by chance 0.01, 0.02, 0.03 and 0.07.
+//!
 //! `x at b` and `x at c` are the shares of the variance that the function of `x` has before the last block at `b` and after the second
 //! block at `c`, first of all of it, then of what is no function of `a` alone or of `b` alone, where chance gives 95 / 9,025 = 0.0105. At `b` the
 //! number `b` itself has most of the variance, at a fixed `c` nothing of the kind is there, so only the second pair can be compared.
@@ -34,6 +37,8 @@ const AT_C: usize = 4;
 const FIRST: f64 = 0.2;
 /// The ways to answer: plain, without, beside, another, b alone, a unseen; the last count is of the answers for another quotient.
 const WAYS: usize = 6;
+/// The orders of the numbers that a slip is a factor of.
+const SLIPS: [usize; 4] = [2, 3, 4, 8];
 
 /// A state summed by `a`, by `b` and by `x`, and its squares.
 #[derive(Clone)]
@@ -85,8 +90,17 @@ fn shares(parts: &[f64; 4]) -> [f64; 2] {
     [quotient / variance.max(1e-12), quotient / (variance - first - second).max(1e-12)]
 }
 
+/// Sums of states, right answers of each way, and the wrong ones of the plain way by the order of [`SLIPS`], then all of them.
+type Counts = (Vec<Sums>, [usize; WAYS + 1], [usize; SLIPS.len() + 1]);
+
+/// Whether a wrong answer takes the quotient for its product with a number whose order divides `order`.
+fn slipped(answered: usize, quotient: usize, order: usize, logarithms: &[usize]) -> bool {
+    answered != 0 && (logarithms[answered] + ORDER - logarithms[quotient]) % (ORDER / order) == 0
+}
+
 struct Needs {
     right: [f64; WAYS],
+    slips: [f64; SLIPS.len()],
     taken_over: f64,
     at_b: [f64; 2],
     at_c: [f64; 2],
@@ -142,13 +156,13 @@ fn needs(weights: &[f64], shape: Shape) -> Needs {
         (0..P).map(|second| passes.given(&mean(seconds[1..].iter().map(|of_a| &of_a[second])), 1)).collect();
     let next = AtomicUsize::new(1);
     // The sums at `b`, then those at `c` with each shift, and the right answers.
-    let empty = || (vec![Sums::new(shape.width); 1 + SHIFTS.len()], [0usize; WAYS + 1]);
+    let empty = || -> Counts { (vec![Sums::new(shape.width); 1 + SHIFTS.len()], [0; WAYS + 1], [0; SLIPS.len() + 1]) };
     let work = || {
-        let (mut sums, mut right) = empty();
+        let (mut sums, mut right, mut slips) = empty();
         loop {
             let first = next.fetch_add(1, Ordering::Relaxed);
             if first >= P {
-                return (sums, right);
+                return (sums, right, slips);
             }
             for second in 1..P {
                 let quotient = first * inverse[second] as usize % P;
@@ -174,6 +188,12 @@ fn needs(weights: &[f64], shape: Shape) -> Needs {
                         let (third, _) = passes.states(*shift, given);
                         let answer = passes.answer(&third[third.len() - 1]);
                         right[way] += usize::from(answer == (quotient + shift) % P);
+                        if way == 0 && answer != (quotient + shift) % P {
+                            let answered = (answer + P - shift) % P;
+                            let slip = |order: &usize| slipped(answered, quotient, *order, &logarithms);
+                            slips.iter_mut().zip(&SLIPS).for_each(|(sum, order)| *sum += usize::from(slip(order)));
+                            slips[SLIPS.len()] += 1;
+                        }
                         if way == 0 {
                             sums.add([first, second, quotient], &third[AT_C]);
                         }
@@ -189,8 +209,9 @@ fn needs(weights: &[f64], shape: Shape) -> Needs {
         let workers: Vec<_> = (0..threads()).map(|_| scope.spawn(work)).collect();
         workers.into_iter().map(|worker| worker.join().unwrap()).collect()
     });
-    let (mut sums, mut right) = empty();
-    for (part, counts) in &parts {
+    let (mut sums, mut right, mut slips) = empty();
+    for (part, counts, slipped) in &parts {
+        slips.iter_mut().zip(slipped).for_each(|(into, from)| *into += from);
         sums.iter_mut().zip(part).for_each(|(into, from)| into.merge(from));
         right.iter_mut().zip(counts).for_each(|(into, from)| *into += from);
     }
@@ -200,6 +221,7 @@ fn needs(weights: &[f64], shape: Shape) -> Needs {
         at_c.iter_mut().zip(sums.parts()).for_each(|(sum, part)| *sum += part);
     }
     Needs {
+        slips: std::array::from_fn(|order| slips[order] as f64 / slips[SLIPS.len()].max(1) as f64),
         right: std::array::from_fn(|way| share(right[way])),
         taken_over: share(right[WAYS]),
         at_b: shares(&sums[0].parts()),
@@ -218,7 +240,7 @@ fn seen(log: &str, update: usize) -> Option<f64> {
 pub(super) fn print(args: &[String]) -> Result<()> {
     let [when, folders @ ..] = args else { return Err("usage: why characters needs first|UPDATE DIR...".into()) };
     println!(
-        "run update: plain; kept of it without, beside, another (taken over), b alone, a unseen; x at b, at c, of all and of the joint variance"
+        "run update: plain; kept of it without, beside, another (taken over), b alone, a unseen; x at b, at c, of all and of the joint variance; slips of order 2, 3, 4, 8"
     );
     let (mut kept, mut kept_alone) = (Vec::new(), Vec::new());
     for folder in folders {
@@ -239,7 +261,7 @@ pub(super) fn print(args: &[String]) -> Result<()> {
         let plain = found.right[0];
         let of_plain = |way: usize| found.right[way] / plain.max(1e-9);
         println!(
-            "  {} {update}: {plain:.3}; {:.3} {:.3} {:.3} ({:.3}) {:.3} {:.3}; {:.4} {:.4}, {:.4} {:.4}",
+            "  {} {update}: {plain:.3}; {:.3} {:.3} {:.3} ({:.3}) {:.3} {:.3}; {:.4} {:.4}, {:.4} {:.4}; {:.2?}",
             folder.file_name().unwrap_or_default().to_string_lossy(),
             of_plain(1),
             of_plain(2),
@@ -250,7 +272,8 @@ pub(super) fn print(args: &[String]) -> Result<()> {
             found.at_b[0],
             found.at_c[0],
             found.at_b[1],
-            found.at_c[1]
+            found.at_c[1],
+            found.slips
         );
         kept.push(of_plain(1));
         kept_alone.push(of_plain(4));
@@ -292,6 +315,17 @@ mod tests {
             assert!((part - wanted).abs() < 1e-4, "{parts:?}");
         }
         assert!((shares(&parts)[1] - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn slips_by_the_order_of_the_factor() {
+        let logarithms = logs();
+        // 96 = -1 has order 2, 22 = 5^24 or 5^72 order 4, 35 and 61 order 3.
+        assert_eq!((22 * 22 % P, 35 * 35 * 35 % P), (96, 1));
+        let orders = |factor: usize| SLIPS.map(|order| slipped(7 * factor % P, 7, order, &logarithms));
+        assert_eq!(orders(96), [true, false, true, true]);
+        assert_eq!((orders(22), orders(35)), ([false, false, true, true], [false, true, false, false]));
+        assert_eq!((orders(5), slipped(0, 7, 2, &logarithms)), ([false; 4], false));
     }
 
     /// The function of `x` in states that are one plus a function of `b` is found, and nothing of it is left when it is taken out.
