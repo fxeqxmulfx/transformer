@@ -170,8 +170,13 @@ theorem trainedChance_renamed (names : Equiv.Perm (Token shape.toShape))
       trainedChance recipe first step fun weights => property (renamed names weights) :=
   chance_training_renamed names pairs lessons recipe fun _ path => property (path step)
 
-/-! The witnesses: a list of four numbers that are doubled, and the names `0` and `1` exchanged, for
-any lessons and their renamed ones. `Multiplied` has names that also move the triples. -/
+/-! The witnesses: a list of four numbers that are doubled, one event written in two ways, and the
+names `0` and `1` exchanged, for any lessons and their renamed ones. `Multiplied` has names that
+also move the triples. -/
+
+example := evenChance_congr (MeasureTheory.Measure.dirac (0 : ℝ))
+  (first := fun (_ : Bool) point => point = 0) (second := fun _ point => 0 = point)
+  fun _ _ => eq_comm
 
 example := keptHalf_map (fun number : ℕ => 2 * number) (first := fun number => number == 1)
   (second := fun number => number == 2) (fun number => by simp only [beq_eq_beq]; omega)
