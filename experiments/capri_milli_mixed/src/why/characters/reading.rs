@@ -144,7 +144,8 @@ pub(super) fn states(weights: &[f64], shape: Shape) -> (Vec<State>, Vec<Vec<Stat
     let (inverse, next, passes) = (inverses(), AtomicUsize::new(1), Passes::new(weights, shape));
     let places = 2 * shape.layers + 1;
     // The position of `b`, then that of `c` with each shift.
-    let empty = || vec![Sums { by_quotient: vec![vec![0.0; shape.width]; P], squares: 0.0 }; places * (1 + SHIFTS.len())];
+    let empty =
+        || vec![Sums { by_quotient: vec![vec![0.0; shape.width]; P], squares: 0.0 }; places * (1 + SHIFTS.len())];
     let parts: Vec<Vec<Sums>> = std::thread::scope(|scope| {
         let work = || {
             let mut sums = empty();
@@ -184,7 +185,9 @@ pub(super) fn states(weights: &[f64], shape: Shape) -> (Vec<State>, Vec<Vec<Stat
 pub(super) fn spectra(functions: &[&[Vec<f64>]], logarithms: &[usize]) -> (Vec<f64>, Vec<f64>) {
     let together = |powers: &dyn Fn(&[Vec<f64>]) -> Vec<f64>| {
         let mut sum = vec![0.0; FREQUENCIES];
-        functions.iter().for_each(|function| sum.iter_mut().zip(powers(function)).for_each(|(sum, power)| *sum += power));
+        functions
+            .iter()
+            .for_each(|function| sum.iter_mut().zip(powers(function)).for_each(|(sum, power)| *sum += power));
         shares(&sum)
     };
     (together(&|function| character_powers(function, logarithms)), together(&wave_powers))
@@ -216,7 +219,9 @@ pub(super) fn saved_updates(folder: &Path) -> Result<Vec<usize>> {
 /// What the log of a run says of an update, `null` if it has no line for it.
 fn logged(log: &str, update: usize) -> Value {
     let update = update.to_string();
-    let Some(line) = log.lines().find(|line| line.split_whitespace().next() == Some(&update)) else { return Value::Null };
+    let Some(line) = log.lines().find(|line| line.split_whitespace().next() == Some(&update)) else {
+        return Value::Null;
+    };
     let words: Vec<&str> = line.split_whitespace().collect();
     let after = |name: &str, places: usize| -> Option<f64> {
         words.get(words.iter().position(|word| *word == name)? + places)?.parse().ok()
@@ -244,7 +249,8 @@ pub(super) fn read(args: &[String]) -> Result<()> {
         let (characters, waves) = spectra(&[&rows], &logarithms);
         let (at_b, at_c) = states(&weights, shape);
         let at_b: Vec<Value> = at_b.iter().map(|state| line(&[state], &logarithms)).collect();
-        let at_c: Vec<Value> = at_c.iter().map(|states| line(&states.iter().collect::<Vec<_>>(), &logarithms)).collect();
+        let at_c: Vec<Value> =
+            at_c.iter().map(|states| line(&states.iter().collect::<Vec<_>>(), &logarithms)).collect();
         let line = json!({ "run": name, "seed": seed, "update": update, "log": logged(&log, update), "states": at_b, "at_c": at_c,
             "table": { "characters": rounded(&characters), "waves": rounded(&waves), "common": common(&rows) } });
         // One write of a whole line, so that several readers may append to one file.
@@ -262,9 +268,11 @@ mod tests {
     #[test]
     fn spectra_of_functions_with_known_ones() {
         let logarithms = logs();
-        let angle = |frequency: usize, place: usize, period: usize| TAU * (frequency * place % period) as f64 / period as f64;
-        let character: Vec<Vec<f64>> =
-            (0..P).map(|number| vec![if number == 0 { 0.0 } else { angle(7, logarithms[number], ORDER).cos() }]).collect();
+        let angle =
+            |frequency: usize, place: usize, period: usize| TAU * (frequency * place % period) as f64 / period as f64;
+        let character: Vec<Vec<f64>> = (0..P)
+            .map(|number| vec![if number == 0 { 0.0 } else { angle(7, logarithms[number], ORDER).cos() }])
+            .collect();
         let (characters, _) = spectra(&[&character], &logarithms);
         assert!((characters[6] - 1.0).abs() < 1e-12);
         let wave: Vec<Vec<f64>> = (0..P).map(|number| vec![angle(5, number, P).cos()]).collect();

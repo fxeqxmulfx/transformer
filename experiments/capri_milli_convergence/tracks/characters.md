@@ -1,111 +1,160 @@
-# Which characters of `x` win at `b`, in which order, and what chooses them?
+# Which characters of `x` win, in which order, and what chooses them?
 
-Track `characters`. Program: `capri-milli-mixed why characters`, `../../capri_milli_mixed/src/why/characters.rs`.
+Track `characters`. Program: `capri-milli-mixed why characters`, `../../capri_milli_mixed/src/why/characters.rs`. Runs: `runs/why/characters`, 1,765,000 updates (17% over the
+budget of 1,500,000). The predictions were committed before the runs or readings they speak of; their first wording is in the history of this file (d9a5a7d85 and the commits after it). Failed ones are marked.
+
+## Answer
+
+1. **They win at `c` first, not at `b`** (reading, 32 seeds). When a fifth of the triples trained on are first answered, `x` has 0.87 of the variance at `c` in the median (0.5 or more in 29 of 32), and 0.008 at `b`
+   (0 to 0.15). At `b` it grows later: 0.05 at update 50,000, 0.18 at 100,000, 0.23 at 160,000. One run, 115, has no character leading at `c`: `x` is in additive waves at `b` from its first good answers, and it has no table stage.
+2. **Character 48, "is `x` a square", comes first in 18 of the 31 others**, where even chance gives 0.6. The next come in families: multiples of the first (28, 40 = 96 − 2·28, 12), or beside 48 two whose sum is
+   48 (17 and 31, 19 and 29, 20 and 28; in 16 of 18 runs; for two drawn evenly, 1 in 46).
+3. **In an untouched run the start, the half and the batches together do not fix the choice.** With all three kept, a push of one part in 10,000 on the rate changes winners, exit and score (cause, 5 seeds). The first table does not foretell the first leader (standing 0.52 ± 0.06, chance
+   0.5). The choice falls between 10,000 and 5,000 updates before the leader shows: then the order of the batches still turns it, after that it does not (cause, 8 seeds).
+4. **The first table chooses if a character is made strong enough in it** (cause). Times 2 wins in 5 of 5, times 3 in 5 of 5, times 1.5 in 0 of 5, noise of the same size in 0 of 5. And the standstill is gone: 0.36 to 0.42 of the triples
+   trained on are answered at update 5,000, where the untouched and the noisy runs have 0.02 and no leader before 12,500 to 30,000.
+5. **At update 10,000 the same planting fails**, 2 of 16. That is the age of the weights and not the rate, and it is in the table and in the rest alike (cause, 5 seeds an arm).
+6. **The order of the character counts** (cause). Of two characters planted with equal strength in one table, order 2 beats order 96 in 6 of 6, order 3 in 6 of 6, order 4 in 4 of 6.
 
 ## Words
 
-A *character* `k`, 1 to 48, is `exp(2πi · k · log₅ x / 96)` with its mirror `96 − k`. What is read is the state at the position of `b`
-before the last block, which the last attention at `c` can read: its mean over the windows with one quotient `x ≠ 0`, and the shares of the
-power of that function in the 48 characters (an even spread gives each 0.021). A run *has characters* if one of them holds 0.20 or
-more: it *leads*. Those with 0.05 or more are the *winners*. The *divisor* `g` of a set is the greatest number that divides 96 and all of the set. Through
-such characters `x` and `x · 5^(96/g)` look the same, so a network that knows `x` by them alone answers at most 1 of `g`.
+A *character* `k`, 1 to 48, is `exp(2πi · k · log₅ x / 96)` with its mirror `96 − k`; its order is `96 / gcd(k, 96)`. A state is read by its mean over the windows with one quotient `x ≠ 0`, and by the shares of the power of that
+function in the 48 characters (an even spread gives each 0.021). A character *leads* with 0.20 or more, *winners* have 0.05 or more. At `b` the state before the last block is read; at `c` the one after the second block, at six fixed `c`, where
+the function of `x` must also have 0.02 of the variance, twice what chance gives. `T` is the first saved reading with a leader at `c`. The *divisor* `g` is the greatest number that divides 96 and all winners: through them `x` and
+`x · 5^(96/g)` look the same. *Standing* is the share of the other characters that one is stronger than in the table; 48, being real, has half the power of the others by chance and is counted twice.
 
-The marks 0.20 and 0.05 were chosen after three cohort runs were seen (below).
+Chosen after seeing data: the marks 0.20 and 0.05 (after runs 100 to 102), the reading at `c` and its place (after 100, 101, 102 and 104), the floor 0.02 and the factor for 48 (after 100 to 110).
 
-## Seen before the predictions
+## The 32 cohort runs (readings)
 
-The ten recorded runs (seeds 0 to 9, updates 50,000 to 441,047) and the cohort runs 100, 101 and 102, all their updates. They gave the questions:
+| First leader at `c` | 48 | multiples of 4: 4, 8, 12, 16, 20, 28 | multiples of 3: 27, 39, and of 6: 42 | divisor 1: 7, 11, 35, 43 | none |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| runs | 18 | 6 | 3 | 4 | 1 |
 
-- At the end seeds 0, 3, 4, 6, 8 and 9 hold `x` at `b` in characters, and seeds 1, 2, 5 and 7 in additive waves with an even spread over the
-  characters. Those four are the ones that `task.md` says have no table stage.
-- In the cohort runs 100, 101 and 102 the spread is even for 10,000 to 25,000 updates; then one character has most of the power within 2,500 updates: 48, 48 (39 from
-  30,000 on) and 28. The next are its multiples and sums: 28, 40 = 96 − 2·28, 12 = 96 − 3·28, 16. So first sets have a divisor above 1: 48 then 4 in run 100, 3 in 101, 4 in 102.
-- The share answered stands near `1/g`: 0.36 to 0.43 in run 101 from 35,000 to 100,000 (1/3), 0.27 to 0.32 in run 102 from 20,000 to 60,000 (1/4), and goes up when a character
-  with a smaller divisor comes (17 in run 101, 23 in run 102).
-- The strongest characters of the first table are no longer the strongest at update 5,000.
+`T` is 12,500 in 10 runs, 15,000 to 20,000 in 18, 25,000 to 27,500 in 3. Without 48, 6 of 13 are multiples of 4, where even chance gives 3.0: too few runs to say more.
 
-## Predictions on readings: cohort runs 103 to 131, not looked at when this was written
+| Standing of the first leader in the table | update 0 | `T − 10,000` | `T − 7,500` | `T − 5,000` | `T − 2,500` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 31 runs (21 at `T − 10,000`) | 0.52 ± 0.06 | 0.71 ± 0.07 | 0.67 ± 0.06 | 0.79 ± 0.04 | 0.98 ± 0.01 |
 
-- **R1.** A character leads in at least 24 of the 29 runs at some reading up to 160,000. At 160,000, 6 to 15 of the 29 have no leader and a wave with 0.10 or more in its place.
-- **R2.** The first leader is one of 12, 16, 24, 32, 36, 48, the characters of order 8 or less, in at least 10 of 29 (6 of 48, so 3.6 of 29, by even chance).
-- **R3.** The first winners have a divisor above 1 in at least 60% of the runs (even chance for one character: 32 of 48). In at least 85% of the readings with winners of divisor
-  `g ≥ 2` the share answered of the triples trained on is at most `1/g + 0.12`.
-- **R4.** The first table does not foretell the first leader: its mean rank there, as a share of the characters it is stronger than, is 0.5 ± 0.1. In the last
-  reading before it leads the rank is 0.7 or more.
-- **R5.** The shares of the table's power correlate with those of the first table by 0.5 or more at update 2,000, 0.2 or less at 5,000 and 0.1 or less at 10,000.
-- **R6.** Runs with a leader at `b` at update 50,000 have a table stage (the held-out triples pass 90% before the hidden pairs pass 10%), and runs without
-  have none, in at least 85% of the runs.
+| The table's shares against those of update 0 | 1,000 | 2,000 | 5,000 | 7,500 | 10,000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| correlation over characters 1 to 47, 32 runs | 0.92 | 0.77 | 0.22 ± 0.02 | 0.04 ± 0.03 | 0.01 ± 0.03 |
 
-## Designs of the interventions, with predictions
+So the first table is forgotten when the warmup ends (4,410). In the same updates the rows of the numbers become alike: their mean has 0.01 of their power at 0, 0.12 to 0.17 at 2,000, 0.87 to 0.92 at 5,000, and less again as
+characters come (0.09 to 0.68 at 100,000; 8 runs).
 
-All runs are the recipe with `--trainer fused --hold 2 1`, seeds 100 to 107 taken as they come, against the cohort run of the same seed. `T` is the update of the first saved
-reading of the cohort run with a leader.
+**The score climbs by divisors, in some runs plainly.** Run 101 has only multiples of 3 from 35,000 to 100,000 and answers 0.36 to 0.43 (1/3); run 102 only multiples of 4 from 20,000 to 60,000 and answers 0.27 to 0.32 (1/4). As a rule for
+all readings it fails (R3): a new character counts for the score before it passes the mark of 0.05.
 
-- **C1, a tiny push.** The rate 0.010001 in place of 0.01, to update 30,000, 8 runs. If the choice survives that, it is made by something one can name; if not,
-  no change of the start, the half or the batches can show more than that they are changes. *Foretold:* the winning at 30,000 correlates with that of the untouched run by 0.35 or
-  less, and at most 2 of 8 have the same first leader. *Rule:* if the correlation is 0.3 or more above that of different seeds, the arms `--order`, `--split` and `--start` follow on the same seeds.
-- **C2, when is it chosen?** From the cohort's weights at `T − 10,000`, `T − 5,000` and `T − 2,500` with another order of the batches, to `T + 2,500`, 8 runs each (or from the last save before). As `--from` sets the moments to 0,
-  the control is the same with the run's own order, from `T − 5,000` and `T − 2,500`. *Foretold* correlations of winning at `T + 2,500` with the untouched run: 0.2, 0.4 and 0.6; controls 0.5 and 0.7.
-- **C3, planted in the standstill.** The table at update 10,000 with one character's part times 3 (a share of about 0.02 becomes 0.16), to update 30,000. Arms, 8 runs each: a character of
-  divisor 1; one of divisor 3 or 4 in turn; and noise of the same size as the first. For seeds 100 to 107 they are 1, 17, 31, 47, 13, 29, 43, 11
-  and 3, 4, 39, 20, 27, 28, 15, 44, by a rule that knows the seed alone. *Foretold:* the planted character leads first in at least 6 of 8 of
-  either arm, and in at most 1 of 8 with noise. With divisor 1 the share answered at 30,000 is above 0.6 in at least 5 of 8; with divisor 3 or 4 it is at most `1/g + 0.12` in at least 5 of 8. The planted runs
-  get a leader sooner than those with noise.
-- **C4, planted in the first table.** The same characters as the first arm of C3, times 3, at update 0, to update 30,000, seeds 100 to 104, and noise of the same size. *Foretold:* forgotten,
-  so the planted character leads first in at most 2 of 5, and in none with noise.
+| Foretold for the runs not yet read | Came | |
+| --- | --- | --- |
+| R1. a leader at `b` in at least 24 of 29 (runs 103 to 131) | 27 | held |
+| R1. at 160,000 a wave in its place in 6 to 15 of 29, as in 4 of the 10 recorded runs at their end | 2 (and 5 with neither) | **failed** |
+| R2. the first is of order 8 or less in at least 10 of 29 (chance 3.6) | 18 at `c`, 16 at `b`; all but two are 48 | held |
+| R3. first winners with `g > 1` in at least 60% | 22 of 28 | held |
+| R3. at most `1/g + 0.12` answered in at least 85% of the readings with `g ≥ 2` | 155 of 347 at `c`, 143 of 190 at `b` | **failed** |
+| R4. standing in the first table 0.5 ± 0.1, in the last before 0.7 or more | 0.51 ± 0.06, 0.98 ± 0.01 | held |
+| R5. table against the first one: at least 0.5 at 2,000, at most 0.2 at 5,000, 0.1 at 10,000 | 0.77, 0.22, 0.01 | the second **failed**, narrowly |
+| R6. a leader at `b` at 50,000 goes with a table stage, none with none, in at least 85% | 25 of 29 | held |
+| R7. at 0.2 answered `x` is at `c` (0.5 or more) and not at `b` (0.02 or less) in at least 80% of runs 107 to 131 | 12 of 25 | **failed**: `b` often has 0.04 to 0.15 by then |
+| R8. the two strongest at `T + 5,000` are twice or three times one another in at least 50% | 0.42 ± 0.10 (chance 0.09) | **failed** |
+| R9. 48 first in at least 8 of runs 117 to 131 | 7 | **failed** by one |
+| R9. two winners with sum 48 in at least 80% of those | 6 of 7 | held |
 
-Cost: 240,000 + 320,000 + 480,000 + 300,000 = 1,340,000 updates.
+## The interventions (causes)
 
-## Amended before any run of mine was trained: the characters win at `c`, not at `b`
+Seeds are taken as they come. A run counts as won by the planted character if that one leads first at `c`.
 
-Read since: cohort runs 103 to 106 at `b`, and 100, 101, 102 and 104 at the position of `c`. In the table stage under 0.01 of the variance at `b` is a function of `x`. At `c`, with `c` held, it is
-0.74 to 0.97 from the first good answers on. So `a` meets `b` at `c`. The reading at `c` is of the state after the second block (place 4), at six values of `c`, their powers added; the marks 0.20 and 0.05 and
-the divisor are the same. There the winners come as a family: one character and its multiples (43 has 10 = 96 − 2·43 and 33 = 3·43 − 96 beside it; 28 has 40 and 12).
+**C1, a tiny push:** the rate 0.010001, seeds 100 to 104 (cut from 8 before the start), to 30,000. Winning correlates with that of the untouched run by 0.07 ± 0.07 (−0.05 to 0.23), different seeds −0.01. First leaders 48, 18, 21, 32, 31 against 48, 48, 28, 27, 43.
+At 30,000 run 100 answers 0.89 against 0.11, run 103 0.07 against 0.38. *Foretold:* 0.35 or less: held. By the rule set before, the arms `--start`, `--split` and `--order` from update 0 were not run: they could not agree more than this.
 
-- **R1 to R6 and C1 to C4 are judged at both positions.** Their numbers stay. What they say of the choice I now expect to hold at `c`, and at `b` only once `x` is there.
-- **R7**, runs 107 to 131. At the first reading with 0.2 or more of the seen triples answered, `x` has 0.5 or more of the variance at `c` and 0.02 or less at `b`, in at least 80% of the runs.
-- **R8**, the same runs. 5,000 updates after a character first leads at `c`, or at the next save, the second strongest there is twice or three times the first (folded into 1 to 48), or the first is twice or three
-  times the second, in at least 50% of the runs. Even chance is 4 of 47 at most, 0.09.
+**C2, when is it chosen?** Seeds 100 to 107, trained on from saved weights with the moments at 0, to `T + 2,500`.
 
-Two faults of the marks, found on the readings of runs 100 to 110 and mended before any other: at `c` a character can lead a function of `x` that is nothing, as 48 does in run 100 at update 2,000, so there the
-function must have 0.02 of the variance, twice what chance gives. And character 48 is real, so that it has half the power of the others by chance: it is
-counted twice where places in a table are compared, and left out of the correlations of tables.
+| Agreement of winning (pairs in which both have winners) | from `T − 10,000` | from `T − 5,000` | from `T − 2,500` |
+| --- | ---: | ---: | ---: |
+| another order against the untouched run | 0.01 ± 0.06 (6) | 0.50 ± 0.19 (6) | 0.89 ± 0.09 (8) |
+| foretold | 0.2 | 0.4 | 0.6 |
+| the run's own order against the untouched run (moments 0) | 0.44 ± 0.17 (5) | 0.46 ± 0.16 (8) | 0.84 ± 0.09 (8) |
+| foretold | added later | 0.5 | 0.7 |
+| the two orders against one another | 0.21 ± 0.12 (3) | 0.97 ± 0.03 (6) | 0.86 ± 0.09 (8) |
 
-## Added after the first arm of C4 and cohort runs 100 to 110 were read, before the runs that it speaks of
+The same first leader from `T − 2,500`: 8 of 8 in both arms. So 5,000 updates before it shows the choice is in the weights, not in the batches to come; only the kick of the restart still turns half of the runs. At 10,000 before, most of it is open
+(foretold for the two orders: 0.3 or less, held; only 3 pairs have winners, but the shares of the table agree by 0.34 ± 0.09).
 
-C4's first arm came first, and against the forecast: planted at 0.14 to 0.17 of the first table's power, the character leads in 5 of 5 by update 5,000 and has 0.36 to 0.42 of the seen triples answered then. There is no standstill.
-In 7 of the 11 cohort runs 48 leads first, the one real character, and the next ones come in pairs with sum 48: 17 and 31, 19 and 29, 20 and 28.
+**C3 and C4, planting.** One character's part of the table times 3 and the rows brought back to their length. The noise moves the rows as far.
 
-- **C5, how much is enough?** The same characters and seeds as in C4, times 1.5 and times 2 at update 0 (a share of about 0.045 and 0.077), to update 12,500, 5 runs each. *Foretold:* times 2
-  leads first in at least 4 of 5 by 12,500, times 1.5 in at most 2 of 5.
-- **C6, races.** Two characters in one first table, each brought to a share of 0.10: the divisor-1 character of the seed (seeds 100 to 105) against 48, against 32 (order 3) and against 24 (order 4), to update 10,000, 6 runs each.
-  Counted is who has the larger share at `c` in the first reading with a leader, and at 10,000. The loss is linear in no character more than in another at first: `χ(q − c)`, what the score of `q` has to be, is of one size for every `k`, as all Gauss sums
-  are of one size. What differs is that 48 is real, one product `χ(a) χ(b)` in place of four of cosines and sines. *Foretold:* 48 beats the other in at least 5 of 6; 32 and 24 win 2 to 4 of 6, so the order is
-  not what counts, only being real.
+| Start | Arm | share of the table's power (common part left out) | Planted one leads first | foretold |
+| --- | --- | ---: | ---: | --- |
+| 0 | times 3, divisor 1 | 0.14 to 0.17 | **5 of 5**, by 2,500 to 5,000 | at most 2: **failed** |
+| 0 | noise | 0.02 | 0 of 5; others lead at 15,000 to 30,000 | 0: held |
+| 0 | times 2 (C5) | 0.07 to 0.08 | 5 of 5, by 5,000 to 7,500 | at least 4: held |
+| 0 | times 1.5 (C5) | 0.04 to 0.05 | 0 of 5 by 12,500 | at most 2: held |
+| 10,000 | times 3, divisor 1 | 0.14 to 0.16 | 1 of 8 | at least 6: **failed** |
+| 10,000 | times 3, divisor 3 or 4 | 0.13 to 0.19 | 1 of 8 | at least 6: **failed** |
+| 10,000 | noise | 0.02 | 0 of 8 | at most 1: held |
 
-## Foretold for cohort runs 117 to 131 from runs 100 to 116, before the former were read
+Times 1.5 grows at first (0.07 to 0.14 at 2,500) and is gone by 7,500: there is a least size. At 10,000 a planted character falls to 0.020 to 0.028 within 2,500 updates in 14 of 16, and the runs mostly keep the leader that they have with noise (5 of 6 pairs with
+divisor 1). The planted runs of C3 get no leader sooner than those with noise: **failed**. The score's part of C3 (0.6 with divisor 1, `1/g` otherwise) was not tested, as the planting did not take.
 
-In 100 to 116 character 48 leads first at `c` in 11 of 16 runs, and one run, 115, has no leader at all: there `x` is in waves at `b` from the first good answers on.
+**C7 and C8, why not at 10,000?** Seeds 100 to 104, 5,000 updates, times 3 unless said. *Won*: the planted one leads first.
 
-- **R9.** 48 leads first in at least 8 of the 15. In at least 80% of the runs that it leads, the first reading at `c` with two other winners or more, or with 24 beside it, has two whose sum is 48 (24 counts as a pair with itself). For
-  two others drawn evenly that happens in 1 of 46.
+| Table | Other weights | Schedule | Won | foretold |
+| --- | --- | --- | ---: | --- |
+| fresh | fresh | warmup | 5 of 5 | (C4) |
+| fresh | fresh | peak rate | 5 of 5 | at most 2: **failed** |
+| aged | aged | peak rate | 0 of 5 | (C3) |
+| aged | aged | warmup | 1 of 5 | at least 4: **failed** |
+| aged, share 0.30 | aged | peak rate | 2 of 5 | at least 4: **failed** |
+| fresh | aged | peak rate | 3 of 5 | at least 4: **failed** |
+| aged | fresh | peak rate | 3 of 5 | at most 1: **failed** |
 
-## Added after C2 was read
+So it is the age and not the rate. My next guess was that the table alone ages, by the common part: 0.88 of the rows' power at 10,000, so that 0.16 of the rest is 0.02 of the whole. That is not enough either, as the aged table wins 3 of 5
+with fresh weights around it. Each half that is aged costs some wins, both cost all. With 5 runs an arm only the corners differ surely.
 
-C2 has no two runs from `T − 10,000` that differ by the batches alone, as the others do with 0.97 at `T − 5,000`. So the arm with the run's own order goes from there too, 8 runs, 100,000 updates. *Foretold:* the two orders
-from `T − 10,000` agree by 0.3 or less. To pay for it C1 is cut to seeds 100 to 104 before its start.
+**C6, races.** Two characters in one first table, each at a share of 0.10, seeds 100 to 105, 10,000 updates; the rival has divisor 1.
 
-## Added after C3 was read: why does planting work at update 0 and not at 10,000?
+| | order 2 (48) | order 3 (32) | order 4 (24) |
+| --- | ---: | ---: | ---: |
+| leads first at `c` | 6 of 6 | 6 of 6 | 4 of 6 |
+| foretold | at least 5: held | 2 to 4: **failed** | 2 to 4: held |
+| seen triples answered at 10,000 | 0.41 to 0.58 | 0.39 to 0.92 | 0.44 to 0.94 |
 
-Planted times 3 at 10,000 a character leads first in 2 of 16 runs and falls from 0.16 to about 0.025 of the table within 2,500 updates; at update 0 it wins in 10 of 10 (times 2 and 3). Two things differ: the other weights
-are fresh or 10,000 updates old, and the rate is that of the warmup or the peak.
+I had expected that only being real counts, since the score wanted, `χ(q − c)`, is of one size for every `k`. Orders 3 and 4 together win 10 of 12 (0.04 by a coin, both sides). *Guess, untested:* the bends of the network make multiples of
+a character, and those of a low order fall back on itself (`χ² = χ̄` for order 3, `χ³ = χ` for order 2, `χ³ = χ̄` for order 4). For 48 the race is not quite even: its share lies in one direction and not in two.
 
-- **C7**, seeds 100 to 104, 5,000 updates each, by exchanging files: *fresh, peak*, the planted start of C4 trained as from update 10,000; *aged, warmup*, the planted model of C3 trained as from update 0; *aged, peak, strong*, the
-  model of 10,000 with the character at a share of 0.30. The other two of the four corners are C4 (5 of 5) and C3 (0 of these 5). Counted: the character leads at `c` at the end, or has 0.20 of the table or more. *Foretold:* it is the rate. *Fresh, peak* at most 2 of 5; *aged, warmup* at least
-  4 of 5; *strong* at least 4 of 5. This goes over the budget: 1,712,000 updates in all.
+## What carries over from plain `a / b` (`capri_micro_v2/waves`)
 
-C7 went against the forecast: *fresh, peak* 5 of 5, *aged, warmup* 1 of 5, *strong* 2 of 5. It is the age. But of what? At 10,000 the numbers' rows have a common part with 0.88 of their power, so 0.16 of the rest is
-only 0.02 of the whole, less than the 0.04 that is too little at update 0 (times 1.5), and the *strong* 0.30 is 0.05.
+| There, one block, 3,000 updates at the rate 0.001 | Here |
+| --- | --- |
+| the strength in the first table foretells the winners (0.84 of the pairs) | does not: 0.52 ± 0.06 |
+| times 1.2 in the table: 56 of 64 win | times 1.5: 0 of 5; times 2: 5 of 5. A least size, and only at the start |
+| the start decides half, the half together with it a quarter, the order 0.05 to 0.2 | all three kept, a push of 0.0001 of the rate still changes the winners |
+| no taste among frequencies of one divisor | not tested between them; between divisors low order wins |
+| winners keep others out | the first one brings its family: multiples, and `48 − k` beside `k` |
 
-- **C8**, the last, seeds 100 to 104, from the schedule's update 10,000 to 15,000: the fresh planted table of C4 in the body of 10,000 updates; and the aged planted table of C3 in the fresh body. *Foretold:* the table is what ages, by
-  its common part: the fresh table wins at least 4 of 5 in the aged body, the aged table at most 1 of 5 in the fresh body. If the body is what ages, the other way round. 1,762,000 updates in all.
+## Limits
+
+- One recipe, one shape. The interventions have 5 to 8 seeds an arm, all from 100 to 107, which are not special: their first leaders are 48 in 5 of 8.
+- `T` is known to 2,500 updates. The reading is a mean over the windows of a quotient at one place in the stream; a character used elsewhere is missed.
+- The training half and the first weights were not varied apart from one another (rule of C1). That a push of the rate changes all says that no single one of them fixes the choice, not that they do not shift its odds.
+- That 48 leads so often was found on the first runs; runs 117 to 131, foretold, have it in 7 of 15.
+- Why an aged table and aged other weights resist a planted character is open; so is what carries the choice between `T − 10,000` and `T − 5,000`, when the table hardly shows it.
+
+## Commands
+
+```sh
+P="target/release/capri-milli-mixed"; O=runs/why/characters; R="recipe --trainer fused --layers 4 --batch 2048 --epochs 2000 --decay 1e-2 --hide-pairs 500 --hold 2 1"
+$P why characters read $O/at-both/cohort-s100.jsonl runs/why/cohort/s100        # each run; about 1.3 s a model on 6 threads
+$P why characters census c $O/at-both cohort                                    # first leaders, standings; b for the position of b
+$P why characters roads $O/at-both cohort runs/why/cohort                       # where x is, table stages
+$P why characters story c $O/at-both/cohort-s101.jsonl                          # one run, all readings
+$P why characters plant runs/why/cohort/s100:0 $O/planted/first-s100 3 1        # times 3; `noise 100` after it: the control; share:0.1 1,48: a race
+$P $R --seed 100 --from $O/planted/first-s100:0 --stop-at 30000 --save-every 2500 --save $O/first-s100
+$P $R --seed 100 --order 1100 --from runs/why/cohort/s100:10000 --stop-at 17500 --save $O/other5000-s100     # C2
+$P why characters compare c last $O/at-both again5000 other5000                 # two arms, a seed against itself and others
+cargo test --release why::characters
+```
+
+Each run's own command is in its `command.txt`. C7 and C8 start from files put together of the first 97 · 128 weights, the table, of one model and the rest of another, named by the update that the schedule should begin at. Checks: the
+spectra on a pure character and a pure wave; the fast forward pass against `model::trace`; the spectra and shares of `x` against the recorded `analyze` of seed 0, equal to 6 digits; an untouched run of mine equal to the cohort's bit for bit at update 2,000.

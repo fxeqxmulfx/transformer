@@ -130,7 +130,8 @@ pub(super) fn story(args: &[String]) -> Result<()> {
                     came.push((winner, reading.update));
                 }
             }
-            let share = if winners.is_empty() { "    -".into() } else { format!("{:.3}", 1.0 / divisor(&winners) as f64) };
+            let share =
+                if winners.is_empty() { "    -".into() } else { format!("{:.3}", 1.0 / divisor(&winners) as f64) };
             println!(
                 "  {:6} {:6.3} {:6.3}      {share}    {:6.3}  {} | {} | {}",
                 reading.update,
@@ -164,7 +165,10 @@ fn runs(folder: &str, arm: &str) -> Result<Vec<(u64, PathBuf)>> {
     for entry in std::fs::read_dir(folder)? {
         let path = entry?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let seed = name.strip_prefix(arm).and_then(|rest| rest.strip_prefix("-s")).and_then(|rest| rest.strip_suffix(".jsonl"));
+        let seed = name
+            .strip_prefix(arm)
+            .and_then(|rest| rest.strip_prefix("-s"))
+            .and_then(|rest| rest.strip_suffix(".jsonl"));
         if let Some(seed) = seed.and_then(|seed| seed.parse().ok()) {
             runs.push((seed, path));
         }
@@ -252,7 +256,11 @@ pub(super) fn roads(args: &[String]) -> Result<()> {
             counted += 1;
             agree += usize::from(table == led);
         }
-        println!("  {arm}-s{seed}: {shares:.3?}; {:?}, {:?}; {table:?} ({held:?}, {pairs:?})", holder(50_000), holder(160_000));
+        println!(
+            "  {arm}-s{seed}: {shares:.3?}; {:?}, {:?}; {table:?} ({held:?}, {pairs:?})",
+            holder(50_000),
+            holder(160_000)
+        );
     }
     println!("x at c (0.5 or more) and not at b (0.02 or less): {apart} of {}", runs.len());
     println!("a leader at b at 50,000 goes with a table stage, none with none: {agree} of {counted}");
@@ -267,12 +275,19 @@ pub(super) fn census(args: &[String]) -> Result<()> {
     let mut ahead = vec![Vec::new(); leads.len()];
     let (mut under, mut of_divisor, mut second) = (0, 0, Vec::new());
     let mut sums = Vec::new();
-    println!("run: first leader at update (its divisor), standing in the first table and in the last before; first winners; second 5,000 updates on; under 1/divisor + 0.12; two that add up to 48 in the first set that could");
+    println!(
+        "run: first leader at update (its divisor), standing in the first table and in the last before; first winners; second 5,000 updates on; under 1/divisor + 0.12; two that add up to 48 in the first set that could"
+    );
     for (seed, file) in runs(folder, arm)? {
         let readings = readings(&file, position)?;
         let first_table = &readings[0].table;
         for (kept, update) in kept.iter_mut().zip(updates_of_table) {
-            kept.extend(readings.iter().find(|reading| reading.update == update).and_then(|reading| correlation(&first_table[..REAL - 1], &reading.table[..REAL - 1])));
+            kept.extend(
+                readings
+                    .iter()
+                    .find(|reading| reading.update == update)
+                    .and_then(|reading| correlation(&first_table[..REAL - 1], &reading.table[..REAL - 1])),
+            );
         }
         let Some(led) = readings.iter().position(|reading| reading.leader().is_some()) else {
             println!("  {arm}-s{seed}: none leads");
@@ -312,13 +327,20 @@ pub(super) fn census(args: &[String]) -> Result<()> {
             with_divisor.len()
         );
     }
-    println!("standing of the first leader in the first table {}, in the last table before {} (chance 0.5)", summary(&at_start), summary(&before));
+    println!(
+        "standing of the first leader in the first table {}, in the last table before {} (chance 0.5)",
+        summary(&at_start),
+        summary(&before)
+    );
     for (ahead, lead) in ahead.iter().zip(leads) {
         println!("standing of the first leader in the table {lead} updates before it leads {}", summary(ahead));
     }
     println!("share answered at most 1/divisor + 0.12 in {under} of {of_divisor} readings with a divisor above 1");
     println!("the two strongest 5,000 updates on are twice or three times one another: {}", summary(&second));
-    println!("of the runs that 48 leads first, the first set with two others or 24 has two that add up to 48: {}", summary(&sums));
+    println!(
+        "of the runs that 48 leads first, the first set with two others or 24 has two that add up to 48: {}",
+        summary(&sums)
+    );
     for (kept, update) in kept.iter().zip(updates_of_table) {
         println!("the table's shares at {update} correlate with the first ones by {}", summary(kept));
     }
@@ -342,8 +364,13 @@ fn outcomes(position: &str, folder: &str, arm: &str, update: Option<usize>) -> R
         let first = readings.iter().filter(|reading| reading.update <= end).find_map(Reading::leader);
         let Some(reading) = readings.into_iter().find(|reading| reading.update == end) else { continue };
         let winners = reading.winners();
-        let winning = (1..=reading.characters.len()).map(|character| f64::from(u8::from(winners.contains(&character)))).collect();
-        println!("  {arm}-s{seed}: first {first:?}, winners {winners:?}, divisor {}, seen {:.3}", divisor(&winners), reading.seen);
+        let winning =
+            (1..=reading.characters.len()).map(|character| f64::from(u8::from(winners.contains(&character)))).collect();
+        println!(
+            "  {arm}-s{seed}: first {first:?}, winners {winners:?}, divisor {}, seen {:.3}",
+            divisor(&winners),
+            reading.seen
+        );
         outcomes.push(Outcome { seed, winning, shares: reading.characters, table: reading.table, first });
     }
     Ok(outcomes)
@@ -371,7 +398,8 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
             .flat_map(|i| (0..pairs.len()).filter(move |&j| j != i).map(move |j| (i, j)))
             .filter_map(|(i, j)| measure(pairs[i].0, pairs[j].1))
             .collect();
-        let deviation = (own.iter().map(|value| (value - mean(&own)).powi(2)).sum::<f64>() / (own.len().max(2) - 1) as f64).sqrt();
+        let deviation =
+            (own.iter().map(|value| (value - mean(&own)).powi(2)).sum::<f64>() / (own.len().max(2) - 1) as f64).sqrt();
         let (mut random, mut order) = (Random(1), (0..pairs.len()).collect::<Vec<_>>());
         let mut as_well = 0;
         for _ in 0..10_000 {
@@ -413,8 +441,16 @@ mod tests {
         let mut characters = vec![0.0; 48];
         (characters[27], characters[39], characters[11], characters[4]) = (0.7, 0.16, 0.06, 0.04);
         let empty = Vec::new;
-        let mut reading =
-            Reading { update: 0, loss: 0.0, seen: 0.0, quotient: 0.0, least: 0.0, characters, waves: empty(), table: empty() };
+        let mut reading = Reading {
+            update: 0,
+            loss: 0.0,
+            seen: 0.0,
+            quotient: 0.0,
+            least: 0.0,
+            characters,
+            waves: empty(),
+            table: empty(),
+        };
         assert_eq!((reading.leader(), reading.winners()), (Some(28), vec![28, 40, 12]));
         assert_eq!((divisor(&[28, 40, 12]), divisor(&[39, 48]), divisor(&[48]), divisor(&[28, 23])), (4, 3, 48, 1));
         reading.least = THERE;

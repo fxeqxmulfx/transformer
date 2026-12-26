@@ -2,14 +2,15 @@
 //! `recipe --from INTO:UPDATE`: the model of `FROM` at the update with those characters of its table changed, all else
 //! the same bit for bit. The part of the 96 normalized rows of the numbers that are not 0 which lies in the
 //! characters, each with its mirror, is multiplied by the factor (0 takes it away), then each row gets its old
-//! length back. A FACTOR `share:S` brings each of the characters to the share `S` of the table's power in place of a common factor. With `noise SEED` the rows get normal noise in place of that, as long as the change that the factor makes:
-//! the control of the same size.
+//! length back. A FACTOR `share:S` brings each of the characters to the share `S` of the table's power in place of a common
+//! factor. With `noise SEED` the rows get normal noise in place of that, as long as the change that the factor makes: the
+//! control of the same size.
 
+use super::reading::{ORDER, character_powers};
 use crate::Result;
 use crate::analysis::{logs, shape_of, weights_of};
 use crate::data::Random;
 use crate::model::{self, P};
-use super::reading::{ORDER, character_powers};
 use std::f64::consts::TAU;
 use std::path::Path;
 
@@ -29,7 +30,8 @@ fn part_in(rows: &[Vec<f64>], characters: &[usize], logarithms: &[usize]) -> Vec
         }
         for number in 1..P {
             for channel in 0..channels {
-                part[number][channel] += cosine_sums[channel] * angle(number).cos() + sine_sums[channel] * angle(number).sin();
+                part[number][channel] +=
+                    cosine_sums[channel] * angle(number).cos() + sine_sums[channel] * angle(number).sin();
             }
         }
     }
@@ -53,7 +55,8 @@ fn changed(rows: &[Vec<f64>], change: &[Vec<f64>]) -> Vec<Vec<f64>> {
 }
 
 fn distance(rows: &[Vec<f64>], others: &[Vec<f64>]) -> f64 {
-    let square = |(row, other): (&Vec<f64>, &Vec<f64>)| row.iter().zip(other).map(|(a, b)| (a - b).powi(2)).sum::<f64>();
+    let square =
+        |(row, other): (&Vec<f64>, &Vec<f64>)| row.iter().zip(other).map(|(a, b)| (a - b).powi(2)).sum::<f64>();
     rows.iter().zip(others).map(square).sum::<f64>().sqrt()
 }
 
@@ -127,10 +130,19 @@ pub(super) fn plant(args: &[String]) -> Result<()> {
     let share = |rows: &[Vec<f64>]| {
         let powers = character_powers(rows, &logarithms);
         let total: f64 = powers.iter().sum();
-        characters.iter().map(|&character| format!("{character}:{:.3}", powers[character - 1] / total)).collect::<Vec<_>>().join(" ")
+        characters
+            .iter()
+            .map(|&character| format!("{character}:{:.3}", powers[character - 1] / total))
+            .collect::<Vec<_>>()
+            .join(" ")
     };
     let all = rows[1..].iter().map(|row| length(row).powi(2)).sum::<f64>().sqrt();
-    println!("moved by {:.4} of the rows' length; shares of the table's power {} -> {}", distance(&rows, &new) / all, share(&rows), share(&new));
+    println!(
+        "moved by {:.4} of the rows' length; shares of the table's power {} -> {}",
+        distance(&rows, &new) / all,
+        share(&rows),
+        share(&new)
+    );
     let mut bytes = std::fs::read(from.join(format!("weights-{update}.f32")))?;
     for number in 1..P {
         // The model sees a row's direction alone, so its own length stays.
@@ -158,7 +170,8 @@ mod tests {
         let logarithms = logs();
         let channels = 4096;
         let draws = Random(5).normals(P * channels, 1.0);
-        let rows: Vec<Vec<f64>> = draws.chunks(channels).map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
+        let rows: Vec<Vec<f64>> =
+            draws.chunks(channels).map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
         let powers = |rows: &[Vec<f64>]| character_powers(rows, &logarithms);
         let (before, after) = (powers(&rows), powers(&planted(&rows, &[(7, 2.0), (48, 2.0)], &logarithms)));
         let ratio = |character: usize| after[character - 1] / before[character - 1] * before[10] / after[10];

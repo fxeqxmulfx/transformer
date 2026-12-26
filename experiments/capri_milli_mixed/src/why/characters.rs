@@ -15,7 +15,9 @@ mod winners;
 use crate::Result;
 
 pub fn run(args: &[String]) -> Result<()> {
-    let [command, rest @ ..] = args else { return Err("usage: why characters read|plant|story|census|roads|compare ...".into()) };
+    let [command, rest @ ..] = args else {
+        return Err("usage: why characters read|plant|story|census|roads|compare ...".into());
+    };
     match command.as_str() {
         "read" => reading::read(rest),
         "plant" => planting::plant(rest),

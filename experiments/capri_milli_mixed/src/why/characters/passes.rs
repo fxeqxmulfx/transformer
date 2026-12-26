@@ -73,12 +73,14 @@ impl Passes {
             })
             .collect();
         let offsets = &weights[shape.offsets()..];
-        let frequencies: Vec<f64> = shape.base().iter().zip(offsets).map(|(base, offset)| base * offset.exp()).collect();
+        let frequencies: Vec<f64> =
+            shape.base().iter().zip(offsets).map(|(base, offset)| base * offset.exp()).collect();
         let turn = |position: usize| {
             let angles = frequencies.iter().map(|frequency| (position as f64 * frequency).sin_cos());
             angles.map(|(sine, cosine)| (cosine as f32, sine as f32)).collect()
         };
-        let rows = model::rows(weights, shape).iter().map(|row| row.iter().map(|&value| value as f32).collect()).collect();
+        let rows =
+            model::rows(weights, shape).iter().map(|row| row.iter().map(|&value| value as f32).collect()).collect();
         Passes { shape, blocks, rows, turns: (0..positions).map(turn).collect(), scales: shape.ssmax() }
     }
 
