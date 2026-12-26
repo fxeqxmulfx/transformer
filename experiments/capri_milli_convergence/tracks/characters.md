@@ -47,7 +47,8 @@ reading of the cohort run with a leader.
 - **C2, when is it chosen?** From the cohort's weights at `T − 10,000`, `T − 5,000` and `T − 2,500` with another order of the batches, to `T + 2,500`, 8 runs each (or from the last save before). As `--from` sets the moments to 0,
   the control is the same with the run's own order, from `T − 5,000` and `T − 2,500`. *Foretold* correlations of winning at `T + 2,500` with the untouched run: 0.2, 0.4 and 0.6; controls 0.5 and 0.7.
 - **C3, planted in the standstill.** The table at update 10,000 with one character's part times 3 (a share of about 0.02 becomes 0.16), to update 30,000. Arms, 8 runs each: a character of
-  divisor 1; one of divisor 3 or 4 in turn; and noise of the same size as the first. The character is drawn by the seed. *Foretold:* the planted character leads first in at least 6 of 8 of
+  divisor 1; one of divisor 3 or 4 in turn; and noise of the same size as the first. For seeds 100 to 107 they are 1, 17, 31, 47, 13, 29, 43, 11
+  and 3, 4, 39, 20, 27, 28, 15, 44, by a rule that knows the seed alone. *Foretold:* the planted character leads first in at least 6 of 8 of
   either arm, and in at most 1 of 8 with noise. With divisor 1 the share answered at 30,000 is above 0.6 in at least 5 of 8; with divisor 3 or 4 it is at most `1/g + 0.12` in at least 5 of 8. The planted runs
   get a leader sooner than those with noise.
 - **C4, planted in the first table.** The same characters as the first arm of C3, times 3, at update 0, to update 30,000, seeds 100 to 104, and noise of the same size. *Foretold:* forgotten,
