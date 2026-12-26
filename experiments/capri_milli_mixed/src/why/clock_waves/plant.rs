@@ -131,7 +131,8 @@ pub(super) fn planned(dir: &Path) -> Result<Vec<f64>> {
 }
 
 /// `plant DIR:UPDATE OUT CHANGE`: writes the weights of `UPDATE` with their rows changed to `OUT`, for `recipe --from OUT:UPDATE`, and
-/// the change beside them. `CHANGE` is `noise:DISTANCE:SEED`, `none`, or one of [`gains`].
+/// the change beside them. `CHANGE` is `noise:DISTANCE:SEED`, `none`, `shuffled:SEED`, which gives the rows to other numbers by a permutation drawn by
+/// the seed, so that all that is left of their geometry is not in additive waves any more, or one of [`gains`].
 pub fn plant(args: &[String]) -> Result<()> {
     let [from, out, change] = args else { return Err("usage: plant DIR:UPDATE OUT CHANGE".into()) };
     let (dir, update) = from.rsplit_once(':').ok_or("plant: DIR:UPDATE")?;
@@ -143,6 +144,11 @@ pub fn plant(args: &[String]) -> Result<()> {
     let (changed, moved) = match change.split(':').collect::<Vec<_>>()[..] {
         ["none"] => (rows, 0.0),
         ["noise", distance, seed] => shaken(&rows, distance.parse()?, &mut Random(seed.parse()?)),
+        ["shuffled", seed] => {
+            let mut numbers: Vec<usize> = (0..P).collect();
+            Random(0x73687566666c65 ^ seed.parse::<u64>()?).shuffle(&mut numbers);
+            resized(&rows, numbers.iter().flat_map(|&number| rows[number * shape.width..][..shape.width].iter().map(|&value| f64::from(value))).collect())
+        }
         _ => {
             by = gains(change, &row_powers(&weights, shape), &|| clock_of(&weights, shape, &windows()).waves())?;
             scaled(&rows, shape.width, &by)

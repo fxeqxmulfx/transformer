@@ -69,3 +69,17 @@ the hidden pairs came at 62,250, 89,500, 135,750 and 73,500. Each goes on for 35
 saved update after 10% of the held-out triples (35,000, 40,000, 30,000 and 27,500), with the batches of order 1001 in place of their own, until some 15,000 updates after their own switch.
 
 13. `order`: 0.40 ± 0.15 of the winners are the seed's own at the same update, against 0.16 by chance: at the exit the choice is begun, not made.
+
+**D. Why does `start-strong` do that?** Written after its six runs were in and before anything else ran. Prediction 7 failed: the four waves raised five times stand at 0.97 in the rows and
+0.88 in the clock at 30,000, and five of the six runs have 65 to 87% of the hidden pairs right there, without a table stage, where the same seeds untouched have 1% and switch at
+135,750 or not by 160,000. To stay inside the budget `many`, `noise` and C make room for three arms on the same six seeds:
+
+| Arm | At update | Rows |
+| --- | ---: | --- |
+| `start-shuffled` | 0 | those of `start-strong`, given to the numbers by a random permutation: the same geometry, 69% of the power in 8 dimensions, but no additive waves |
+| `start-twelve` | 0 | 12 waves times 2.61, which is 69% of the power too |
+| `strong-on` | 30,000 | `start-strong` of seeds 102, 104 and 107 goes on to 60,000 |
+
+14. `start-shuffled`: at most 1 of 6 has 10% of the hidden pairs right by 30,000. If 3 or more have, it is the few dimensions and not the waves.
+15. `start-twelve`: at least 4 of 6 have: what counts is the share of the power in additive waves and not that they are few.
+16. `strong-on`: at least 3 of the 4 raised waves win in each, among 5 to 7 winners.
