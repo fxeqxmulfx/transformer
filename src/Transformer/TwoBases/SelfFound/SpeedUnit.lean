@@ -4,16 +4,18 @@ public import Transformer.TwoBases.SelfFound.DescentBalance
 public import Transformer.TwoBases.SelfFound.SpeedCurve
 
 /-!
-# How small the rate has to be for one unit
+# A rate that is small enough for one unit
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 fast, for the steps `dataDescend` of `DescentData`.
 
-`FitsRate` says how small the rate `1 / (number + 1)` has to be for a start, in the squared sizes of
-its three functions alone: against the square of their sum, and against the cube of their sum over
-the least difference of two of them. `one_unit_of_rate` is `one_unit_of_descent` with this rate: for
+`FitsRate` is a condition on the rate `1 / (number + 1)` and a start, in the squared sizes of the
+three functions alone: against the square of their sum, and against the cube of their sum over the
+least difference of two of them. `one_unit_of_rate` is `one_unit_of_descent` with this rate: for
 every number, almost every start that it fits ends with a single character. `one_unit_of_descent`
-has the same for every large number, but does not say how large.
+has the same for every large number, but does not say how large. The condition is enough and not
+shown to be needed. A rate that is far larger fails when none of the three functions is small
+(`run_diverges` of `SpeedLarge`). Between the two nothing is said.
 -/
 
 @[expose] public section
@@ -32,8 +34,9 @@ lemma totalSize_nonneg {A B C : Type*} [Fintype A] [Fintype B] [Fintype C]
     (unit : ProductUnit A B C) : 0 ≤ totalSize unit :=
   sum_nonneg fun role _ => roleSize_nonneg _ role
 
-/-- **The rate `1 / (number + 1)` is small enough for a start.** `gain` is how many data share a
-channel, `1` in the first layer of `a / b + c` and `96` in the second, and `margin` is `5` in both.
+/-- **The rate `1 / (number + 1)` fits a start**: it is small enough, by a condition that is not
+shown to be needed. `gain` is how many data share a channel, `1` in the first layer of
+`a / b + c` and `96` in the second, and `margin` is `5` in both.
 -/
 structure FitsRate {A B C : Type*} [Fintype A] [Fintype B] [Fintype C] (gain margin : ℝ)
     (number : ℕ) (start : ProductUnit A B C) : Prop where

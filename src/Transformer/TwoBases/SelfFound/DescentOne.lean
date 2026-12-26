@@ -17,8 +17,8 @@ steps `dataDescend` of `DescentData` on half the squared error of one unit on th
   They are used for orthogonal features only.
 
 How large `count` must be depends on the start and on the table. `one_unit_of_rate` of `SpeedOne`
-says how large, in the sizes of the start alone. No single rate is proved to work for almost all
-starts, and no number of steps is given.
+says how large is enough, in the sizes of the start alone. No single rate works for almost all
+starts (`no_rates_for_almost_every_start` of `SpeedLargeNetwork`). No number of steps is given.
 -/
 
 @[expose] public section

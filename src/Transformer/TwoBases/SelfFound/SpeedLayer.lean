@@ -111,7 +111,9 @@ private noncomputable def fittedRules (scale gain margin : ℝ) (number : ℕ) :
   fun table start round => if FitsRate gain margin number start then
     gatheredRules scale number table start round else alternation table start round
 
-/-- **A layer finds its characters at every choice of rates that fit the starts.** -/
+/-- **A layer finds its characters at every choice of rates that fit the starts.** The features have
+to be orthogonal and of one size, and the layer has exactly as many units as the labels have
+dimensions. -/
 theorem ae_layer_by_every_rate (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
     (dimensions : ∑ i, (part i).trace = width) (margin_pos : 0 < margin)

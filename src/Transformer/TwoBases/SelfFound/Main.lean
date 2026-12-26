@@ -43,19 +43,23 @@ rates, as small as wanted, with which
   decay.
 * The widths `97` and `97`. The table of every question is in the training data.
 
-**How small the rates have to be.** Every choice of the rates works that fits the starts, and one
-rate for all units does, as soon as it fits all starts: `two_bases_at_every_rate` of `SpeedNetwork`,
-from which this theorem follows. `FitsRate` is the condition, a formula in the three sizes of a unit
-at its start.
+**Which rates are small enough.** Every choice of the rates works that fits the starts, and one rate
+for all units does, as soon as it fits all starts: `two_bases_at_every_rate` of `SpeedNetwork`, from
+which this theorem follows. `FitsRate` is the condition, a formula in the three sizes of a unit at
+its start. It is enough, and a far larger rate fails when none of the functions is small. So no
+rates that are chosen before the starts do for almost every start (`no_rates_for_almost_every_start`
+of `SpeedLargeNetwork`).
 
 **How many steps.** Here the stopping times exist, and nothing more is said. That one number of
 steps for all units is enough, and every larger one, is `ae_right_from_some_step_on` of
-`SpeedLateNetwork`. An explicit number of steps, counted from the step at which a unit has won four
-fifths of what it can win, is in `right_after_enough_steps` of `SpeedSteps`.
+`SpeedLateNetwork`. An explicit number of steps is in `right_after_enough_steps` of `SpeedSteps`. It
+is counted from the step at which the unit has brought the error below that without the unit, by
+four fifths of the most it can win.
 
 **What is not said.** A null set of starts is left out, one for all choices of the rates, so nothing
 is said about a start that is given in advance. It is not empty: `blindStart` of `SpeedBlindStart`
-is written down with whole numbers, and no training from it gives the right answers.
+is written down with whole numbers, and no training from it gives the right answers, at any rates
+and after any numbers of steps (`blindStart_never_right` of `SpeedBlindNetwork`).
 -/
 
 @[expose] public section

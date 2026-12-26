@@ -20,8 +20,7 @@ one group. The tables here may also lack characters, have a numerator `0`, or be
 a table.
 
 How small the rate must be depends on the start and on the table. No number is given for it here.
-For a table of characters `one_unit_of_rate` of `SpeedOne` has one. No single rate is proved to work
-for almost all starts, and no number of steps is given.
+For a table of characters `one_unit_of_rate` of `SpeedOne` has one. No number of steps is given.
 -/
 
 @[expose] public section

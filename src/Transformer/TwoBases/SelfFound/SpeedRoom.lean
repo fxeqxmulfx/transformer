@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.SelfFound.SpeedRun
 
 /-!
-# How small the rate has to be, in numbers
+# A rate that is small enough, in numbers
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 fast, for `IsDescent.stays` of `SpeedRun`.
