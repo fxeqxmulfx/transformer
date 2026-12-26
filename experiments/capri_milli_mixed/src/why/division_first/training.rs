@@ -88,7 +88,6 @@ const fn arm(name: &'static str, first: Option<Make>, then: Make, scored: Make, 
 const PLAIN: Make = |_, [a, b, c, q], _| ([a, b, c], [NONE, NONE, q]);
 /// Asked at `b` alone.
 const QUOTIENT: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, tables.quotient(row), NONE]);
-const PRODUCT: Make = |_, row, _| ([row[0], row[1], row[2]], [NONE, product(row), NONE]);
 const WRONG: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, wrong(tables, row), NONE]);
 const RANDOM: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, tables.random(row), NONE]);
 /// The quotient in the clear, in the place of `a` or of `b`, and the product in the place of `a`.
@@ -98,22 +97,16 @@ const PRODUCT_FIRST: Make = |_, row, _| ([product(row), row[1], row[2]], [NONE, 
 const WRONG_FIRST: Make = |tables, row, _| ([wrong(tables, row), row[1], row[2]], [NONE, NONE, row[3]]);
 /// Asked at `b` beside the answer at `c`.
 const WITH_QUOTIENT: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, tables.quotient(row), row[3]]);
-const WITH_PRODUCT: Make = |_, row, _| ([row[0], row[1], row[2]], [NONE, product(row), row[3]]);
 const WITH_WRONG: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, wrong(tables, row), row[3]]);
-const WITH_RANDOM: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, tables.random(row), row[3]]);
 /// The same for one in 64 of the triples trained on.
 const WITH_SOME: Make =
     |tables, row, at| if at.is_multiple_of(64) { WITH_QUOTIENT(tables, row, at) } else { PLAIN(tables, row, at) };
 /// The quotient asked at `c`, and nothing else.
 const ALONE: Make = |tables, row, _| ([row[0], row[1], row[2]], [NONE, NONE, tables.quotient(row)]);
-/// Other orders of the window, in which no position before the last has both `a` and `b`.
+/// Another order of the window, in which no position before the last has both `a` and `b`.
 const SHIFT_SECOND: Make = |_, [a, b, c, q], _| ([a, c, b], [NONE, NONE, q]);
-const SHIFT_FIRST: Make = |_, [a, b, c, q], _| ([c, a, b], [NONE, NONE, q]);
-/// The random table in the place of the quotient.
-const NO_RULE: Make =
-    |tables, row, _| ([row[0], row[1], row[2]], [NONE, NONE, (tables.random(row) + row[2]) % P as u32]);
 
-pub(super) const ARMS: [Arm; 19] = [
+pub(super) const ARMS: [Arm; 14] = [
     arm("plain", None, PLAIN, PLAIN, None),
     arm("clear-first", None, CLEAR_FIRST, CLEAR_FIRST, None),
     arm("clear-second", None, CLEAR_SECOND, CLEAR_SECOND, None),
@@ -121,18 +114,13 @@ pub(super) const ARMS: [Arm; 19] = [
     arm("wrong-first", None, WRONG_FIRST, WRONG_FIRST, None),
     arm("beside-quotient", None, WITH_QUOTIENT, PLAIN, Some(QUOTIENT)),
     arm("beside-some", None, WITH_SOME, PLAIN, Some(QUOTIENT)),
-    arm("beside-product", None, WITH_PRODUCT, PLAIN, Some(PRODUCT)),
     arm("beside-wrong", None, WITH_WRONG, PLAIN, Some(WRONG)),
-    arm("beside-random", None, WITH_RANDOM, PLAIN, Some(RANDOM)),
     arm("then-quotient", Some(QUOTIENT), PLAIN, PLAIN, Some(QUOTIENT)),
-    arm("then-product", Some(PRODUCT), PLAIN, PLAIN, Some(PRODUCT)),
     arm("then-wrong", Some(WRONG), PLAIN, PLAIN, Some(WRONG)),
     arm("then-random", Some(RANDOM), PLAIN, PLAIN, Some(RANDOM)),
     arm("then-sum", Some(CLEAR_SECOND), PLAIN, PLAIN, Some(CLEAR_SECOND)),
     arm("alone", None, ALONE, ALONE, None),
     arm("order-shift-second", None, SHIFT_SECOND, SHIFT_SECOND, None),
-    arm("order-shift-first", None, SHIFT_FIRST, SHIFT_FIRST, None),
-    arm("no-rule", None, NO_RULE, NO_RULE, None),
 ];
 
 /// What of the first phase's weights the second one starts from; the others go back to the run's first ones, and AdamW's
@@ -338,29 +326,24 @@ mod tests {
         let (tables, row) = (Tables::new(), [6, 3, 5, 7]);
         let of = |name: &str| ARMS.iter().find(|arm| arm.name == name).unwrap();
         let table = tables.random(row);
-        let expected: [(&str, Window); 14] = [
+        let expected: [(&str, Window); 10] = [
             ("plain", ([6, 3, 5], [NONE, NONE, 7])),
             ("clear-first", ([2, 3, 5], [NONE, NONE, 7])),
             ("clear-second", ([6, 2, 5], [NONE, NONE, 7])),
             ("product-first", ([18, 3, 5], [NONE, NONE, 7])),
             ("beside-quotient", ([6, 3, 5], [NONE, 2, 7])),
-            ("beside-product", ([6, 3, 5], [NONE, 18, 7])),
             // 6 / 9 = 33, as 9 · 33 = 297 = 6 + 3 · 97.
             ("wrong-first", ([33, 3, 5], [NONE, NONE, 7])),
             ("beside-wrong", ([6, 3, 5], [NONE, 33, 7])),
-            ("beside-random", ([6, 3, 5], [NONE, table, 7])),
             ("then-quotient", ([6, 3, 5], [NONE, NONE, 7])),
             ("alone", ([6, 3, 5], [NONE, NONE, 2])),
             ("order-shift-second", ([6, 5, 3], [NONE, NONE, 7])),
-            ("order-shift-first", ([5, 6, 3], [NONE, NONE, 7])),
-            ("no-rule", ([6, 3, 5], [NONE, NONE, (table + 5) % 97])),
         ];
         for (name, window) in expected {
             assert_eq!((of(name).then)(&tables, row, 1), window, "{name}");
         }
         let first = |name: &str| (of(name).first.unwrap())(&tables, row, 1);
         assert_eq!(first("then-quotient"), ([6, 3, 5], [NONE, 2, NONE]));
-        assert_eq!(first("then-product"), ([6, 3, 5], [NONE, 18, NONE]));
         assert_eq!(first("then-wrong"), ([6, 3, 5], [NONE, 33, NONE]));
         assert_eq!(first("then-random"), ([6, 3, 5], [NONE, table, NONE]));
         assert_eq!(first("then-sum"), ([6, 2, 5], [NONE, NONE, 7]));
