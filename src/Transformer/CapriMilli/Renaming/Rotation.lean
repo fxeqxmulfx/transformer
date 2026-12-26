@@ -1,37 +1,68 @@
 module
 
-public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchPath
+public import Transformer.CapriMilli.Renaming.FirstStep
 
 /-!
-# AdamW does not commute with rotations
+# AdamW commutes with some rotations and not with others
 
-Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`. The theorem is not in the source.
+Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`. The theorems are not in the source.
 
-The renamings of `Run` permute the numbers of the network, and AdamW commutes with them. The
-gradient of a loss commutes with every rotation of the numbers, but AdamW does not: it divides each
-number of the gradient by the size of that number, and this depends on the axes. The first update
-moves each number by the rate times `g / (|g| + ε)` (`scheduledAdamRun_one`). Turn two numbers by
-45°. The slope `(√2, 0)` becomes `(1, 1)`, and the first update at `(1, 1)` is not the turned first
-update at `(√2, 0)` (`first_update_not_turned`). So the argument of this folder is one for
-permutations of rows, and gives nothing for a change of the basis inside a row.
+The renamings of `Run` permute the numbers of the network, and AdamW commutes with them. It also
+commutes with a change of signs (`scheduledAdamRun_signed`), so with every signed permutation, a
+quarter turn `(x, y) → (-y, x)` for example (`first_update_quarter_turned`).
+
+A rotation that mixes two numbers is another matter. The gradient of a loss commutes with every
+rotation, but AdamW divides each number of the gradient by the size of that number, and this depends
+on the axes. The first update moves each number by the rate times `g / (|g| + ε)`
+(`scheduledAdamRun_one`). Turn two numbers by 45°. The slope `(√2, 0)` becomes `(1, 1)`, and the
+first update at `(1, 1)` is not the turned first update at `(√2, 0)` (`first_update_not_turned`).
+So the argument of this folder is one for permutations of rows. It gives nothing for a change of
+the basis inside a row that mixes channels.
 -/
 
 @[expose] public section
 
 namespace Transformer.CapriMilli.Renaming
 
+open Grokking.Protocol (AdamState)
 open Grokking.Protocol.AdamConvergence (scheduledAdamRun)
 
-/-- The first update of AdamW without decay, at any gradient. -/
-theorem scheduledAdamRun_one {index : Type*} (rates : ℕ → ℝ) {beta1 beta2 : ℝ}
-    (beta1_ne : beta1 ≠ 1) (beta2_ne : beta2 ≠ 1) (eps : ℝ) (slope start : index → ℝ)
-    (place : index) :
-    (scheduledAdamRun rates 0 beta1 beta2 eps (fun _ _ => slope) start 1).params place =
-      start place - rates 1 * (slope place / (|slope place| + eps)) := by
-  have first := sub_ne_zero.2 beta1_ne.symm
-  have second := sub_ne_zero.2 beta2_ne.symm
-  simp only [scheduledAdamRun, Pi.zero_apply, zero_mul, zero_add, mul_zero, pow_one,
-    mul_div_cancel_left₀ _ first, mul_div_cancel_left₀ _ second, Real.sqrt_sq_eq_abs]
+/-- **AdamW commutes with a change of signs**, if the gradients move along, for any rates, decays
+and constants: the weights and the first moment change their signs, and the second moment stays. -/
+theorem scheduledAdamRun_signed {index : Type*} {sign : index → ℝ}
+    (unit : ∀ place, sign place ^ 2 = 1) (rates : ℕ → ℝ) (decay : index → ℝ)
+    (beta1 beta2 eps : ℝ) {first second : ℕ → (index → ℝ) → index → ℝ}
+    (moved : ∀ step weights, second step (sign * weights) = sign * first step weights)
+    (start : index → ℝ) (step : ℕ) :
+    let run := scheduledAdamRun rates decay beta1 beta2 eps first start step
+    scheduledAdamRun rates decay beta1 beta2 eps second (sign * start) step =
+      ⟨sign * run.params, sign * run.first, run.second⟩ := by
+  intro run
+  induction step with
+  | zero => simp [run, scheduledAdamRun]
+  | succ step previous =>
+    simp only [run, scheduledAdamRun, previous, moved, Pi.mul_apply, mul_pow, unit, one_mul,
+      AdamState.mk.injEq, and_true]
+    constructor <;> funext place <;> simp only [Pi.mul_apply] <;> ring
+
+/-- The first update of AdamW without decay from `0`, at any gradient. -/
+theorem params_first_update {index : Type*} (rates : ℕ → ℝ) {beta1 beta2 : ℝ}
+    (beta1_ne : beta1 ≠ 1) (beta2_ne : beta2 ≠ 1) (eps : ℝ) (slope : index → ℝ) (place : index) :
+    (scheduledAdamRun rates 0 beta1 beta2 eps (fun _ _ => slope) 0 1).params place =
+      -(rates 1 * firstStep eps (slope place)) := by
+  rw [scheduledAdamRun_one rates 0 beta1_ne beta2_ne]
+  simp [firstUpdate]
+
+/-- **A quarter turn commutes with the first update**, for every slope. -/
+theorem first_update_quarter_turned (rates : ℕ → ℝ) {beta1 beta2 : ℝ} (beta1_ne : beta1 ≠ 1)
+    (beta2_ne : beta2 ≠ 1) (eps : ℝ) (slope : Fin 2 → ℝ) :
+    let update (slope : Fin 2 → ℝ) : Fin 2 → ℝ :=
+      (scheduledAdamRun rates 0 beta1 beta2 eps (fun _ _ => slope) 0 1).params
+    update ![-slope 1, slope 0] = ![-update slope 1, update slope 0] := by
+  intro update
+  funext place
+  fin_cases place <;>
+    simp [update, params_first_update rates beta1_ne beta2_ne, firstStep, neg_div]
 
 /-- The turn of two numbers by 45°. -/
 noncomputable def turned (vector : Fin 2 → ℝ) : Fin 2 → ℝ :=
@@ -52,17 +83,26 @@ theorem first_update_not_turned {rates : ℕ → ℝ} (rate_ne : rates 1 ≠ 0) 
     norm_num
   refine ⟨by simp [turned, root_pos.ne'], fun same => ?_⟩
   have first := congrFun same 0
-  simp only [turned, scheduledAdamRun_one rates beta1_ne beta2_ne, Matrix.cons_val_zero,
-    Matrix.cons_val_one, Pi.zero_apply, abs_one, abs_zero, zero_div, mul_zero, sub_zero,
-    abs_of_pos root_pos, zero_sub, neg_div, neg_inj, mul_div_assoc] at first
+  simp only [turned, params_first_update rates beta1_ne beta2_ne, firstStep, Matrix.cons_val_zero,
+    Matrix.cons_val_one, abs_one, abs_zero, zero_div, mul_zero, neg_zero, sub_zero,
+    abs_of_pos root_pos, neg_div, neg_inj, mul_div_assoc] at first
   have steps := mul_left_cancel₀ rate_ne first
   rw [div_div, div_eq_div_iff (by positivity) (by positivity)] at steps
   nlinarith
 
-/-! The witnesses: the constants of the runs at the rate `0.01`. -/
+/-! The witnesses: the constants of the runs at the rate `0.01`, and the signs `1` and `-1` with a
+slope that is the point. -/
 
-example (slope start : Fin 2 → ℝ) := scheduledAdamRun_one (fun _ => 1 / 100) (beta1 := 9 / 10)
-  (beta2 := 49 / 50) (by norm_num) (by norm_num) (1 / 10 ^ 8) slope start 0
+example (start : Fin 2 → ℝ) (step : ℕ) := scheduledAdamRun_signed (sign := ![1, -1])
+  (fun place => by fin_cases place <;> norm_num) (fun _ => 1 / 100) (fun _ => 1 / 100) (9 / 10)
+  (49 / 50) (1 / 10 ^ 8) (first := fun _ weights => weights) (second := fun _ weights => weights)
+  (fun _ _ => rfl) start step
+
+example (slope : Fin 2 → ℝ) := params_first_update (fun _ => 1 / 100) (beta1 := 9 / 10)
+  (beta2 := 49 / 50) (by norm_num) (by norm_num) (1 / 10 ^ 8) slope
+
+example (slope : Fin 2 → ℝ) := first_update_quarter_turned (fun _ => 1 / 100) (beta1 := 9 / 10)
+  (beta2 := 49 / 50) (by norm_num) (by norm_num) (1 / 10 ^ 8) slope
 
 example := first_update_not_turned (rates := fun _ => 1 / 100) (by norm_num) (beta1 := 9 / 10)
   (beta2 := 49 / 50) (by norm_num) (by norm_num) (eps := 1 / 10 ^ 8) (by positivity)
