@@ -6,6 +6,7 @@ public import Transformer.TwoBases.ConditionShareLimits
 public import Transformer.TwoBases.ConditionSharp
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
+public import Transformer.TwoBases.HiddenPairs
 public import Transformer.TwoBases.HiddenScale
 public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace

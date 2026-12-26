@@ -1,0 +1,148 @@
+module
+
+public import Transformer.TwoBases.HiddenPairs.Deviation
+
+/-!
+# What uneven weights add is nearly at a right angle to the meeting
+
+Source: the argument for `experiments/hidden_pair_margin/README.md`, § *The theorem to aim at*, for
+product units.
+
+`norm_cross_le`: the inner product of a unit's meeting with what the deviations add to it is at most
+`spread` times what the unit lacks to be a wave.
+
+* If the meeting is at most half as large as it can be, in the square, it is no larger than what it
+  lacks, and Cauchy–Schwarz is enough.
+* If it is larger, one wave holds more than half of both functions (`exists_common_wave`). Along
+  that wave the deviations see only the rest of the unit, and the rest of the meeting is small. The
+  sum of the two parts is bounded by `cross_le_gap`.
+-/
+
+@[expose] public section
+
+namespace Transformer.TwoBases.HiddenPairs
+
+open Finset
+open Transformer.Grokking.FlatSpectrum (norm_sum_star_mul_le)
+open Transformer.TwoBases.SelfFound
+
+variable {G : Type*} [AddCommGroup G] [Fintype G] {deviation : G → G → ℝ} {spread : ℝ}
+
+/-- **The deviations and the meeting are nearly at a right angle**: their inner product is at most
+`spread` times the gap. -/
+theorem norm_cross_le (row_zero : ∀ x, ∑ y, deviation x y = 0)
+    (column_zero : ∀ y, ∑ x, deviation x y = 0) (answer_zero : ∀ z, ∑ x, deviation x (z - x) = 0)
+    (spread_nonneg : 0 ≤ spread)
+    (steady : ∀ z, ∑ x, deviation x (z - x) ^ 2 ≤ spread ^ 2 * Fintype.card G)
+    (left right : G → ℂ) :
+    ‖∑ z, star (meeting left right z) * weightedMeeting deviation left right z‖ ≤
+      spread * gap left right := by
+  have card_pos : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr Fintype.card_pos
+  have added_le (left right : G → ℂ) : size (weightedMeeting deviation left right) ≤
+      spread * √(gap left right) := by
+    refine le_of_sq_le_sq ?_ (by positivity)
+    rw [mul_pow, Real.sq_sqrt (gap_nonneg left right)]
+    exact size_sq_weightedMeeting_le answer_zero steady left right
+  by_cases large : Fintype.card G * (size left ^ 2 * size right ^ 2) <
+      2 * size (meeting left right) ^ 2
+  · obtain ⟨character, first_large, second_large⟩ := exists_common_wave large
+    set main := meeting left right with main_eq
+    set added := weightedMeeting deviation left right with added_eq
+    set p := ‖waveSum left character‖ ^ 2 / Fintype.card G with p_eq
+    set q := ‖waveSum right character‖ ^ 2 / Fintype.card G with q_eq
+    set r := size (without main character) ^ 2 / Fintype.card G with r_eq
+    have left_rest := size_sq_without left character
+    have right_rest := size_sq_without right character
+    have main_rest := size_sq_without main character
+    rw [← p_eq] at left_rest
+    rw [← q_eq] at right_rest
+    have main_wave : ‖waveSum main character‖ ^ 2 / Fintype.card G = Fintype.card G * (p * q) := by
+      rw [main_eq, waveSum_meeting, norm_mul, p_eq, q_eq]
+      field_simp
+    have main_size : size main ^ 2 = Fintype.card G * (p * q + r) := by
+      rw [main_wave] at main_rest
+      rw [r_eq]
+      field_simp
+      linarith
+    have both_rest : meeting (without left character) (without right character) =
+        without main character := funext (meeting_without left right character)
+    set X := size (without left character) ^ 2 with X_eq
+    set Y := size (without right character) ^ 2 with Y_eq
+    have whole : gap left right =
+        Fintype.card G * ((p + X) * (q + Y) - p * q - r) := by
+      rw [gap, ← main_eq, main_size, left_rest, right_rest]
+      ring
+    have rest : gap (without left character) (without right character) =
+        Fintype.card G * (X * Y - r) := by
+      rw [gap, both_rest, ← X_eq, ← Y_eq, r_eq]
+      field_simp
+    have r_nonneg : 0 ≤ r := by positivity
+    have r_le : r ≤ X * Y := by
+      have := gap_nonneg (without left character) (without right character)
+      rw [rest] at this
+      exact sub_nonneg.mp (nonneg_of_mul_nonneg_right this card_pos)
+    have inequality := cross_le_gap (p := p) (q := q) (X := X) (Y := Y) (sq_nonneg _) (sq_nonneg _) r_nonneg
+      (by linarith) (by linarith) r_le
+    have split : ∑ z, star (main z) * added z =
+        ∑ z, star (without main character z) * added z +
+          star (waveSum main character) / Fintype.card G * waveSum added character := by
+      rw [show waveSum added character = ∑ z, added z * character z from rfl, mul_sum,
+        ← sum_add_distrib]
+      refine sum_congr rfl fun z _ => ?_
+      simp only [without, star_sub, star_mul', star_div₀, Complex.star_def, Complex.conj_conj,
+        Complex.conj_natCast]
+      ring
+    have wave_part : ‖star (waveSum main character) / Fintype.card G * waveSum added character‖ ≤
+        √(p * q) * (Fintype.card G * (spread * √(X * Y - r))) := by
+      have root : ‖waveSum main character‖ = Fintype.card G * √(p * q) := by
+        have square : ‖waveSum main character‖ ^ 2 = Fintype.card G ^ 2 * (p * q) := by
+          rw [div_eq_iff card_pos.ne'] at main_wave
+          linarith
+        rw [← Real.sqrt_sq (norm_nonneg (waveSum main character)), square,
+          Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq card_pos.le]
+      rw [norm_mul, norm_div, norm_star, Complex.norm_natCast, root,
+        mul_div_cancel_left₀ _ card_pos.ne', added_eq,
+        ← waveSum_weightedMeeting_without row_zero column_zero]
+      refine mul_le_mul_of_nonneg_left ((norm_waveSum_le _ _).trans ?_) (Real.sqrt_nonneg _)
+      refine (mul_le_mul_of_nonneg_left (added_le _ _) (Real.sqrt_nonneg _)).trans_eq ?_
+      rw [rest, Real.sqrt_mul card_pos.le]
+      linear_combination spread * √(X * Y - r) * Real.mul_self_sqrt card_pos.le
+    have rest_part : ‖∑ z, star (without main character z) * added z‖ ≤
+        Fintype.card G * (spread * (√r * √((p + X) * (q + Y) - p * q - r))) := by
+      refine (norm_sum_star_mul_le univ _ _).trans ?_
+      have rest_size : size (without main character) = √(Fintype.card G) * √r := by
+        rw [← Real.sqrt_mul card_pos.le, r_eq, mul_div_cancel₀ _ card_pos.ne',
+          Real.sqrt_sq (zero_le_size _)]
+      calc size (without main character) * size added
+          ≤ √(Fintype.card G) * √r * (spread * √(gap left right)) :=
+            (mul_le_mul_of_nonneg_left (added_le left right) (zero_le_size _)).trans_eq
+              (by rw [rest_size])
+        _ = _ := by
+            rw [whole, Real.sqrt_mul card_pos.le]
+            linear_combination spread * √r * √((p + X) * (q + Y) - p * q - r) *
+              Real.mul_self_sqrt card_pos.le
+    calc ‖∑ z, star (main z) * added z‖
+        ≤ Fintype.card G * (spread * (√r * √((p + X) * (q + Y) - p * q - r))) +
+            √(p * q) * (Fintype.card G * (spread * √(X * Y - r))) := by
+          rw [split]
+          exact (norm_add_le _ _).trans (add_le_add rest_part wave_part)
+      _ = Fintype.card G * spread * (√(p * q) * √(X * Y - r) +
+            √r * √((p + X) * (q + Y) - p * q - r)) := by ring
+      _ ≤ Fintype.card G * spread * ((p + X) * (q + Y) - p * q - r) :=
+          mul_le_mul_of_nonneg_left inequality (by positivity)
+      _ = spread * gap left right := by rw [whole]; ring
+  · refine (norm_sum_star_mul_le univ _ _).trans ?_
+    have half : size (meeting left right) ≤ √(gap left right) := by
+      refine Real.le_sqrt_of_sq_le ?_
+      rw [gap]
+      linarith
+    calc size (meeting left right) * size (weightedMeeting deviation left right)
+        ≤ √(gap left right) * (spread * √(gap left right)) :=
+          mul_le_mul half (added_le left right) (zero_le_size _) (Real.sqrt_nonneg _)
+      _ = spread * (√(gap left right) * √(gap left right)) := by ring
+      _ = spread * gap left right := by rw [Real.mul_self_sqrt (gap_nonneg left right)]
+
+example (left right : ZMod 5 → ℂ) := norm_cross_le (deviation := fun _ _ => 0) (spread := 0)
+  (by simp) (by simp) (by simp) le_rfl (by simp) left right
+
+end Transformer.TwoBases.HiddenPairs
