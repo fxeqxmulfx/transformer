@@ -18,7 +18,7 @@ independent samples `MinibatchSamples` leaves this of it, almost surely and for 
   the full batch (`ae_full_batch_balance`), because there every sample has the same gradient;
 * the convergence fails: on the two parabolas `(x ∓ 1)² / 2`, drawn with any two positive
   probabilities in batches of any size, no run converges, whatever the constants, the rate `≠ 0`,
-  the   decay and the start (`ae_not_tendsto_parabolas`). The limit equation of one sample gives
+  the decay and the start (`ae_not_tendsto_parabolas`). The limit equation of one sample gives
   `(x - 1) / (|x - 1| + ε)`, that of the other `(x + 1) / (|x + 1| + ε)`, and these differ.
 
 `MinibatchDivergence` has the same for the two samples in turn, without probability.

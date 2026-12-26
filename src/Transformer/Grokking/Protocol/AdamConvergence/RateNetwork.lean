@@ -78,9 +78,11 @@ lemma eventually_offsetDamping_eq_one {loss : EuclideanSpace ℝ (Coordinate sha
   exact offsetDamping_eq_one below.le i
 
 /-- **The window for Capri-Milli v3**, at every shape, activation bound and set of seen triples. For
-almost every state at any update after which the program's rate is constant, if the run that it
-continues on the full batch converges to a checkpoint, the second derivative of the training loss
-there lies, along every direction, between the two sums of the constants and the checkpoint. -/
+almost every state at any update `start`, if the run that `adamTail` continues from it on the full
+batch converges to a checkpoint, the second derivative of the training loss there lies, along every
+direction, between the two sums of the constants and the checkpoint. For `start ≥ warmup` this run
+is the program's (`programRun_add`). For an earlier `start` the rest of its warmup is that of
+openai/grok, `(t - 1) / warmup`, and not the program's `t / warmup`. -/
 theorem ae_milli_window (steady : SteadyHyper hyper) (activationBound : ℝ) (seen : Finset Question)
     (start : ℕ) :
     ∀ᵐ triple : MomentSpace (Coordinate (divisionShape shape)), (∀ i, 0 ≤ triple.2.2 i) →
@@ -107,7 +109,8 @@ theorem ae_milli_window (steady : SteadyHyper hyper) (activationBound : ℝ) (se
 `trainedHyper`): for almost every state at any update, if the run that continues from it on the full
 batch converges to a checkpoint, the second derivative of the training loss there is at most
 `19 / 150000` along every offset and every gain, and at most `16 / 10⁵` along every entry
-`|x| ≤ 10` of the table and the matrices. -/
+`|x| ≤ 10` of the table and the matrices. From update `1000` on the run is the program's without
+minibatches and cooldown; before, its warmup is that of openai/grok (`ae_milli_window`). -/
 theorem ae_milli_trained (seen : Finset Question) (start : ℕ) :
     ∀ᵐ triple : MomentSpace (Coordinate trainedShape), (∀ i, 0 ≤ triple.2.2 i) →
       ∀ limit : Weights trainedShape,

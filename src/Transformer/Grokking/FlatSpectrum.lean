@@ -192,6 +192,9 @@ public import Transformer.Grokking.FlatSpectrum.CertificateClasses
 public import Transformer.Grokking.FlatSpectrum.CertificateGram
 public import Transformer.Grokking.FlatSpectrum.CertificateLines
 public import Transformer.Grokking.FlatSpectrum.TablePart
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamConstants
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamMeanLoss
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamWideZero
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamZeroStart
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.Main
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.TwoBasis

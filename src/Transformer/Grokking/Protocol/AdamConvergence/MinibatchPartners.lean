@@ -6,10 +6,10 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.Defs
 /-!
 # Every question on `a / b + c` has two partners in a large training set
 
-Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `shuffled_triples`: the training half has
-`451632` of the `903264` triples. `MinibatchThreeStates` needs, for a question, two seen questions
-whose answers `r₁ ≠ r₂` differ from its answer, such that none of the three questions has `r₁` or
-`r₂` among its tokens `a`, `b`, `c`.
+Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `shuffled_triples` and `train_division`: the
+training half has `451632` of the `903264` triples. `MinibatchThreeStates` needs, for a question,
+two seen questions whose answers `r₁ ≠ r₂` differ from its answer, such that none of the three
+questions has `r₁` or `r₂` among its tokens `a`, `b`, `c`.
 
 Every set of at least `103015` questions has them for every question (`exists_partners`), so every
 half of the triples does, whichever it is. The count: `9312` questions have a given answer

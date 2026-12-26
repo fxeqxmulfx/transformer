@@ -84,8 +84,7 @@ theorem weight_le_of_limit (continuous : Continuous G) (eps_pos : 0 < eps) (deca
   have room : 0 < 1 - slack := by linarith
   gcongr
 
-/-- **No bad second-order point**
- (`review/flat_spectrum.md`, items WD10 and WD18): let `L` be
+/-- **No bad second-order point** (`review/flat_spectrum.md`, items WD10 and WD18): let `L` be
 convex with the continuous gradient `G`, let the width exceed `m + n`, and let `(U, V)` satisfy
 the identity of a limit of AdamW. If the second-order form of `L + ε Σ h` is at least
 `-margin · |d|²` and its weights are at most `weight`, then
