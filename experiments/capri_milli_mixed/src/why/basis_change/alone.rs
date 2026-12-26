@@ -52,11 +52,16 @@ impl Front {
                 state.iter_mut().zip(&rest[pair * width..]).for_each(|(s, r)| *s -= *r as f32);
             }
             if let Some(added) = added {
-                let pair = seed.map_or(pair, |seed| (mix64(seed ^ mix64(i as u64)) % (P * P) as u64) as usize);
+                let pair = seed.map_or(pair, |seed| dealt_pair(seed, i));
                 state.iter_mut().zip(&added[pair * width..]).for_each(|(s, r)| *s += *r as f32);
             }
         }
     }
+}
+
+/// The pair `(x, c)` that the seed deals to the triple `i`, by `x`, `b` and `c`.
+pub fn dealt_pair(seed: u64, i: usize) -> usize {
+    (mix64(seed ^ mix64(i as u64)) % (P * P) as u64) as usize
 }
 
 /// `i(x, c)` of the states at `c`, by `x`, `b` and `c`: their mean over `b` without its functions of `x` and of `c`; and its variance
@@ -70,6 +75,11 @@ fn rest_of(states: &[f32], width: usize) -> (Vec<f64>, [f64; 2]) {
         }
         all.iter_mut().for_each(|sum| *sum /= (P - 1) as f64);
     }
+    interaction(rest, width)
+}
+
+/// A table by `x`, `c` and channel without its functions of `x` and of `c`; and the variance of what is left and the whole table's.
+pub fn interaction(mut rest: Vec<f64>, width: usize) -> (Vec<f64>, [f64; 2]) {
     let (mut whole, mut own) = (0.0, 0.0);
     for v in 0..width {
         let value = |x: usize, c: usize| (x * P + c) * width + v;

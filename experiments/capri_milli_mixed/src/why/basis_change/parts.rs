@@ -23,12 +23,12 @@ impl Readings {
 
 /// A network with what its experiments share.
 pub struct Subject<'a> {
-    network: &'a Network,
-    means: &'a Means,
+    pub network: &'a Network,
+    pub means: &'a Means,
     parts: &'a Parts,
-    sample: Pairs,
-    threads: usize,
-    seed: u64,
+    pub sample: Pairs,
+    pub threads: usize,
+    pub seed: u64,
     /// Each last unit's part in the scores, of sum 1: its power over `x` and `c` times that over the candidates.
     weights: Vec<f64>,
     /// The waves used, the largest first: the fewest that hold 90% of the wave power of the functions of `x` and of `c` in the
@@ -44,18 +44,18 @@ fn held(shares: &[f64], frequencies: &[usize]) -> f64 {
     frequencies.iter().map(|k| shares[k - 1]).sum()
 }
 
-fn median(values: &[f64]) -> f64 {
+pub fn median(values: &[f64]) -> f64 {
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
     if sorted.is_empty() { f64::NAN } else { (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0 }
 }
 
 /// Column `j` of a table of `columns`.
-fn column(table: &[f32], columns: usize, j: usize) -> Vec<f32> {
+pub fn column(table: &[f32], columns: usize, j: usize) -> Vec<f32> {
     table.iter().skip(j).step_by(columns).copied().collect()
 }
 
-fn negated(table: Vec<f32>) -> Vec<f32> {
+pub fn negated(table: Vec<f32>) -> Vec<f32> {
     table.into_iter().map(|value| -value).collect()
 }
 
@@ -74,12 +74,12 @@ fn directions(table: &[f32]) -> f64 {
 }
 
 /// The name of write `i`, from 1.
-fn write_name(i: usize) -> String {
+pub fn write_name(i: usize) -> String {
     format!("{} {}", if i % 2 == 1 { "attention" } else { "feed-forward" }, i.div_ceil(2))
 }
 
 /// How many of the 97 values a function of mean 0 uses, as a share: 1 for a sign, 2/3 for a wave, 1/97 for one value.
-fn spread(function: &[f32]) -> f64 {
+pub fn spread(function: &[f32]) -> f64 {
     let fourth: f64 = function.iter().map(|&v| f64::from(v).powi(4)).sum();
     power(function).powi(2) / fourth / P as f64
 }
@@ -119,12 +119,12 @@ impl<'a> Subject<'a> {
         Subject { network, means, parts, sample, threads, seed, weights, used, whole, scale }
     }
 
-    fn last(&self) -> usize {
+    pub fn last(&self) -> usize {
         self.network.shape.layers - 1
     }
 
     /// How much of the used waves of `x` the units read in `inputs`, `97 × ffn`: 1 in the untouched network.
-    fn waves_read(&self, inputs: &[f32]) -> f64 {
+    pub fn waves_read(&self, inputs: &[f32]) -> f64 {
         let ffn = self.network.shape.ffn;
         inputs
             .iter()
@@ -143,7 +143,7 @@ impl<'a> Subject<'a> {
     }
 
     /// The share right, and the last units' inputs by `x`.
-    fn run(&self, change: &Change) -> (f64, Vec<f32>) {
+    pub fn run(&self, change: &Change) -> (f64, Vec<f32>) {
         let ffn = self.network.shape.ffn;
         let (outcome, inputs) = tally(self.network, self.threads, &self.sample, change, self.parts);
         assert_eq!(inputs.len(), P * ffn);
@@ -295,11 +295,11 @@ impl<'a> Subject<'a> {
     }
 
     /// Lines in place of SiLU, of the units of block `l`, at `c` or at `b`.
-    fn lines(&self, l: usize, at_c: bool) -> (usize, Vec<[f32; 3]>) {
+    pub fn lines(&self, l: usize, at_c: bool) -> (usize, Vec<[f32; 3]>) {
         (l, Means::curves(&if at_c { &self.means.moments } else { &self.means.moments_b }[l], 1))
     }
 
-    fn hold(&self, l: usize) -> (usize, Softmax) {
+    pub fn hold(&self, l: usize) -> (usize, Softmax) {
         (l, Softmax::Held(self.mean_softmax(l)))
     }
 

@@ -4,16 +4,17 @@
 use super::network::{Change, Network, Pairs};
 use crate::model::P;
 
-/// The share of the pairs given their own `x`. `states` holds a row of `width` for each `x` and each `b` from 1.
-fn share(states: &[f32], width: usize) -> f64 {
-    let rows = || states.chunks_exact(width).enumerate().map(|(i, row)| (i / (P - 1), row));
+/// The share of the pairs given their own `x`. `states` holds a row of `width` for each `x` and each of its `b`, as many for every `x`.
+pub fn share(states: &[f32], width: usize) -> f64 {
+    let count = states.len() / width / P;
+    let rows = || states.chunks_exact(width).enumerate().map(|(i, row)| (i / count, row));
     let mut means = vec![0f64; P * width];
     for (x, row) in rows() {
         let mean = means[x * width..].iter_mut();
-        mean.zip(row).for_each(|(mean, value)| *mean += f64::from(*value) / (P - 1) as f64);
+        mean.zip(row).for_each(|(mean, value)| *mean += f64::from(*value) / count as f64);
     }
     // A pair is taken out of the mean of its own value.
-    let own = ((P - 1) as f64 / (P - 2) as f64).powi(2);
+    let own = (count as f64 / (count - 1) as f64).powi(2);
     let named = |x: usize, row: &[f32]| {
         let away = means.chunks_exact(width).enumerate().map(|(value, mean)| {
             let far = row.iter().zip(mean).map(|(state, mean)| (f64::from(*state) - mean).powi(2)).sum::<f64>();
@@ -21,7 +22,7 @@ fn share(states: &[f32], width: usize) -> f64 {
         });
         away.enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|(value, _)| value == x)
     };
-    100.0 * rows().filter(|(x, row)| named(*x, row)).count() as f64 / (P * (P - 1)) as f64
+    100.0 * rows().filter(|(x, row)| named(*x, row)).count() as f64 / (P * count) as f64
 }
 
 /// Prints the share after each write, at `b` and, in the mean over all `c`, at `c`.

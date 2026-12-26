@@ -2,6 +2,7 @@
 //! values of `x` have other names.
 
 use super::alone::{Alone, Front};
+use super::between::{Between, Dose};
 use super::option;
 use crate::analysis::{hidden_of, shape_of};
 use crate::data::{Divide, Random, Row, initial};
@@ -12,33 +13,47 @@ use kernite_cuda::Cuda;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-/// The names that a task gives: with `renamed` the answer is the name of `a / b` plus `c`, with `renamed-shift` `a / b` plus the name of `c`, with
-/// `renamed-answer` the name of `a / b + c`.
-pub fn names(target: &str, seed: u64) -> Result<Vec<usize>> {
-    let mut names: Vec<usize> = (0..P).collect();
-    match target {
-        "task" => {}
-        "multiplied" => names.iter_mut().for_each(|x| *x = 5 * *x % P),
-        "renamed" | "renamed-shift" | "renamed-answer" => Random(seed ^ 0x72656e616d6564).shuffle(&mut names),
-        other => {
-            return Err(format!("no target {other}: task, multiplied, renamed, renamed-shift or renamed-answer").into());
-        }
-    }
-    Ok(names)
+/// The names that a task gives to `a / b`, to `c` and to their sum: the answer is `of_answer[of_quotient[a / b] + of_shift[c]]`.
+pub struct Names {
+    of_quotient: Vec<usize>,
+    of_shift: Vec<usize>,
+    of_answer: Vec<usize>,
 }
 
-/// The rows with the answers of the target by its `names`.
-pub fn renamed(rows: &[Row], names: &[usize], target: &str) -> Vec<Row> {
-    let answer = |c: u32, q: u32| {
-        let (x, c) = ((q as usize + P - c as usize) % P, c as usize);
-        let answer = match target {
-            "renamed-shift" => (x + names[c]) % P,
-            "renamed-answer" => names[(x + c) % P],
-            _ => (names[x] + c) % P,
+impl Names {
+    /// Those of a target: one of the three drawn at random by `renamed`, `renamed-shift` and `renamed-answer`, all three by `renamed-all`.
+    pub fn of(target: &str, seed: u64) -> Result<Self> {
+        let own = || (0..P).collect::<Vec<usize>>();
+        let drawn = |more: u64| {
+            let mut names = own();
+            Random((seed + more) ^ 0x72656e616d6564).shuffle(&mut names);
+            names
         };
-        answer as u32
-    };
-    rows.iter().map(|&[a, b, c, q]| [a, b, c, answer(c, q)]).collect()
+        let (of_quotient, of_shift, of_answer) = match target {
+            "task" => (own(), own(), own()),
+            "multiplied" => (own().into_iter().map(|x| 5 * x % P).collect(), own(), own()),
+            "renamed" => (drawn(0), own(), own()),
+            "renamed-shift" => (own(), drawn(0), own()),
+            "renamed-answer" => (own(), own(), drawn(0)),
+            "renamed-all" => (drawn(0), drawn(1 << 32), drawn(2 << 32)),
+            other => {
+                return Err(format!(
+                    "no target {other}: task, multiplied, renamed, renamed-shift, renamed-answer or renamed-all"
+                )
+                .into());
+            }
+        };
+        Ok(Names { of_quotient, of_shift, of_answer })
+    }
+
+    /// The rows with the answers by these names.
+    pub fn renamed(&self, rows: &[Row]) -> Vec<Row> {
+        let answer = |c: u32, q: u32| {
+            let (x, c) = ((q as usize + P - c as usize) % P, c as usize);
+            self.of_answer[(self.of_quotient[x] + self.of_shift[c]) % P] as u32
+        };
+        rows.iter().map(|&[a, b, c, q]| [a, b, c, answer(c, q)]).collect()
+    }
 }
 
 /// The weights a run holds: a range of the table and the matrices, and what of the gains and the offsets.
@@ -89,25 +104,34 @@ fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f
     Ok(weights)
 }
 
-/// What trains: the card, with the gains and the offsets it holds, or the processor.
+/// What trains: the card, with the gains and the offsets it holds and what stands before the last block, or the processor.
 enum Learner {
-    Card(Box<Recipe>, Vec<Range<usize>>),
+    Card(Box<Recipe>, Vec<Range<usize>>, Option<Between>),
     Processor(Box<Alone>),
 }
 
 impl Learner {
-    /// The updates of a run of batches, and their mean loss. `weights` are those held.
+    /// The updates of a run of batches from `step` on, and their mean loss. `weights` are those held.
     fn learn(
         &mut self,
+        step: usize,
         (tokens, targets, hyper): (Vec<u32>, Vec<u32>, Vec<f32>),
         batch: usize,
         weights: &[f32],
     ) -> Result<f64> {
         let updates = hyper.len() / 3;
         match self {
-            Learner::Card(model, scalars) => {
+            Learner::Card(model, scalars, between) => {
                 model.load(&tokens, &targets, &hyper)?;
                 for i in 0..updates {
+                    if let Some(between) = between.as_ref().filter(|between| between.due(step + i)) {
+                        let found = between.measure(model)?;
+                        let (share, stale) = (100.0 * found.share, 100.0 * found.stale);
+                        println!(
+                            "{:6}  table {share:.2}% of the state at c, {stale:.1}% away from the one in use",
+                            step + i
+                        );
+                    }
                     model.update(i)?;
                     for range in &*scalars {
                         model.set(range.start, &weights[range.clone()])?;
@@ -129,14 +153,22 @@ impl Learner {
 
     fn right(&mut self, rows: &[Row]) -> Result<f64> {
         match self {
-            Learner::Card(model, _) => Ok(answered(model, rows, false)?.1),
+            Learner::Card(model, ..) => Ok(answered(model, rows, false)?.1),
             Learner::Processor(alone) => Ok(alone.answered(rows)),
+        }
+    }
+
+    /// The same of the network without what stands before its last block, if anything does.
+    fn right_when_plain(&mut self, rows: &[Row]) -> Result<Option<f64>> {
+        match self {
+            Learner::Card(model, _, Some(between)) => between.plain(|| Ok(Some(answered(model, rows, false)?.1))),
+            _ => Ok(None),
         }
     }
 
     fn weights(&self, first: &[f32]) -> Result<Vec<f32>> {
         match self {
-            Learner::Card(model, _) => model.weights(),
+            Learner::Card(model, ..) => model.weights(),
             Learner::Processor(alone) => {
                 let mut weights = first.to_vec();
                 alone.put_back(&mut weights);
@@ -147,10 +179,13 @@ impl Learner {
 }
 
 /// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|under-N|block-N|rows|nothing]
-/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR] [--processor THREADS [--front whole|additive|dealt|with-table|with-dealt [--table UPDATE [--table-share S]]]]`: trains from a saved network at the rate 0.01, after a
+/// [--target task|multiplied|renamed|renamed-shift|renamed-answer|renamed-all] [--updates N] [--report N] [--seed S] [--save DIR] [--processor THREADS [--front whole|additive|dealt|with-table|with-dealt [--table UPDATE [--table-share S]]]]
+/// [--between watched|additive|dealt|doubled|doubled-dealt [--every N]]`: trains from a saved network at the rate 0.01, after a
 /// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
 /// `--report` updates, 250 at most, with every hidden pair right. With `--processor` the last block alone is trained, on so many threads and
 /// in FP32, everything before it held, on the states at `c` that `--front` names.
+/// With `--between` it is what the last block reads at `c` that is changed, on the card, whatever trains, by the table worked out anew every
+/// `--every` updates, 100 if not given; the last column of a report is then the hidden pairs asked without the change.
 pub fn relearn(args: &[String]) -> Result<()> {
     let [dir, update, rest @ ..] = args else { return Err("usage: why basis-change relearn DIR UPDATE ...".into()) };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
@@ -166,9 +201,9 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let save: PathBuf = option(rest, "--save", PathBuf::new())?;
     let weights = first(shape, crate::drift::saved(dir, shape, update)?, &redraw, draw)?;
     let (range, scalars) = held(shape, &hold)?;
-    let names = names(&target, draw)?;
+    let names = Names::of(&target, draw)?;
     let whole = Divide::hiding(seed, hidden_of(dir)?);
-    let [seen, held_out, hidden] = [&whole.seen, &whole.held, &whole.hidden].map(|rows| renamed(rows, &names, &target));
+    let [seen, held_out, hidden] = [&whole.seen, &whole.held, &whole.hidden].map(|rows| names.renamed(rows));
     let others = held_out.len() - hidden.len();
     let batch = 2048;
     let threads: usize = option(rest, "--processor", 0)?;
@@ -191,7 +226,16 @@ pub fn relearn(args: &[String]) -> Result<()> {
         let mut model =
             Recipe::new(&Cuda::new()?, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
         model.freeze(range);
-        Learner::Card(Box::new(model), scalars.clone())
+        let every: usize = option(rest, "--every", 100)?;
+        let between = match text("--between", "")?.as_str() {
+            "" => None,
+            _ if every == 0 => return Err("--every takes 1 or more".into()),
+            name => {
+                let rows = [&seen[..], &held_out[..]].concat();
+                Some(Between::new(&mut model, shape.width, shape.layers - 1, Dose::named(name)?, draw, every, &rows))
+            }
+        };
+        Learner::Card(Box::new(model), scalars.clone(), between)
     };
     #[rustfmt::skip]
     let run = Run { seed: draw, batch, updates: 441_047, longer: 0, warmup: Some(1000), rate: 1e-2, decay: 1e-2, decay_until: usize::MAX,
@@ -203,7 +247,7 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let mut step = 0;
     while step < updates {
         let batches = run.windows(seen.len(), |i| asked(seen[i], false), step, every);
-        let loss = learner.learn(batches, batch, &weights)?;
+        let loss = learner.learn(step, batches, batch, &weights)?;
         step += every;
         let sampled = |rows: &[Row]| rows[..SAMPLE.min(rows.len())].to_vec();
         let mut right = [0.0; 3];
@@ -212,8 +256,10 @@ pub fn relearn(args: &[String]) -> Result<()> {
                 *right = learner.right(&rows)?;
             }
         }
+        let plain = learner.right_when_plain(&sampled(&hidden))?;
+        let without = plain.map_or(String::new(), |right| format!("  without {right:.4}"));
         println!(
-            "{step:6}  train {loss:.4}  seen {:.4}  held-out {:.4}  pairs {:.4}  {:6.1} s",
+            "{step:6}  train {loss:.4}  seen {:.4}  held-out {:.4}  pairs {:.4}{without}  {:6.1} s",
             right[0],
             right[1],
             right[2],
@@ -224,7 +270,7 @@ pub fn relearn(args: &[String]) -> Result<()> {
             .zip(levels)
             .filter(|(at, level)| **at == 0 && right[2] >= *level)
             .for_each(|(at, _)| *at = step);
-        if right[2] >= 1.0 && right[1] >= 1.0 {
+        if right[2] >= 1.0 && right[1] >= 1.0 && plain.is_none_or(|right| right >= 1.0) {
             break;
         }
     }
@@ -248,30 +294,33 @@ pub fn relearn(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The names are a permutation, and the renamed rows ask the name of `a / b` plus `c`.
+    /// The names are permutations, and the renamed rows ask the name of the sum of the names of `a / b` and of `c`.
     #[test]
     fn rows_are_renamed() -> Result<()> {
         let whole = Divide::new(1);
-        for target in ["task", "multiplied", "renamed"] {
-            let names = names(target, 3)?;
-            let mut sorted = names.clone();
-            sorted.sort_unstable();
-            assert!(sorted.into_iter().eq(0..P));
-            let rows = renamed(&whole.seen[..500], &names, target);
-            for ([a, b, c, q], plain) in rows.into_iter().zip(&whole.seen) {
-                let x = super::super::network::quotient(a as usize, b as usize);
-                assert_eq!((names[x] + c as usize) % P, q as usize);
-                assert_eq!(target == "task" || names[x] == x, q == plain[3]);
+        for target in ["task", "multiplied", "renamed", "renamed-shift", "renamed-answer", "renamed-all"] {
+            let names = Names::of(target, 3)?;
+            let all = [&names.of_quotient, &names.of_shift, &names.of_answer];
+            for names in all {
+                let mut sorted = names.clone();
+                sorted.sort_unstable();
+                assert!(sorted.into_iter().eq(0..P));
             }
-            for ([a, b, c, q], plain) in
-                renamed(&whole.seen[..500], &names, "renamed-shift").into_iter().zip(&whole.seen)
-            {
+            let own = all.map(|names| names.iter().copied().eq(0..P));
+            let expected = match target {
+                "task" => [true, true, true],
+                "multiplied" | "renamed" => [false, true, true],
+                "renamed-shift" => [true, false, true],
+                "renamed-answer" => [true, true, false],
+                _ => [false, false, false],
+            };
+            assert_eq!(own, expected, "{target}");
+            assert!(target != "renamed-all" || (all[0] != all[1] && all[1] != all[2] && all[0] != all[2]));
+            for ([a, b, c, q], plain) in names.renamed(&whole.seen[..500]).into_iter().zip(&whole.seen) {
                 let x = super::super::network::quotient(a as usize, b as usize);
-                assert_eq!((x + names[c as usize]) % P, q as usize);
                 assert_eq!([a, b, c], plain[..3]);
-            }
-            for (row, plain) in renamed(&whole.seen[..500], &names, "renamed-answer").iter().zip(&whole.seen) {
-                assert_eq!(row[3] as usize, names[plain[3] as usize]);
+                assert_eq!(all[2][(all[0][x] + all[1][c as usize]) % P], q as usize);
+                assert!(target != "task" || q == plain[3]);
             }
         }
         Ok(())

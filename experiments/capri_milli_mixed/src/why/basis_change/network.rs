@@ -43,6 +43,8 @@ pub enum Softmax {
     Held(Vec<f32>),
     /// Of another triple of the pool, drawn by the seed.
     Dealt(Arc<Vec<f32>>, u64),
+    /// By `x` and `c`, heads by source.
+    Told(Arc<Vec<f32>>),
 }
 
 /// The changes made in one pass. States are counted from 0, the table's row, by the writes behind them; writes from
@@ -403,6 +405,10 @@ impl Network {
                     Some(Softmax::Dealt(pool, seed)) => {
                         weights.copy_from_slice(other(pool, heads * POSITIONS, *seed, (x * P + b) * P + c))
                     }
+                    Some(Softmax::Told(table)) => {
+                        let row = heads * POSITIONS;
+                        weights.copy_from_slice(&table[(x * P + c) * row..(x * P + c + 1) * row])
+                    }
                     None => {
                         for (h, weight) in weights.chunks_exact_mut(POSITIONS).enumerate() {
                             let part = h * head..(h + 1) * head;
@@ -642,6 +648,11 @@ mod tests {
             ..Change::default()
         };
         let far = |other: &[f32]| plain.iter().zip(other).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(far(&scores(&own)) < 1e-6);
+        let weights = network
+            .fold(2, &pairs, &Change::default(), |_| Vec::new(), |all: &mut Vec<f32>, run| all.extend(&run.weights[1]))
+            .concat();
+        let own = Change { softmax: vec![(1, Softmax::Told(Arc::new(weights)))], ..Change::default() };
         assert!(far(&scores(&own)) < 1e-6);
         let held =
             Change { softmax: vec![(2, Softmax::Held([0.2, 0.3, 0.5].repeat(shape.heads)))], ..Change::default() };

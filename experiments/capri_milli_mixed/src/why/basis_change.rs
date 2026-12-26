@@ -4,15 +4,20 @@
 //! `why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]` takes one saved network apart, on the processor;
 //! `why basis-change relearn DIR UPDATE ...` trains it on with some blocks held, see `relearn.rs`;
 //! `why basis-change named DIR UPDATE` asks after each write whether the states tell `x`;
+//! `why basis-change bends DIR UPDATE` asks what the bends in front of the last units read of `x`, see `bends.rs`;
+//! `why basis-change tables DIR UPDATE...` follows the network's own table over `(x, c)` through training;
 //! `why basis-change table FILE...` prints the median and the range of each number over the networks.
 
 mod alone;
+mod bends;
+mod between;
 mod function;
 mod means;
 mod named;
 mod network;
 mod parts;
 mod relearn;
+mod tables;
 
 use crate::Result;
 use crate::analysis::{hidden_of, shape_of, weights_of};
@@ -35,10 +40,10 @@ fn threads() -> usize {
     std::env::var("RAYON_NUM_THREADS").ok().and_then(|count| count.parse().ok()).unwrap_or(6)
 }
 
-/// Takes one network apart.
-fn take_apart(args: &[String]) -> Result<()> {
+/// Takes one network apart: all its parts, or with `bends` the bends in front of the last units alone.
+fn take_apart(args: &[String], bends: bool) -> Result<()> {
     let [dir, update, rest @ ..] = args else {
-        return Err("usage: why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]".into());
+        return Err("usage: why basis-change parts|bends DIR UPDATE [--threads N] [--draws N] [--out FILE]".into());
     };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
     let (shape, seed) = shape_of(dir)?;
@@ -52,15 +57,24 @@ fn take_apart(args: &[String]) -> Result<()> {
     println!("# {} at {update}, seed {seed}", dir.display());
     let mut readings = Readings::default();
     subject.untouched(&mut readings);
-    subject.place(&mut readings);
-    subject.inputs(&mut readings);
-    subject.roads(&mut readings);
-    (0..shape.layers).for_each(|l| subject.softmax_of(&mut readings, l));
-    subject.births(&mut readings);
-    subject.code(&mut readings);
-    subject.adders(&mut readings);
-    subject.removals(&mut readings);
-    subject.formulas(&mut readings);
+    if bends {
+        subject.depths(&mut readings);
+        subject.units_read(&mut readings);
+        subject.softmax_reads(&mut readings);
+        subject.characters_taken(&mut readings);
+        [false, true].into_iter().for_each(|at_c| subject.exchanges(&mut readings, at_c));
+        subject.plainest_clock(&mut readings);
+    } else {
+        subject.place(&mut readings);
+        subject.inputs(&mut readings);
+        subject.roads(&mut readings);
+        (0..shape.layers).for_each(|l| subject.softmax_of(&mut readings, l));
+        subject.births(&mut readings);
+        subject.code(&mut readings);
+        subject.adders(&mut readings);
+        subject.removals(&mut readings);
+        subject.formulas(&mut readings);
+    }
     println!("# {:.0} s", start.elapsed().as_secs_f64());
     let out: PathBuf = option(rest, "--out", PathBuf::new())?;
     if !out.as_os_str().is_empty() {
@@ -85,6 +99,24 @@ fn name_values(args: &[String]) -> Result<()> {
     println!("# {} at {update}", dir.display());
     let network = Network::new(&weights_of(dir, update, shape)?, shape);
     named::print(&network, option(rest, "--threads", threads())?);
+    Ok(())
+}
+
+/// The network's own table over `(x, c)` at several updates.
+fn follow_table(args: &[String]) -> Result<()> {
+    let [dir, updates @ ..] = args else { return Err("usage: why basis-change tables DIR UPDATE...".into()) };
+    let dir = Path::new(dir);
+    let (shape, seed) = shape_of(dir)?;
+    let parts = Parts::new(seed, hidden_of(dir)?);
+    println!(
+        "# {}: right of seen, held out, hidden; the table's share of the state at c after each write; made by each",
+        dir.display()
+    );
+    for update in updates {
+        let update = update.parse::<usize>()?;
+        let network = Network::new(&weights_of(dir, update, shape)?, shape);
+        tables::Tables::of(&network, threads(), &parts).print(update);
+    }
     Ok(())
 }
 
@@ -123,10 +155,12 @@ fn table(files: &[String]) -> Result<()> {
 
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
-        Some("parts") => take_apart(&args[1..]),
+        Some("parts") => take_apart(&args[1..], false),
+        Some("bends") => take_apart(&args[1..], true),
+        Some("tables") => follow_table(&args[1..]),
         Some("named") => name_values(&args[1..]),
         Some("table") => table(&args[1..]),
         Some("relearn") => relearn::relearn(&args[1..]),
-        _ => Err("usage: why basis-change parts|relearn|named|table ...".into()),
+        _ => Err("usage: why basis-change parts|bends|relearn|named|tables|table ...".into()),
     }
 }
