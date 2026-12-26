@@ -55,7 +55,8 @@ lemma leastRise_le_of_small (near_pos : 0 < near) (near_le : near ≤ 1)
     (cross_sq : cross ^ 2 = 4 * moved * draw ^ 2)
     (small : -(1 / 4) ≤ cross + (first + second * draw ^ 2)) :
     leastRise near first second moved cross draw ≤
-      Real.log (1 + (cross + (first + second * draw ^ 2))) + 9 * near * (1 - 1 / (1 + (cross + (first + second * draw ^ 2)))) := by
+      Real.log (1 + (cross + (first + second * draw ^ 2))) +
+        9 * near * (1 - 1 / (1 + (cross + (first + second * draw ^ 2)))) := by
   have rest_sq : (first + second * draw ^ 2) ^ 2 ≤ 2 * first ^ 2 + 2 * second ^ 2 * draw ^ 4 := by
     nlinarith [sq_nonneg (first - second * draw ^ 2)]
   have squares : (cross + (first + second * draw ^ 2)) ^ 2 ≤
@@ -93,7 +94,8 @@ lemma leastRise_le_of_large (near_pos : 0 < near) (first_nonneg : 0 ≤ first)
     (least : near ≤ 1 + (cross + (first + second * draw ^ 2)))
     (large : cross + (first + second * draw ^ 2) < -(1 / 4)) :
     leastRise near first second moved cross draw ≤
-      Real.log (1 + (cross + (first + second * draw ^ 2))) + 9 * near * (1 - 1 / (1 + (cross + (first + second * draw ^ 2)))) := by
+      Real.log (1 + (cross + (first + second * draw ^ 2))) +
+        9 * near * (1 - 1 / (1 + (cross + (first + second * draw ^ 2)))) := by
   have below : cross < -(1 / 4) := by
     have := mul_nonneg second_nonneg (sq_nonneg draw)
     linarith

@@ -1,7 +1,7 @@
 module
 
-public import Transformer.TwoBases.AdaptiveStandstill.Continuous
 public import Transformer.TwoBases.AdaptiveStandstill.Defs
+public import Transformer.TwoBases.AdaptiveStandstill.Potential
 public import Transformer.TwoBases.AdaptiveStandstill.Rise
 public import Transformer.TwoBases.AdaptiveStandstill.Tails
 

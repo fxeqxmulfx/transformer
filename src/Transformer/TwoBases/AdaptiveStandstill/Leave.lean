@@ -92,7 +92,8 @@ theorem sum_stays_le {near reach : ℝ} (excess_pos : 0 < excess) (largest_pos :
   have finish_pos : 0 < finish := by
     obtain ⟨ω⟩ := nonempty_of_isProbabilityMeasure μ
     exact (abs_nonneg _).trans_lt (start_lt ω)
-  have below_top : ∀ {value : ℝ}, |value| ≤ reach → potential seed value ≤ top := fun {value} small => by
+  have below_top : ∀ {value : ℝ}, |value| ≤ reach → potential seed value ≤ top :=
+      fun {value} small => by
     rw [potential, top_eq]
     have squares := pow_le_pow_left₀ (abs_nonneg _) small 2
     rw [sq_abs] at squares
@@ -103,7 +104,7 @@ theorem sum_stays_le {near reach : ℝ} (excess_pos : 0 < excess) (largest_pos :
     rw [Nat.le_zero.1 before]
     exact start_lt ω
   have rise := fun time => run.rise_of_stays (time := time) excess_pos largest_pos flat
-    flatness_nonneg calm    (excess_le time) (growth_le time) (kick_le time) (le_kick time)
+    flatness_nonneg calm (excess_le time) (growth_le time) (kick_le time) (le_kick time)
   rw [← seed_eq] at rise
   have climbed : ∀ count, Real.log (seed + near ^ 2) - 9 + 7 / 8 * excess *
       ∑ time ∈ Finset.range count, μ.real (stays place finish time) ≤

@@ -37,8 +37,9 @@ variable {μ : Measure Ω} {past : Filtration ℕ space} {bound : ℝ}
   {noise : ℕ → Ω → ℝ} {time : ℕ} {event : Set Ω} {factor : Ω → ℝ} {most : ℝ}
 
 /-- A function that is bounded on an event is integrable there. -/
-lemma integrableOn_of_abs_le [IsFiniteMeasure μ] (measurable : StronglyMeasurable factor) (decided : MeasurableSet event)
-    (small : ∀ ω ∈ event, |factor ω| ≤ most) : IntegrableOn factor event μ :=
+lemma integrableOn_of_abs_le [IsFiniteMeasure μ] (measurable : StronglyMeasurable factor)
+    (decided : MeasurableSet event) (small : ∀ ω ∈ event, |factor ω| ≤ most) :
+    IntegrableOn factor event μ :=
   Measure.integrableOn_of_bounded (measure_ne_top μ event) measurable.aestronglyMeasurable
     ((ae_restrict_iff' decided).2 (.of_forall small))
 
@@ -87,8 +88,8 @@ variable [IsProbabilityMeasure μ]
 lemma setIntegral_mul (decided : MeasurableSet[past time] event)
     (fixed : StronglyMeasurable[past time] factor) (small : ∀ ω ∈ event, |factor ω| ≤ most) :
     ∫ ω in event, factor ω * noise time ω ∂μ = 0 := by
-  rw [setIntegral_mul_of_condExp (value := 0) (fresh.measurable time) (fresh.abs_le time) (fresh.mean time)
-    decided fixed small]
+  rw [setIntegral_mul_of_condExp (value := 0) (fresh.measurable time) (fresh.abs_le time)
+    (fresh.mean time) decided fixed small]
   simp
 
 /-- **Its square has the mean `1`, whatever the past has fixed.** -/

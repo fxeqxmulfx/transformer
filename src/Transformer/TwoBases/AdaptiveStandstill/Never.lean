@@ -92,8 +92,8 @@ theorem left_le_of_shrinks (tails : HasTail μ past tail noise) (tail_pos : 0 < 
     | succ time previous =>
       refine (setIntegral_mono_set (integrable time) (.of_forall fun ω => (Real.exp_pos _).le)
         (.of_forall (stays_succ_subset place finish time))).trans ?_
-      exact run.mean_exp_next_le tails tail_pos shrink_nonneg shrink_lt largest_pos ceiling_ge (growth_le time)
-        (kick_le time) previous
+      exact run.mean_exp_next_le tails tail_pos shrink_nonneg shrink_lt largest_pos ceiling_ge
+        (growth_le time) (kick_le time) previous
   have left : Real.exp (rate * finish ^ 2) * μ.real (stays place finish time)ᶜ ≤
       time * ceiling := by
     induction time with
