@@ -150,3 +150,13 @@ N3 is the test that parts (3) from everything that goes by the size of the steps
 middle 80% at the plain recipe, the 11 seeds have 11.75 to 37.75.
 - **D11**, before its run: D10's exit again after a repair made on D10's seeds (the table's column starts with what the units, 0.2 large, add to it, and the time bends with the decay). Fresh seeds 300 to 311, 1,200
   updates, `p` = 11 and the same with `p` = 13: exit over foretold 0.93 to 1.06 in at least 11 of 12 each.
+
+**The product model does have this trap** (exploration, seeds 0 to 11; I had said that it has none, as I had not gone far enough). `p` = 23, 12 products, 23 units, half of the triples, rate = decay, so that
+the weights rest at 0.7, where they also start. Median updates to 10% of the held-out triples with batch 4: 980, 780, 845, 1,190 at `rate · decay` = 0.4, 0.9, 2.0, 3.6 thousandths; at 6.4 most
+and at 10 and 17 none of 12 leaves in 6,000. A fall, a least time and a wall, as in the network. As the draw goes as `1 / √batch`, (3) has only `rate · decay / batch` in it:
+`updates(k · batch, k · rate · decay) = updates(batch, rate · decay) / k`. Foretold for seeds 100 to 111, not seen:
+
+- **N6**, `p` = 23. Batch 8, rates 0.0424, 0.0636, 0.0849, 0.113: 390, 423, 595, more than half never (6,000 / 2 updates). Batch 16, rates 0.06, 0.09, 0.12, 0.16: 195, 211, 298, never (1,500). Batch 4 itself, rates 0.03,
+  0.045, 0.06, 0.08, as the control. Each median within a factor 1.3 of batch 4's of the same seeds, scaled. If the batch did not matter, they would be 2 and 4 times above it.
+- **N7**, `p` = 47, 12 products, batch 16. With the noise of a wave, `p^1.5 / (0.7 √batch)`, the same curve lies at 0.47 times the `rate · decay`: rates 0.0206, 0.0309, 0.0411, 0.0548 give 1,660, 1,800, 2,530,
+  never (12,800). Within a factor 1.6; a weaker guess, as the number of tries and the least useful size change with `p`.
