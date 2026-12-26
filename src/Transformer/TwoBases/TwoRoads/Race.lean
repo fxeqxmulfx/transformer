@@ -8,7 +8,8 @@ public import Transformer.TwoBases.TwoRoads.Flow
 # The race of the two roads: with a weight decay the start decides, and the common road has the
 lower rim
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`: "What decides is a race."
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: "We read this
+as a race between a wave and a character."
 
 The network of `Defs` with any numbers of units, trained by gradient flow with a weight decay. The
 common road starts on the line of the Legendre symbol, the other road on the line of one sine, each

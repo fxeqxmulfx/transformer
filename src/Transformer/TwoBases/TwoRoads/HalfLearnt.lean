@@ -7,8 +7,9 @@ public import Transformer.TwoBases.TwoRoads.UnitBowl
 /-!
 # Each half-learnt state: at rest, a saddle without a weight decay, a minimum with one
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`. By update 62,500 the network of the
-other road still divides by rote: "by 62,500 the two roads had not met."
+Source: `experiments/capri_milli_convergence/tracks/roads.md`. A run on the other road,
+followed to 62,500 updates, had 97.6% of its held-out triples right by then and 1.2% of those with a
+division that it had not seen since 22,500: a half-learnt state lasts.
 
 The *half-learnt state* of a road has one unit at work, on the steepest line of that road and at its
 rest size. All other units of both roads are `0`. For the common road the unit divides by the
@@ -21,6 +22,7 @@ the divisions.
 * `common_state_minimum`, `other_state_minimum`: with a positive weight decay it is a local minimum
   of the whole network. A product of three small parts wins a third power of its size and pays a
   second power, so nothing new grows from near `0`.
+
 `Costs` has the losses of the two states.
 
 **What this does not say.** These are the states with a single unit. A road with more units at work

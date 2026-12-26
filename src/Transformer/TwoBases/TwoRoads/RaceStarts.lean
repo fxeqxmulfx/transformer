@@ -6,8 +6,7 @@ public import Transformer.TwoBases.TwoRoads.Race
 # From the same start the common road grows and the other one dies
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: 30 of 32 seeds take the common road.
-Take away the use of the memory, and no run takes the other road; lend a memory early, and 4 of 10
-change to it.
+With four waves planted in the first rows 5 of 6 seeds take the other one, against 0 of 6.
 
 With a weight decay a road grows only from above its rim. The rims are near `decay / √9312` and
 `decay / √4656`, so the other road has to start `√2` times as large as the common one.
@@ -18,8 +17,8 @@ With a weight decay a road grows only from above its rim. The rims are near `dec
   way round.
 
 So in this network a head start decides which road is taken, and the factor that it has to have is
-between `1` and `2`. That the memory of single triples gives the other road such a start is not
-shown here; `Memory` has what the memory does by taking away what is left to learn.
+between `1` and `2`. Planted waves are such a start. That the triples known by rote give
+one too is not shown here; `Memory` has what they do by taking away what is left to learn.
 -/
 
 @[expose] public section

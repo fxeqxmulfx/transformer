@@ -6,7 +6,8 @@ public import Transformer.TwoBases.TwoRoads.RaceStarts
 /-!
 # Without a weight decay both roads grow, and the question is which is first
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`: "What decides is a race."
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: "We read this
+as a race between a wave and a character."
 
 Without a weight decay there is no rim. From any start on the two lines both roads grow to their
 half-learnt states (`both_grow`), for the two lines do not take from each other. What is left of the
