@@ -71,9 +71,10 @@ distance `d` from the answer, and the rest that it leaves:
 
 Whether the clock is the cheaper of the two roads, by the size of the weights:
 
-* `TablePrice`: the least size at which a table of `n` pairs, and at which a clock, leads by `1`. For
-  product units the order turns between 950 and 951 pairs; with free weights for each pair it never
-  turns.
+* `TablePrice`: the least size at which a layer leads by `1` at the seen pairs. On the recorded
+  splits the cheapest layer of product units with complex weights that is silent at the hidden pairs
+  costs more than the clock, by 3.6 to 53 percent. With free weights for each pair the scores of the
+  table are the cheaper ones. For product units with real weights the order is open.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
