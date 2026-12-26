@@ -42,7 +42,8 @@ theorem le_parabola_of_level {height slope curve : ℝ → ℝ} {level bend pull
         (f' := fun moment => curve moment - bend * pull * 1)
         (fun moment _ => ((second moment).continuousAt.sub (by fun_prop)).continuousWithinAt)
         (fun moment _ => ((second moment).sub
-          ((hasDerivAt_id moment).const_mul (bend * pull))).hasDerivWithinAt) fun moment inside => ?_
+          ((hasDerivAt_id moment).const_mul (bend * pull))).hasDerivWithinAt)
+        fun moment inside => ?_
       linarith [bent moment ⟨(interior_subset inside).1,
         (interior_subset inside).2.trans time_le⟩ (low moment (interior_subset inside))]
     have fall : AntitoneOn (fun moment => height moment + pull * moment -

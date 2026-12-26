@@ -68,8 +68,8 @@ theorem gradientStep_le_of_ray (smooth : ContDiff ℝ 2 loss) (rate_nonneg : 0 �
     simpa using ((hasDerivAt_id (0 : ℝ)).smul_const direction).const_add point
   have falls : deriv (fun time : ℝ => loss (point + time • direction)) 0 =
       -‖gradient loss point‖ ^ 2 := by
-    refine (((smooth.differentiable two_ne_zero point).hasGradientAt.hasFDerivAt.comp_hasDerivAt_of_eq
-      (0 : ℝ) move (by simp)).deriv).trans ?_
+    refine (((smooth.differentiable two_ne_zero point).hasGradientAt.hasFDerivAt
+      |>.comp_hasDerivAt_of_eq (0 : ℝ) move (by simp)).deriv).trans ?_
     rw [direction_eq, InnerProductSpace.toDual_apply_apply, inner_neg_right,
       real_inner_self_eq_norm_sq]
   have h := le_parabola_of_level (level := level) (bend := bend) (last := rate)
@@ -142,9 +142,10 @@ theorem tendsto_critical_of_level [FiniteDimensional ℝ E] (analytic : Analytic
     smooth.continuous.continuousAt (fun step => by
       rw [Function.iterate_succ_apply']
       exact gradientStep_le_of_level smooth bends rate_pos.le rate_lt.le (under step)) cluster
-  exact ⟨limit, gradient_eq_zero_of_tendsto (contDiff_gradient smooth).continuous rate_pos.ne' tends,
-    le_of_tendsto' ((smooth.continuous.tendsto limit).comp tends) fun step => falls (Nat.zero_le step),
-    tends⟩
+  exact ⟨limit,
+    gradient_eq_zero_of_tendsto (contDiff_gradient smooth).continuous rate_pos.ne' tends,
+    le_of_tendsto' ((smooth.continuous.tendsto limit).comp tends)
+      fun step => falls (Nat.zero_le step), tends⟩
 
 /-- The loss `‖point‖² / 2` on the line bends by `1` everywhere. -/
 lemma bendsAtMost_half_mul_norm_sq (level : ℝ) :
