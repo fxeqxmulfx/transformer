@@ -20,6 +20,12 @@ A renaming has to use the same names at all places of a window, for the table is
 renames `a`, `c` and `q` and leaves `b` alone is therefore no renaming of this network;
 `Tasks` has what follows from that.
 
+`RightOn` asks that the right token has a strictly largest logit. The program counts an answer when
+the right token is the first of the largest logits (`answer_hits` in
+`experiments/capri_milli_v2/capri_milli_v2.cu`), and its network computes in 16 bits. So on the same
+logits an answer that is right here counts for the program, and with a tie the program may count one
+that is not right here. A rule that takes the first token does not commute with new names.
+
 `Lesson` is a window with its right token, and `batchLoss` the mean cross-entropy over any finite
 family of lessons, so a window drawn twice counts twice, as in the program. The loss over a set of
 triples (`meanLossWith`) is the case of `batchLoss_questions`.
@@ -136,7 +142,8 @@ theorem batchLoss_renamed (activation : ℝ → ℝ) (batch : position → Lesso
       (lessonLogits_renamed names weights activation (batch place) candidate))
     (lessonLogits_renamed names weights activation (batch place) (batch place).right)
 
-/-- The lesson is answered right: the asked token has a strictly largest logit. -/
+/-- The lesson is answered right: the asked token has a strictly largest logit. The program also
+counts it when other tokens, all of them later, have the same largest logit. -/
 def RightOn (activation : ℝ → ℝ) (weights : Weights shape) (lesson : Lesson shape length) : Prop :=
   ∀ token, token ≠ lesson.right →
     lessonLogits activation weights lesson token <

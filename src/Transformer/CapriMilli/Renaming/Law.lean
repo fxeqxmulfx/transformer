@@ -35,7 +35,7 @@ open Capri (Token)
 open Grokking.FlatSpectrum.DivisionSum (answer)
 open Grokking.Protocol (Hyper)
 open Grokking.Protocol.AdamConvergence (contDiff_gradient_of_analytic coordinateDecay initialLaw
-  scheduledAdamRun undecayedStart)
+  isProbabilityMeasure_initialLaw scheduledAdamRun undecayedStart)
 open Landscape.Neural (analyticAt_meanCrossEntropy analyticAt_parameter analyticAt_silu silu)
 open Wide (programVariance)
 
@@ -45,6 +45,9 @@ variable {shape : Shape} {length : ℕ} {position : Type*} [Fintype position]
 matrices, gains `1`, offsets `0`. -/
 noncomputable def programStart (shape : Shape) : Measure (Weights shape) :=
   initialLaw decays (programVariance shape) (undecayedStart shape)
+
+instance (shape : Shape) : IsProbabilityMeasure (programStart shape) :=
+  isProbabilityMeasure_initialLaw decays (programVariance shape) (undecayedStart shape)
 
 /-- The renaming of a checkpoint as a measurable bijection. -/
 def renamedEquiv (names : Equiv.Perm (Token shape.toShape)) : Weights shape ≃ᵐ Weights shape :=
@@ -174,6 +177,9 @@ theorem continuous_weightPath {activation : ℝ → ℝ}
 
 /-! The witnesses: the trained shape with SiLU, trained on the one triple `(0, 1, 5)`, and the same
 with the names `0` and `1` exchanged. -/
+
+example := continuous_batchField (shape := trainedShape) analyticAt_silu fun _ : Fin 1 =>
+  questionLesson (shape := trainedShape) answer ((0, 1), 5)
 
 example (step : ℕ) := continuous_weightPath (shape := trainedShape) analyticAt_silu
   (fun _ => 1 / 100) (hyper := trainedHyper (1 / 100)) (by norm_num [trainedHyper])

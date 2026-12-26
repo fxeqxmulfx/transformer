@@ -15,7 +15,8 @@ source.
 A `Recipe` is what a run fixes before anything is drawn, and `recordedRecipe` that of the ten seeds
 with SiLU. `trainedPath` are the weights after each update for a draw and a start, and
 `trainedChance` is the chance that the weights after an update have a property, over the start and
-the shuffles.
+the shuffles. The chances are probabilities (`trainedChance_true`), and before the first update they
+do not change under new names (`trainedChance_zero_renamed`).
 
 The rearrangement that hides the pairs moves with the names (`seenHalf_movedDraw`): move the
 triples in the shuffle and the pairs in their order, and the seen half is the old one, moved. The
@@ -35,7 +36,7 @@ open Transformer.CapriMilli.V3
 namespace Transformer.CapriMilli.Renaming
 
 open Capri (Token)
-open Grokking.FlatSpectrum.DivisionSum (Question)
+open Grokking.FlatSpectrum.DivisionSum (Question card_question)
 open Grokking.Protocol (Hyper)
 open Landscape.Neural (silu)
 
@@ -75,6 +76,31 @@ noncomputable def trainedChance (recipe : Recipe position) (lesson : Question �
   evenChance (programStart shape) fun draw start =>
     property (trainedPath recipe lesson draw start step)
 
+instance : Nonempty (Shuffle × PairShuffle) := by
+  have triples : Nonempty Shuffle := ⟨(Fintype.equivFinOfCardEq card_question).symm⟩
+  have pairs : Nonempty PairShuffle := ⟨(Fintype.equivFinOfCardEq (by
+    rw [Fintype.card_prod, ZMod.card])).symm⟩
+  infer_instance
+
+/-- **The chances are probabilities**: that of the sure event is `1`. -/
+theorem trainedChance_true (recipe : Recipe position) (lesson : Question → Lesson shape length)
+    (step : ℕ) : trainedChance recipe lesson step (fun _ => True) = 1 := by
+  simp only [trainedChance, evenChance, Set.ofPred_true, MeasureTheory.measure_univ,
+    Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one]
+  exact ENNReal.div_self (Nat.cast_ne_zero.2 Fintype.card_ne_zero) (ENNReal.natCast_ne_top _)
+
+/-- **Before the first update the law is kept by all names**, for every task: the start does not
+know the task. -/
+theorem trainedChance_zero_renamed (names : Equiv.Perm (Token shape.toShape))
+    (recipe : Recipe position) (lesson : Question → Lesson shape length)
+    (property : Weights shape → Prop) :
+    trainedChance recipe lesson 0 (fun weights => property (renamed names weights)) =
+      trainedChance recipe lesson 0 property := by
+  refine Eq.trans (evenChance_congr _ fun draw start => ?_)
+    (evenChance_moved (measurePreserving_renamed names) (Equiv.refl _) fun _ => property).symm
+  rw [renamedEquiv_apply]
+  rfl
+
 /-- The rearrangement moves with a bijection that keeps what is chosen. -/
 theorem keptHalf_map {other : Type*} (move : item → other) {first : item → Bool}
     {second : other → Bool} (same : ∀ one, second (move one) = first one) (items : List item) :
@@ -87,6 +113,18 @@ def movedDraw (move : Equiv.Perm Question) (pairMove : Equiv.Perm (ZMod 97 × ZM
     Equiv.Perm (Shuffle × PairShuffle) :=
   (Equiv.equivCongr (Equiv.refl _) move).prodCongr (Equiv.equivCongr (Equiv.refl _) pairMove)
 
+/-- The hidden triples move with the draw. -/
+theorem isHidden_moved {move : Equiv.Perm Question} {pairMove : Equiv.Perm (ZMod 97 × ZMod 97)}
+    (pairs : ∀ question, pairOf (move question) = pairMove (pairOf question)) (count : ℕ)
+    (draw : Shuffle × PairShuffle) (question : Question) :
+    isHidden count (movedDraw move pairMove draw).2 (move question) =
+      isHidden count draw.2 question := by
+  have place : (movedDraw move pairMove draw).2.symm (pairOf (move question)) =
+      draw.2.symm (pairOf question) := by
+    rw [pairs]
+    exact congrArg draw.2.symm (pairMove.symm_apply_apply _)
+  exact congrArg (fun spot : Fin 9409 => decide (spot.val < count)) place
+
 /-- **The seen triples move with the draw**, if the triples of a pair go to those of the moved
 pair. -/
 theorem seenHalf_movedDraw {move : Equiv.Perm Question}
@@ -96,13 +134,8 @@ theorem seenHalf_movedDraw {move : Equiv.Perm Question}
     seenHalf count (movedDraw move pairMove draw) = (seenHalf count draw).map move := by
   have order : List.ofFn (movedDraw move pairMove draw).1 = (List.ofFn draw.1).map move :=
     (List.map_ofFn (f := draw.1) (g := move)).symm
-  rw [seenHalf, order, keptHalf_map move (first := isHidden count draw.2) (fun question => ?_)]
-  · rfl
-  · have place : (movedDraw move pairMove draw).2.symm (pairOf (move question)) =
-        draw.2.symm (pairOf question) := by
-      rw [pairs]
-      exact congrArg draw.2.symm (pairMove.symm_apply_apply _)
-    exact congrArg (fun spot : Fin 9409 => decide (spot.val < count)) place
+  rw [seenHalf, order, keptHalf_map move (isHidden_moved pairs count draw)]
+  rfl
 
 /-- **Two tasks that are one under other names have the same training.** Let a permutation of the
 triples carry the lesson of each triple in the first task to a lesson of the second with all tokens
@@ -137,13 +170,25 @@ theorem trainedChance_renamed (names : Equiv.Perm (Token shape.toShape))
       trainedChance recipe first step fun weights => property (renamed names weights) :=
   chance_training_renamed names pairs lessons recipe fun _ path => property (path step)
 
-/-! The witness: the names that stay the same, for any lessons. `Multiplied` and `Kept` have the
-others. -/
+/-! The witnesses: a list of four numbers that are doubled, and the names `0` and `1` exchanged, for
+any lessons and their renamed ones. `Multiplied` has names that also move the triples. -/
+
+example := keptHalf_map (fun number : ℕ => 2 * number) (first := fun number => number == 1)
+  (second := fun number => number == 2) (fun number => by simp only [beq_eq_beq]; omega)
+  [0, 1, 2, 3]
+
+example (lesson : Question → Lesson trainedShape 2) (places : ℕ → Fin 2048 → ℕ)
+    (event : Shuffle × PairShuffle → (ℕ → Weights trainedShape) → Prop) :=
+  chance_training_renamed (Equiv.swap 0 1) (move := Equiv.refl _) (pairMove := Equiv.refl _)
+    (fun _ => rfl) (first := lesson)
+    (second := fun question => (lesson question).renamed (Equiv.swap 0 1)) (fun _ => rfl)
+    (recordedRecipe places) event
 
 example (lesson : Question → Lesson trainedShape 2) (places : ℕ → Fin 2048 → ℕ) (step : ℕ)
     (property : Weights trainedShape → Prop) :=
-  trainedChance_renamed (Equiv.refl _) (move := Equiv.refl _) (pairMove := Equiv.refl _)
-    (fun _ => rfl) (first := lesson) (second := lesson) (fun _ => rfl) (recordedRecipe places) step
-    property
+  trainedChance_renamed (Equiv.swap 0 1) (move := Equiv.refl _) (pairMove := Equiv.refl _)
+    (fun _ => rfl) (first := lesson)
+    (second := fun question => (lesson question).renamed (Equiv.swap 0 1)) (fun _ => rfl)
+    (recordedRecipe places) step property
 
 end Transformer.CapriMilli.Renaming
