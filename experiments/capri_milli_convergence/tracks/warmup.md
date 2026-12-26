@@ -178,3 +178,12 @@ in `numerator-answer` the table comes apart later, once the scores depend on `a`
 times what the random half gives by chance and a quarter of what 500 give. To 100,000. My guess is that the edge of the signal rises with the relative step; the
 recorded runs put it above 0.059 at a step of 0.045 and below 0.059 at 0.024, so at 0.015 a line through 0 puts it at 0.020 to 0.037.
 Predicted: at most 1 of 3 leaves. It is close to a coin toss.
+
+## What stages 2a, 2d and 2e gave, and the control `turned`, before its runs
+
+`hidden-100` 3 of 3 (at most 1 predicted), `v3-silu` 0 of 3, the grid as predicted. `slower` 1 of 3 (at least 2 predicted) and `apart` 2 of 3 (at most 1 predicted).
+None of these six stood on, though: the others learn their training triples by rote, 8% of them at the end, with a loss of 4.11 to 4.17 on them and 4.97 to 5.07 on the held-out ones.
+
+So the likeness of the rows is a trap after all, unless any blow of that size does it. As designed, `turned` now runs: another direction in the mean
+row's place, a larger move of the table, the rows as alike as before. `turned` against `apart`, seeds 100–102, 60,000 to 90,000. Predicted: at least 2 of 3 stand on, that is, neither
+leave nor get below a training loss of 4.50 by 90,000.
