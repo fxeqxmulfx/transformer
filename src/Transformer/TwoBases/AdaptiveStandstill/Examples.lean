@@ -77,6 +77,15 @@ example : Filter.Tendsto (fun time => ∫ faces, coinWalk (9 / 10) (1 / 10) time
   norm_num at limit ⊢
   exact limit
 
+/-- Without the limit: at every update the mean square is at most that of the start. -/
+example (time : ℕ) : ∫ faces in stays (coinWalk (9 / 10) (1 / 10)) 3 time,
+    coinWalk (9 / 10) (1 / 10) time faces ^ 2 ∂allCoins ≤ 1 := by
+  refine ((isNoisyGrowth_coinWalk (9 / 10) (1 / 10)).mean_sq_le (shrink := 9 / 10) (largest := 1 / 10)
+    (by norm_num) (by norm_num) (fun faces => (abs_coinWalk_zero _ _ faces).le)
+    (fun _ _ _ => (abs_of_pos (by norm_num)).le) (fun _ _ _ => (abs_of_pos (by norm_num)).le)
+    time).trans ?_
+  norm_num [restSquare]
+
 /-- And it leaves `3` within 1,000 updates with probability at most `2000 * exp (- 38)`. -/
 example : allCoins.real (stays (coinWalk (9 / 10) (1 / 10)) 3 1000)ᶜ ≤ 2000 * Real.exp (-38) := by
   have rest : restSquare (9 / 10) (1 / 10) 1 = 1 / 19 := by norm_num [restSquare]
@@ -112,6 +121,52 @@ example : restGrowth (3 / 10000) (1 / 100 * (1 / 100))
   rw [restGrowth_lt_one_iff (by norm_num) (by norm_num) (by norm_num [recipeClearness])
     sqrt_windows_pos (by norm_num) (by norm_num), ← clearness_sq, clearness_coin]
   norm_num [recipeClearness]
+
+/-- **A run with added wear**: the coin run of the recipe, of which every update takes another `0.0003`,
+reaches the share `64` in as many as `exp 1000` updates with a probability of at most
+`2 * exp (- 500)`. -/
+example {time : ℕ} (early : time ≤ Real.exp 1000) : allCoins.real (stays
+    (coinShare (fun _ => 1 / 100) (1 / 100) (3 / 10000) (1 / 50) recipeSignal
+      (restSize (1 / 100) (1 / 100))) 64 time)ᶜ ≤ 2 * Real.exp (-500) := by
+  obtain ⟨turn_ge, turn_le⟩ := recipe_turn
+  have growth_mem : 999 / 1000 ≤
+        restGrowth (3 / 10000) (1 / 100 * (1 / 100)) (recipeClearness / (1 - 1 / 50)) ∧
+      restGrowth (3 / 10000) (1 / 100 * (1 / 100)) (recipeClearness / (1 - 1 / 50)) ≤
+        1 - 9 / 10 ^ 5 := by
+    rw [restGrowth, recipeClearness]
+    constructor <;> linarith
+  have bound := (isModeRun_coin (fun _ => 1 / 100) (1 / 100) (3 / 10000) (1 / 50)
+    continuous_recipeSignal (restSize (1 / 100) (1 / 100))).standstill_stays (finish := 64)
+    (start := 1) (low := 1 - 1 / 50) (most := recipeClearness) (tail := 1) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) rfl (by norm_num) sqrt_windows_pos (by norm_num)
+    (fun time faces member => (recipeSignal_mem (abs_lt_of_mem_stays member)).2)
+    (fun time faces _ => le_coinRoot _ _ _ (by norm_num) _ _ time faces)
+    ((isFreshNoise_coinDraw.hasTail _).of_windows isFreshNoise_coinDraw (by norm_num)) one_pos
+    (by norm_num [recipeClearness]) (by rw [clearness_coin]; linarith [growth_mem.2])
+    (fun faces => (abs_coinShare_zero _ _ _ _ _ (restSize_recipe_pos (by norm_num) (by norm_num))
+      faces).le) (by norm_num) le_rfl time
+  rw [clearness_coin] at bound
+  obtain ⟨growth_ge, growth_le⟩ := growth_mem
+  set growth := restGrowth (3 / 10000) (1 / 100 * (1 / 100)) (recipeClearness / (1 - 1 / 50))
+  have kick_pos : 0 < restKick (3 / 10000) (1 / 100 * (1 / 100)) / (1 - 1 / 50) :=
+    div_pos (restKick_pos (by norm_num) (by norm_num) (by norm_num)) (by norm_num)
+  have kick_le : restKick (3 / 10000) (1 / 100 * (1 / 100)) / (1 - 1 / 50) ≤ 145 / 10 ^ 4 := by
+    rw [restKick, div_le_iff₀ (by norm_num)]
+    linarith
+  set kick := restKick (3 / 10000) (1 / 100 * (1 / 100)) / (1 - 1 / 50)
+  have rest_pos : 0 < restSquare growth kick 1 :=
+    restSquare_pos (by linarith) (by linarith) (by linarith)
+  have rest_le : restSquare growth kick 1 ≤ 13 / 10 := by
+    rw [restSquare, div_le_iff₀ (by nlinarith), mul_one]
+    nlinarith
+  have far : 1500 ≤ (64 - 1) ^ 2 / (2 * restSquare growth kick 1) := by
+    rw [le_div_iff₀ (by linarith)]
+    linarith
+  calc _ ≤ _ := bound
+    _ ≤ Real.exp 1000 * (2 * Real.exp (-1500)) := by gcongr
+    _ = 2 * Real.exp (-500) := by
+        rw [mul_left_comm, ← Real.exp_add]
+        norm_num
 
 /-- Four times the batch with four times the decay is at one heat with the recipe. -/
 example : restGrowth 0 (1 / 100 * (4 / 100)) (clearness recipeClearness √(2048 : ℕ) 8192) =
