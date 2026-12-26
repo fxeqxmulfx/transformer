@@ -50,3 +50,30 @@ share `K(1)`, kept over all, and the echoes `u x` with `K(u)`. This holds whatev
 8. **Formula.** The scores through SiLU and Down with the units' inputs in the used waves: at least 90% of the scores in the median seed. A sum of
    clocks `Σ_j G_j cos(2π j (q − x − c) / 97)` over the used waves: at least 80%.
 9. **At `b`.** Block 3's feed-forward made linear at `b` leaves at most 50% right in 6 of 10 seeds, all three at most 5% in all.
+
+## Second design, after a look at seeds 0 and 1
+
+Seeds 0 and 1 were read first and the program was changed after them. What they showed, and why the first design falls short:
+
+- Attention 4 is no linear map in seed 0 (prediction 2 is not what matters). Its softmax is a switch, a weight on `b` with a deviation of 0.42 to 0.48, that is a
+  function of `x` alone, and it makes 43% of the used waves. SiLU 3 at `c` makes another 54%. Either gone, 98% and 93% stay right; both gone, 41%.
+- In seed 1 the waves are born in the feed-forward 3 at `b`, and attention 4 carries them over. Its units answer to 1.2 of the 97 values each (median).
+- In seed 0 the units of feed-forward 3 at `c` answer to 7 values each. So the change of basis goes through the values of `x`: a code of them,
+  written by the SiLU's threshold, and a table of waves in Down. This is now the hypothesis to break.
+
+**New measures.** *Waves*: the used waves of `x` that the last units read, each unit by its part in the scores, 100 in the untouched network; a change of a part
+upstream takes some away. *Values in use*: `97 (Σ f²)² / (97 Σ f⁴)` of a unit's function of `x` of mean 0: 1 for one value, 32 for random numbers, 65 for a wave
+or a character; the mean over a block's units by the power of what they write about `x`. *A unit of its own*: a value of `x` at which some unit
+has at least half of its power. *Columns exchanged*: the units of two such values write each other's columns of Down, scaled to the size of the other's; 12 drawn pairs of values. If
+Down is a table by values, the network answers `x' + c` for `x` and `x + c` for `x'`, and all other values stay right.
+
+**Predictions for seeds 2 to 9**, and, in the same words, for the shared cohort's networks that have 99% of the hidden pairs right at 160,000 updates (before the
+rate comes down), committed before any of them was read:
+
+10. The used waves first have more than twice their share by chance in the function of `x`, at `b` or at `c`, after feed-forward 3 or attention 4, in 7 of 8 finals.
+11. Units of feed-forward 3, at the position with the fewer: at most 15 values in use, in 7 of 8. Units of feed-forward 1 at `b`: at least 40.
+12. SiLU 3 by lines at `b` and `c` with the softmax 4 held leaves at most 40 of 100 of the waves, in 7 of 8; the softmax 4 alone held leaves at least 90% right in 7 of 8.
+13. Where at least 48 values have a unit of their own in feed-forward 3, exchanged columns put at least 70% of the answers of the two values on each other's, and at least 98% of the
+    other values stay right.
+14. Last units: by parabolas at least 99% right, reading the used waves alone at least 99%, by lines at most 5%; the fewest for 99% right between 60 and 100.
+15. The closed form gives at least 70% of the scores in 7 of 8, and at least 85% up to one factor.
