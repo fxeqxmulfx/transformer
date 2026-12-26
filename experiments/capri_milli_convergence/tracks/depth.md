@@ -95,3 +95,6 @@ without `A4` at most 1.5% of the hidden pairs are right; in the other six it is 
 At 40,000 none of the cohort's seeds 100 to 104 has `x` at `b` (at most 2.4%); it is at `c` alone. At 160,000 the best read at `b` over the writes is 57, 94, 6 and 95% in the seeds 100, 106, 107 and 108, which have
 switched, and 1.3 and 4.5% in the seeds 101 and 104, which have not. **A prediction from these six, before the other 26 are read:** with the bound at 5%, at least 80% of
 the switched seeds are above it and at least 80% of the others below. If so, a network that divides at `c` alone keeps its table, and one that divides at `b` first switches.
+
+**One more set, decided after its first half was seen.** At 40,000 `two-wide` has left in 4 of 5 seeds, where `two` has in 2, and has 2, 99, 23, 33 and 93% of the held-out triples; seed 104 has 18% of the hidden pairs already.
+So its heated half, which I had dropped, is what can say whether units stand in for blocks. I expect 10% of the hidden pairs by 70,000 in at least 2 of 5 seeds, 101 and 104 among them.

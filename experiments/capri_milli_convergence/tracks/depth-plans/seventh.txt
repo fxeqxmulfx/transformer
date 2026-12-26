@@ -1,0 +1,5 @@
+two-wide/hot/s100 --seed 100 --from runs/why/depth/two-wide/plain/s100:40000 --heat 40000:2 --stop-at 70000
+two-wide/hot/s101 --seed 101 --from runs/why/depth/two-wide/plain/s101:40000 --heat 40000:2 --stop-at 70000
+two-wide/hot/s102 --seed 102 --from runs/why/depth/two-wide/plain/s102:40000 --heat 40000:2 --stop-at 70000
+two-wide/hot/s103 --seed 103 --from runs/why/depth/two-wide/plain/s103:40000 --heat 40000:2 --stop-at 70000
+two-wide/hot/s104 --seed 104 --from runs/why/depth/two-wide/plain/s104:40000 --heat 40000:2 --stop-at 70000
