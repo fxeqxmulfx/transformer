@@ -163,3 +163,12 @@ The best of 360 readings over seven seeds does nothing when it is changed by han
 | `q-others` | 25.8 | 27.0 | 27.7 | 29.2 | 34.1 |
 
 The lead of `late` never shrinks. That of the rows does the opposite of leading: 1.9 points right after the refit, 3.6, 4.6 and 6.2 after 1,000, 2,000 and 4,000, so the rows follow.
+
+**The rows again.** In seed 112 from 70,000 the untouched model waits 31,500, the one with the clock's five × 1.25 29,750 and the one with five others 29,750. Two seeds of two without any effect: I stop there and leave out seeds 8, 106 and 111.
+Held from 110,000 on in seed 107 the rows do keep the switch back: the untouched model has 5% of the hidden pairs at 170,000, 60,000 updates later, and the one with the clock's five × 1.25 waits 47,250. So the rows have to come along, and free they do so faster than what
+sets the time. The first half of the prediction holds, the second does not.
+
+**In the place of the two coarse models** (`sway`, which leave 17% of the seen pairs right) finer ones: `voice OUT MODEL 2 GAIN W,W...` changes Down of the FFN of layer 2 alone, so that it writes `GAIN` times more of the
+waves `W` of `x` than it does, by the line on its units that tells them best. In the early model of seed 107 with the clock's five and gain 1 a line on the stream after that FFN tells 24.4% of these waves in place of 22.3%, with five others
+22.1%, and 85 to 87% of the seen pairs stay right in both. In the late one with gain −1 it tells 26.3% in place of 29.9%, with five others 28.8%. **Foretold** if the waves of `x` ripen, by the waits of `q-others` and `late` against the same reading: early 15,000 to 20,000 with the
+clock's five against 23,000 or more with five others; late 9,000 to 15,000 against 5,000 to 8,000.
