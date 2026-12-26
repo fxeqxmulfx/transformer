@@ -1,7 +1,7 @@
 //! The track `batch-noise` of `experiments/capri_milli_convergence`: does training need the noise of the batches?
 //!
 //! `why batch-noise train --out DIR [--seed S] [--from DIR:UPDATE] [--windows W] [--passes K] [--draws KIND] [--order N]
-//! [--faster F] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
+//! [--faster F] [--decay D] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
 //! --trainer fused --layers 4 --rate 1e-2 --decay 1e-2 --hide-pairs 500` does, with `K` passes of `W` windows an update, whose
 //! mean gradient is that of all `K W` ([`Recipe::update_over`]), drawn by [`Draws`]. The schedule has 441,047 updates
 //! whatever the windows. `--faster F` takes the decay away and holds the steps at `F` times their size against the
@@ -100,6 +100,7 @@ struct Plan {
     draws: Draws,
     order: Option<u64>,
     faster: Option<f64>,
+    decay: f64,
     updates: usize,
     stop_at: usize,
     until: Option<(String, f64)>,
@@ -124,6 +125,7 @@ impl Plan {
             draws: Draws::Fresh(1),
             order: None,
             faster: None,
+            decay: DECAY,
             updates: UPDATES,
             stop_at: usize::MAX,
             until: None,
@@ -141,6 +143,7 @@ impl Plan {
                 "--draws" => plan.draws = Draws::named(value)?,
                 "--order" => plan.order = Some(value.parse()?),
                 "--faster" => plan.faster = Some(value.parse()?),
+                "--decay" => plan.decay = value.parse()?,
                 "--updates" => plan.updates = value.parse()?,
                 "--stop-at" => plan.stop_at = value.parse()?,
                 "--until" => {
@@ -230,13 +233,14 @@ fn train(args: &[String]) -> Result<()> {
         Recipe::new(&cuda, shape, &weights, plan.windows, SCORE_WINDOWS, slots)?.with_trainer(Trainer::Fused);
     let mut total = Total::new(&cuda, &model)?;
     say(format!(
-        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, faster {:?}, the batches come \
+        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, decay {}, faster {:?}, the batches come \
          again after {} updates if cycled",
         plan.seed,
         order.windows,
         plan.passes,
         plan.draws,
         order.order,
+        plan.decay,
         plan.faster,
         order.period()
     ))?;
@@ -246,7 +250,7 @@ fn train(args: &[String]) -> Result<()> {
     while step < last {
         let updates = plan.every.min(last - step);
         let (tokens, targets) = windows_of(&order, &data.seen, step, updates, plan.passes);
-        let decay = if plan.faster.is_some() { 0.0 } else { DECAY };
+        let decay = if plan.faster.is_some() { 0.0 } else { plan.decay };
         let hyper = |by: f64| -> Vec<f32> {
             let one = |update: usize| {
                 let [shrink, rate, root] = scalars(update - from, wsd(update, plan.updates), RATE, decay);

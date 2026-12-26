@@ -77,3 +77,30 @@ brackets the range in which I call the prediction right.
 | O3 | the size of a step against the weights at rest differs by less than 1.3 times between 512 and 32,768 windows | | |
 
 So I expect that the answer is no at every stage: the standstill is longer for the noise, the switch a little shorter for it.
+
+## Second design, after the standstill with 512 windows
+
+Written when two results were in: none of the six seeds with 512 windows leaves the standstill within 60,000 updates (S2 fails: I had 1.5 times
+the wait), and the readings of `path`. Also known by then, from other tracks: `standstill` finds that a random walk added to the
+weights, as much again as independent steps make, keeps six seeds of six in the standstill; `warmup` lists the recorded runs by rate and decay.
+
+**The guess.** A small feature of size `s` that would help has a gradient `h s`. AdamW divides it by the root mean square `N` of the
+weight's gradient, nearly all noise here, so the feature grows by `ρ h / N` of itself an update, where `ρ = √(2 · rate · decay)` is the size of a step against the
+weights at rest. The steps are random too and turn the weights, which wears the feature down by `k ρ²` of itself. What is left is
+
+`ρ (h / N − k ρ)`, above 0 only if `N ρ < h / k`.
+
+With `N` as `1 / √windows` the sign hangs on one number, the *heat* `rate · decay / windows`, and at one heat the speed goes as `rate · decay`. In
+units of the recipe's heat: 512 windows are at 4 and stand. In the recorded runs of `warmup` rate 0.003 with decay 0.1, at 3, leaves 10 times of 10 and
+late, and rate 0.01 with decay 0.1, at 10, stands. So the edge would be between 3 and 4.
+
+| | Asked, the standstill again | Expected | If the guess is wrong |
+| --- | --- | --- | --- |
+| H1 | 1,024 windows, seeds 100 to 105, up to 60,000: heat 2 | at least 4 of 6 leave, with a wait of 1.3 times the control's or more | none leaves, or as the control |
+| H2 | 2,048 windows, decay 0.04, seeds 100 to 103, up to 40,000: heat 4 | at most 1 of 4 leaves | |
+| H3 | 8,192 windows, decay 0.04, the same: heat 1 at 4 times the speed | at least 3 of 4 leave, before the control in the median | they stand as with 2,048: the decay alone does it |
+| H4 | 512 windows, decay 0.0025, seeds 102 to 104 (the control's quickest, as this one is slow), up to 120,000: heat 1 at a quarter of the speed | at least 2 of 3 leave, at 2 times the control's wait or later | they stand as with decay 0.01: the noise alone does it |
+| H5 | 512 windows in a `cycle` of 883 batches, seeds 100 to 105, up to 60,000: `N` stays, the random walk ends after a pass | at least 4 of 6 leave, if the walk is what wears | at most 1 of 6: the noise acts by the denominator alone |
+
+By the same guess `cycle` with 2,048 windows should leave sooner than the control, against S3, which stays as it was written.
+Of 128 windows two seeds only are run, up to 60,000, as 512 already stand.
