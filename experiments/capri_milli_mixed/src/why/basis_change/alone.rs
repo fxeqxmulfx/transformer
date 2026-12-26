@@ -3,11 +3,74 @@
 
 use super::network::{Change, Network, Pairs, product, softmax};
 use crate::Result;
-use crate::data::Row;
+use crate::data::{Row, mix64};
 use crate::model::{Activation, P, QK_EPS, ROW_EPS, Shape};
 
+/// The examples worked out at a time, whose states the first cache holds.
+const USES: usize = 32;
 /// The six matrices of a block: Q, K, V, Out, Up, Down.
 const MATRICES: usize = 6;
+
+/// What of the state at `c` before the block is kept. In the mean over `b` it is a function of `x`, one of `c` and the rest, `i(x, c)`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Front {
+    Whole,
+    /// `i(x, c)` taken away.
+    Additive,
+    /// `i` of a pair drawn at random for each triple in its place, by the seed.
+    Dealt(u64),
+}
+
+impl Front {
+    pub fn named(name: &str, seed: u64) -> Result<Self> {
+        match name {
+            "whole" => Ok(Front::Whole),
+            "additive" => Ok(Front::Additive),
+            "dealt" => Ok(Front::Dealt(seed)),
+            other => Err(format!("no front {other}: whole, additive or dealt").into()),
+        }
+    }
+
+    /// Changes the states at `c`, by `x`, `b` and `c`, and returns the share of the variance over `(x, c)` that `i` holds.
+    fn apply(self, states: &mut [f32], width: usize) -> f64 {
+        let at = |x: usize, b: usize, c: usize| ((x * P + b) * P + c) * width;
+        let mut rest = vec![0f64; P * P * width];
+        for (x, all) in rest.chunks_exact_mut(P * width).enumerate() {
+            for b in 1..P {
+                all.iter_mut().zip(&states[at(x, b, 0)..]).for_each(|(sum, value)| *sum += f64::from(*value));
+            }
+            all.iter_mut().for_each(|sum| *sum /= (P - 1) as f64);
+        }
+        let (mut whole, mut own) = (0.0, 0.0);
+        for v in 0..width {
+            let value = |x: usize, c: usize| (x * P + c) * width + v;
+            let mean = |of: &dyn Fn(usize) -> usize| (0..P).map(|i| rest[of(i)]).sum::<f64>() / P as f64;
+            let of_x: Vec<f64> = (0..P).map(|x| mean(&|c| value(x, c))).collect();
+            let of_c: Vec<f64> = (0..P).map(|c| mean(&|x| value(x, c))).collect();
+            let all = of_x.iter().sum::<f64>() / P as f64;
+            for x in 0..P {
+                for c in 0..P {
+                    let part = &mut rest[value(x, c)];
+                    whole += (*part - all).powi(2);
+                    *part -= of_x[x] + of_c[c] - all;
+                    own += part.powi(2);
+                }
+            }
+        }
+        if self != Front::Whole {
+            for i in (0..P * P * P).filter(|i| i / P % P != 0) {
+                let (x, c) = (i / (P * P), i % P);
+                let state = &mut states[i * width..(i + 1) * width];
+                state.iter_mut().zip(&rest[(x * P + c) * width..]).for_each(|(s, r)| *s -= *r as f32);
+                if let Front::Dealt(seed) = self {
+                    let pair = (mix64(seed ^ mix64(i as u64)) % (P * P) as u64) as usize;
+                    state.iter_mut().zip(&rest[pair * width..]).for_each(|(s, r)| *s += *r as f32);
+                }
+            }
+        }
+        own / whole
+    }
+}
 
 pub struct Alone {
     shape: Shape,
@@ -42,8 +105,6 @@ impl Uses {
 
     /// Adds the sum of `cotangent ⊗ input` over the uses to `gradient`, output by input.
     fn add_to(&self, gradient: &mut [f32], outputs: usize, inputs: usize) {
-        // As many uses at a time as the first cache holds.
-        const USES: usize = 48;
         let mut row = vec![0f32; inputs];
         for (some, cotangents) in self.inputs.chunks(USES * inputs).zip(self.cotangents.chunks(USES * outputs)) {
             let mut column = [0f32; USES];
@@ -55,6 +116,39 @@ impl Uses {
             }
         }
     }
+}
+
+/// Each input times `matrix`, input by output, four rows of the matrix at a time for all inputs.
+#[target_feature(enable = "avx2,fma")]
+fn products_of_lanes(matrix: &[f32], inputs: &[f32], width: usize, outs: &mut [f32], outputs: usize) {
+    outs.fill(0.0);
+    for (four, rows) in matrix.chunks(4 * outputs).enumerate() {
+        for (input, out) in inputs.chunks_exact(width).zip(outs.chunks_exact_mut(outputs)) {
+            let some = &input[4 * four..];
+            if rows.len() < 4 * outputs {
+                for (one, row) in some.iter().zip(rows.chunks_exact(outputs)) {
+                    out.iter_mut().zip(row).for_each(|(o, a)| *o = one.mul_add(*a, *o));
+                }
+                continue;
+            }
+            let (first, rest) = rows.split_at(outputs);
+            let (second, rest) = rest.split_at(outputs);
+            let (third, fourth) = rest.split_at(outputs);
+            for ((((o, a), b), c), d) in out.iter_mut().zip(first).zip(second).zip(third).zip(fourth) {
+                *o = some[3].mul_add(*d, some[2].mul_add(*c, some[1].mul_add(*b, some[0].mul_add(*a, *o))));
+            }
+        }
+    }
+}
+
+/// Each of the `inputs`, rows of `width`, times `matrix`, input by output.
+fn products(matrix: &[f32], inputs: &[f32], width: usize, outs: &mut [f32], outputs: usize) {
+    assert!(matrix.len() == width * outputs && inputs.len() / width == outs.len() / outputs);
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has both sets of instructions.
+        return unsafe { products_of_lanes(matrix, inputs, width, outs, outputs) };
+    }
+    inputs.chunks_exact(width).zip(outs.chunks_exact_mut(outputs)).for_each(|(input, out)| product(matrix, input, out));
 }
 
 fn dot(first: &[f32], second: &[f32]) -> f32 {
@@ -70,7 +164,7 @@ fn dot(first: &[f32], second: &[f32]) -> f32 {
 /// `matrix`, `rows × columns`, turned over.
 fn turned_over(matrix: &[f32], columns: usize) -> Vec<f32> {
     let rows = matrix.len() / columns;
-    (0..matrix.len()).map(|i| matrix[i % rows * columns + i / rows]).collect()
+    (0..columns).flat_map(|column| (0..rows).map(move |row| matrix[row * columns + column])).collect()
 }
 
 /// `RMSNorm(row)` in place, and the root mean square it is divided by.
@@ -101,13 +195,13 @@ struct Forms {
     ahead: Vec<Vec<f32>>,
     back: Vec<Vec<f32>>,
     keys: Vec<f32>,
-    sizes: Vec<Vec<f32>>,
+    sizes: Vec<f32>,
     values: Vec<f32>,
 }
 
 impl Alone {
-    /// The last block of `weights` on the states that the blocks before it give.
-    pub fn new(weights: &[f32], shape: Shape, threads: usize) -> Result<Self> {
+    /// The last block of `weights` on the states that the blocks before it give, changed as `front` says.
+    pub fn new(weights: &[f32], shape: Shape, threads: usize, front: Front) -> Result<Self> {
         if shape.activation != Activation::Silu {
             return Err("the processor trains blocks of SiLU alone".into());
         }
@@ -126,6 +220,12 @@ impl Alone {
             },
         );
         let (at_b, at_c): (Vec<_>, Vec<_>) = runs.into_iter().map(|[at_b, at_c]| (at_b, at_c)).unzip();
+        let mut at_c = at_c.concat();
+        let share = front.apply(&mut at_c, width);
+        println!(
+            "# the front at c, {front:?}: {:.1}% of its variance over (x, c) is neither of x nor of c",
+            100.0 * share
+        );
         let start = shape.q(last);
         let place = |at: usize, outputs: usize, inputs: usize| (at - start, outputs, inputs);
         let places = [
@@ -145,7 +245,7 @@ impl Alone {
             threads,
             rows: network.rows.clone(),
             columns: turned_over(&network.rows, width),
-            states: [network.states_a[last].clone(), at_b.concat(), at_c.concat()],
+            states: [network.states_a[last].clone(), at_b.concat(), at_c],
             moments: [vec![0.0; own.len()], vec![0.0; own.len()]],
             weights: own,
             places,
@@ -160,19 +260,15 @@ impl Alone {
         let back: Vec<Vec<f32>> = self.places.iter().map(matrix).collect();
         let ahead: Vec<Vec<f32>> =
             back.iter().zip(&self.places).map(|(matrix, place)| turned_over(matrix, place.2)).collect();
-        let (mut keys, mut values, mut sizes) = (vec![0f32; P * width], vec![0f32; P * width], Vec::new());
-        for (state, (key, value)) in
-            self.states[0].chunks_exact(width).zip(keys.chunks_exact_mut(width).zip(values.chunks_exact_mut(width)))
-        {
-            sizes.push(self.headed(&ahead[1], state, 0, key));
-            product(&ahead[2], state, value);
-        }
+        let (mut keys, mut values) = (vec![0f32; P * width], vec![0f32; P * width]);
+        let sizes = self.heads_of(&ahead[1], &self.states[0], 0, &mut keys);
+        products(&ahead[2], &self.states[0], width, &mut values, width);
         Forms { ahead, back, keys, sizes, values }
     }
 
-    /// The heads of `state · matrix`, each normed and turned to position `t`, and the sizes they are divided by.
-    fn headed(&self, matrix: &[f32], state: &[f32], t: usize, out: &mut [f32]) -> Vec<f32> {
-        product(matrix, state, out);
+    /// The heads of each state times `matrix`, each head normed and turned to position `t`, and the sizes they are divided by.
+    fn heads_of(&self, matrix: &[f32], states: &[f32], t: usize, out: &mut [f32]) -> Vec<f32> {
+        products(matrix, states, self.shape.width, out, self.shape.width);
         let head = self.shape.head();
         let sizes = out.chunks_exact_mut(head).map(|head| normed(head, QK_EPS)).collect();
         out.chunks_exact_mut(head).for_each(|head| self.turn(head, t, 1.0));
@@ -200,115 +296,140 @@ impl Alone {
 
     /// One worker's rows, forward and, if `learns`, back, each example's loss divided by `count`.
     fn work(&self, forms: &Forms, rows: &[Row], count: usize, learns: bool) -> Work {
-        let Shape { width, heads, ffn, .. } = self.shape;
-        let (head, gamma) = (self.shape.head(), self.network.gamma);
-        let late = self.shape.ssmax()[2] as f32;
-        let gains = &self.weights[self.weights.len() - heads..];
+        let heads = self.shape.heads;
         let mut work = Work {
             uses: Default::default(),
-            at_a: [vec![0.0; P * width], vec![0.0; P * width]],
+            at_a: [vec![0.0; P * self.shape.width], vec![0.0; P * self.shape.width]],
             gains: vec![0.0; heads],
             loss: 0.0,
             right: 0,
         };
-        let row = || vec![0f32; width];
-        let (mut query, mut mixed, mut write, mut back) = (row(), row(), row(), row());
-        let (mut keys, mut values) = ([row(), row(), row()], [row(), row(), row()]);
-        let (mut inputs, mut acts, mut scores) = (vec![0f32; ffn], vec![0f32; ffn], vec![0f32; P]);
-        let mut weights = vec![[0f32; 3]; heads];
-        for &[a, b, c, answer] in rows {
-            let [a, b, c, answer] = [a, b, c, answer].map(|value| value as usize);
-            let x = self.quotients[a * P + b];
-            let part = |i: usize| i * width..(i + 1) * width;
-            let before = [&self.states[1][part(x * P + b)], &self.states[2][part((x * P + b) * P + c)]];
-            let query_sizes = self.headed(&forms.ahead[0], before[1], 2, &mut query);
-            keys[0].copy_from_slice(&forms.keys[part(a)]);
-            values[0].copy_from_slice(&forms.values[part(a)]);
-            let mut key_sizes = [forms.sizes[a].clone(), Vec::new(), Vec::new()];
-            for t in 1..3 {
-                key_sizes[t] = self.headed(&forms.ahead[1], before[t - 1], t, &mut keys[t]);
-                product(&forms.ahead[2], before[t - 1], &mut values[t]);
-            }
-            for (h, weights) in weights.iter_mut().enumerate() {
-                let part = h * head..(h + 1) * head;
-                *weights = [0, 1, 2].map(|t| late * gains[h] * dot(&query[part.clone()], &keys[t][part.clone()]));
-                softmax(weights);
-                for i in part {
-                    mixed[i] = weights[0] * values[0][i] + weights[1] * values[1][i] + weights[2] * values[2][i];
-                }
-            }
-            product(&forms.ahead[3], &mixed, &mut write);
-            let first_size = normed(&mut write, ROW_EPS);
-            let first_write = write.clone();
-            let mut state: Vec<f32> =
-                before[1].iter().zip(&write).map(|(state, value)| state + gamma * value).collect();
-            product(&forms.ahead[4], &state, &mut inputs);
-            acts.iter_mut().zip(&inputs).for_each(|(act, input)| *act = input / (1.0 + (-input).exp()));
-            let middle = state.clone();
-            product(&forms.ahead[5], &acts, &mut write);
-            let second_size = normed(&mut write, ROW_EPS);
-            state.iter_mut().zip(&write).for_each(|(state, value)| *state += gamma * value);
-            product(&self.columns, &state, &mut scores);
-            let best = (0..P).max_by(|&i, &j| scores[i].total_cmp(&scores[j])).unwrap_or(0);
-            work.right += usize::from(best == answer);
-            softmax(&mut scores);
-            work.loss -= f64::from(scores[answer].max(f32::MIN_POSITIVE)).ln();
-            if !learns {
-                continue;
-            }
-            scores[answer] -= 1.0;
-            scores.iter_mut().for_each(|value| *value /= count as f32);
-            // The feed-forward.
-            let mut at_state = row();
-            product(&self.rows, &scores, &mut at_state);
-            let mut cotangent: Vec<f32> = at_state.iter().map(|value| gamma * value).collect();
-            back_through_norm(&write, second_size, &mut cotangent);
-            work.uses[5].push(&acts, &cotangent);
-            let mut at_inputs = vec![0f32; ffn];
-            product(&forms.back[5], &cotangent, &mut at_inputs);
-            for (value, input) in at_inputs.iter_mut().zip(&inputs) {
-                let open = 1.0 / (1.0 + (-input).exp());
-                *value *= open * (1.0 + input * (1.0 - open));
-            }
-            work.uses[4].push(&middle, &at_inputs);
-            product(&forms.back[4], &at_inputs, &mut back);
-            // The attention.
-            cotangent.iter_mut().zip(at_state.iter().zip(&back)).for_each(|(c, (s, b))| *c = gamma * (s + b));
-            back_through_norm(&first_write, first_size, &mut cotangent);
-            work.uses[3].push(&mixed, &cotangent);
-            product(&forms.back[3], &cotangent, &mut back);
-            let mut at_query = row();
-            let mut at_keys = [row(), row(), row()];
-            let mut at_values = [row(), row(), row()];
-            for (h, weights) in weights.iter().enumerate() {
-                let part = h * head..(h + 1) * head;
-                let gives = [0, 1, 2].map(|t| dot(&values[t][part.clone()], &back[part.clone()]));
-                let mean: f32 = gives.iter().zip(weights).map(|(give, weight)| give * weight).sum();
-                for t in 0..3 {
-                    let at_score = weights[t] * (gives[t] - mean);
-                    work.gains[h] += late * at_score * dot(&query[part.clone()], &keys[t][part.clone()]);
-                    let scaled = late * gains[h] * at_score;
-                    for i in part.clone() {
-                        at_query[i] += scaled * keys[t][i];
-                        at_keys[t][i] = scaled * query[i];
-                        at_values[t][i] = weights[t] * back[i];
-                    }
-                }
-            }
-            self.back_through_heads(&query, &query_sizes, 2, &mut at_query);
-            work.uses[0].push(before[1], &at_query);
-            for t in 0..3 {
-                self.back_through_heads(&keys[t], &key_sizes[t], t, &mut at_keys[t]);
-            }
-            for t in 1..3 {
-                work.uses[1].push(before[t - 1], &at_keys[t]);
-                work.uses[2].push(before[t - 1], &at_values[t]);
-            }
-            for (sums, own) in work.at_a.iter_mut().zip([&at_keys[0], &at_values[0]]) {
-                sums[part(a)].iter_mut().zip(own).for_each(|(sum, value)| *sum += value);
-            }
+        for rows in rows.chunks(USES) {
+            self.some(forms, rows, count, learns, &mut work);
         }
         work
+    }
+
+    /// Up to `USES` rows of `work`, each matrix read once for all of them.
+    fn some(&self, forms: &Forms, rows: &[Row], count: usize, learns: bool, work: &mut Work) {
+        let Shape { width, heads, ffn, .. } = self.shape;
+        let (head, gamma) = (self.shape.head(), self.network.gamma);
+        let late = self.shape.ssmax()[2] as f32;
+        let gains = &self.weights[self.weights.len() - heads..];
+        let part = |i: usize| i * width..(i + 1) * width;
+        let wide = || vec![0f32; rows.len() * width];
+        let (mut at_b, mut at_c) = (wide(), wide());
+        for (n, &[a, b, c, _]) in rows.iter().enumerate() {
+            let [a, b, c] = [a, b, c].map(|value| value as usize);
+            let pair = self.quotients[a * P + b] * P + b;
+            at_b[part(n)].copy_from_slice(&self.states[1][part(pair)]);
+            at_c[part(n)].copy_from_slice(&self.states[2][part(pair * P + c)]);
+        }
+        // The attention: the keys and the values at `a`, `b` and `c`.
+        let (mut query, mut keys, mut values) = (wide(), [wide(), wide(), wide()], [wide(), wide(), wide()]);
+        let query_sizes = self.heads_of(&forms.ahead[0], &at_c, 2, &mut query);
+        let mut key_sizes = [Vec::new(), Vec::new(), Vec::new()];
+        for (n, row) in rows.iter().enumerate() {
+            let a = row[0] as usize;
+            keys[0][part(n)].copy_from_slice(&forms.keys[part(a)]);
+            values[0][part(n)].copy_from_slice(&forms.values[part(a)]);
+            key_sizes[0].extend_from_slice(&forms.sizes[a * heads..(a + 1) * heads]);
+        }
+        for (t, state) in [(1, &at_b), (2, &at_c)] {
+            key_sizes[t] = self.heads_of(&forms.ahead[1], state, t, &mut keys[t]);
+            products(&forms.ahead[2], state, width, &mut values[t], width);
+        }
+        let mut weights = vec![[0f32; 3]; rows.len() * heads];
+        let mut mixed = wide();
+        for (h, weights) in weights.iter_mut().enumerate() {
+            let part = h * head..(h + 1) * head;
+            *weights = [0, 1, 2].map(|t| late * gains[h % heads] * dot(&query[part.clone()], &keys[t][part.clone()]));
+            softmax(weights);
+            for i in part {
+                mixed[i] = weights[0] * values[0][i] + weights[1] * values[1][i] + weights[2] * values[2][i];
+            }
+        }
+        let mut first = wide();
+        products(&forms.ahead[3], &mixed, width, &mut first, width);
+        let first_sizes: Vec<f32> = first.chunks_exact_mut(width).map(|row| normed(row, ROW_EPS)).collect();
+        let middle: Vec<f32> = at_c.iter().zip(&first).map(|(state, value)| state + gamma * value).collect();
+        // The feed-forward.
+        let mut inputs = vec![0f32; rows.len() * ffn];
+        products(&forms.ahead[4], &middle, width, &mut inputs, ffn);
+        let acts: Vec<f32> = inputs.iter().map(|input| input / (1.0 + (-input).exp())).collect();
+        let mut second = wide();
+        products(&forms.ahead[5], &acts, ffn, &mut second, width);
+        let second_sizes: Vec<f32> = second.chunks_exact_mut(width).map(|row| normed(row, ROW_EPS)).collect();
+        let last: Vec<f32> = middle.iter().zip(&second).map(|(state, value)| state + gamma * value).collect();
+        let mut scores = vec![0f32; rows.len() * P];
+        products(&self.columns, &last, width, &mut scores, P);
+        for (scores, row) in scores.chunks_exact_mut(P).zip(rows) {
+            let answer = row[3] as usize;
+            let best = (0..P).max_by(|&i, &j| scores[i].total_cmp(&scores[j])).unwrap_or(0);
+            work.right += usize::from(best == answer);
+            softmax(scores);
+            work.loss -= f64::from(scores[answer].max(f32::MIN_POSITIVE)).ln();
+            scores[answer] -= 1.0;
+            scores.iter_mut().for_each(|value| *value /= count as f32);
+        }
+        if !learns {
+            return;
+        }
+        // Back through the feed-forward.
+        let mut at_state = wide();
+        products(&self.rows, &scores, P, &mut at_state, width);
+        let mut cotangent: Vec<f32> = at_state.iter().map(|value| gamma * value).collect();
+        for (n, size) in second_sizes.iter().enumerate() {
+            back_through_norm(&second[part(n)], *size, &mut cotangent[part(n)]);
+        }
+        work.uses[5].push(&acts, &cotangent);
+        let mut at_inputs = vec![0f32; rows.len() * ffn];
+        products(&forms.back[5], &cotangent, width, &mut at_inputs, ffn);
+        for (value, input) in at_inputs.iter_mut().zip(&inputs) {
+            let open = 1.0 / (1.0 + (-input).exp());
+            *value *= open * (1.0 + input * (1.0 - open));
+        }
+        work.uses[4].push(&middle, &at_inputs);
+        let mut back = wide();
+        products(&forms.back[4], &at_inputs, ffn, &mut back, width);
+        // Back through the attention.
+        cotangent.iter_mut().zip(at_state.iter().zip(&back)).for_each(|(c, (s, b))| *c = gamma * (s + b));
+        for (n, size) in first_sizes.iter().enumerate() {
+            back_through_norm(&first[part(n)], *size, &mut cotangent[part(n)]);
+        }
+        work.uses[3].push(&mixed, &cotangent);
+        products(&forms.back[3], &cotangent, width, &mut back, width);
+        let (mut at_query, mut at_keys, mut at_values) = (wide(), [wide(), wide(), wide()], [wide(), wide(), wide()]);
+        for (h, weights) in weights.iter().enumerate() {
+            let part = h * head..(h + 1) * head;
+            let gives = [0, 1, 2].map(|t| dot(&values[t][part.clone()], &back[part.clone()]));
+            let mean: f32 = gives.iter().zip(weights).map(|(give, weight)| give * weight).sum();
+            for t in 0..3 {
+                let at_score = weights[t] * (gives[t] - mean);
+                work.gains[h % heads] += late * at_score * dot(&query[part.clone()], &keys[t][part.clone()]);
+                let scaled = late * gains[h % heads] * at_score;
+                for i in part.clone() {
+                    at_query[i] += scaled * keys[t][i];
+                    at_keys[t][i] = scaled * query[i];
+                    at_values[t][i] = weights[t] * back[i];
+                }
+            }
+        }
+        self.back_through_heads(&query, &query_sizes, 2, &mut at_query);
+        work.uses[0].push(&at_c, &at_query);
+        for t in 0..3 {
+            self.back_through_heads(&keys[t], &key_sizes[t], t, &mut at_keys[t]);
+        }
+        for (t, state) in [(1, &at_b), (2, &at_c)] {
+            work.uses[1].push(state, &at_keys[t]);
+            work.uses[2].push(state, &at_values[t]);
+        }
+        for (n, row) in rows.iter().enumerate() {
+            let a = row[0] as usize;
+            for (sums, own) in work.at_a.iter_mut().zip([&at_keys[0], &at_values[0]]) {
+                sums[part(a)].iter_mut().zip(&own[part(n)]).for_each(|(sum, value)| *sum += value);
+            }
+        }
     }
 
     /// The mean loss of `rows` and its gradient, in the order of `weights`.
@@ -399,7 +520,7 @@ mod tests {
         let gains = shape.gains();
         (0..shape.layers * shape.heads).for_each(|i| weights[gains + i] = 1.0 + 0.3 * i as f32);
         let rows: Vec<Row> = Split::new(1).train[..24].to_vec();
-        let alone = Alone::new(&weights, shape, 3)?;
+        let alone = Alone::new(&weights, shape, 3, Front::Whole)?;
         let (value, gradient) = alone.gradient(&rows);
         let wide: Vec<f64> = weights.iter().map(|&value| f64::from(value)).collect();
         assert!((value - loss(&wide, shape, &rows)).abs() < 1e-5);
@@ -421,13 +542,43 @@ mod tests {
         Ok(())
     }
 
+    /// A front taken to be additive is a function of `x` plus one of `c` in the mean over `b`, and a dealt one keeps the size of the rest.
+    #[test]
+    fn fronts_are_changed_as_named() {
+        let width = 3;
+        let mut random = crate::data::Random(8);
+        let [of_x, of_c, rest] = [P, P, P * P].map(|count| random.normals(count * width, 1.0));
+        let states: Vec<f32> = (0..P * P * P * width)
+            .map(|i| {
+                let (triple, v) = (i / width, i % width);
+                let (x, c) = (triple / (P * P), triple % P);
+                of_x[x * width + v] + of_c[c * width + v] + rest[(x * P + c) * width + v]
+            })
+            .collect();
+        let after = |front: Front| {
+            let mut changed = states.clone();
+            let share = front.apply(&mut changed, width);
+            (share, Front::Whole.apply(&mut changed, width), changed)
+        };
+        let (share, again, same) = after(Front::Whole);
+        assert!((share - 1.0 / 3.0).abs() < 0.05 && share == again && same == states);
+        assert!(after(Front::Additive).1 < 1e-9);
+        let (_, left, dealt) = after(Front::Dealt(3));
+        assert!(left < 0.01, "{left}");
+        let size = |states: &[f32]| {
+            let rows = states.iter().enumerate().filter(|(i, _)| i / width / P % P != 0);
+            rows.map(|(_, value)| f64::from(*value).powi(2)).sum::<f64>()
+        };
+        assert!((size(&dealt) / size(&states) - 1.0).abs() < 0.05);
+    }
+
     /// Training the block alone brings the loss down, and only its own weights change.
     #[test]
     fn a_block_alone_learns() -> Result<()> {
         let shape = Shape::new(32, 2, 48, 2);
         let weights = initial(6, shape);
         let rows: Vec<Row> = Split::new(1).train[..64].to_vec();
-        let mut alone = Alone::new(&weights, shape, 2)?;
+        let mut alone = Alone::new(&weights, shape, 2, Front::Whole)?;
         let losses: Vec<f64> = (1..=60)
             .map(|step| {
                 alone.update(&rows, &[1.0, 0.01 / (1.0 - 0.9f32.powi(step)), (1.0 - 0.98f32.powi(step)).sqrt()])

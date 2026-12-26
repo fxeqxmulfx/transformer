@@ -3,7 +3,7 @@
 //!
 //! `why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]` takes one saved network apart, on the processor;
 //! `why basis-change relearn DIR UPDATE ...` trains it on with some blocks held, see `relearn.rs`;
-//! `why basis-change named DIR UPDATE` asks after each write whether the states tell `x`, of the pairs seen and of the hidden ones;
+//! `why basis-change named DIR UPDATE` asks after each write whether the states tell `x`;
 //! `why basis-change table FILE...` prints the median and the range of each number over the networks.
 
 mod alone;
@@ -81,10 +81,10 @@ fn name_values(args: &[String]) -> Result<()> {
         return Err("usage: why basis-change named DIR UPDATE [--threads N]".into());
     };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
-    let (shape, seed) = shape_of(dir)?;
+    let (shape, _) = shape_of(dir)?;
     println!("# {} at {update}", dir.display());
     let network = Network::new(&weights_of(dir, update, shape)?, shape);
-    named::print(&network, &Parts::new(seed, hidden_of(dir)?), option(rest, "--threads", threads())?);
+    named::print(&network, option(rest, "--threads", threads())?);
     Ok(())
 }
 

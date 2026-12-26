@@ -1,7 +1,7 @@
 //! `why basis-change relearn`: training with some blocks held, the last one drawn anew if asked, on the task or on one whose
 //! values of `x` have other names.
 
-use super::alone::Alone;
+use super::alone::{Alone, Front};
 use super::option;
 use crate::analysis::{hidden_of, shape_of};
 use crate::data::{Divide, Random, Row, initial};
@@ -147,10 +147,10 @@ impl Learner {
 }
 
 /// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|under-N|block-N|rows|nothing]
-/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR] [--processor THREADS]`: trains from a saved network at the rate 0.01, after a
+/// [--target task|multiplied|renamed|renamed-shift|renamed-answer] [--updates N] [--report N] [--seed S] [--save DIR] [--processor THREADS [--front whole|additive|dealt]]`: trains from a saved network at the rate 0.01, after a
 /// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
 /// `--report` updates, 250 at most, with every hidden pair right. With `--processor` the last block alone is trained, on so many threads and
-/// in FP32, everything before it held.
+/// in FP32, everything before it held, on the states at `c` that `--front` names.
 pub fn relearn(args: &[String]) -> Result<()> {
     let [dir, update, rest @ ..] = args else { return Err("usage: why basis-change relearn DIR UPDATE ...".into()) };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
@@ -176,7 +176,12 @@ pub fn relearn(args: &[String]) -> Result<()> {
         if range != (0..shape.q(shape.layers - 1)) {
             return Err("the processor holds everything before the last block".into());
         }
-        Learner::Processor(Box::new(Alone::new(&weights, shape, threads)?))
+        Learner::Processor(Box::new(Alone::new(
+            &weights,
+            shape,
+            threads,
+            Front::named(&text("--front", "whole")?, draw)?,
+        )?))
     } else {
         let mut model =
             Recipe::new(&Cuda::new()?, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
