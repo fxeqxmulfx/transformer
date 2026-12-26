@@ -22,6 +22,18 @@ fn the_draws_are_what_they_are_called() {
     let pass = all(0..221);
     assert_eq!(pass.iter().collect::<HashSet<_>>().len(), count);
     assert_eq!(pass.len() - count, 221 * windows - count);
+    // Of the lists shuffled anew the first pass is the cycle's, and the second covers every triple too, by other batches.
+    let epochs = Order::new(Draws::Epochs, 7, windows, count);
+    let of = |updates: std::ops::Range<usize>| -> Vec<usize> {
+        updates
+            .flat_map(|step| (0..windows).map(move |window| (step, window)))
+            .map(|(step, window)| epochs.triple(step, window))
+            .collect()
+    };
+    assert_eq!(of(0..221), pass);
+    let second = of(221..442);
+    assert_eq!(second.iter().collect::<HashSet<_>>().len(), count);
+    assert_ne!(second[..windows], pass[..windows]);
     // Eight passes of 56,454 windows are the whole of the triples trained on, at every update.
     let whole = Order::new(Draws::Cycle, 7, 8 * 56_454, count);
     assert_eq!((whole.period(), whole.windows), (1, count));

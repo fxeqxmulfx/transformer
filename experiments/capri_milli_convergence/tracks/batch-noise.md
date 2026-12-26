@@ -109,3 +109,8 @@ Of 128 windows two seeds only are run, up to 60,000, as 512 already stand.
 104 alone in the standstill, and not in the table stage; 128 windows are not run in the later stages; the runs of the table stage are given up after 25,000 updates,
 32,768 windows after 8,000 and on seeds 100 and 106 alone. In place of the control's second order stands the shared run itself from the same model, which
 has the batches of its seed and its moments.
+
+**One control more**, written when all but it was in: `cycle` with 2,048 windows does not leave the standstill on seeds 102 to 104 in 60,000 updates, where the shared
+runs leave by 16,750. Is it that the noise sums to 0 over a pass, or that the same batch comes again at the same place? `epochs` shuffles the list
+anew before each pass, so that its noise sums to 0 too and nothing comes again. Seeds 102 to 104, up to 25,000. Expected: all three leave by then, as the shared runs do. If
+none does, it is the sum. The track has spent more of the card than it was given by now (1,590 s, where 1,500,000 updates of 2,048 windows are 890 s), so this is its last run.

@@ -25,6 +25,7 @@ use crate::recipe::accumulate::Total;
 use crate::recipe::{NONE, Recipe, Trainer};
 use crate::{Phases, Result, SAMPLE, SCORE_WINDOWS, asked, scalars, size, wsd};
 use kernite_cuda::Cuda;
+use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -43,6 +44,9 @@ enum Draws {
     /// Out of one shuffled list, cut in batches that cover it, the same batches in the same order for ever: the
     /// noise of a step stays, and its sum over a pass of the list is 0 but for the few triples that two batches share.
     Cycle,
+    /// The same batches' places in a list that is shuffled anew before every pass of it: the noise still sums to 0 over a pass, and
+    /// no batch and no order comes again.
+    Epochs,
 }
 
 impl Draws {
@@ -50,6 +54,7 @@ impl Draws {
         match name.split_once(':') {
             None if name == "fresh" => Ok(Self::Fresh(1)),
             None if name == "cycle" => Ok(Self::Cycle),
+            None if name == "epochs" => Ok(Self::Epochs),
             Some(("repeat", times)) => Ok(Self::Fresh(times.parse::<usize>()?.max(1))),
             _ => Err(format!("batch-noise: --draws {name} is not known").into()),
         }
@@ -62,15 +67,18 @@ struct Order {
     order: u64,
     /// Windows of an update.
     windows: usize,
-    /// The triples trained on, by the cycle's list.
+    /// The triples trained on, by the list of the cycle or of the first pass.
     list: Vec<u32>,
+    /// The list of the pass that was asked for last, and which pass that is.
+    pass: RefCell<(usize, Vec<u32>)>,
 }
 
 impl Order {
     fn new(draws: Draws, order: u64, windows: usize, count: usize) -> Self {
         let mut list: Vec<u32> = (0..count as u32).collect();
         Random(order ^ 0x6e6f697365).shuffle(&mut list);
-        Self { draws, order, windows, list }
+        let pass = RefCell::new((0, list.clone()));
+        Self { draws, order, windows, list, pass }
     }
 
     /// The updates until the batches come again.
@@ -86,6 +94,16 @@ impl Order {
             Draws::Cycle => {
                 let start = step % self.period() * count / self.period();
                 self.list[(start + window) % count] as usize
+            }
+            Draws::Epochs => {
+                let (pass, batch) = (step / self.period(), step % self.period());
+                let mut last = self.pass.borrow_mut();
+                if last.0 != pass {
+                    let mut list = self.list.clone();
+                    Random(data::mix64(self.order ^ data::mix64(pass as u64))).shuffle(&mut list);
+                    *last = (pass, list);
+                }
+                last.1[(batch * count / self.period() + window) % count] as usize
             }
         }
     }
