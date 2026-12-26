@@ -21,10 +21,17 @@
 //! `why table-ripening graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP...`: the first model with these groups of weights of the second, in the
 //! directory `OUT` under the first's update.
 //!
-//! `why table-ripening weights DIR:UPDATE...`: the cosines of the weights of these models, group by group, and of the units of the first two.
+//! `why table-ripening weights DIR:UPDATE...`: the cosines of the weights of these models, group by group, the way from the first to
+//! each other one, and the cosines of the units of the first two.
 //!
 //! `why table-ripening foretell UPDATE KNOWN [READ.jsonl TRAIN.log]...`: the rank correlation of each reading at `UPDATE` with the wait from there to
 //! the switch, over the runs with `KNOWN` of the pairs trained on right by then (`foretell.rs`).
+//!
+//! `why table-ripening course SPAN [READ.jsonl TRAIN.log]...`: how the readings of the table move over `SPAN` updates, in the runs that switch and in those that
+//! keep a table and do not (`course.rs`).
+//!
+//! `why table-ripening taken KEYS OWN [GIVEN MODEL]...`: of the change from the table `OWN` to `GIVEN` how much the table of `MODEL` has, whole and at `KEYS`: whether a
+//! refit did what it was asked for.
 //!
 //! `why table-ripening sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP...`: the model with what these groups write along the directions of the waves
 //! `W` of `x` in the state `STATE` of the stream at `c`, 0 to 8, times `FACTOR` (`sway.rs`).
@@ -43,6 +50,7 @@
 //! clock's frequencies, `x`, the rest of `c`, and nothing of these (`roads.rs`).
 
 mod blend;
+mod course;
 mod decode;
 mod foretell;
 mod forge;
@@ -57,7 +65,7 @@ mod weights;
 use crate::Result;
 use crate::drift::opened;
 use crate::model::P;
-use forge::{BLOCKS, Work, block, blocks, forge, model_named, powers_of, refit, table_of};
+use forge::{BLOCKS, Work, block, blocks, forge, model_named, powers_of, refit, table_of, taken};
 use kernite_cuda::Cuda;
 use readings::{Parts, means_of};
 use std::path::Path;
@@ -98,6 +106,7 @@ pub fn run(args: &[String]) -> Result<()> {
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
+                 course SPAN [READ.jsonl TRAIN.log]... | taken KEYS OWN [GIVEN MODEL]... | \
                  sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W... | \
                  voice OUT DIR:UPDATE LAYER GAIN W,W... | sizes DIR:UPDATE... | \
                  blend OUT BASE FACTOR TO FROM PART,PART... | average OUT DIR:UPDATE... | \
@@ -183,6 +192,12 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             foretell::foretell(update.parse()?, known.parse()?, pairs)
+        }
+        ("course", [span, pairs @ ..]) if !pairs.is_empty() && pairs.len().is_multiple_of(2) => {
+            course::course(span.parse()?, pairs)
+        }
+        ("taken", [keys, own, tables @ ..]) if !tables.is_empty() && tables.len().is_multiple_of(2) => {
+            taken(&numbers(keys.split(','))?, own, tables)
         }
         ("weights", names) if names.len() > 1 => weights::weights(names),
         _ => Err(usage.into()),

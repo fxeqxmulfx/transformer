@@ -2,11 +2,12 @@
 //! from there to the switch.
 
 use crate::Result;
+use crate::data::Random;
 use serde_json::Value;
 use std::path::Path;
 
 /// The update of the first report with a tenth of the hidden pairs right, and the last one, of a log of `recipe`.
-fn switch(log: &str) -> (Option<usize>, usize) {
+pub(super) fn switch(log: &str) -> (Option<usize>, usize) {
     let mut last = 0;
     for line in log.lines().filter(|line| line.contains(" train ")) {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -45,6 +46,30 @@ pub(super) fn correlation(one: &[f64], other: &[f64]) -> f64 {
     inner(&one, &other) / (inner(&one, &one) * inner(&other, &other)).sqrt().max(f64::MIN_POSITIVE)
 }
 
+/// Draws of the waits for the chance level.
+const DRAWS: usize = 2_000;
+
+/// The largest size of the rank correlation of any of `readings` with the waits dealt to the runs at random: its median over the draws and what one in
+/// twenty exceeds. The readings keep what they share with each other, and waits alike stay alike.
+fn by_chance(readings: &[&[f64]], waits: &[f64]) -> (f64, f64) {
+    let centered = |values: &[f64]| -> Vec<f64> {
+        let (ranks, mean) = (ranks(values), (values.len() as f64 - 1.0) / 2.0);
+        let size = ranks.iter().map(|rank| (rank - mean).powi(2)).sum::<f64>().sqrt().max(f64::MIN_POSITIVE);
+        ranks.iter().map(|rank| (rank - mean) / size).collect()
+    };
+    let readings: Vec<Vec<f64>> = readings.iter().map(|values| centered(values)).collect();
+    let (mut waits, mut random) = (centered(waits), Random(0x6368616e6365));
+    let mut best: Vec<f64> = (0..DRAWS)
+        .map(|_| {
+            random.shuffle(&mut waits);
+            let with = |one: &Vec<f64>| one.iter().zip(&waits).map(|(a, b)| a * b).sum::<f64>().abs();
+            readings.iter().map(with).fold(0.0, f64::max)
+        })
+        .collect();
+    best.sort_by(f64::total_cmp);
+    (best[DRAWS / 2], best[DRAWS * 19 / 20])
+}
+
 /// `why table-ripening foretell`: of the runs in `pairs`, what `read` wrote and the log, those that at `update` have a table and no switch yet: at least
 /// `known` of the pairs trained on right and less than a tenth of the hidden ones. A run that never switches counts as the last.
 pub(super) fn foretell(update: usize, known: f64, pairs: &[String]) -> Result<()> {
@@ -75,16 +100,18 @@ pub(super) fn foretell(update: usize, known: f64, pairs: &[String]) -> Result<()
         return Ok(());
     }
     let waits: Vec<f64> = runs.iter().map(|run| run.1).collect();
-    let mut found: Vec<(f64, &str)> = Vec::new();
+    let (mut found, mut all): (Vec<(f64, &str)>, Vec<Vec<f64>>) = (Vec::new(), Vec::new());
     for (at, (name, _)) in runs[0].2.iter().enumerate() {
         if runs.iter().all(|run| run.2.get(at).is_some_and(|one| one.0 == *name)) {
             let values: Vec<f64> = runs.iter().map(|run| run.2[at].1).collect();
             found.push((correlation(&values, &waits), name));
+            all.push(values);
         }
     }
     found.sort_by(|one, other| other.0.abs().total_cmp(&one.0.abs()));
+    let (middle, high) = by_chance(&all.iter().map(Vec::as_slice).collect::<Vec<_>>(), &waits);
     println!(
-        "{} readings; the clock's share {:+.2}",
+        "{} readings, the best by chance {middle:.2}, one in twenty above {high:.2}; the clock's share {:+.2}",
         found.len(),
         found.iter().find(|one| one.1 == ".share").map_or(0.0, |one| one.0)
     );
@@ -109,5 +136,19 @@ mod tests {
         // A map that keeps the order has 1, one that turns it about −1.
         assert!((correlation(&[1.0, 2.0, 5.0], &[1.0, 8.0, f64::INFINITY]) - 1.0).abs() < 1e-12);
         assert!((correlation(&[1.0, 2.0, 5.0], &[3.0, 2.0, 1.0]) + 1.0).abs() < 1e-12);
+    }
+
+    /// Over 22 runs one reading reaches 0.15 by chance in the middle, as `0.67 / √21`, ten copies of it no more, and 300 of their own about 0.6.
+    #[test]
+    fn many_readings_reach_far_by_chance() {
+        let mut random = Random(4);
+        let waits = random.normals(22, 1.0).into_iter().map(f64::from).collect::<Vec<_>>();
+        let readings: Vec<Vec<f64>> =
+            (0..300).map(|_| random.normals(22, 1.0).into_iter().map(f64::from).collect()).collect();
+        let of = |chosen: Vec<&[f64]>| by_chance(&chosen, &waits);
+        let (one, copies) = (of(vec![&readings[0]]), of(vec![&readings[0]; 10]));
+        let many = of(readings.iter().map(Vec::as_slice).collect());
+        assert!((one.0 - 0.147).abs() < 0.02 && (one.1 - 0.43).abs() < 0.04 && one == copies, "{one:?}");
+        assert!((many.0 - 0.62).abs() < 0.04 && many.1 > many.0 + 0.04, "{many:?}");
     }
 }

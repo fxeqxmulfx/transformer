@@ -198,6 +198,59 @@ pub(super) fn forge(out: &Path, keys: &[usize], name: &str, work: &[Work]) -> Re
     Ok(std::fs::write(out, bytes)?)
 }
 
+/// How much of the change from the table `own` to the table `given` the table `got` has: the inner product of the two changes over the square of the one
+/// asked for, their cosine, and the share of the power in the three tables, and the square asked for over that of `own`, of the waves for which `chosen` holds.
+fn share_taken([own, given, got]: [&Waves; 3], chosen: &dyn Fn(usize, usize, usize) -> bool) -> [f64; 6] {
+    let (mut both, mut asked, mut moved, mut powers, mut all) = (0.0, 0.0, 0.0, [0.0; 3], [0.0; 3]);
+    for at in 0..CELLS {
+        let of = |waves: &Waves| (waves.real[at], waves.imaginary[at]);
+        let inside = chosen(at / (P * P), at / P % P, at % P);
+        let three = [of(own), of(given), of(got)];
+        for (which, (real, imaginary)) in three.into_iter().enumerate() {
+            let power = real * real + imaginary * imaginary;
+            all[which] += power;
+            powers[which] += if inside { power } else { 0.0 };
+        }
+        if inside {
+            let [first, second] = [1, 2].map(|which| (three[which].0 - three[0].0, three[which].1 - three[0].1));
+            both += first.0 * second.0 + first.1 * second.1;
+            asked += first.0 * first.0 + first.1 * first.1;
+            moved += second.0 * second.0 + second.1 * second.1;
+        }
+    }
+    [
+        both / asked,
+        both / (asked * moved).sqrt(),
+        powers[0] / all[0],
+        powers[1] / all[1],
+        powers[2] / all[2],
+        asked / all[0],
+    ]
+}
+
+/// `why table-ripening taken`: [`share_taken`] by the tables of `tables` in pairs, what a refit was asked for and the model that came of it, for all waves
+/// and for those at `keys` along each axis and off them.
+pub(super) fn taken(keys: &[usize], own: &str, tables: &[String]) -> Result<()> {
+    let own = Waves::of(&table_of(own)?);
+    for pair in tables.chunks(2) {
+        let (given, got) = (Waves::of(&table_of(&pair[0])?), Waves::of(&table_of(&pair[1])?));
+        println!("{}: share taken, cosine of the changes, share of the power own, asked, got", pair[1]);
+        let show = |name: &str, chosen: &dyn Fn(usize, usize, usize) -> bool| {
+            let [taken, cosine, own, asked, got, asked_for] = share_taken([&own, &given, &got], chosen);
+            // Rounding is all of a change where none was asked for.
+            let taken =
+                if asked_for > 1e-4 { format!("{taken:6.2} {cosine:6.2}") } else { "     -      -".to_string() };
+            println!("  {name:9} {taken}  {own:.3} {asked:.3} {got:.3}");
+        };
+        show("all", &|_, _, _| true);
+        for (axis, name) in ["x", "c", "q"].iter().enumerate() {
+            show(&format!("keys of {name}"), &|j, k, l| block(keys, j, k, l) >> axis & 1 == 1);
+            show(&format!("others {name}"), &|j, k, l| block(keys, j, k, l) >> axis & 1 == 0);
+        }
+    }
+    Ok(())
+}
+
 /// Updates of a refit, and the rate of its first, which falls to 0 on a line, as in `cause refit`.
 const FITTING: usize = 10_000;
 const FIT_RATE: f64 = 1e-2;
@@ -306,6 +359,23 @@ mod tests {
             of(&control)
         );
         assert!((root_mean_square(&even) / root_mean_square(&peaked) - 1.0).abs() < 1e-3);
+        // A table half way from one to another took a half everywhere, and one that went a third of the way at the keys along `q` alone took that there and nothing else.
+        let waves = [&own, &other].map(|table| Waves::of(table));
+        let between = |share: &dyn Fn(usize) -> f64| {
+            let mut out = waves[0].clone();
+            for at in 0..CELLS {
+                let share = share(block(&keys, at / (P * P), at / P % P, at % P));
+                out.real[at] += share * (waves[1].real[at] - waves[0].real[at]);
+                out.imaginary[at] += share * (waves[1].imaginary[at] - waves[0].imaginary[at]);
+            }
+            out
+        };
+        let half = share_taken([&waves[0], &waves[1], &between(&|_| 0.5)], &|_, _, _| true);
+        assert!((half[0] - 0.5).abs() < 1e-9 && (half[1] - 1.0).abs() < 1e-9 && half[2..5] == [1.0; 3]);
+        let third = between(&|block| if block >> 2 & 1 == 1 { 1.0 / 3.0 } else { 0.0 });
+        let of =
+            |bit: usize| share_taken([&waves[0], &waves[1], &third], &|j, k, l| block(&keys, j, k, l) >> 2 & 1 == bit);
+        assert!((of(1)[0] - 1.0 / 3.0).abs() < 1e-9 && of(0)[0] == 0.0 && (of(1)[2] + of(0)[2] - 1.0).abs() < 1e-9);
         // All of another table is that table.
         let all = worked(&own, &keys, &[Work::Take(blocks("all")?, other.clone())]);
         assert!(all.iter().zip(&other).all(|(a, b)| (a - b).abs() < 1e-5));

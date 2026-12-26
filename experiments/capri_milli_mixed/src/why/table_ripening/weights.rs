@@ -16,6 +16,14 @@ fn cosine(one: impl Iterator<Item = (f32, f32)>) -> f64 {
     with / (first * second).sqrt().max(f64::MIN_POSITIVE)
 }
 
+/// The length of the way from the first of each pair to the second over the length of the first.
+fn way(pairs: impl Iterator<Item = (f32, f32)>) -> f64 {
+    let (way, first) = pairs.fold((0.0, 0.0), |(way, first), (a, b)| {
+        (way + (f64::from(b) - f64::from(a)).powi(2), first + f64::from(a).powi(2))
+    });
+    (way / first.max(f64::MIN_POSITIVE)).sqrt()
+}
+
 /// Of each unit of block `l` the cosine of what it reads, its row of Up, in the two models, and that of what it writes, its column of Down.
 fn units(shape: Shape, l: usize, one: &[f32], other: &[f32]) -> Vec<(f64, f64)> {
     let of = |unit: usize| {
@@ -45,6 +53,12 @@ pub(super) fn weights(names: &[String]) -> Result<()> {
         }
     }
     let groups: Vec<_> = groups(shape).into_iter().filter(|(_, range)| range.start < shape.gains()).collect();
+    for ((_, other), name) in models.iter().zip(names).skip(1) {
+        let of = |(group, range): &(String, std::ops::Range<usize>)| {
+            format!("  {group} {:.2}", way(range.clone().map(|at| (models[0].1[at], other[at]))))
+        };
+        println!("way from {} to {name}, over the size:{}", names[0], groups.iter().map(of).collect::<String>());
+    }
     for (three, names) in models.windows(3).zip(names.windows(3)) {
         println!(
             "steps through {}, {} and {}:{}",
@@ -122,6 +136,12 @@ pub(super) fn graft(out: &Path, stock: &str, scion: &str, names: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// From (3, 4) to (3, 1) is 3 of 5.
+    #[test]
+    fn a_way_is_measured_by_the_start() {
+        assert!((way([(3.0, 3.0), (4.0, 1.0)].into_iter()) - 0.6).abs() < 1e-12);
+    }
 
     #[test]
     fn a_straight_way_is_steady() {
