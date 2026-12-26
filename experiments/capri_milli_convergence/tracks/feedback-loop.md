@@ -93,3 +93,15 @@ the start's clock there and holds them: a constraint of the same kind, strength 
 
 **Predictions for `held`.** The rule for the rate within the cut stands as above, now for `held:0`: below 0.25 G holds, above 0.5 it is refuted. Now I do not know: the new clock may have been what ripened the table. My
 guess is 0.4, with even odds on either side of 0.375. The hidden pairs' answers tell the two apart as well: if the table alone ripens, the mean score of their answers rises in `held:0`. `heldbeside:1`: `ρ` from 0.7 to 1.2.
+
+## A missing unit, added after `held:0:12000` was in for six models and `held:0:4000` for two
+
+By the rule the spring's strength is 0.1. After `held:0` for 12,000 updates the wait is *longer* than the natural one in all six models, by 1,100 to 5,900 (seed 8 by more than 5,000: its run ended first). In seed 106 it is 25,186 after 4,000 and 22,178 after 12,000,
+so the rate within the cut is 0.38.
+
+That number has no unit yet. After `held:0` the clock has to grow again from nothing, and part of the wait is that growth, which a riper table may shorten by less than an update for each update of age. So the
+same question has to be put to a table that aged *with* its clock: `held:0:4000` from the saved model 10,000 updates later, `U + 10,000`. Its wait against that of `held:0:4000` from `U` gives the rate of ripening with the
+clock, `ρ₁`, both read after 4,000 updates without one. The rate without the clock, `ρ₀`, is that between 4,000 and 12,000 of `held:0`. **G is about `ρ₀ / ρ₁`:** 0 if the clock is needed, 1 if the table ripens by itself. **The rule:** below 0.35 on the mean of the
+models G holds, above 0.65 it is refuted, in between the loop does a part. I expect `ρ₁` = 0.8, `ρ₀` = 0.3 and so 0.4. Seed 8 has no save at 110,000 and is left out of `ρ₁`.
+
+To stay in the budget `held:0:24000` goes to seeds 106, 107 and 119 only, and the natural run of order 1001 to seeds 8, 106 and 107 (in these it is 100 to 900 off the saved run).
