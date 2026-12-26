@@ -61,7 +61,8 @@ variable {shape : Shape}
 
 /-- **The feed-forward write with SiLU tends to that of a network of hinges**, when `Up` is `scale`
 times fixed columns `probe`, `Down` is fixed columns `step` over `scale`, and the row converges. -/
-theorem tendsto_feedForwardWriteWith_silu {weights : ℝ → Weights shape} {block : Layer shape.toShape}
+theorem tendsto_feedForwardWriteWith_silu {weights : ℝ → Weights shape}
+    {block : Layer shape.toShape}
     {probe step : Inner shape.toShape → Row shape.toShape ℝ}
     (up_eq : ∀ scale input unit, weights scale (.up block input unit) = scale * probe unit input)
     (down_eq : ∀ scale unit output,
@@ -78,8 +79,8 @@ theorem tendsto_feedForwardWriteWith_silu {weights : ℝ → Weights shape} {blo
       unit) atTop (𝓝 (dense (fun input output => probe output input) limit unit)) :=
     tendsto_finsetSum _ fun input _ => (tendsto_pi_nhds.1 converges input).mul_const _
   refine ((tendsto_silu_hinge reading).mul_const _).congr fun scale => ?_
-  have scaled : dense (fun input output => weights scale (.up block input output)) (rows scale) unit =
-      scale * dense (fun input output => probe output input) (rows scale) unit := by
+  have scaled : dense (fun input output => weights scale (.up block input output)) (rows scale)
+      unit = scale * dense (fun input output => probe output input) (rows scale) unit := by
     simp only [dense, up_eq, Finset.mul_sum]
     exact Finset.sum_congr rfl fun input _ => by ring
   beta_reduce

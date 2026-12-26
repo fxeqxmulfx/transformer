@@ -97,8 +97,8 @@ noncomputable def level (block : ℕ) (place : ℝ) : ℝ :=
       (plan.small * (place - 95))
   else plan.small * place
 
-/-- What a unit reads, before the factor `scale`, whose reading is `0` at a place between those of the
-line. -/
+/-- What a unit reads, before the factor `scale`, whose reading is `0` at a place between those
+of the line. -/
 noncomputable def probeAt (block : ℕ) (place : ℝ) : Place → ℝ
   | .inl _ | .inr .exponent => 0
   | .inr .constant => -plan.level block place

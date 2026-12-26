@@ -65,7 +65,8 @@ theorem exists_silu_weights_margin (one_pass : shape.passes = 1)
   obtain ⟨step, writes⟩ := Plan.exists_writes fits
   obtain ⟨scale, near⟩ := plan.exists_scale_near fits.small_pos small_lt fun question candidate =>
     Plan.tendsto_questionLogitsWith_silu question one_pass blocks fits writes candidate
-  refine ⟨plan.hingeWeights step scale, fun _ => rfl, fun _ _ => rfl, fun question token wrong => ?_⟩
+  refine ⟨plan.hingeWeights step scale, fun _ => rfl, fun _ _ => rfl,
+    fun question token wrong => ?_⟩
   have distinct : answer question ≠ (token.val : ZMod 97) := fun same =>
     wrong (by rw [same, residueToken_natCast])
   have right_near := (abs_lt.1 (near question (answer question))).1
@@ -79,8 +80,8 @@ theorem exists_silu_weights_margin (one_pass : shape.passes = 1)
   rw [size] at wrong_near
   linarith
 
-/-- **The network of the ten seeds can answer all `903264` questions**, by any margin below `32`. The
-weights are written by hand; no bound of their size comes with this. -/
+/-- **The network of the ten seeds can answer all `903264` questions**, by any margin below `32`.
+The weights are written by hand; no bound of their size comes with this. -/
 theorem exists_seed_weights_margin {margin : ℝ} (margin_lt : margin < 32) :
     ∃ weights : Weights trainedShape, (∀ band, weights (.offset band) = 0) ∧
       (∀ block head, weights (.gain block head) = 1) ∧

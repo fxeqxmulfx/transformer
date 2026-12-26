@@ -47,7 +47,8 @@ variable {plan}
 /-- With `128` units or more such columns exist. -/
 theorem exists_writes (fits : plan.Fits) : ∃ step, plan.Writes step := by
   have enough : 126 + 2 ≤ (divisionShape shape).projectedWidth := fits.units
-  choose step zeros written using fun (block : ℕ) (output : Channel (divisionShape shape).toShape) =>
+  choose step zeros written using fun (block : ℕ)
+      (output : Channel (divisionShape shape).toShape) =>
     exists_hinge_steps (level_strictMono fits.small_pos block) (start block) 126 enough fun place =>
       unnormalize rowEps (spread plan.channels (plan.stage block (start block + place))) output
   refine ⟨fun block unit output => step block output unit, fun block unit => ?_,
