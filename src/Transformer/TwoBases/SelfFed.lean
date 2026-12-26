@@ -12,10 +12,12 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Why the switch is so shar
 the logarithm of the clock's mean square over the table's, so that the clock's share of the two is
 `Real.sigmoid balance`. Measured in seven runs from a share of 5% on, the balance does not grow at
 one rate: to a factor of 2 it grows in proportion to that share, in the clock of `Pace.lean`. This
-proportion is the assumption of this file, read off the runs. `SelfFedWallShare.lean` derives it,
-with a correction, for a road with walls, and products of two factors under right labels do not have
-it (`SelfFedEven.lean`). It is no law of the network's state: under 5% seed 4 goes three times as
-fast, and a share changed by hand goes back.
+proportion is the assumption of this file, read off the runs, and what it comes from is not known. A
+model that has it is in `SelfFedWallDrift.lean`, for a loss that holds the margin from above, parts
+that are exponentials of their places, one pair, and one denominator for all weights. With a
+denominator for each weight, as AdamW has it, the proportion is lost (`SelfFedOwn.lean`). It is no
+law of the network's state: under 5% seed 4 goes three times as fast, and a share changed by hand
+goes back.
 
 * `IsPaced.odometer_eq`: then `odometer balance = balance − e^(−balance)` goes at a constant rate,
   for any pace.

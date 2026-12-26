@@ -5,26 +5,25 @@ public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.SelfFedWallShare
 
 /-!
-# A run of the clock on a road with walls, and how long it waits
+# A run of the clock on a road with walls
 
 Source: `experiments/capri_milli_mixed/README.md`, § *What makes the clock grow by its share*, on
 the drift of `SelfFedWallDrift.lean`: the log of the clock over the table goes at `gain · share ·
-overShare ratio share`, so the clock's share of the margin goes at `shareDrift`.
+overShare ratio share`, so the clock's share of the margin goes at `shareDrift`. That is for one
+pair, one denominator over all weights and parts whose logs a step moves by fixed amounts.
 
 * `exists_share_run`: from every share between 0 and `1 / (1 + ratio)` there is a run for all times,
   and it stays there.
-* `share_wait`: over a leg on which the share stays under `bound`, the time, in the clock of the
-  pace, is at least `(1 − bound) (1 / start − 1 / finish) / gain`. So a small clock waits as long as
-  its share is small, as in `wait_ge` of `SelfFed.lean`, where products of two factors under right
-  labels have a line in the logs (`IsBlurred.even_law`).
 * `IsPaced.rises_where_other_rises`: along any law of the share alone, whatever its form, two runs
   at one share both rise or neither does.
 
-**Seed 4 against the two.** From a share of 0.86% to one of 7.4% at the gain 0.45 a thousand updates
-the wait is 210,000 updates, and seed 4 took 50,000. So under a share of 5% the network does not
-follow this law. And seed 4 rises through a share of 35% some 21,000 updates after 100,000, while
-its model of 100,000 with the clock made larger by hand falls from 35% to 17% in the first 1,000. So
-it follows no law of the share alone in every state, neither this one nor that of `SelfFed.lean`.
+`SelfFedWallWait.lean` has how long a small clock waits.
+
+**Seed 4 against the two.** It passes a share of 93%, so by the first its ratio is under 0.076,
+which is not the one that was fitted to it (`SelfFedWallShare.lean`). And it rises through a share
+of 35% some 21,000 updates after 100,000, while its model of 100,000 with the clock made larger by
+hand falls from 35% to 17% in the first 1,000. So it follows no law of the share alone in every
+state, neither this one nor that of `SelfFed.lean`.
 -/
 
 @[expose] public section
@@ -33,7 +32,7 @@ namespace Transformer.TwoBases
 
 open Set
 
-variable {gain ratio : ℝ} {pace elapsed share : ℝ → ℝ}
+variable {gain ratio : ℝ} {pace share : ℝ → ℝ}
 
 /-- The rate of the share, `share (1 − share)` times that of its log odds. -/
 noncomputable def shareDrift (gain ratio share : ℝ) : ℝ :=
@@ -97,49 +96,6 @@ theorem exists_share_run (gain : ℝ) (hratio : 0 < ratio) {start : ℝ} (hstart
       (fun s => by rw [hlast]; exact hasDerivAt_const s _) (by simpa using ht)
     simpa [hshare] using congrFun this (-t)
 
-/-- **A small clock waits as long as its share is small.** On a leg on which the share stays above 0
-and under `bound`, the time in the clock of the pace is at least `(1 − bound)` times what the
-inverse of the share falls by, over the gain. -/
-theorem share_wait (h : IsPaced (shareDrift gain ratio) pace share) (hgain : 0 ≤ gain)
-    (hratio : 0 ≤ ratio) (hpace : ∀ t, 0 ≤ t → 0 ≤ pace t)
-    (helapsed : ∀ t, 0 ≤ t → HasDerivAt elapsed (pace t) t) {first last bound : ℝ}
-    (hfirst : 0 ≤ first) (hlast : first ≤ last) (hbound : bound < 1)
-    (hrange : ∀ t ∈ Icc first last, 0 < share t ∧ share t ≤ bound) :
-    (1 - bound) * (1 / share first - 1 / share last) ≤ gain * (elapsed last - elapsed first) := by
-  have hrest : 0 < 1 - bound := sub_pos.mpr hbound
-  -- `1 / share + gain / (1 − bound) · elapsed` never falls.
-  have hderiv : ∀ t ∈ Icc first last, HasDerivAt
-      (fun t => (share t)⁻¹ + gain / (1 - bound) * elapsed t)
-      (-(pace t * shareDrift gain ratio (share t)) / share t ^ 2 + gain / (1 - bound) * pace t)
-      t := fun t ht => by
-    have := (h t (hfirst.trans ht.1)).inv (hrange t ht).1.ne'
-    exact this.add ((helapsed t (hfirst.trans ht.1)).const_mul _)
-  have hmonotone : MonotoneOn (fun t => (share t)⁻¹ + gain / (1 - bound) * elapsed t)
-      (Icc first last) := by
-    refine monotoneOn_of_hasDerivWithinAt_nonneg (convex_Icc _ _)
-      (fun t ht => (hderiv t ht).continuousAt.continuousWithinAt)
-      (fun t ht => (hderiv t (interior_subset ht)).hasDerivWithinAt) fun t ht => ?_
-    obtain ⟨hpos, hle⟩ := hrange t (interior_subset ht)
-    have hlt : share t < 1 := hle.trans_lt hbound
-    have hown : 0 < 1 - share t := sub_pos.mpr hlt
-    have hover := mul_le_mul_of_nonneg_left (overShare_le hratio hpos.le hlt) hown.le
-    have hfast : (1 - share t) * overShare ratio (share t) ≤ 1 / (1 - bound) := by
-      refine hover.trans ?_
-      rw [show (1 - share t) * (1 / (1 - share t) ^ 2) = 1 / (1 - share t) by field_simp]
-      gcongr
-    have hform : pace t * shareDrift gain ratio (share t) / share t ^ 2 =
-        pace t * gain * ((1 - share t) * overShare ratio (share t)) := by
-      rw [shareDrift]
-      field_simp
-    have := mul_le_mul_of_nonneg_left hfast
-      (mul_nonneg (hpace t (hfirst.trans (interior_subset ht).1)) hgain)
-    rw [neg_div, hform]
-    linarith [show pace t * gain * (1 / (1 - bound)) = gain / (1 - bound) * pace t by ring]
-  have := hmonotone (left_mem_Icc.mpr hlast) (right_mem_Icc.mpr hlast) hlast
-  simp only at this
-  rw [one_div, one_div, ← le_div_iff₀' hrest, mul_div_right_comm]
-  linarith
-
 /-- **No law of the share alone lets it fall where it rises.** Two runs along one field that pass
 through the same share, at any two times, both rise there or neither does. -/
 theorem IsPaced.rises_where_other_rises {field : ℝ → ℝ} {otherPace other : ℝ → ℝ}
@@ -151,15 +107,9 @@ theorem IsPaced.rises_where_other_rises {field : ℝ → ℝ} {otherPace other :
   rw [(hother otherTime hotherTime).deriv, smul_eq_mul]
   exact mul_pos hotherPace hrises
 
-/-- A run at the gain 0.45 and the ratio 0.17 of seed 4 from a share of 1%, over its first 100,000
-updates. -/
-example : ∃ share : ℝ → ℝ, share 0 = 1 / 100 ∧
-    (1 - 1 / (1 + 17 / 100)) * (1 / share 0 - 1 / share 100) ≤ 45 / 100 * ((100 : ℝ) - 0) := by
-  obtain ⟨share, hstart, hrun, hrange⟩ := exists_share_run (45 / 100) (ratio := 17 / 100)
-    (by norm_num) (start := 1 / 100) (by norm_num) (by norm_num)
-  exact ⟨share, hstart, share_wait hrun (by norm_num) (by norm_num) (fun _ _ => zero_le_one)
-    (fun t _ => hasDerivAt_id t) le_rfl (by norm_num) (by norm_num)
-    fun t _ => ⟨(hrange t).1, (hrange t).2.le⟩⟩
+/-- A run at the gain 0.45 and the ratio 0.17 from a share of 1%. -/
+example := exists_share_run (45 / 100) (ratio := 17 / 100) (by norm_num) (start := 1 / 100)
+  (by norm_num) (by norm_num)
 
 /-- A clock that grows as `1 + t` beside a table of 1. -/
 example : HasDerivAt (fun time : ℝ => (1 + time) / (1 + time + 1))

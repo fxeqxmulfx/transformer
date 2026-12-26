@@ -12,9 +12,10 @@ switch is so sharp*: noisy steps of a fixed size go to where the walls of the ro
 (`Valley.lean`), and if the steepness goes by a power of the table's share, the clock grows by its
 own share (`drift_shareWall`). Whether it does was open. Here the steepness is worked out.
 
-A seen pair has the margin `clock first + table second`, any functions of two places in the weights,
-in which a step has a fixed size. The loss is any function of the margin that rests at one margin,
-with walls on both sides. The road is where the margin rests.
+One seen pair has the margin `clock first + table second`, any functions of two places in the
+weights, in which a step has a fixed size. The loss is any function of the margin that rests at one
+margin, with walls on both sides. The road is where the margin rests. A clock that many entries of a
+table share has another road (`SelfFedWallMany.lean`).
 
 * `hasDerivAt_loss_across`, `hasDerivAt_slope_across`: straight across the road the loss bends by
   `steep · (clockSlope² + tableSlope²)`, `steep` its own bend at the margin of rest: the wall.
@@ -23,8 +24,9 @@ with walls on both sides. The road is where the margin rests.
 
 `SelfFedWallDrift.lean` puts the error of `Valley.lean` on this wall: one update then moves that log
 on the mean by `wallDrift`, in which neither the steepness of the loss nor the noise is left, and
-the clock gains exactly where its part bends less than the table's. `SelfFedPrice.lean` has a
-cross-entropy with such a margin of rest.
+the clock gains exactly where its part bends less than the table's. That is for one denominator over
+the whole gradient; `SelfFedOwn.lean` has one for each weight, as AdamW does. `SelfFedPrice.lean`
+has a cross-entropy with such a margin of rest.
 
 The labels of the runs are all right, and what holds their margins from above is not known. The road
 is taken to the second order across it, as in `Valley.lean`, and momentum is left out.

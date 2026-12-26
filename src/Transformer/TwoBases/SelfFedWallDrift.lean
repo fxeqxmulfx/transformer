@@ -13,15 +13,20 @@ the clock grow by its share*. `SelfFedWall.lean` has the wall and how it changes
 
 * `balance_drift`: one update moves the log of the clock over the table by `wallDrift` on the mean.
 * `wallDrift_pos_iff`: the clock gains where its part bends less than the table's.
-* `wallDrift_fixedMobility`: if a step moves the log of each part by a fixed amount, that is the
-  clock's share of the margin times `step² · mobility / 2`, times `overShare`, which is 1 at a small
-  clock. So the clock grows by its own share, from the loss and the steps alone.
-* `hasDerivAt_balance_rate`: noise along the road, which `Valley.lean` leaves out, adds to that
-  drift a part of itself, so it raises the gain and leaves the law.
+* `wallDrift_fixedMobility`: if each part is an exponential of its place, so that a step moves its
+  log by a fixed amount, that is the clock's share of the margin times `step² · mobility / 2`, times
+  `overShare`, which is 1 at a small clock: the clock grows by its own share.
 * `wallDrift_twoFactors`: if each part is a product of two equal factors, the drift does not go to 0
   with the clock, and is no law of the share.
 
-`SelfFedWallShare.lean` reads the first case against the runs.
+**This is not AdamW, and not the table of the runs.** Two things are chosen here that the
+conclusions hang on. The gradient of the clock and that of the table are divided by one number,
+where AdamW divides each weight's by its own: `SelfFedOwn.lean` has that, and the law of the share
+is lost. And clock and table are one number each, where the runs have thousands of entries under one
+clock: `SelfFedWallMany.lean`. The proportion to the share comes from the exponentials, which are an
+assumption on the parts and not on the loss or the steps: `SelfFedWallPower.lean`.
+`SelfFedWallAlong.lean` has noise along the road, which changes nothing, and `SelfFedWallShare.lean`
+reads the law against the runs.
 -/
 
 @[expose] public section
@@ -42,8 +47,9 @@ noncomputable def wallDrift (step clock clockSlope clockBend table tableSlope ta
 error's mean square times what the wall changes by (`hasDerivAt_wall_along`), and the balance goes
 by it as in `hasDerivAt_balance_along`. Then `steep`, the noise and the gradient's size cancel.
 
-This is the mean move at one place, to the second order in the error. It says nothing of a loss
-without a margin of rest, and nothing of momentum. -/
+This is the mean move at one place, to the second order in the error, for a clock and one entry
+whose gradients go over the same `size`. It says nothing of a denominator for each weight, of many
+entries, of a loss without a margin of rest, and nothing of momentum. -/
 theorem balance_drift {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {error draw : Ω → ℝ}
     (herror : MemLp error 2 μ) (hdraw : MemLp draw 2 μ) (hapart : ∫ ω, error ω * draw ω ∂μ = 0)
     (hunit : ∫ ω, draw ω ^ 2 ∂μ = 1)
@@ -70,7 +76,8 @@ theorem balance_drift {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {error
         ring
     _ = _ := by rw [hroot, sq slopes]
 
-/-- **The part that bends less wins.** -/
+/-- **The part that bends less wins**, under one denominator. With one for each weight the bends
+count over the slopes (`ownDrift_pos_iff`). -/
 theorem wallDrift_pos_iff {step clock clockSlope clockBend table tableSlope tableBend : ℝ}
     (hstep : step ≠ 0) (hclock : 0 < clock) (htable : 0 < table) (hclockSlope : clockSlope ≠ 0)
     (htableSlope : tableSlope ≠ 0) :
@@ -96,10 +103,10 @@ theorem hasDerivAt_fixedMobility (root place : ℝ) :
       place := (hasDerivAt_const_mul root).exp.congr_deriv (mul_comm _ _)
   exact ⟨h, (h.const_mul root).congr_deriv (by ring)⟩
 
-/-- **The clock grows by its own share**, if a step moves the log of the clock and that of the table
-by fixed amounts, `clockRoot` and `tableRoot` for a step of 1. The gain of a small clock is half the
-square of what a step moves its log by; the loss, the noise, the margin and the table are not in it.
--/
+/-- **The clock grows by its own share, if** a step moves the log of the clock and that of the table
+by fixed amounts, `clockRoot` and `tableRoot` for a step of 1, and one number divides both
+gradients. The gain of a small clock is half the square of what a step moves its log by; the loss,
+the noise, the margin and the table are not in it. -/
 theorem wallDrift_fixedMobility {step clock table clockRoot tableRoot : ℝ} (hclock : 0 < clock)
     (htable : 0 < table) (htableRoot : tableRoot ≠ 0) :
     wallDrift step clock (clockRoot * clock) (clockRoot ^ 2 * clock) table (tableRoot * table)
@@ -127,34 +134,6 @@ theorem wallDrift_fixedMobility {step clock table clockRoot tableRoot : ℝ} (hc
     field_simp
   rw [hover, wallDrift, mul_pow, mul_pow]
   field_simp
-
-/-- **Noise along the road only raises the gain.** With fixed mobilities the balance goes along the
-road at `clockRoot · tableRoot · margin` over the root of the squares of the slopes (`slopes`, which
-change as `hasDerivAt_wall_along` has it), and that rate changes by twice what `wallDrift` is for a
-step of 1. So noise along the road whose mean square is a part of `step²` adds to the mean of the
-balance, by half of its mean square times this change, the same part of `wallDrift`. -/
-theorem hasDerivAt_balance_rate {slopes : ℝ → ℝ} {clock table clockRoot tableRoot : ℝ}
-    (hclock : 0 < clock) (htable : 0 < table) (hclockRoot : clockRoot ≠ 0)
-    (hzero : slopes 0 = (clockRoot * clock) ^ 2 + (tableRoot * table) ^ 2)
-    (hslopes : HasDerivAt slopes (2 * (clockRoot * clock) * (tableRoot * table) *
-      (clockRoot ^ 2 * clock - tableRoot ^ 2 * table) / √(slopes 0)) 0) :
-    HasDerivAt (fun time => clockRoot * tableRoot * (clock + table) / √(slopes time))
-      (2 * wallDrift 1 clock (clockRoot * clock) (clockRoot ^ 2 * clock) table (tableRoot * table)
-        (tableRoot ^ 2 * table)) 0 := by
-  have hpositive : 0 < slopes 0 := by
-    rw [hzero]
-    positivity
-  have hroot : 0 < √(slopes 0) := Real.sqrt_pos.mpr hpositive
-  refine ((hasDerivAt_const 0 _).div (hslopes.sqrt hpositive.ne') hroot.ne').congr_deriv ?_
-  rw [wallDrift, ← hzero]
-  calc _ = -(clockRoot * tableRoot * (clock + table)) * ((clockRoot * clock) * (tableRoot * table) *
-        (clockRoot ^ 2 * clock - tableRoot ^ 2 * table)) / (√(slopes 0) ^ 2) ^ 2 := by
-        field_simp
-        ring
-    _ = _ := by
-        rw [Real.sq_sqrt hpositive.le]
-        field_simp
-        ring
 
 /-- **Products of two factors give no such law**: with the gains `clockGain` and `tableGain` the
 drift of a small clock goes to `step² · clockGain (tableGain − clockGain) / (2 · tableGain ·
@@ -189,10 +168,6 @@ example := wallDrift_fixedMobility (step := 1 / 10) (clock := 1) (table := 2) (c
 
 example := wallDrift_twoFactors (step := 1 / 10) (clockGain := 1) (tableGain := 2) (first := 1)
   (second := 1) one_pos two_pos one_ne_zero one_ne_zero
-
-example := hasDerivAt_balance_rate (slopes := fun time => 13 + 60 / √13 * time) (clock := 1)
-  (table := 1) (clockRoot := 3) (tableRoot := 2) one_pos one_pos three_ne_zero (by norm_num)
-  (((hasDerivAt_const_mul (60 / √13)).const_add 13).congr_deriv (by norm_num))
 
 example : 0 < wallDrift (6 / 5) 1 1 1 1 1 2 :=
   (wallDrift_pos_iff (by norm_num) one_pos one_pos one_ne_zero one_ne_zero).mpr one_lt_two

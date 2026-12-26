@@ -11,20 +11,27 @@ public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
+public import Transformer.TwoBases.SelfFedCoins
 public import Transformer.TwoBases.SelfFedEven
 public import Transformer.TwoBases.SelfFedEvenApart
 public import Transformer.TwoBases.SelfFedEvenLegs
 public import Transformer.TwoBases.SelfFedEvenRoot
 public import Transformer.TwoBases.SelfFedEvenRun
+public import Transformer.TwoBases.SelfFedMoves
+public import Transformer.TwoBases.SelfFedOwn
 public import Transformer.TwoBases.SelfFedPrice
 public import Transformer.TwoBases.SelfFedRest
 public import Transformer.TwoBases.SelfFedRun
 public import Transformer.TwoBases.SelfFedStep
 public import Transformer.TwoBases.SelfFedTie
 public import Transformer.TwoBases.SelfFedWall
+public import Transformer.TwoBases.SelfFedWallAlong
 public import Transformer.TwoBases.SelfFedWallDrift
+public import Transformer.TwoBases.SelfFedWallMany
+public import Transformer.TwoBases.SelfFedWallPower
 public import Transformer.TwoBases.SelfFedWallRun
 public import Transformer.TwoBases.SelfFedWallShare
+public import Transformer.TwoBases.SelfFedWallWait
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
@@ -76,10 +83,15 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `SelfFedRest`, `SelfFedTie`: the rate of the two while the margin rests, in which no loss is left.
   In this model a slow switch means that the loss and the blur nearly cancel in both parts at every
   share.
-* `SelfFedWall`, `SelfFedPrice`, `SelfFedWallDrift`, `SelfFedWallShare`, `SelfFedWallRun`: where the
-  loss holds the margin from both sides, the noise of the steps moves the balance by the clock's own
-  share, if a push moves the log of a part by a fixed amount, and faster as the share grows. That
-  fits seed 4 from a share of 5% on and not under it.
+* `SelfFedWall`, `SelfFedPrice`, `SelfFedWallDrift`, `SelfFedWallShare`, `SelfFedWallRun`,
+  `SelfFedWallWait`: where the loss holds the margin of one pair from both sides, the noise of the
+  steps moves the balance by the clock's own share, if each part is an exponential of its place and
+  one number divides the whole gradient. No gain and ratio of it fit seed 4.
+* `SelfFedWallPower`, `SelfFedWallAlong`, `SelfFedWallMany`: that law comes from the exponentials
+  and not from the loss or the steps, noise along the road leaves it, and thousands of pairs under
+  one clock end it.
+* `SelfFedMoves`, `SelfFedCoins`, `SelfFedOwn`: with a denominator for each weight, as AdamW has it,
+  a small clock grows at one rate and not by its share.
 
 When the scores of a model answer every question, for a clock `F(d)`, the mean score at each
 distance `d` from the answer, and the rest that it leaves:

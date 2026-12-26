@@ -4,13 +4,13 @@ public import Transformer.TwoBases.SelfFedWallDrift
 public import Mathlib.Topology.Algebra.Order.Field
 
 /-!
-# How far the clock's growth is from its share
+# How far the law of the wall is from the law of the share, and from seed 4
 
 Source: `experiments/capri_milli_mixed/README.md`, §§ *Why the switch is so sharp* and *What makes
 the clock grow by its share*: read off seed 4, the rate over the share is 0.50 at a share of 13% and
-of 18% and then doubles, to 1.12 at 67%. On the road with walls of `SelfFedWall.lean` the rate over
-the share of the margin is `gain · overShare ratio share` (`wallDrift_fixedMobility`), `ratio` the
-mobility of the clock's log over that of the table's.
+of 18% and then doubles, to 1.12 at 67%. For the clock and the one entry of `SelfFedWallDrift.lean`
+the rate over the share of the margin is `gain · overShare ratio share` (`wallDrift_fixedMobility`),
+`ratio` the mobility of the clock's log over that of the table's.
 
 * `tendsto_overShare`: at a small clock it is `gain`: the law of `SelfFed.lean`.
 * `one_le_overShare`, `overShare_le`: up to a half it is between that and `gain / (1 − share)²`, if
@@ -19,28 +19,33 @@ mobility of the clock's log over that of the table's.
   less.
 * `overShare_pos_iff`: the clock gains up to the share `1 / (1 + ratio)`, where the wall is the
   least steep, and no further.
+* `seed4_missed`: **no such law fits seed 4.** Its clock passes a share of 93% by update 130,000 and
+  stays there. A law that lets it get there misses the rate at a share of 5.2% or at one of 67% by
+  38% or more, whatever the gain is.
 
-**Against seed 4.** With `gain = 0.45` a thousand updates and `ratio = 0.17`, both chosen after the
-fact, the law is within 26% of all eight drifts read between the shares 5% and 67% (last example),
-where the best law of the share alone is off by a factor of 1.5. This reads the README's share, of
-mean squares, as the share of the margin. What speaks for that: on a road where the margin stays,
-the log of the table falls by `clock / table` times what the log of the clock grows. On the first
-four legs under *What the loss pushes* that ratio is 0.10, 0.19, 0.39 and 1.7, where `A² / T²` is
-about 0.1, 0.2, 0.6 and 2 and `A / T` is 0.3, 0.45, 0.8 and 1.4.
+With `gain = 0.45` a thousand updates and `ratio = 0.17`, both chosen after the fact, the law is
+within 26% of the eight drifts read from 5% to 67% (an example below), where the best law in
+proportion to the share, with one number, is off by a factor of 1.5. But then the clock stops at a
+share of 85%, and from 52% to 67% the rate over the share falls, where the read one goes on up. In
+the errors of the readings the law is 9 off at 52% and 18 at 67%. So the two numbers bend a curve
+through eight points and say nothing on the cause.
 
-**What speaks against it.**
+**What the law stands on.** Four things are put in to get it:
 
-* Under 5% the law is too slow: seed 4 goes from a share of 0.9% at 50,000 to 7.4% at 100,000, and
-  this law asks for four times as long (`SelfFedWallRun.lean`), as that of `SelfFed.lean` for three.
-* The training loss should go with the wall (`loss_atRest`). From a share of 7% to one of 88% this
-  wall falls by a factor of 5.9 (`wall_fixedMobility`), and the loss by 2.7.
-* A step takes more of the network's clock than of its table, and a small `ratio` says that a push
-  moves the table more easily. The two mobilities were read only together.
-* A share changed by hand goes back within 4,000 updates. No law of the share alone does that
-  (`IsPaced.rises_where_other_rises`).
+* one denominator for the whole gradient. AdamW has one for each weight, and then the rate of a
+  small clock is a constant (`tendsto_ownRate`);
+* one pair. With the 8,909 of the runs the rate falls again from a share of 3% on
+  (`share_mul_overMany_le`);
+* parts that are exponentials of their places. Products of factors give another power of the share
+  (`tendsto_wallDrift_over_share`);
+* a loss that holds the margin from above. With right labels cross-entropy does not.
 
-So a law of this form follows from assumptions on the loss and the steps, and that the network's
-drift comes from there is not shown.
+The first two are not so in the runs. For the third they speak in part: a push moves the log of the
+clock over the table by about one amount at all shares, which was not read for either alone. For the
+fourth nothing does. So this is a law of a model and no account of the network. It is also too slow
+under 5% (`SelfFedWallWait.lean`), and a share changed by hand goes back, which no law of the share
+does (`IsPaced.rises_where_other_rises`). All of this reads the README's share, of mean squares, as
+the share of the margin.
 -/
 
 @[expose] public section
@@ -150,13 +155,45 @@ example : 1 ≤ overShare (17 / 100) (1 / 3) ∧ 2 ≤ overShare (17 / 100) (1 /
       exact Real.le_sqrt_of_sq_le (by norm_num)),
     (overShare_pos_iff (by norm_num) (by norm_num)).mpr (by norm_num)⟩
 
-/-- **Seed 4.** The clock's share and the drift of the balance a thousand updates, over 16 orders of
-the batches, at the updates 90,000 to 123,000, and the law at the gain 0.45 and the ratio 0.17. -/
+/-- **No gain and ratio fit seed 4.** If the clock gains at a share of 93%, as seed 4's does, then
+the law is off by 38% or more at one of two shares: 5.2%, where 0.032 a thousand updates was read,
+and 67%, where 0.753 was. -/
+theorem seed4_missed {gain : ℝ} (hgain : 0 ≤ gain) (hratio : 0 ≤ ratio)
+    (hpasses : 0 < overShare ratio 0.93) :
+    0.38 * 0.032 ≤ |gain * 0.052 * overShare ratio 0.052 - 0.032| ∨
+      0.38 * 0.753 ≤ |gain * 0.67 * overShare ratio 0.67 - 0.753| := by
+  have hsmall : ratio ≤ 0.0753 := by
+    have := (overShare_pos_iff hratio (by norm_num)).mp hpasses
+    rw [lt_div_iff₀ (by positivity)] at this
+    linarith
+  have hearly := overShare_le hratio (share := 0.052) (by norm_num) (by norm_num)
+  have hlate : 4.53 ≤ overShare ratio 0.67 := by
+    rw [overShare, le_div_iff₀ (pow_pos (overShare_below_pos hratio (by norm_num)) 2)]
+    nlinarith
+  by_contra! hmisses
+  have hone := (abs_lt.mp hmisses.1).1
+  have htwo := (abs_lt.mp hmisses.2).2
+  have hgainOne := mul_le_mul_of_nonneg_left hearly (show 0 ≤ gain * 0.052 by positivity)
+  have hgainTwo := mul_le_mul_of_nonneg_left hlate (show 0 ≤ gain * 0.67 by positivity)
+  norm_num at hone htwo hgainOne hgainTwo
+  linarith
+
+example : 0.38 * 0.032 ≤ |0.33 * 0.052 * overShare 0.07 0.052 - 0.032| ∨
+    0.38 * 0.753 ≤ |0.33 * 0.67 * overShare 0.07 0.67 - 0.753| :=
+  seed4_missed (by norm_num) (by norm_num) (by norm_num [overShare])
+
+/-- The clock's share and the drift of the balance a thousand updates in seed 4, over 16 orders of
+the batches, at the updates 90,000 to 123,000, and the law at the gain 0.45 and the ratio 0.17:
+within 26%, -/
 example : ∀ point ∈ [((0.052 : ℝ), (0.032 : ℝ)), (0.077, 0.041), (0.127, 0.064), (0.177, 0.089),
     (0.240, 0.184), (0.329, 0.290), (0.521, 0.523), (0.670, 0.753)],
     |0.45 * point.1 * overShare 0.17 point.1 - point.2| ≤ 0.26 * point.2 := by
   simp only [List.forall_mem_cons, List.not_mem_nil, IsEmpty.forall_iff, implies_true, and_true,
     overShare]
   norm_num [abs_le]
+
+/-- but it turns down where seed 4 goes on up, and has the clock lose at a share it passes. -/
+example : overShare 0.17 0.67 < overShare 0.17 0.521 ∧ (0.523 : ℝ) / 0.521 < 0.753 / 0.67 ∧
+    overShare 0.17 0.88 < 0 := by norm_num [overShare]
 
 end Transformer.TwoBases
