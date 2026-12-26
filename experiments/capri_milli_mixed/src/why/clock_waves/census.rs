@@ -254,6 +254,90 @@ pub fn census(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `memory READINGS.jsonl...`: over all runs, how far the powers of the waves in the rows still go with those of the first rows, how
+/// far the rows and the clock go together, and how many sums of three the eight largest waves of the clock have.
+pub fn memory(args: &[String]) -> Result<()> {
+    let runs = readings(&args.iter().collect::<Vec<_>>())?;
+    let mut updates: Vec<usize> = runs.values().flat_map(|readings| readings.keys().copied()).collect();
+    updates.sort_unstable();
+    updates.dedup();
+    // Of 17,296 sets of three frequencies, the ones with a sum.
+    let all: Vec<usize> = (0..FREQUENCIES).collect();
+    let chance = 56.0 * relations(&all, 1).0 as f64 / 17_296.0;
+    println!("update, runs, rank correlation of the rows with the first rows, and with the clock; sums of three among the clock's eight largest, by chance {chance:.2}");
+    for update in updates {
+        let (mut first, mut both, mut sums) = (Vec::new(), Vec::new(), Vec::new());
+        for readings in runs.values() {
+            let (Some(start), Some(now)) = (readings.get(&0), readings.get(&update)) else { continue };
+            first.push(rank_correlation(&start.rows, &now.rows));
+            both.push(rank_correlation(&now.rows, &now.cosines));
+            let mut order = all.clone();
+            order.sort_by(|a, b| now.cosines[*b].total_cmp(&now.cosines[*a]));
+            order.truncate(8);
+            order.sort_unstable();
+            sums.push(relations(&order, 1).0 as f64);
+        }
+        let ((first, first_error), (both, both_error), (sums, sums_error)) = (mean_error(&first), mean_error(&both), mean_error(&sums));
+        println!("{update:>8} {:>3}  first rows {first:+.3} ± {first_error:.3}  clock {both:+.3} ± {both_error:.3}  sums {sums:.2} ± {sums_error:.2}", runs.len());
+    }
+    Ok(())
+}
+
+/// `course READINGS.jsonl...`: of every run and update what is right, the clock's share, how well the rows and the clock tell the
+/// waves that win in its last model, and the six largest waves of the clock with their amplitudes.
+pub fn course(args: &[String]) -> Result<()> {
+    for (run, readings) in readings(&args.iter().collect::<Vec<_>>())? {
+        let reports = reports(Path::new(&run))?;
+        let won = winners(&readings.last_key_value().ok_or("a run without readings")?.1.clock);
+        println!("{run}: {:?} win", won.iter().map(|at| at + 1).collect::<Vec<_>>());
+        println!("  update   held  pairs  shape  table   rows  clock  largest waves");
+        for (update, reading) in &readings {
+            let (_, held, pairs) = reports.iter().find(|report| report.0 >= *update).copied().unwrap_or_default();
+            let mut order: Vec<usize> = (0..FREQUENCIES).collect();
+            order.sort_by(|a, b| reading.cosines[*b].total_cmp(&reading.cosines[*a]));
+            let mark = |at: usize| if won.contains(&at) { "*" } else { "" };
+            let largest: Vec<String> = order[..8].iter().map(|&at| format!("{}{}:{:.2}", at + 1, mark(at), reading.cosines[at])).collect();
+            println!("{update:>8} {:>6.1} {:>6.1} {:>6.2} {:>6.2} {:>6.3} {:>6.3}  {}", 100.0 * held, 100.0 * pairs, reading.shape.sqrt(),
+                reading.table.max(0.0).sqrt(), area(&reading.rows, &won), area(&reading.cosines, &won), largest.join(" "));
+        }
+    }
+    Ok(())
+}
+
+/// `outcome STARTS READINGS.jsonl...`: of the runs that started from `STARTS/NAME`, `NAME` their directory's, what became of the waves
+/// that `plant` raised and cut there: how well the rows and the clock of each update tell them from the untouched ones, one line a run.
+pub fn outcome(args: &[String]) -> Result<()> {
+    let [starts, files @ ..] = args else { return Err("usage: outcome STARTS READINGS.jsonl...".into()) };
+    println!("run, update, share answered of the held-out and the hidden pairs; area of the raised over the untouched waves in the rows and the clock; of the cut ones");
+    let mut groups = BTreeMap::<(String, usize), Vec<[f64; 4]>>::new();
+    for (run, readings) in readings(&files.iter().collect::<Vec<_>>())? {
+        let name = Path::new(&run).file_name().ok_or("a run without a name")?.to_string_lossy().into_owned();
+        let gains = super::plant::planned(&Path::new(starts).join(&name))?;
+        let of = |test: &dyn Fn(f64) -> bool| -> Vec<usize> { (0..FREQUENCIES).filter(|&at| test(gains[at])).collect() };
+        let (raised, cut, free) = (of(&|gain| gain > 1.0), of(&|gain| gain < 1.0), of(&|gain| gain == 1.0));
+        let reports = reports(Path::new(&run))?;
+        // Of the waves of `some` against the untouched ones alone.
+        let over = |values: &[f64], some: &[usize]| -> f64 {
+            let picked: Vec<f64> = some.iter().chain(&free).map(|&at| values[at]).collect();
+            area(&picked, &(0..some.len()).collect::<Vec<_>>())
+        };
+        for (update, reading) in &readings {
+            let (_, held, pairs) = reports.iter().find(|report| report.0 >= *update).copied().unwrap_or_default();
+            let areas = [over(&reading.rows, &raised), over(&reading.cosines, &raised), over(&reading.rows, &cut), over(&reading.cosines, &cut)];
+            println!("{name:>16} {update:>7} {:>5.1} {:>5.1}  raised {:.2} {:.2}  cut {:.2} {:.2}", 100.0 * held, 100.0 * pairs, areas[0], areas[1], areas[2], areas[3]);
+            let arm = name.rsplit_once('-').map_or(name.clone(), |(arm, _)| arm.to_string());
+            groups.entry((arm, *update)).or_default().push(areas);
+        }
+    }
+    println!("\narm, update, runs: the means");
+    for ((arm, update), areas) in groups {
+        let of = |at: usize| mean_error(&areas.iter().map(|one| one[at]).collect::<Vec<_>>());
+        let show = |at: usize| format!("{:.3} ± {:.3}", of(at).0, of(at).1);
+        println!("{arm:>12} {update:>7} {:>2}  raised, rows {} clock {}  cut, rows {} clock {}", areas.len(), show(0), show(1), show(2), show(3));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

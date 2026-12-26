@@ -26,3 +26,41 @@ recorded seeds, at 160,000 for the cohort, where only seeds with 90% or more of 
 4. *Number and time.* Over seeds the number of winners and the time of the switch go together with a rank correlation inside ±0.3.
 5. *The characters at `b` cannot choose by themselves* (derived, not a prediction): the map multiplies each character's part by a phase `χ(m)` and leaves its size, so
    *which* characters there are, and how strong, is the same for a run and its image, whose winners are others. Only their phases against the table's can count.
+
+## Interventions: design and predictions, committed before the runs
+
+Written after the readings of seeds 0 to 9 and 100 to 110 (their outcomes are above), which say: by update 10,000 the powers of the waves in the rows have nothing
+left of the first ones (rank correlation −0.02 ± 0.03 over 11 seeds); the clock of 50,000 tells the later winners by 0.91; sums of three are at chance in the
+8 leading waves until the switch and a quarter of chance among the winners.
+
+**A. The first rows.** Seeds 102, 103, 104, 107, 109 and 110, the six of 100 to 110 that leave the standstill first (by 19,250). All runs are the plain recipe with the seed's own halves
+and batches, stopped at 30,000. The waves are drawn at random, so in each run the untouched waves are the control and the area of the raised over the untouched is
+0.5 by chance, ± 0.12 in a run and ± 0.05 in the mean of six.
+
+| Arm | At update | Waves raised, cut | 
+| --- | ---: | --- |
+| `start` | 0 | 8 times 2, 8 times 0 |
+| `start-strong` | 0 | 4 times 5, which is 69% of the rows' power |
+| `later` | 10,000 | 8 times 2, 8 times 0 |
+
+6. `start`: the raised waves are at 0.50 ± 0.10 in the clock at 30,000, the cut ones too.
+7. `start-strong`: below 0.65 in the clock at 30,000.
+8. `later`: the raised ones above 0.70 in the clock at 30,000, the cut ones below 0.35: the choice is made by the rows that the run has when it leaves the standstill.
+
+**B. The company, the number and the time.** The models of seeds 100, 106, 107 and 108 some 10,000 to 15,000 updates before their switch: 50,000, 80,000, 120,000 and 60,000, where 10% of
+the hidden pairs came at 62,250, 89,500, 135,750 and 73,500. Each goes on for 35,000 updates.
+
+| Arm | Rows changed |
+| --- | --- |
+| `none` | not at all; as `--from` sets the moments to 0, this is the control |
+| `noise` | by noise that moves them as far as `few` does |
+| `few` | the clock's 4 largest waves times 1.5, the next 12 over 1.5 |
+| `many` | the 4 largest over 1.5, the next 12 times 1.5 |
+| `company` | 3 weak waves times 2, those with the most sums with two of the 8 largest |
+| `alone` | 3 weak waves times 2, those with the fewest |
+
+9. `few` and `many` move the switch by less than 4,000 updates against `none`, and not in a fixed order: the table's state sets the time (`capri_milli_mixed/README.md`), and
+   what is done to the clock goes back within 4,000 updates.
+10. `few` ends with fewer winners than `many`, by 1 or more on average.
+11. The three waves of `alone` win at least twice as often as those of `company`.
+12. Of `none`'s winners at least 80% are the seed's own of the cohort at the same update, so that the choice is made at this point whatever the rounding does.
