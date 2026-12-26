@@ -13,6 +13,9 @@
 //!   for each `x`, on if both remainders are its own, and writes the waves of `x`. Attention 3 and the third add as before.
 //!
 //! In both, the attentions also take away most of `c`'s own waves at `c`, which would vote for the answer `c`.
+//!
+//! With a third argument `DIR` the network is also written to `DIR` as weights of update 0, so that `why depth train LABEL --from DIR:0 --stop-at 0`
+//! asks it in the arithmetic of the trainer.
 
 use crate::Result;
 use crate::data::inverses;
@@ -300,13 +303,31 @@ fn asked(weights: &[f64], shape: Shape, values: impl Iterator<Item = usize>) -> 
     (right, least)
 }
 
+/// `weights` in `dir` as `recipe --save` writes those of an update 0, in FP32.
+fn write(dir: &std::path::Path, weights: &[f64], shape: Shape) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let Shape { width, heads, ffn, layers, tokens, positions, .. } = shape;
+    let activation = shape.activation.name();
+    std::fs::write(
+        dir.join("shape.txt"),
+        format!(
+            "width {width} heads {heads} ffn {ffn} layers {layers} tokens {tokens} positions {positions} activation {activation} seed 0\n"
+        ),
+    )?;
+    let bytes: Vec<u8> = weights.iter().flat_map(|&weight| (weight as f32).to_le_bytes()).collect();
+    Ok(std::fs::write(dir.join("weights-0.f32"), bytes)?)
+}
+
 pub fn hand(args: &[String]) -> Result<()> {
     let hand = match args {
-        [name] if name == "two" => two(),
-        [name] if name == "three" => three(),
-        _ => return Err("usage: why depth hand two|three".into()),
+        [name, ..] if name == "two" => two(),
+        [name, ..] if name == "three" => three(),
+        _ => return Err("usage: why depth hand two|three [DIR]".into()),
     };
     let (weights, shape) = (&hand.weights, hand.shape);
+    if let [_, dir] = args {
+        write(std::path::Path::new(dir), weights, shape)?;
+    }
     let used = |l: usize| {
         let unit = |unit: usize| {
             weights[shape.up(l) + unit * shape.width..][..shape.width].iter().any(|&weight| weight != 0.0)

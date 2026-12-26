@@ -1,5 +1,6 @@
 //! `why depth stages LOG...`: the stages of recorded runs, read off their reports. A line for each log, and for all of them
-//! together how many passed each stage and the median of when; `--by N` counts only what came by update `N`.
+//! together how many passed each stage and the median of when; `--by N` counts only what came by update `N`. A run that went on from another
+//! is `LOG+LOG`, the reports of the first up to where the second starts.
 //!
 //! The stages are those of the task: the standstill is `left` at the first report with 4% of the held-out triples of the
 //! pairs trained on right, the `table` is there at 90% of them, the `switch` begins at 10% of the hidden pairs and is `over` at 99%.
@@ -79,6 +80,17 @@ fn read(text: &str, by: usize) -> (Stages, Option<Report>) {
     (stages, last)
 }
 
+/// The reports of a run in parts, each going on from an update of the one before.
+fn joined(texts: &[String]) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    for text in texts {
+        let first = text.lines().find_map(Report::read).map_or(usize::MAX, |report| report.update);
+        lines.retain(|line| Report::read(line).is_some_and(|report| report.update <= first));
+        lines.extend(text.lines());
+    }
+    lines.join("\n")
+}
+
 /// The median of the updates of a stage, those of runs that never passed it counted as later than all.
 fn median(mut updates: Vec<Option<usize>>) -> String {
     updates.sort_by_key(|update| update.unwrap_or(usize::MAX));
@@ -97,7 +109,8 @@ pub fn stages(args: &[String]) -> Result<()> {
     };
     let mut every = Vec::new();
     for log in logs {
-        let (stages, last) = read(&std::fs::read_to_string(log)?, by);
+        let parts = log.split('+').map(std::fs::read_to_string).collect::<std::io::Result<Vec<String>>>()?;
+        let (stages, last) = read(&joined(&parts), by);
         let Some(last) = last else { continue };
         println!(
             "{log}: {} | at {}: seen {:.4} held {:.4} pairs {:.4}",
@@ -141,5 +154,18 @@ mod tests {
         assert_eq!(read(&lines.join("\n"), 1000).0.over, None);
         assert_eq!(median(vec![Some(4), None, Some(2)]), "4");
         assert_eq!(median(vec![Some(4), None]), "-");
+    }
+
+    /// A stage passed before a run was taken up again is not dated after it, and what the first part did past that point is no part of it.
+    #[test]
+    fn a_run_in_parts_has_the_stages_of_both() {
+        let line = |update: usize, held: f64, pairs: f64| {
+            Report { update, seen: (1.0, 0.5), held: (2.0, held), pairs: (3.0, pairs) }.line(0.1, 9.0)
+        };
+        let first = [line(250, 0.05, 0.12), line(500, 0.06, 0.05), line(750, 0.95, 1.0)].join("\n");
+        let second = ["# a header".to_string(), line(500, 0.06, 0.05), line(1000, 0.95, 0.2)].join("\n");
+        let (stages, last) = read(&joined(&[first, second]), usize::MAX);
+        assert_eq!(stages, Stages { left: Some(250), table: Some(1000), switch: Some(250), over: None });
+        assert_eq!(last.map(|report| report.update), Some(1000));
     }
 }
