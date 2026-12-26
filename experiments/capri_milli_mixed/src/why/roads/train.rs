@@ -49,6 +49,8 @@ enum Stop {
 enum Drawn {
     /// `half`, the seen half of the split, or `half/K`, the first of `K` equal parts of it.
     Half(usize),
+    /// `swapped/P`, the half with the last `P` percent of it taken out and as many of the others put in.
+    Swapped(usize),
     /// `others`, the held-out triples: a run that has seen the half has none of them by rote.
     Others,
     /// `all`, both: 93% of the table.
@@ -154,6 +156,10 @@ impl Drawn {
             "all" => Ok(Drawn::All),
             other => match other.strip_prefix("half/").map(str::parse) {
                 Some(Ok(parts)) if parts > 0 => Ok(Drawn::Half(parts)),
+                _ if other.starts_with("swapped/") => match other["swapped/".len()..].parse() {
+                    Ok(percent) if percent <= 80 => Ok(Drawn::Swapped(percent)),
+                    _ => Err(format!("why roads: {other} is not up to 80 percent").into()),
+                },
                 _ => Err(format!("why roads: no data {other}").into()),
             },
         }
@@ -163,6 +169,10 @@ impl Drawn {
         let others = || &data.held[SAMPLE..data.held.len() - data.hidden.len()];
         match self {
             Drawn::Half(parts) => data.seen[..data.seen.len() / parts].to_vec(),
+            Drawn::Swapped(percent) => {
+                let out = data.seen.len() * percent / 100;
+                data.seen[..data.seen.len() - out].iter().chain(&others()[..out]).copied().collect()
+            }
             Drawn::Others => others().to_vec(),
             Drawn::All => data.seen.iter().chain(others()).copied().collect(),
         }

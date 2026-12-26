@@ -151,3 +151,13 @@ away late; this gives one early. The runs of `fewer` again, but from 12,000 on w
 0.4 on the whole, as much as a run that leaves by a rule has at 27,000, on weights of 12,000 and at a time when most of the ten are about to leave by rote.
 
 21. At least 6 of the 10 leave by 32,000, and at least 7 in 10 of those by a rule. The control is the cohort's ten, 0 by a rule, and the 40 repeats, 1.
+
+**Outcome of `erase`: 18 held.** From the same weights, at the same update, by the same batches' draws: on the same triples 8 of 8 leave by a rule, on others 0 of 8 (table below). Two seeds, four checkpoints.
+
+## Stage 3c, how much of the memory? Design and prediction
+
+Written after `erase`, before any run of it. The same four checkpoints, with 25, 50 or 75% of the training triples replaced by held-out ones, or all of the
+held-out ones added to them (`roads-plans/swap.txt`, 16 runs). What the memory is worth after that, held-out less training loss, is some 0.75, 0.5, 0.25 and 0.54 times the
+0.4 to 0.5 of before.
+
+22. By a rule: 4 of 4 at 25%, 2 of 4 at 50%, at most 1 of 4 at 75% and with all.
