@@ -112,3 +112,10 @@ if the arms leave sooner than the control; the walkers of E10 run on the seeds 1
 The walkers of E10 dropped for E12 before any of their runs.
 
 E0 cut to the seeds 102, 104 and 107, and the readings of `push` dropped, before either ran: the budget is spent.
+
+E13, foretelling over seeds (written when E0 had come back; it trains nothing). The readings before any run were made on 4 or 8 of the 97 values of `c`; E0 reads all of them and finds another picture: at update
+10,000 of seed 104 the lift of the character 43 is 0.036 over all `c` (on the processor and on the card alike) and 0.0028 over the few. So the 32 seeds of the cohort are read again at 7,500, 10,000, 12,500 and 15,000 over
+all `c`. Known so far of these: seeds 102, 104 and 107, and the joint part at 7,500 of 101, 105, 108 and 110.
+
+14. Of the readings before the exit with the leading character's held-out lift over 5 times chance, at least 90% leave within 7,000 updates, and of those under it at least 90% take more than 4,000. The rank correlation of
+    that lift with the exit over the seeds still standing is −0.6 or stronger at 10,000 and weaker than −0.5 at 7,500. That of the joint part of the scores at 7,500 is −0.4 or stronger.

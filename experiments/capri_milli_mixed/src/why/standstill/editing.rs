@@ -255,9 +255,12 @@ mod tests {
             let way = Way::new(&on, &weights, &aim, &start)?;
             let value =
                 |length: f64| -> Result<f64> { Ok(aim.value(&on.survey(&moved(&weights, &way.direction, length))?)) };
-            let measured = (value(0.05)? - value(-0.05)?) / 0.1;
-            println!("{name}: slope {}, measured {measured}", way.slope);
-            assert!((measured / way.slope - 1.0).abs() < 0.05, "{name}: {measured} for {}", way.slope);
+            let along = |length: f64| -> Result<f64> { Ok((value(length)? - value(-length)?) / (2.0 * length)) };
+            // The part that goes by the square of the length, taken off.
+            let (far, near) = (along(0.05)?, along(0.025)?);
+            let measured = near + (near - far) / 3.0;
+            println!("{name}: slope {}, over 0.05 {far}, over 0.025 {near}, to 0 {measured}", way.slope);
+            assert!((measured / way.slope - 1.0).abs() < 0.02, "{name}: {measured} for {}", way.slope);
             let other = sized(shape, &sham.gradient(&on, &weights, &start)?, &way.direction);
             for range in matrices(shape) {
                 let [one, other] =
