@@ -121,4 +121,10 @@ example := objective_lt_beside (seen := (univ : Finset (ZMod 5 × ZMod 5))) (dec
   (fun none => by simpa using congrFun (congrFun (congrArg Prod.fst none) 0) 0)
   (by norm_num [layerSquares, unitSquares, ZMod.card])
 
+/-- One unit on top of the wall. -/
+example := rise_le_beside (seen := (univ : Finset (ZMod 5 × ZMod 5))) (decay := 1) univ_nonempty
+  one_pos (0 : Weights (Fin 3) (ZMod 5)) (new := ((fun _ : Fin 1 => fun _ => √(5 / 2)),
+    (fun _ => fun _ => √(5 / 2)), fun _ => fun _ => √(5 / 2)))
+  (by norm_num [layerSquares, unitSquares, ZMod.card, div_pow])
+
 end Transformer.TwoBases.TableAtRest

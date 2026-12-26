@@ -11,9 +11,9 @@ guessed to be a local minimum of loss plus decay. Here it is a layer with a unit
 `(x, c)`, whose three functions depend on `x` alone, on `c` alone and on the answer `x + c` alone
 (`pairTable`). The plainest one reads the pair and writes its answer.
 
-* `out_add_out_eq_zero`: four units in a box. Two write the same, the third reads as the first does
-  of `x` and as the second does of `c`, and the fourth the other way round. At a local minimum what
-  the third and the fourth write adds up to zero.
+* `box_not_isLocalMin`: four units in a box. Two write the same, the third reads as the first does of
+  `x` and as the second does of `c`, and the fourth the other way round. Unless what the third and the
+  fourth write adds up to zero, the layer is no local minimum.
 * `exists_box`: if fewer than a quarter of the pairs are hidden, some box of four pairs is seen.
 * `pairTable_not_isLocalMin`: so such a table, writing a peak at the answer, is no local minimum, for
   any loss with a derivative and any decay but zero.
@@ -33,18 +33,20 @@ section Box
 variable {k G : Type*} [Fintype k] [DecidableEq k] [Fintype G] {loss : Scores G → ℝ} {decay : ℝ}
   {weights : Weights k G}
 
-/-- **A box of four units at a local minimum.** The units `first` and `second` write the same. The
+/-- **A box of four units is at no local minimum.** The units `first` and `second` write the same. The
 unit `third` reads of `x` what `first` reads and of `c` what `second` reads, and `fourth` the other
-way round. Then `third` and `fourth` write functions that add up to zero. The loss only needs a
-derivative at the scores of the layer. -/
-theorem out_add_out_eq_zero (smooth : DifferentiableAt ℝ loss (layerScores weights))
-    (decays : decay ≠ 0) (rest : IsLocalMin (objective loss decay) weights)
-    {first second third fourth : k} (apart : first ≠ second)
+way round. If what `third` and `fourth` write does not add up to zero, the layer is no local minimum
+of loss plus decay. The loss only needs a derivative at the scores of the layer. -/
+theorem box_not_isLocalMin (smooth : DifferentiableAt ℝ loss (layerScores weights))
+    (decays : decay ≠ 0) {first second third fourth : k} (apart : first ≠ second)
     (same : weights.2.2 first = weights.2.2 second) (third_left : weights.1 third = weights.1 first)
     (third_right : weights.2.1 third = weights.2.1 second)
     (fourth_left : weights.1 fourth = weights.1 second)
-    (fourth_right : weights.2.1 fourth = weights.2.1 first) (candidate : G) :
-    weights.2.2 third candidate + weights.2.2 fourth candidate = 0 := by
+    (fourth_right : weights.2.1 fourth = weights.2.1 first)
+    (uneven : ∃ q, weights.2.2 third q + weights.2.2 fourth q ≠ 0) :
+    ¬IsLocalMin (objective loss decay) weights := by
+  intro rest
+  obtain ⟨candidate, uneven⟩ := uneven
   set together : G → ℝ := fun q => weights.2.2 third q + weights.2.2 fourth q with together_def
   have crossed := slope_crossed_eq_zero smooth rest apart same together
   have one := slope_out_of_rest smooth rest third together
@@ -59,8 +61,9 @@ theorem out_add_out_eq_zero (smooth : DifferentiableAt ℝ loss (layerScores wei
       exact sum_congr rfl fun q _ => by rw [together_def]; ring
     rw [split]
     linarith
-  exact pow_eq_zero_iff two_ne_zero |>.mp ((sum_eq_zero_iff_of_nonneg fun q _ => sq_nonneg _).mp
-    ((mul_eq_zero.mp squares).resolve_left decays) candidate (mem_univ _))
+  have none := (sum_eq_zero_iff_of_nonneg fun q _ => sq_nonneg _).mp
+    ((mul_eq_zero.mp squares).resolve_left decays) candidate (mem_univ _)
+  exact uneven (pow_eq_zero_iff two_ne_zero |>.mp none)
 
 end Box
 
@@ -136,11 +139,11 @@ theorem pairTable_not_isLocalMin [Nontrivial G] (odd : Odd (Fintype.card G))
   intro rest
   obtain ⟨step, moves⟩ := exists_ne (0 : G)
   obtain ⟨x, c, one, two, three, four⟩ := exists_box few step
-  have zero := fun candidate => out_add_out_eq_zero (first := ⟨_, one⟩) (second := ⟨_, two⟩)
-    (third := ⟨_, three⟩) (fourth := ⟨_, four⟩) smooth decays rest
+  have zero := fun candidate => not_not.mp fun uneven => box_not_isLocalMin (first := ⟨_, one⟩)
+    (second := ⟨_, two⟩) (third := ⟨_, three⟩) (fourth := ⟨_, four⟩) smooth decays
     (fun same => moves (by simpa using congrArg (fun pair : seen => pair.1.1) same))
     (by simp only [pairTable]; rw [show x + step + (c - step) = x + c by abel]) rfl rfl rfl rfl
-    candidate
+    ⟨candidate, uneven⟩ rest
   simp only [pairTable, peak] at zero
   have differ := box_answers_ne odd moves x c
   have at_answer := zero (x + (c - step))

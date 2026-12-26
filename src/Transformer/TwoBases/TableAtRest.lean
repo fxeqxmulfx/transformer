@@ -1,7 +1,9 @@
 module
 
 public import Transformer.TwoBases.TableAtRest.EqualWitness
+public import Transformer.TwoBases.TableAtRest.PairWitness
 public import Transformer.TwoBases.TableAtRest.RaceWitness
+public import Transformer.TwoBases.TableAtRest.RestWitness
 public import Transformer.TwoBases.TableAtRest.SmallWitness
 public import Transformer.TwoBases.TableAtRest.SquaredTable
 public import Transformer.TwoBases.TableAtRest.WallNone
@@ -58,7 +60,9 @@ none of them.
   the scores or the squares, and on that way a slope opens. So a table with a unit for each seen
   pair that reads `x` alone, `c` alone and writes a peak at the answer is no local minimum, for any
   loss with a derivative and any decay but zero (`pairTable_not_isLocalMin`), and on none of the ten
-  recorded splits (`recorded_table_not_isLocalMin`, `SeenLoss`).
+  recorded splits (`recorded_table_not_isLocalMin`, `SeenLoss`). The same holds of any layer with a
+  box of four such units (`box_not_isLocalMin`). For the pairs of five numbers some layer with weights
+  is a local minimum (`exists_least_ne_zero`), but the proof does not tell which.
 * `Saddle`, `SquaredTable`: if such a layer is at rest, it is at a strict saddle (`falls_from_box`).
   The plain table is at rest under the squared error, at the right height (`plainTable_falls`).
 * `WayToClock`, with `Rotations`, `RealWaves`, `CrossLayer`, `WavesLeft`: with every pair seen a
@@ -89,14 +93,14 @@ at a seen pair.
 
 ## What the runs say
 
-The readings are those of the track `table-ripening`, every 10,000 updates up to 160,000. They give
-the clock's part of the squares of clock and table, not of the lead. If both had one shape, a part
+The readings are those of the track `table-ripening`, every 10,000 updates from 20,000 to 160,000. They
+give the clock's part of the squares of clock and table, not of the lead. If both had one shape, a part
 `s` of the squares would be the part `r / (1 + r)` of the lead with `r = √(s / (1 - s))`.
 
-* **No seed that stays falls to nothing.** From 100,000 to 160,000 updates the clock's part of the
-  squares rises in all eleven, from between `0.0022` and `0.046` to between `0.0047` and `0.084`. So
-  none of them behaves as the model does below its least share, and the fourth expectation, a share
-  at rest, was wrong too.
+* **No seed that stays falls to nothing.** In all eleven the clock's part of the squares is larger at
+  160,000 updates than at 100,000. It goes from between `0.0022` and `0.046` to between `0.0047` and
+  `0.084`. So none of them behaves as the model does below its least share, and the fourth
+  expectation, a share at rest, was wrong too.
 * **No least share divides the seeds.** Seed 107 had `0.0087` at 50,000 updates, with 92 percent of
   its seen pairs right, and switched. Seed 110, which stays, was never below `0.033`. The third
   expectation fails with it: at 160,000 the seeds that stay have, read as above, between `6` and `23`
