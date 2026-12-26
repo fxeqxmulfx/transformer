@@ -9,8 +9,9 @@
 //! row has its answer and stops; without hidden pairs, one whose clock's shape is half of its scores.
 //!
 //! `why data-size shares DIR UPDATE...` gives the clock's shares of the saved models of `DIR`, to be held against
-//! `spectral`. `why data-size waves DIR UPDATE` with the options of the run ranks the waves of its clock among those of the values of
-//! `c` that it draws. `why data-size times LOG...` reads the times of the stages from the logs of either trainer.
+//! `spectral`. `why data-size waves DIR UPDATE`, with the options of the run, ranks the waves of its clock among those
+//! of the values of `c` that it draws. `why data-size times LOG...` reads the times of the stages from the logs of
+//! either trainer.
 
 mod choice;
 mod clock;

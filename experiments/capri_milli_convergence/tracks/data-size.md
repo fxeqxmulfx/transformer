@@ -1,176 +1,156 @@
 # How much of the table must be seen?
 
 Track `data-size` of [`task.md`](../task.md). Program: `capri-milli-mixed why data-size`,
-[`data_size.rs`](../../capri_milli_mixed/src/why/data_size.rs).
+[`data_size.rs`](../../capri_milli_mixed/src/why/data_size.rs). 42 runs, 1,550,000 updates, 2026-12-26.
 
-## The simple count, before any run
+## Answer
 
-An answer is one of 97, `log2 97 = 6.60` bits. There are four ways to know the answers of `N` triples that lie in `M` pairs
-`(x, c)`, `n = N / M` of the 96 triples of a pair each:
+No number of triples, of pairs or of triples a pair is a threshold by itself: **which** part of the table is seen decides more than how much of it.
+
+- **Scattered at random, more than a quarter of the triples is needed.** With 500 pairs hidden, a run on 5, 12.5 or 25% of the triples learns them by rote and
+  nothing else (5 runs of 5, three of them at 25%); at 37.5% one of two does, at 50% none of the 32 of the cohort.
+- **In whole columns, a seventeenth is enough.** 52,944 triples (5.9%), all of 12 values of `c`, teach the division and a clock within 7,250 updates, 2 seeds of 2.
+  With 24 values the triples, the pairs and the triples a pair are, to 6%, those of a scatter that goes by rote: 3 seeds of 3 on either side.
+- **Few values of `c` or of `x` lead to the clock at once**, with no table stage: on 12, 24, 48 and 72 values of `c` and on 24 of `x`, half of the scores are the
+  clock's shape at most 1,750 updates after the standstill, in 11 runs of 11, on three seeds; in the cohort in 2 of 32, none of those three. On 6 and on 3 values of `c` there is no such clock.
+- **A start on 24 values of `c` spares the whole task its table stage.** After 10,000 updates on them, 250 on the usual data bring 72% and 94% of the hidden
+  pairs; the same two seeds, started as usual, answer 1% of them at 160,000, which is chance.
+- **With no pair hidden at all the network never starts** (80,000 updates, one seed; four seeds to 45,000 in track `warmup`). Hiding more pairs, 2,000 or 4,704 at the same half of the
+  triples, does not keep it from the table, but none of these four runs has a clock at 40,000.
+
+I explained this by the hint that a part of the table gives about `q` from fewer than three inputs. That foretold a part of when a run starts and
+failed for where it goes. Why few values lead to the clock is open. (Track `warmup` came to the same hint on its own and tests it on the standstill.)
+
+## The simple count
+
+An answer is one of 97, `log2 97 = 6.60` bits. For `N` triples in `M` pairs `(x, c)`, `n = N / M` of the 96 of a pair each:
 
 | Way | What it stores | Bits at the plain recipe, `N` = 451,632, `M` = 8,909 |
 | --- | --- | ---: |
 | by rote | each triple: `6.60 N` | 2,981,000 |
-| two tables | `x` of 9,312 pairs `(a, b)` and `q` of `M` pairs `(x, c)`: `6.60 (9,312 + M)` | 120,000 |
+| two tables | `x` of 9,312 pairs `(a, b)`, `q` of `M` pairs `(x, c)`: `6.60 (9,312 + M)` | 120,000 |
 | division by rule, table of pairs | `6.60 M` | 59,000 |
 | both by rule | nothing that grows with the data | — |
 
-The recorded runs without decay that never generalized (`runs/hidden-pairs/…wd0-hide500`, seeds 0, 1, 2, 6, 8) show what the
-405,664 weights hold by rote: they answer their triples at a loss of 3.2 where a guess costs `ln 97 = 4.57`, so
-`(4.57 − 3.2) / ln 2 · 451,632 = 890,000` bits, 2.2 a weight. That is the rote of 135,000 triples, 15% of the table.
+The recorded runs without decay that never generalize (loss 3.2 on their triples, `ln 97 = 4.57` for a guess) hold `(4.57 − 3.2) / ln 2 · 451,632 = 890,000` bits by
+rote, 2.2 a weight. That is 135,000 triples, 15% of the table. So the count foretells rote below 15%, division above, and no limit of
+storage for the table of pairs, which never needs a tenth of what the weights hold.
 
-So the count says: below some 15% of the triples the network can go by rote and has no need of `x`; above it, it must divide. That
-threshold is one of **triples**. The table of the pairs never costs more than a tenth of what the weights hold, whatever `M` is. So
-nothing in this count forbids the table to stay for ever, and a threshold of the switch to the clock, if there is one, would have to
-be one of price or of time, and would go by **pairs**.
+**The count does not give the threshold.** At 25% the network holds a quarter of its triples by rote, 413,000 to 455,000 bits, and that is enough to keep it from
+dividing. On 12 and 24 values of `c` all triples would fit (350,000 and 699,000 bits) and it divides all the same. The times look like a race (a reading): rote passes
+10% of the seen triples at 1,000 updates with 5% of the triples, at 2,500 with 12.5%, at 9,250 to 9,500 with 25%; the division starts at 11,500 to 37,500 in the
+cohort and at 2,500 to 4,250 on 12 and 24 values of `c`.
 
 ## Design
 
-Every run is the plain recipe (4 blocks, width 128, rate and decay 0.01, 2,048 windows an update, warmup 4,410 updates of a schedule
-of 441,047) with other data. **The number of updates is fixed, not the number of epochs**: all runs are at the peak rate from 4,410 on, and
-the limit is 80,000 updates, 363 epochs of half of the table and 3,628 of a twentieth. A seed draws the first weights, the
-order of the triples and of the pairs, and the batches, as in the cohort `s100` to `s131`, which is the control: same seed, same
-updates, other data. The triples of a smaller share are among those of a larger one, and so are the hidden pairs.
+Every run is the plain recipe (4 blocks, width 128, rate and decay 0.01, 2,048 windows an update, warmup 4,410 updates of a schedule of 441,047) with
+other data. **The number of updates is fixed, not of epochs**: all runs are at the peak rate from 4,410 on. A seed draws the first weights, the order of
+the triples and of the pairs, and the batches, as in the cohort `s100` to `s131`, the control. The triples of a smaller share are among those of a
+larger one, and so are the hidden pairs. Seed 100 went through ten cells first. Everything after was chosen after seeing earlier runs, and its predictions
+were committed before its own.
 
-| Cell | Triples `N` | Hidden pairs | Pairs seen `M` | `n = N / M` |
-| --- | ---: | ---: | ---: | ---: |
-| `t5` | 45,163 (5%) | 500 | 8,909 | 5.1 |
-| `t12` | 112,908 (12.5%) | 500 | 8,909 | 12.7 |
-| `t25` | 225,816 (25%) | 500 | 8,909 | 25.3 |
-| control | 451,632 (50%) | 500 | 8,909 | 50.7 |
-| `t90` | 812,937 (90%) | 500 | 8,909 | 91.2 |
-| `h0` | 451,632 | 0 | 9,409 | 48 |
-| `h4704-t25` | 225,816 | 4,704 | 4,705 | 48 |
-| `h7057-t12` | 112,896 | 7,057 | 2,352 | 48 |
-| `h7057-t25` | 225,792 | 7,057 | 2,352 | 96 |
-| `c24` | 24 values of `c`, 105,936 | 121 of 2,328 | 2,207 | 48 |
+Every 250 updates a run scores up to 16,384 triples of each set: the seen ones, the others of the same pairs (*held-out*), those of the hidden pairs, those of
+absent values. From 4,096 triples it reads two shares of the scores: the clock's shape over the 96 wrong candidates, which a table does not have, and its spike at the
+answer. Times are of the first report above a share. **The standstill is over** when the held-out share is four times that of a guess by `c` alone, `97 / M`, plus
+the 1% of `a = 0`: 5.4% on the plain recipe, 17.5% with 7,057 hidden pairs. My first rule, 4% for all, is a guess's score there; I changed it before the first run was in.
 
-What separates the three counts: `t12` and `h7057-t12` have the same triples and differ four times in `n`; the control, `h4704-t25` and
-`h7057-t12` have the same `n` and differ in `N` and `M`; `t25`, `h4704-t25` and `h7057-t25` have the same `N`. `c24` has as many
-pairs as `h7057-t12`, but whole columns in place of a scatter; the 73 other values of `c` are never asked and are scored apart, as `absent`.
+## Predictions and what came
 
-Every 250 updates a run scores up to 16,384 triples of each set: seen, the others of the seen pairs (`held-out`), those of the hidden
-pairs. It also reads the clock's share of the scores from 4,096 triples, in two parts, the shape over the 96 wrong candidates and the
-spike at the answer; a table has a spike too, only a clock has a shape. Times are of the first report above a share. The standstill is over
-at 4% of the held-out triples (chance 1%, the standstill 2%). A run whose hidden pairs are 99% right in 8 reports in a row stops; one
-without hidden pairs, when the shape is half of the scores 8 times in a row.
+As committed before the runs: `49a4a66e2` (1–5), `f231e5b79` (6–11), `b6823d00b` (12, 13), `26fda65c6` (14), `8583c52f3` (15–17), `02e335220` (18, 19).
 
-First seed 100 goes through all cells. Then other seeds go to the cells on both sides of a threshold, which is a choice made after
-seeing the first ones, so the claims about a threshold rest on the later seeds.
+| | Prediction | Outcome |
+| --- | --- | --- |
+| 1 | 5%: 90% of the seen by 40,000, never 10% of the held-out; 12.5%: rote too | held, one seed each |
+| | 25%: 10% of the held-out by 60,000 | **failed**: rote |
+| | 90%: the control's times within a factor of 1.5 | held for the start (26,750; control 26,500) and the table (67,500; 45,500); no switch by 80,000 (62,250) |
+| 2 | rote goes by triples, not by triples a pair: 12.5% in a quarter of the pairs is rote too | held, but `c24` with the same numbers is not |
+| 3 | at a quarter of the pairs the hidden ones never come; at half of them they do, later | first part held, second **failed** |
+| 4 | 24 values of `c`: no switch | **failed**: the clock at once |
+| 5 | no hidden pairs: starts within a factor of 1.5 of the control | **failed**: never |
+| 6 | 24 values again: starts before 5,000, the clock half of the scores at 10,000 | held, both |
+| 7 | 48 values start before 5,000, 72 before 10,000, 88 before 20,000 | **failed** for 48 and 72; one of two for 88 |
+| | from 12 values on: a clock of half of the scores, half of the hidden pairs | clock 9 of 10; pairs 7 of 10 |
+| 8 | 3 values: less than half of the hidden pairs | held |
+| 9 | 24 values of `x`: later than 5,000 | **failed**: 3,500 and 4,000 |
+| 10 | no hidden pairs: never within 50,000 | held on four seeds of track `warmup`, to 45,000; my own runs of it dropped as doubles |
+| 11 | 24 values, then all: 90% of the hidden pairs within 10,000 | held: after 3,250 and 250 |
+| 12 | 24 values drawn ten times as often, nothing left out: starts before 10,000 | held, three seeds |
+| | and has the clock within 2,000 more, half of the hidden pairs | **failed**, three seeds |
+| 13 | 94 values: the cohort's road, no clock at 40,000 | held, both |
+| 14 | the clock's four largest waves rank below 16 on average among those of the set of values of `c` (chance 24.5) | held in 5 of 6, on 72 and 88 values by waves that hold almost nothing |
+| 15, 16 | 12.5% in a quarter of the pairs, and 25%, again: rote | held, both seeds each |
+| 17 | 37.5%: both start | **failed**: one of two |
+| 18, 19 | 2,000 and 4,704 hidden pairs at half of the triples: all start, none has a clock at 40,000 | held, all four |
 
-## Predictions, before the runs
+## Numbers
 
-1. **Rote below, `x` above, by triples.** `t5`: 90% of the seen triples by 40,000 updates, never 10% of the held-out ones. `t12`: at some
-   report half of the seen triples and less than 10% of the held-out ones; the held-out ones below 10% to the end. `t25`: 10% of the
-   held-out ones by 60,000 (control: 12,500 to 38,000). `t90`: the same times as the control within a factor of 1.5.
-2. **It goes by the number of triples and not of triples a pair**: `h7057-t12` stays below 10% of the held-out triples, as `t12`. If it goes
-   by `n`, `h7057-t12` learns them as the control does.
-3. **The switch goes by pairs.** At a quarter of the pairs (`h7057-t25`) the hidden ones never pass 10%, with or without the table in place. At
-   half of them (`h4704-t25`) they do, later than in the control of the same seed.
-4. `c24`: no switch: less than 10% of its hidden pairs.
-5. `h0`: leaves the standstill within a factor of 1.5 of the control. At decay 0 hiding made a difference: all ten recorded seeds without
-   hidden pairs pass 4% (10,750 to 49,750), five of the ten with 500 hidden never do (Fisher's exact test, one-sided, 0.016). I expect that the
-   decay removes that.
+Thousands of updates; – is never. *Clock* is the first report with half of the scores in its shape. *End* gives the shares at the last update. Of the seeds in the order given.
 
-### Found in the recorded logs, before any run of this track had started
+| Cell | `N` | `M` | `n` | Seeds | Limit | Start | 90% of held-out | Clock | End: seen, held-out, hidden pairs in % |
+| --- | ---: | ---: | ---: | --- | ---: | --- | --- | --- | --- |
+| **share** `t5` | 45,163 | 8,858 | 5 | 100 | 50 | – | – | – | 97, 1.9, 0.9 |
+| `t12` | 112,908 | 8,909 | 13 | 100 | 50 | – | – | – | 66, 1.7, 1.1 |
+| `t25` | 225,816 | 8,909 | 25 | 100–102 | 80, 45, 45 | –, –, – | – | – | 23–26, 1.8–1.9, 0.9–1.2 |
+| `t37` | 338,724 | 8,909 | 38 | 101, 102 | 40 | 12.25, – | – | – | 76, 71, 1.2; 12, 1.7, 0.8 |
+| cohort | 451,632 | 8,909 | 51 | 100–131 | 160 | 11.5–37.5, median 18 | 20.5–124 | 2 of 32 at the start | 10% of the hidden pairs in 13 of 32 by 80, in 20 by 160 |
+| `t90` | 812,937 | 8,909 | 91 | 100 | 80 | 26.75 | 67.5 | – | 88, 88, 1.2 |
+| **hidden** 0 | 451,632 | 9,409 | 48 | 100 | 80 | – | – | – | 2.1, 2.0, none |
+| 2,000 | 451,632 | 7,409 | 61 | 101, 102 | 40 | 13.75, 19.25 | –, 33.75 | – | 80, 79, 1.2; 96, 95, 0.8 |
+| 4,704 | 451,584 | 4,705 | 96 | 101, 102 | 40 | 14, 16.5 | seen: 17.75, 23.75 | – | 98, –, 1.0; 99, –, 1.1 |
+| 4,704 | 225,816 | 4,705 | 48 | 100 | 80 | – | – | – | 29, 2.3, 0.7 |
+| 7,057 | 225,792 | 2,352 | 96 | 100 | 80 | 12.25 | seen: 26 | – | 98, –, 1.1 |
+| 7,057 | 112,896 | 2,352 | 48 | 100–102 | 50, 20, 20 | –, –, – | – | – | 72–78, 3.0–3.7, 0.3–0.4 |
+| **values of `c`** 3 | 13,248 | 276 | 48 | 101, 102 | 15 | 12.75, – (at the edge) | – | – | 99–100, 5–6, 0–0.2 |
+| 6 | 26,496 | 552 | 48 | 101, 102 | 15 | 3, 4 | – | – | 100, 66–83, 0.1–0.2 |
+| 12 | 52,944 | 1,103 | 48 | 101, 102 | 15 | 2.75, 4.25 | 5, 7.25 | 3.5, 6 | 99, 97, 68; 99, 97, 52 |
+| 24 | 105,936 | 2,207 | 48 | 100–102 | 80, 10, 10 | 2.5, 2.5, 3.25 | 5.75, 9.5, 4.75 | 2.75, 2.75, 3.5 | 95–99, 90–99, 90; 42; 90 |
+| 48 | 211,872 | 4,414 | 48 | 101, 102 | 15 | 7.25, 6 | 12.5, – | 7.25, 6.25 | 82–96, 77–94, 77; 23 |
+| 72 | 317,808 | 6,621 | 48 | 101, 102 | 25 | 18.75, 19.5 | 20.75, 21.75 | 18.75, 19.5 | 92–96, 90–95, 87; 74 |
+| 88 | 388,416 | 8,092 | 48 | 101, 102 | 40 | –, 17.25 | –, 25.75 | –, 17.25 | 9, 1.7, 1.4; 93, 92, 86 |
+| 94 | 414,912 | 8,644 | 48 | 101, 102 | 40 | 16, 13.75 | – | – | 31–78, 25–77, 0.7–1.2 |
+| **values of `x`** 24 | 105,936 | 2,207 | 48 | 101, 102 | 25 | 3.5, 4 | 4.5 | 3.5, 4 | 100, 99–100, 88; 97 |
+| 24 of `c` tenfold | 451,632 | 8,909 | 51 | 101–103 | 30 | 6, 5.5, 7 | 20, 28.25, – | – | 61–94, 54–94, 1.0–1.5 |
+| 24 of `c`, then all | 451,632 | 8,909 | 51 | 101, 102 | 40 | | 11.5, 10.25 | 20 or before | 98–99, 98–99, 95; 99 |
 
-**Hidden pairs give a hint.** If the pair `(x, c)` is hidden, the answer `q = x + c` never occurs at that `c`. So with hidden pairs `q` depends on
-`c` alone a little, and a table of `(c, q)` pays without any division. A guess that knows it has the loss `ln (M / 97)`: 4.52 with 500 hidden pairs,
-3.88 with 4,704 and 3.19 with 7,057, where one without it has 4.57; and it is right for `97 / M`: 1.1%, 2.1% and 4.1%. (Of `a = 0`
-it knows the answer besides, one triple in 97.) That is why the loss on the hidden pairs climbs to 8.5 while seed 100 stands still.
+In the last row the whole data come at update 10,000. In every cell with fewer values 5.2% of the pairs that are left are hidden.
 
-So 4% of the held-out triples is not the end of the standstill in the cells with many hidden pairs. I call the standstill over at **four times
-`97 / M`** plus the 1% of `a = 0`: 5.4%, 9.2% and 17.5%. `c24` has whole columns taken away, so its hint is only that of its own 121 hidden pairs: 24 values of
-`c` with all `x`. It and `h7057-t12` have the same triples, the same pairs and the same `n`, and differ in the hint and in the shape of the set.
+## What this changes, and how sure it is
 
-## Second stage, written after `h4704-t25`, `h7057-t25`, `c24` and `h0` of seed 100, before any other run
+**Causes**, as only the data differ, with the seeds' spread above: which triples are seen decides between rote and division at the same `N`, `M` and `n`; columns or rows left out
+bring the clock at once; a start on 24 values of `c` spares the table stage; values of `c` drawn unevenly start the network sooner, 5,500 to 7,000 against at least 11,500 in 32
+controls, and leave the road as it was. So the clock comes of the absence of many values, not of their being rare; 3 absent ones do not bring it, and 9 did in one of two.
 
-What those four showed, one seed each: `c24` leaves the standstill at 2,500 updates, where the eleven seeds of the cohort done by then need 11,500 to 36,500, and its
-clock's shape is half of the scores at 2,750: it never has a table stage. `h0` stands still for all of 80,000 updates. `h4704-t25` learns 29% of
-its triples by rote and nothing else, `h7057-t25` a table of its 2,352 pairs. Predictions 4 and 5 have failed, and 3 for half of the pairs.
+**Hypothesis E** has it the wrong way round for 12 to 72 values: fewer of them make the clock come sooner. Below, on 6 and 3, it is right that no clock comes, within 15,000 updates. **Hypothesis A** gains in one
+point: where nothing can be had from fewer than three inputs, the network does not start at all, at this decay (without decay ten recorded seeds of ten do). The size of what can be had does not set the time. With 24 values of `c`, `(a, b)` alone is worth
+1.4 nats, with 24 of `x` so is `c`, and both start within 4,000 updates; but 4,704 pairs hidden at random make `c` worth 0.7 nats and start at 14,000 and 16,500, no sooner than the cohort. In columns and rows
+what there is to learn is one function, of `q − x` or of `q − c`; in a scatter it is another one for every `c`. That this is the difference is a guess.
 
-**The guess now: what a data set hints at.** On the whole table neither `(a, b)` nor `c` alone says anything about `q`: only the three
-together do, which is a saddle without a first step. A data set with pairs missing breaks that.
+**Readings.** When the hint is strong it chooses the waves: on 12 values the clock's four largest waves are the four largest of the set of values, on both seeds, and on 24 the largest one is
+its first or second, on three. On 48 to 88 values it does not: there the largest wave has rank 36, 3, 36, 3 and 24 of 48. The clock reads values of `c` that it was never asked, through the table that `a`, `b` and `q` share, in
+part: 39% right with 88 values, 13 and 15% with 72, 1% with 24.
 
-- With `C` of the 97 values of `c`, `(a, b)` alone says that `q` is in `x + S`, `S` the values of `c`, worth `ln (97 / C)`: 1.40 for 24. To take it, the
-  network must divide, and what it writes is a function of `q − x`, one for all `x`: the beginning of a clock.
-- With `X` of the values of `x`, `c` alone says that `q` is in `c + X`. That is a function of `q − c`, but no hint to divide.
-- With pairs hidden at random the hints are other functions for each `x` and each `c`: a table, and the beginning of one.
+## Limits
 
-| Cell, 48 triples a pair, 5.2% of its pairs hidden | Limit | Seeds |
-| --- | ---: | --- |
-| `c3`, `c6`, `c12`: that many values of `c` | 15,000 | 101, 102 |
-| `c24` again | 10,000 | 101, 102 |
-| `c48` | 15,000 | 101, 102 |
-| `c72` | 25,000 | 101, 102 |
-| `c88` | 40,000 | 101, 102 |
-| `x24`: 24 values of `x` | 25,000 | 101, 102 |
-| `h0` again: no hidden pairs | 50,000 | 101, 102, 103 |
-| `c24-then-all`: `c24` for 10,000 updates, then the plain recipe's data up to 40,000 | 40,000 | 101, 102 |
+- The cells share seeds 100 to 103, so runs of several cells are not that many independent draws.
+- One to three seeds a cell, limits of 10,000 to 80,000 updates: "no clock" in the cells of hidden pairs means none by then, when 13 of 32 controls have switched by 80,000 and 3 by 40,000.
+- `t25` and the rest in rote might leave it later; the recorded ones without decay do not in 441,047 updates.
+- `c24-then-all` also starts AdamW's moments anew at the change, which its controls do not.
+- The hidden pairs in a cell of few values are few (15 to 474), so their share is coarse, and their cells have fewer triples too: at fixed `n` the number of values cannot vary alone.
+- Whether the division in the cells of few values is a rule or a table of the 9,312 pairs `(a, b)` was not asked; every pair was seen there.
 
-The controls of `c24-then-all` are `cohort/s101` and `s102`, which have not passed 10% of the hidden pairs by 160,000.
+## Checks and commands
 
-6. `c24` leaves before 5,000 updates and has half of its scores in the clock's shape at 10,000, on both seeds.
-7. The time to leave grows with `C`: `c48` before 5,000, `c72` before 10,000, `c88` before 20,000. All of `C` ≥ 12 have a clock of more than
-   half of the scores at the end and more than half of the hidden pairs.
-8. `c3`: less than half of its hidden pairs. (Three permutations are a cheap table.) No expectation for `c6`.
-9. `x24` leaves later than 5,000 updates, as nothing hints at the division.
-10. `h0` never leaves in 50,000 updates, on all three seeds.
-11. `c24-then-all` passes 90% of the hidden pairs within 10,000 updates of the change, on both seeds.
+`cargo test --release why::data_size`: the sets of the plain choice are those of `Divide::hiding`, triple for triple; the shares and the waves of made-up scores come out as put in.
+Without options `train` is the recipe: seed 100 has the weights of `cohort/s100` at update 2,000, byte for byte, and its eight reports. On `cohort/s100` at 40,000, 60,000, 70,000 and 100,000 the clock's share is
+0.087, 0.187, 0.590 and 0.660 from 2,048 triples and 0.087, 0.184, 0.590 and 0.659 by `spectral` on the whole table; the spikes agree to 0.001.
 
-## Third stage, written after `c72`, `c88` and `t90`, before any other run
+```sh
+cd experiments/capri_milli_mixed
+target/release/capri-milli-mixed why data-size train runs/why/data-size/c24/s101 101 10000 --shifts 24 --hide 121 --triples 105936
+target/release/capri-milli-mixed recipe --trainer fused --layers 4 --batch 2048 --epochs 2000 --rate 1e-2 --decay 1e-2 --hide-pairs 500 \
+    --seed 101 --from runs/why/data-size/c24/s101:10000 --stop-at 40000 --save runs/why/data-size/c24-then-all/s101 --save-every 10000
+target/release/capri-milli-mixed why data-size times runs/why/data-size/*/s*/train.log runs/why/cohort/s*/train.log
+target/release/capri-milli-mixed why data-size waves runs/why/data-size/c24/s101 10000 --shifts 24 --hide 121 --triples 105936
+```
 
-`c72` leaves at 18,750 and 19,500, so prediction 7 has failed for it: no sooner than the cohort. But at the very report at which it leaves, half of its scores
-are the clock's shape, and so it is with one `c88`. The other `c88` goes by rote. So leaving out values of `c` need not shorten the
-standstill; it seems to choose the **road**, straight to the clock.
-
-If it is the hint and not the smaller table that does it, then nothing need be left out. `often24` trains on the plain recipe's triples, all 97 values of
-`c`, 500 pairs hidden, but draws the 24 values of `c` that `c24` keeps ten times as often as the other 73. Then `(a, b)` alone is worth 0.59 nats, between
-`c48` and `c72`. And `c94` leaves out 3 values, worth 0.03 nats, less than the 0.05 that the hidden pairs hint.
-
-The limits of `t5`, `t12` and `h7057-t12` are lowered from 80,000 to 50,000 to pay for these runs, before any of the three has started: `h4704-t25` was as it stayed by 16,000.
-
-| Cell | Limit | Seeds |
-| --- | ---: | --- |
-| `often24` | 30,000 | 101, 102, 103 |
-| `c94` | 40,000 | 101, 102 |
-
-12. `often24` leaves before 10,000 updates, with half of its scores in the clock's shape within 2,000 more, and answers more than half of the hidden pairs at
-    30,000, on all three seeds. The cohort's `s101` to `s103` leave at 27,750, 16,750 and 13,500 and answer less than 10% of them at 160,000.
-13. `c94` takes the road of the cohort: less than half of its scores in the shape at 40,000.
-
-### A reading of the weights, foretold before it was made
-
-If a run on fewer values of `c` begins its clock as the function `1_S(q − x)`, then the waves of the clock are those of the set `S`: wave `k` pays in proportion to
-`|p̂(k)|²`, `p` the share of the windows with each `c`. `why data-size waves` compares the clock's power by wave with that. 14. In the runs on `c24`, `c72` and `c88` that
-have a clock, the four largest waves of it at its first saved model have a mean rank below 16 among the 48 of `|p̂(k)|²`, where chance gives 24.5 ± 6.7.
-
-## Fourth stage, written after `t5`, `t12`, `t25` and `h7057-t12` of seed 100
-
-All four go by rote and stay there, `t25` too, against prediction 1. So the number of triples matters up to more than a quarter of the table.
-But `h7057-t12` and `c24` have the same number of triples, of pairs and of triples a pair, and the one learns nothing but its triples while the other has a clock at
-2,750. If that holds on more seeds, there is no threshold in any of the three numbers alone.
-
-| Cell | Limit | Seeds |
-| --- | ---: | --- |
-| `h7057-t12` again | 20,000 | 101, 102 |
-| `t25` again | 45,000 | 101, 102 |
-| `t37`: 338,724 triples (37.5%), 500 hidden pairs | 40,000 | 101, 102 |
-
-15. `h7057-t12`: less than 10% of the held-out triples on both, at least 60% of the seen ones.
-16. `t25`: neither leaves; the seen triples end at 15 to 30%.
-17. `t37`: both leave. I am not sure of this one.
-
-15 and 16 held, both seeds each. `t37`: one leaves (12,250), one goes by rote, so 17 failed.
-
-**A change to the second stage, before the runs it takes away had started.** The track `warmup` has run the plain recipe without hidden pairs on seeds
-100 to 103 up to 45,000 updates (`runs/why/warmup/none-hidden`): none leaves, with the same training loss of 4.53 as `h0` here. That answers 10, and `h0` on seeds 101 to 103 is
-dropped. Its updates go to more hidden pairs at the plain number of triples, where only their number changes:
-
-| Cell | Triples | Hidden pairs | Pairs seen | Triples a pair | Limit | Seeds |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `h2000` | 451,632 | 2,000 | 7,409 | 61 | 40,000 | 101, 102 |
-| `h4704-t50` | 451,584 | 4,704 | 4,705 | 96 | 40,000 | 101, 102 |
-
-18. All four leave: half of the table is too much for the rote. (`h4704-t50` has no held-out triples of seen pairs; there more than 40% of the seen ones, 1.2 million bits, cannot be rote.)
-19. None has a clock: less than 10% of the hidden pairs at 40,000. The hint of hidden pairs is a table, and a larger one makes for a table.
+Each run's own command is in its `command.txt`; `--quotients` leaves values of `x`, `--often 24 --times 10` draws unevenly.
