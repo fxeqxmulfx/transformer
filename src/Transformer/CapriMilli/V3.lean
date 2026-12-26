@@ -15,6 +15,7 @@ public import Transformer.CapriMilli.V3.Spread
 public import Transformer.CapriMilli.V3.StaysIdle
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
+public import Transformer.CapriMilli.V3.StaysSharp
 
 /-!
 # Capri-Milli v3
@@ -44,6 +45,7 @@ is in real arithmetic.
 * `V3.StaysMemory`, `V3.StaysWhile`: with SiLU all seen triples stay right while the penalty of the
   decay has not fallen too far since an update with a loss below `log 2 / N`. `V3.StaysIdle`: a case
   that `V3.ActivationTraining` does not have.
+* `V3.StaysTwin`, `V3.StaysSharp`: a loss just above `log 2 / N` with a wrong answer.
 * `V3.StaysRegion`, `V3.StaysEscape`: a region with a wall of the energy keeps a run, for any
   schedule of small rates.
 * `V3.ConvergenceGradient`, `V3.ConvergenceSchedule`: AdamW with a changing rate converges, or an
