@@ -80,8 +80,8 @@ fn add_table(residues: &Residues, weights: &mut Weights) {
     }
 }
 
-/// The largest share of one frequency in the square of a function on a cycle, and the frequency.
-fn largest_share(values: (&[f64], &[f64])) -> (f64, usize) {
+/// The share of each frequency in the square of a function on a cycle.
+fn frequency_shares(values: (&[f64], &[f64])) -> Vec<f64> {
     let length = values.0.len();
     let square: f64 = values.0.iter().chain(values.1).map(|value| value * value).sum();
     (0..length)
@@ -93,17 +93,46 @@ fn largest_share(values: (&[f64], &[f64])) -> (f64, usize) {
                 real += values.0[index] * cosine + values.1[index] * sine;
                 imaginary += values.1[index] * cosine - values.0[index] * sine;
             }
-            ((real * real + imaginary * imaginary) / (square * length as f64), frequency)
+            (real * real + imaginary * imaginary) / (square * length as f64)
         })
+        .collect()
+}
+
+/// The largest share of one frequency, and the frequency.
+fn largest_share(values: (&[f64], &[f64])) -> (f64, usize) {
+    let shares = frequency_shares(values);
+    (0..shares.len())
+        .map(|frequency| (shares[frequency], frequency))
         .fold((0.0, 0), |most, next| if next.0 > most.0 { next } else { most })
 }
 
-/// The units whose six functions, or three, have a share of the weights, with the share of their largest frequency.
+/// The frequencies with over 1% of each living unit that has no frequency with over 90%. A Dirichlet character of the
+/// denominator is one frequency, and its product with the Legendre symbol lies half of the cycle further.
+fn mixed(functions: &Matrix, others: [&Matrix; 2]) -> String {
+    living(functions, others)
+        .into_iter()
+        .map(|row| frequency_shares(functions.row(row)))
+        .filter(|shares| shares.iter().all(|share| *share <= 0.9))
+        .map(|shares| {
+            let parts: Vec<String> = (0..shares.len())
+                .filter(|frequency| shares[*frequency] > 0.01)
+                .map(|frequency| format!("{frequency}:{:.3}", shares[frequency]))
+                .collect();
+            format!(" [{}]", parts.join(" "))
+        })
+        .collect()
+}
+
+/// The units whose three functions have a share of the weights.
+fn living(functions: &Matrix, others: [&Matrix; 2]) -> Vec<usize> {
+    (0..functions.rows)
+        .filter(|row| functions.row_square(*row) * others[0].row_square(*row) * others[1].row_square(*row) > 1e-6)
+        .collect()
+}
+
+/// The living units with the share of their largest frequency.
 fn shares(functions: &Matrix, others: [&Matrix; 2]) -> Vec<(f64, usize)> {
-    let sizes: Vec<f64> = (0..functions.rows)
-        .map(|row| functions.row_square(row) * others[0].row_square(row) * others[1].row_square(row))
-        .collect();
-    (0..functions.rows).filter(|row| sizes[*row] > 1e-6).map(|row| largest_share(functions.row(row))).collect()
+    living(functions, others).into_iter().map(|row| largest_share(functions.row(row))).collect()
 }
 
 fn described(mut shares: Vec<(f64, usize)>) -> String {
@@ -166,6 +195,10 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
         }
     }
     print(taken + 1, value, error, square(&gradient).sqrt(), rate, &weights, true);
+    let mixed = mixed(&weights[1], [&weights[0], &weights[2]]);
+    if prime < 40 && !mixed.is_empty() {
+        println!("seed {seed} mixed units of the first layer:{mixed}");
+    }
 }
 
 fn main() {
@@ -214,5 +247,18 @@ mod tests {
         let (imaginary, real): (Vec<f64>, Vec<f64>) = angles(96, 5);
         let (share, frequency) = largest_share((&real, &imaginary));
         assert!((share - 1.0).abs() < 1e-9 && frequency == 5);
+    }
+
+    /// An even mixture of the frequency `1` and of the one half of the cycle further.
+    #[test]
+    fn a_mixture_shows_its_two_frequencies() {
+        let mut functions = Matrix::zero(1, 6);
+        for index in 0..6 {
+            let (sine, cosine) = (2.0 * std::f64::consts::PI * index as f64 / 6.0).sin_cos();
+            let size = if index % 2 == 0 { 2.0 } else { 0.0 };
+            functions.real[index] = size * cosine;
+            functions.imaginary[index] = size * sine;
+        }
+        assert_eq!(mixed(&functions, [&functions, &functions]), " [1:0.500 4:0.500]");
     }
 }

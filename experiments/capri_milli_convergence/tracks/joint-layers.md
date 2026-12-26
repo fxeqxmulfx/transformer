@@ -73,12 +73,65 @@ Written before these runs, all with decay 0.01.
   wave, stand there for about 1,000 steps, and then fall below it. The two that got through in time had more waves and 97
   and 95 of the 97 units of the first layer pure. Run again for 9,000 steps, which was not planned, the third got through
   too (error 0.072, 96 and 95 pure units, all answers right), and the fourth was at 0.930 and falling, with 12 and 11.
-  `character_of_two_waves` says why a unit that serves two waves as well as it can must have a character. That the runs
-  change for this reason is a reading: no run was made in which only this differs.
+  `character_of_two_waves` says why a unit that serves two waves as well as it can must have a character, if the ratio of the
+  waves generates the nonzero residues. That the runs change for this reason is a reading: no run was made in which only this
+  differs.
+
+## Must a low error bring one character to each unit?
+
+No, not down to half of it. `joint_descent_ends_at_half_the_loss` in
+[`EndsMain`](../../../src/Transformer/TwoBases/SelfFound/EndsMain.lean) proves this for the same network modulo 97, at widths
+of at least 96 and 48. Open sets of starts lead to local minima with 48 waves, all answers right, an error that comes to
+`49 / 97 = 0.505` as the decay goes to zero, and no unit of the first layer with much more than half of one character. The 48
+waves are those of the squares. Their ratios are squares again, so these waves cannot tell a character from its product with
+the Legendre symbol, and a unit can mix the two. It is a mixture of two characters and not a table, and the loss does not
+prefer any proportion: runs end with every choice of them, the pure characters too, at exactly the same loss
+(`squares_end_with_any_mixture`). A unit that serves all of these waves can hold nothing else (`two_characters_of_squares`).
+
+These starts lie near the ends. Do random starts come there? Modulo 5 and 7 the same mechanism needs fewer waves: `1` and
+`-1` modulo 5, or the three squares modulo 7, have ratios in a proper subgroup. With the constant wave besides them the error
+is `2 / 5` and `3 / 7`. These levels follow from the algebra; how often runs stop there was not predicted. Decay 0.01, random
+starts of size 0.8, at most 60,000 steps:
+
+```sh
+cargo run --release -- 5 10 3 0.01 0.8 60000 random 0 1 2 3
+```
+
+| Prime | Widths | Seeds | Ends with all living units of the first layer pure | Ends with some that are not |
+| --- | --- | --- | --- | --- |
+| 5 | 5, 5 | 0–63 | 64 | 0 |
+| 5 | 20, 10 | 0–63 | 64 | 0 |
+| 7 | 7, 7 | 0–63 | 63 | 1, at the error 0.571 |
+| 7 | 28, 14 | 0–63 | 64 | 0 |
+| 5 | 10, 3 | 0–31 | 26 | 6, all at the error 0.400 |
+| 7 | 14, 4 | 0–31 | 30 | 2, both at the error 0.429 |
+
+So with just enough units in the second layer for these waves some random starts do end there, with 2 or 4 units that are not
+pure and all answers right. With room for all waves only one run of 256 ended with such units, at a higher error. These are
+readings at two small primes. The program does not check that such an end is a local minimum, and some runs were still moving
+at the last step. No run modulo 97 was made for this question.
+
+### What do the units that are not pure hold?
+
+The theorem allows a unit that serves these waves two characters that differ by the Legendre symbol, which is the frequency
+half of the cycle further. Prediction, written before the program printed more than the median of the largest shares: in each
+of the 9 runs of the table with units that are not pure, every such unit has over 98% of the square of its function of `b`
+in two frequencies that lie half of the cycle apart. A table, or a mixture of other characters, would break it.
+
+It held in all 9 runs, for all 28 such units: each has two frequencies that lie half of the cycle apart, with the whole
+square to three digits. The proportions run from `0.52 : 0.48` to `0.82 : 0.18` and differ from pair to pair in one run, so
+they are not the even mixtures of `joint_descent_ends_at_half_the_loss` but such as `squares_end_with_any_mixture` allows.
+That theorem is about 97 and leaves out the constant wave, so this is a comparison. The units come in pairs, as in the
+theorem: one has `0.571` of a character and `0.429` of its partner, another the reverse. The 6 mixed runs modulo 5 end at the
+loss 0.403479 of the empty network, the same six digits as 7 runs whose units are pure. The last line of each run shows this:
+
+```sh
+cargo run --release -- 5 10 3 0.01 0.8 60000 random 6 22 | grep mixed
+```
 
 ## Limits
 
-These are readings, and four seeds for each setting. The program adapts the rate at every step, where the
+These are readings, and four seeds for each setting but those of the last table. The program adapts the rate at every step, where the
 theorems have a constant small one. It stops after a number of steps and not at rest: seed 23 of prediction 1 and seeds 20 and 23
 of prediction 4 were still falling. The network multiplies complex functions and sees every question, so nothing here says what
 the transformer of `capri_milli_mixed` does or how it answers hidden pairs.

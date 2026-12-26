@@ -24,6 +24,9 @@ For one wave every function of the denominators has numerators that suit it perf
 
 This is algebra and says nothing about training. It names one reason for characters: a unit that
 serves many waves of the quotient with the same numerators. That trained units do so is not proved.
+The ratio has to generate the nonzero residues. For any other ratio all characters with a share in
+such a unit agree at it (`agree_of_two_waves` in `EndsAgree`), which can leave several. For the
+waves of the `48` squares it leaves two, and some runs end with units that mix them (`EndsMain`).
 There are others: an exact fit with the least number of units (`two_bases_forced`), and the least
 weight decay (`two_bases_of_least_decay`).
 -/
