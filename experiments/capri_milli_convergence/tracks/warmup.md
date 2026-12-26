@@ -145,3 +145,26 @@ puts another direction of the same length in the mean row's place, a larger move
 | at most 1 of 3 leaves, and the rows share 0.9 again within 5,000 updates | the likeness is where training goes without a signal; it is not a trap but a rest |
 
 I expect the second: at most 1 of 3 leaves in each of the two arms.
+
+## What stage 2b gave so far, and two more arms before their runs
+
+First 10% of the other held-out triples, thousands of updates:
+
+| Arm | Seed 100 | 101 | 102 | 103 |
+| --- | ---: | ---: | ---: | ---: |
+| `bounded-hidden` | 12.5 | 12 | 18.25 | 18 |
+| `switched`, after the switch | 10 | 8.25 | 11.75 | |
+| `continued`, to 40 after | – | – | – | |
+
+Four of four leave, and the three standing networks all leave once 500 pairs are taken out of what they are trained on, where the
+same weights with the same new moments and no pair taken out stand. The shared part of the rows falls from 0.98 to 0.967–0.970 in the first 250
+updates after the switch, to 0.95 in 1,000 and 0.90–0.92 in 5,000, and stays at 0.98 in `continued`. On seed 102 every unit of the first
+block is `off` or `on` at `c` before the switch and to its leaving: dead units do not hold it.
+
+Two changes to the queue, made after this and before any run of the arms named: `v3-silu`, `none-hidden` and `no-warmup` stop at 45,000, as all 22
+seeds that left did so within 37,750; and `turned` runs only if `apart` leaves, as `continued` is a control already.
+
+**`slower`.** Without decay ten of ten seeds left with no hidden pair, and at rate 0.003 all of the v3 runs did. In both the steps are small against the weights. So a
+second way out should be open from the same three standing weights: rate 0.003 in place of 0.01, no pair hidden, everything else as in
+`continued`. Their matrices keep their size of about 0.65 for a while, so the relative step falls from 0.015 to 0.0045 at once. Predicted: at least
+2 of 3 leave by 100,000.
