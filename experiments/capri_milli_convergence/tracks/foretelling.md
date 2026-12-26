@@ -77,3 +77,18 @@ Written after `s100` to `s110` were read and ten of them repeated. The testing s
 
 **Predictions for the 16 testing seeds**, of `C` after 10,000 updates: a repeat on other batches explains `R² ≥ 0.6`; the loss on the seen triples has a rank
 correlation of 0.5 or more with `C`; the ridge on all features explains 0.3; the mechanistic foreteller explains 0.3 at 10,000 and more later. After 5,000: nothing above 0.1.
+
+**The switch, second amendment**, committed before the weights of the recorded ten or of any testing seed are read. Eleven fitting seeds have run to 160,000; four
+have switched by then, `s100`, `s106`, `s107` and `s108`, and seven have not. (Nine of the recorded ten had. Those were trained by an earlier build.)
+
+- At 50,000 the largest share of the rows' power in one Dirichlet character is 0.06 to 0.14 in the four and 0.19 to 0.42 in the seven. So **the rule of the
+  crowded rows**: a run with 0.17 or more there at 50,000 does not switch by 160,000, and one with less does.
+- In the four an additive wave grows in the rows before the switch, as a character did before the exit; in the seven it stands still. So **the mechanistic foreteller
+  of `S`** is that of `C` with waves in the place of characters: from the readings at the update and 10,000 and 20,000 before it, the largest excess of a wave
+  over its share at random, 2/97, counts from 0.006 on and is carried on at its exponential rate to 0.075; no later than 160,000, and 160,000 if none grows.
+- Beside it stands the law of the share with `g = 0.63` from the design. As most times are cut off at 160,000, the score is the share of the pairs of
+  seeds with different times that a foreteller puts in the right order, 0.5 for one that knows nothing, with `R²` beside it.
+- The tests: the cohort's seeds from `s111` on, as many as have come, and the recorded ten at 50,000 for the first rule.
+
+**Predictions.** The rule of the crowded rows is right on 80% of the new cohort seeds and on 7 of the recorded ten. The carried wave orders 80% of the pairs right at 70,000,
+more than the law of the share.
