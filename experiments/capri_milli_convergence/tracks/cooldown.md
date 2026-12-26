@@ -231,9 +231,9 @@ So the number falls with the rate from the start, but down to a rate of 0.004 it
 the tail of a normal draw. My reading in the forecast, that some triples are nearer to being wrong at the minimum, is not
 supported: the triples that were wrong have the same last margins as the others. What the files do show is a heavy tail. Were
 the margins of a file normal with their own mean and scatter, there would be 0.3 wrong in seed 0 and not 111, and in all ten
-seeds 2.4 to 1,100 times fewer than there are. Triples also go wrong together: before the cooldown the variance of the count
-from report to report is 6 to 18 times its mean in each seed, and 1 would be that of triples that go wrong one by one. A
-mixture of spreads and a noise that is not normal both do this; which it is was not separated.
+seeds 2.4 to 1,100 times fewer than there are. A mixture of spreads and a noise that is not normal both do this; which it is
+was not separated. Triples also go wrong together: before the cooldown the variance of the count from report to report is 6 to
+18 times its mean in each seed, and 1 would be that of triples that go wrong one by one.
 
 **C: the weights are not noise against the decay alone.** From the first file to the last the mean square of a matrix falls to
 0.27 to 0.57, and of all decayed weights together to 0.33 to 0.47. That is near the 0.48 of pure noise, but the correlation is
@@ -289,9 +289,11 @@ rate is lowered.
 ## What is not explained
 
 - **Why the wrong answers fall about as the rate at first.** The model needs the law of the margins for this, and a normal law
-  with the scatter of a file is wrong. A few wrong triples hold most of the gradient, so one batch can move many margins
-  together. AdamW bounds such a step, as the root holds the slope of the same batch, and the model leaves this out.
-- **Why the linear theory has spreads two to four times too large.** The same root may be the reason. It was not tested.
+  with the scatter of a file is wrong. In each file 40,000 of the 451,632 triples hold 0.80 to 0.98 of the residuals, so a
+  batch that draws more of them than usual can move many margins together. AdamW bounds such a step, as the root holds the
+  slope of the same batch, and the model leaves this out.
+- **Why the linear theory has spreads 1.5 to 2.6 times the scatter of all margins of a file.** The same root may be the
+  reason. It was not tested.
 - **What moves in the seeds 2, 5 and 7**, whose mean margin rises to about twice its value during the cooldown. The model has
   a minimum that stands still.
 - **The margins at the minimum.** By `count_alone_does_not_tell` no count of wrong answers gives them. The last files come
