@@ -134,6 +134,33 @@ Updates to the end of the stage; in the control's row the shared run from the sa
 (The draw is corrected for the fixed triples' own, by `1 + windows / 65,536`.) So with 32,768 windows the denominator is full too, of the weights' own swing across steep directions, which forgets itself in 2 updates and then turns
 its sign. That is why the switch needs no noise to have its steps. It is one window of 150 updates of one seed; the one of 8,192 fell in a spell of falling loss.
 
+## After the review: the design of the switch with little noise
+
+Written on 2026-12-26 after the review of this page and before the runs it describes.
+
+The review ran seed 100 from 50,000 with 32,768 windows and the decay on: no switch in 16,000 updates, where the control takes 12,000. It reads that as a lean towards "the switch needs
+the noise". The run cannot say so. Its steps were small most of the time, and the README's model of a valley has the speed go by the *square* of the step. Let the *road* of a run be the sum
+over its updates of the squared step against the weights, estimated from the last update before each report. The control's switch comes at 0.117, 0.200, 0.169 (seeds 100, 106, 107), with twice the steps at
+0.110, 0.180, 0.140, with 8,192 windows at 0.131, 0.208, 0.167. The runs with 32,768 windows were stopped at 0.059 (the review's), 0.064 and 0.070: about half way. So little noise and
+short steps came together in all three, and only the steps have been seen to matter.
+
+**The run that parts them.** `--hold 0.0056`: no decay, and every update moves the table and the matrices by 0.0056 of their size, the root mean square step of the switch at twice the steps (0.0054 to 0.0057),
+in the direction that AdamW gives. Two arms, 2,048 and 32,768 windows, from the models of the switch: seeds 100, 107 and 106 at 50,000, 120,000 and 70,000, a report every 125 updates, to 10%
+of the hidden pairs. The arms differ in the windows alone, and have the same road at the same update. At each report two fresh batches give the draw's share of AdamW's denominator squared.
+
+The arm that the review asks for beside it, 32,768 windows with noise of the size of 2,048 added, is not run. Windows are drawn one by one with replacement, so the mean gradient of a batch is that of
+the loss for any number of windows, and what sets batches apart is the distribution of the draw alone. With a draw of the same covariance added that arm is the control up to the draw's higher moments.
+
+| | Asked | Expected |
+| --- | --- | --- |
+| K1 | 2,048 windows held, over 2,048 at twice the steps (3,750, 4,250, 5,750) | 1.0 (0.85 to 1.15) |
+| K2 | the draw's share with 2,048 windows held; with 32,768 | 0.75 (0.6 to 0.9); 0.25 (0.1 to 0.4). Above 0.5 the test says nothing about little noise |
+| K3 | wait with 32,768 held, over 2,048 held | 1.2 (0.8 to 1.5) if the noise is needed only for the size of the steps; above 2 if it is what moves the weights along the road |
+| K4 | training loss on the way, 32,768 held over 2,048 held | 0.6 (0.3 to 1.0): the swing alone keeps a loss up |
+
+Limits: 2.0 times the seed's wait with 2,048 held. One update with 32,768 windows costs 16 of the control's, so all together are held to 175 s of the card, 294,000 updates' worth. Seed 106 comes last and is run if at least 1.3 times its
+wait fits in what is left, else not at all. Between 1.5 and 2, or with the seeds on both sides, the answer is "in part".
+
 ## Limits
 
 - The whole road was not run with any batch but the control's: that 8,192 windows with decay 0.04 end at right answers is not shown. It is the run to make next.
