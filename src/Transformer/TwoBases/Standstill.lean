@@ -57,7 +57,8 @@ network with all parts near `0`, and need not hold where the recorded networks s
 **What this does not say.** The times are those of gradient flow on the squared error, summed over
 all the questions. AdamW divides each step by a running size of the slope. The simplest rule of that
 kind takes a mode out without a wait (`UnitSpeed`), so a small slope alone does not explain the wait
-of the recorded runs. How long a network takes until its loss falls visibly is bounded from below
-only. A slope that is small beside its own noise may, and that is not proved here. A random half of
-the questions gives slopes of its own. That a random start turns to a character is not shown either.
+of the recorded runs. A slope that is small beside its own noise may, and that is not proved here. A
+random half of the questions gives slopes of its own. That a random start turns to a character is
+not shown either. And how long a network takes until its loss falls visibly is bounded from below
+only.
 -/
