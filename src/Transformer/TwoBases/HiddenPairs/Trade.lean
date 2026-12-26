@@ -57,6 +57,16 @@ lemma misfit_eq_zero {left right out : k → G → ℂ} (fits : FitsSeen seen le
   sum_eq_zero fun pair mem => sum_eq_zero fun candidate _ => by
     rw [error, fits pair.1 pair.2 mem, sub_self, norm_zero, zero_pow two_ne_zero]
 
+/-- One error at a seen pair is at most the root of the misfit. -/
+lemma norm_error_le_sqrt_misfit (left right out : k → G → ℂ)
+    {pair : G × G} (mem : pair ∈ seen) (candidate : G) :
+    ‖error left right out pair.1 pair.2 candidate‖ ≤ √(misfit seen left right out) := by
+  refine Real.le_sqrt_of_sq_le ?_
+  refine (single_le_sum (f := fun z => ‖error left right out pair.1 pair.2 z‖ ^ 2)
+    (fun _ _ => sq_nonneg _) (mem_univ candidate)).trans ?_
+  exact single_le_sum (f := fun pair : G × G => ∑ z, ‖error left right out pair.1 pair.2 z‖ ^ 2)
+    (fun _ _ => sum_nonneg fun _ _ => sq_nonneg _) mem
+
 omit [DecidableEq G] in
 /-- The units paired with weighted labels on moved candidates give the weighted scores there. -/
 lemma sum_weightedPairing_moved (weight : G → G → ℝ) (left right out : k → G → ℂ) (shift : G) :

@@ -24,9 +24,11 @@ that of the clock. A layer of least weight decay is one of these when it has at 
 **What it promises.** For the ordinary weight decay too, right answers on the seen pairs and a small size
 are enough for some hidden pairs, and nothing of these has to be told. **What it does not.** The number of
 pairs is far below the `500` that the runs hide: the bound allows a multiple of `|G| ^ (3/4)` pairs, a
-share that goes to zero. It does not say that this layer is the clock or that the clock has the least
-weight decay, only that it answers as the clock does. It does not say that training gets there, and the
-units are product units with complex weights that are given `a / b`.
+share that goes to zero. `DecayLeast` has more, by another way: with at most a tenth of each line hidden, and
+for the `500` recorded pairs (`DecayLeastSets`), such a layer reproduces the labels of all pairs exactly, and
+no layer that fits the seen pairs has less weight decay. So the three theorems on right answers here follow
+from `fitsLabels_of_few_hidden_of_weightDecay`. It does not say that training gets there, and
+the units are product units with complex weights that are given `a / b`.
 -/
 
 @[expose] public section

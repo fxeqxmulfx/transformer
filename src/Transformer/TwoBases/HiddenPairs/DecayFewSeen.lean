@@ -19,8 +19,9 @@ Source: the question of `FewSeen` for the ordinary weight decay, `experiments/hi
 Modulo 97 this is a line with at most one seen pair. For the cost of `Defs` the bound is `√|G|`. The clock
 is harder to beat here, because a new unit of a small size `t` costs `t ^ (2/3)`, much more than `t`.
 
-**What it does not say.** What happens with more seen pairs. `LeastDecay` shows that any seven hidden pairs
-modulo 97 do no harm, and that leaves a wide gap. Nor does it say that the least layer has no answers on
+**What it does not say.** What happens with more seen pairs. The clock is the least when `s` pairs of the line
+are seen, `6 |G| ≤ s²`, and all pairs off it (`le_weightDecay_of_hidden_line` in `DecayLeastSets`): modulo 97
+with `25`. From `2` to `24` the question is open. Nor does it say that the least layer has no answers on
 the line, only that this one has none. For a line without a seen pair `DecaySilentLine` says so, and it
 has the witness of the last theorem.
 -/

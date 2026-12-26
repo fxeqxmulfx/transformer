@@ -12,13 +12,17 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Pairs `(x, c)` held out w
 * `fitsLabels_of_recorded`, `lead_eq_of_recorded`: for these seeds the least layer of product units
   on the seen pairs answers every hidden pair, and a layer of largest margin leads by it there too.
 * `lead_pos_of_recorded_of_decay`: so does a layer that is no worse than the clock for the loss of the
-  seen pairs plus a decay of at most `1 / 700000` on the cost. The loss is half the squared errors
+  seen pairs plus a positive decay of at most `1 / 700000` on the cost. The loss is half the squared errors
   added up over the `8909` seen pairs and the `97` candidates. For a loss that is averaged over the
   pairs the same bound is a decay of at most `1.6 · 10 ^ (-10)`.
 
 They speak of the layer of `SelfFound` with complex weights, which is given `a / b` and `c`, and of
 its best solutions. They do not say that the recorded networks are such layers, nor that their training
 ended at such a solution, and the decay is not the one of the runs.
+
+For the squares of all weights in place of the cost, `DecayLeastSets` has the first theorem and
+`DecayObjectiveSets` the third. The second, on the largest margin, has no counterpart there: which layer has
+the largest margin at a given weight decay is not known.
 
 **The hidden sets alone do not explain the runs.** At the rate `0.01` ten runs with these seeds, and so
 with the same hidden pairs, were trained without any weight decay. They end with `0.4%` to `1.4%` of the
@@ -61,9 +65,9 @@ theorem lead_eq_of_recorded {margin : ℝ} (recorded : seed < 10)
     (wrong : q ≠ x + y) : lead left right out x y q = margin :=
   lead_eq_of_evenlyHidden (evenlyHidden_of_recorded recorded) leads largest x y wrong
 
-/-- **The same with a small decay**: half the misfit on what a recorded seed leaves plus `decay` times the
-cost is at most the value of the clock. Then every pair that the seed hides is answered right. The misfit
-is the sum over the `8909` seen pairs and all candidates, and no mean. -/
+/-- **The same with a small positive decay**: half the misfit on what a recorded seed leaves plus `decay`
+times the cost is at most the value of the clock. Then every pair that the seed hides is answered right. The
+misfit is the sum over the `8909` seen pairs and all candidates, and no mean. -/
 theorem lead_pos_of_recorded_of_decay (recorded : seed < 10) {pair : ZMod 97 × ZMod 97}
     (drawn : IsDrawn seed pair) {decay : ℝ} (decay_pos : 0 < decay)
     (decay_small : decay ≤ 1 / 700000)

@@ -1,6 +1,9 @@
 module
 
+public import Transformer.TwoBases.HiddenPairs.DecayLeadsRecorded
+public import Transformer.TwoBases.HiddenPairs.DecayReal
 public import Transformer.TwoBases.HiddenPairs.DecaySilentLine
+public import Transformer.TwoBases.HiddenPairs.DecaySilentWitness
 public import Transformer.TwoBases.HiddenPairs.DecayWitness
 public import Transformer.TwoBases.HiddenPairs.FewSeenRight
 public import Transformer.TwoBases.HiddenPairs.HiddenLine
@@ -58,24 +61,45 @@ of the line right when fewer are seen, but at least one, is open.
 **With the ordinary weight decay**, the sum of the squares of all weights, in place of the cost. The
 clock has `3 |G| ^ (4/3)`.
 
-* `DecayLevels`, `DecayCost`: a layer that fits the seen pairs has at least `3 ∑ (n z) ^ (1/3)`, with the
-  number `n z` of seen pairs with the answer `z`: with at most a tenth of each answer hidden, at least
-  `0.965` times what the clock has.
-* `DecayExcess`, `LeastDecay`: a layer that fits the seen pairs with no more weight decay than the clock
-  answers `h` hidden pairs, as long as `h² / |G| ^ (3/2)` is small and few of them share a line. Modulo 97
-  any `7` pairs may be hidden, or `20` with at most three on each line. The `500` of the runs are far
-  beyond this bound. For them only the lower bound `3 ∑ (n z) ^ (1/3)` is proved.
-* `SmallWeightDecay`, `SmallWeightDecayRight`, `SmallWeightDecayNumbers`: the same without an exact fit,
-  for a layer that is no worse than the clock for half the squared errors of the seen pairs plus a small
-  coefficient times the weight decay. For any three hidden pairs modulo 97 the coefficient `1 / 100000`
-  is small enough.
+* `DecayVolume`, `DecayAttained`, `DecayLeast`: under the condition above **no layer that fits the seen
+  pairs has less weight decay than the clock, and one with no more is made of single characters and
+  answers every hidden pair.** So the condition is the same as for the cost.
+* `DecayLeastSets`: this for the sets above, among them the `500` pairs of each of the ten recorded seeds.
+* `VolumeNear`, `DecayDisturbed`, `DecayChange`, `DecayNear`, `DecayObjective`, `DecayObjectiveSets`: right
+  answers without an exact fit, for a layer that is no worse than the clock for half the squared errors of the
+  seen pairs plus a small positive coefficient times the weight decay. **So every global minimum of this sum,
+  with at least `97` units, answers the `500` recorded hidden pairs right**, when the coefficient is positive
+  and at most `1 / 700000`. This needs a `Trade` for each hidden pair, as with the cost, so `HiddenLine` is not
+  covered.
+* `DecayClock`: as the coefficient goes to zero these minima come close to the clock in every weight. This
+  needs no `Trade`, and has no number.
+* `DecayLeads`, `DecayLeadsRecorded`: the bound is for scores that are the labels. With less weight decay than
+  the clock of the labels has, a layer can lead by `1` at all pairs that a recorded run sees and be wrong at
+  `100` of the `500` hidden ones, for a lead is cheaper than the labels. It is not the least layer for leads.
+* `DecayReal`: with real weights, as the runs have them, every layer that fits the seen pairs has more weight
+  decay than the complex clock. So these theorems do not say which real layer has the least.
+
+Older and weaker, by the cost and by the number of the hidden pairs alone:
+
+* `DecayLevels`, `DecayCost`: without any condition on the hidden pairs a layer that fits the seen ones has
+  at least `3 ∑ (n z) ^ (1/3)`, with the number `n z` of seen pairs with the answer `z`.
+* `DecayExcess`, `LeastDecay`, `SmallWeightDecay`, `SmallWeightDecayRight`, `SmallWeightDecayNumbers`: right
+  answers for `7` hidden pairs modulo 97, or `20` with at most three on each line. The files above cover
+  these too. For any three hidden pairs the coefficient `1 / 100000` is small enough.
+
+With very few seen pairs on a line:
+
 * `DecayFewSeen`, `DecaySilentLine`: with `s` seen pairs on some line and `3 s < |G| ^ (1/3)`, modulo 97
   with at most one, some layer has less weight decay than the clock. With none a least layer has no
   answer on the line.
 
 **What it does not say.** It speaks of the best layers and of those near them, not of where training
-ends. The hypothesis on the size does the work: the runs of the recorded seeds without weight decay
-hide the same pairs and answer them as by guessing (`RecordedRuns`). It is about one operation with
-`a / b` given and about complex weights. Whether the clock itself has the least weight decay when only a
-few pairs are hidden is open. The network with attention and rectified units is not covered.
+ends. The loss for the weight decay is the squared error against the labels. For a cross-entropy, which asks
+for leads, the layer of least weight decay is not known, even with every pair seen. The hypothesis on the
+size does the work: the runs of the recorded seeds without weight decay hide the same pairs and answer them
+as by guessing (`RecordedRuns`). It is about one operation with `a / b` given and about complex weights. With
+real weights and hidden pairs nothing here says that a clock is the cheapest layer. With every pair seen
+`TablePrice.isLeast_real_of_all_seen` says it for the cost, among the layers that lead by `1`. For two layers
+that have to find `a / b` themselves nothing is proved about hidden pairs. The network with attention and
+rectified units is not covered.
 -/

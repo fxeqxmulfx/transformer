@@ -22,8 +22,9 @@ sizes agree.
 
 `DecayExcess` compares weight decay with the cost of `Defs`.
 
-**What it does not say.** That the bound is reached when pairs are hidden, or that the clock has the
-least weight decay then.
+**What it does not say.** That the bound is reached when pairs are hidden. With `500` of `9409` pairs hidden it
+is about 2% below the clock, and under a condition on the hidden pairs, which the recorded ones satisfy, the
+least weight decay is that of the clock (`DecayLeast`, `DecayLeastSets`).
 -/
 
 @[expose] public section

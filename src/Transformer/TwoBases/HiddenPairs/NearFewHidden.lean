@@ -15,7 +15,8 @@ At most a tenth of each row, column and answer is hidden:
   candidate an error of at most `240 (cost - least)`.
 * `norm_error_le_of_few_hidden_of_decay`: a layer that is no worse than the clock for half the misfit
   plus `decay` times the cost has there an error of at most `240 · decay · |G|`.
-* `lead_pos_of_few_hidden_of_decay`: **so with `480 · decay · |G| < 1` it answers every hidden pair.**
+* `lead_pos_of_few_hidden_of_decay`: **so with a positive `decay` and `480 · decay · |G| < 1` it answers every
+  hidden pair.**
 
 Five hundred evenly hidden pairs modulo 97 (`EvenlyHidden`): the same with `3400` in the place of
 `240` (`readable_of_evenlyHidden`, `lead_pos_of_evenlyHidden_of_decay`).
@@ -62,7 +63,7 @@ theorem norm_error_le_of_few_hidden_of_decay
     decay_pos objective candidate
 
 /-- **A small decay answers the hidden pairs.** At most a tenth of each row, each column and each answer
-is hidden, and `480 · decay · |G| < 1`. A layer with any number of units for which half the misfit of
+is hidden, `decay` is positive, and `480 · decay · |G| < 1`. A layer with any number of units for which half the misfit of
 the seen pairs plus `decay` times the cost is no more than for the clock puts the right answer of every
 hidden pair before every other candidate. -/
 theorem lead_pos_of_few_hidden_of_decay
@@ -104,7 +105,7 @@ theorem readable_of_evenlyHidden (even : EvenlyHidden seen) (outside : pair ∉ 
     rw [ZMod.card, Nat.cast_ofNat, product]
     nlinarith
 
-/-- **A small decay answers 500 evenly hidden pairs modulo 97**, when `decay ≤ 1 / 700000`. -/
+/-- **A small decay answers 500 evenly hidden pairs modulo 97**, when `0 < decay ≤ 1 / 700000`. -/
 theorem lead_pos_of_evenlyHidden_of_decay (even : EvenlyHidden seen) (outside : pair ∉ seen)
     {decay : ℝ} (decay_pos : 0 < decay) (decay_small : decay ≤ 1 / 700000)
     (objective : misfit seen left right out / 2 + decay * cost left right out ≤
