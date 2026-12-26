@@ -41,9 +41,12 @@ rates `0.003` and `0.01`. No region with a complete wall is known, for these con
 and there is hardly room for one: the wall is above the initial point by at most what turning the
 last band of LeRoPE less, from angles below `1 / 2500`, adds to the mean loss (`RightRoom`). On
 three recorded networks that was at most `2.1 · 10⁻¹⁰`. So the hypotheses of both examples below,
-whose walls are complete, should not be expected to hold; no contradiction in them is known. No
-initial point is known below `log 2 / 903264` at this decay and `ε`. No `bound` is known that the
-offsets and the gains stay below. The bounds of the rate are positive and not computed.
+whose walls are complete, should not be expected to hold. In the second they contradict each other
+for `bound = log(1 + 2 π m)`, `m = 1, 2, …`, for `bound = k log(10000) / 16`, `k = 2, …, 15`, and
+in an interval around each (`OffsetFaces`); for the other bounds, and in the first example, no
+contradiction is known. No initial point is known below `log 2 / 903264` at this decay and `ε`; the
+recorded networks with SiLU are above it by their penalty alone (`ActivationTraining`). No `bound`
+of the offsets and gains is known; there they reach `13` and `100`. No rate bound is computed.
 
 **This is not a proof that a run from a random start succeeds with high probability.** The
 probability is positive and has no lower bound here, and the starts already answer everything right:
@@ -51,8 +54,7 @@ probability is positive and has no lower bound here, and the starts already answ
 answer wrongly there is `exists_starts_run_to_good`, which asks that all stationary points of the
 region below its wall answer right; no such region of the network is known. The recorded runs that
 ended at 16.1%, 1.7% and 14.3% of the held-out half (rate `0.01`, seeds 0-2) do not contradict the
-theorems: their rate, their start, their minibatches or the region is outside the hypotheses, and
-nothing here says which.
+theorems: their rate, start, minibatches or region is outside the hypotheses, and it is open which.
 
 **What the measurement found**, on 229 weight files of 13 runs, in FP32 and not a proof. The files
 are a sample; only of the last tenth of the five runs that were followed they are all that was
@@ -72,9 +74,11 @@ limit and says nothing about answers. By `rateBound_mul_le`, a bound on the rate
 near a separate minimum of curvature `1` is at most `3.8 · 10⁻⁷`, some `8000` times less than
 `0.003`. This suggests, and no theorem says it of the network, that where the loss has such
 curvatures the bounds of the rate in 1, 3 and 4 are far below the recorded rates. The curvature at
-the recorded weights was not measured. The program also draws `2048` triples for an update, has the
-warmup `t / 1000` where this run has `(t - 1) / 1000`, lowers the rate to `0` at the end, and had
-the bound `6.07676355567` of the activation where the examples have `6`.
+the recorded weights was not measured. The program also draws `2048` triples for an update, and had
+the bound `6.07676355567` of the activation where the examples have `6`. The run here has the warmup
+`(t - 1) / 1000` of openai/grok and no cooldown; for the program's own warmup and cooldown 4 is
+`exists_trained_starts_program_right` (`RightProgram`). The network is that of `capri_milli_v3`; the
+ten seeds of `experiments/capri_milli_convergence/task.md` have SiLU, and nothing here is for them.
 -/
 
 @[expose] public section

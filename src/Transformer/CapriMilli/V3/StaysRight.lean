@@ -38,8 +38,12 @@ What this does not give.
 * It speaks about the triples in `seen`, which the loss averages, and about no others. A triple held
   out of the training is not in that average, so it is not covered: it can be answered wrong while
   the energy is small (`not_largestLogit_summandRow`).
-* `rateBound` is positive but not computed, so nothing here places the rate `0.003` of the
-  recorded runs below it. Those runs also draw 2048 triples for an update, not all of `seen`.
+* The recorded networks with SiLU do not meet the condition, at `ε = 10⁻⁸` and decay `0.01`: their
+  penalty alone is above it (`ActivationTraining` has the numbers). The weight files of the runs
+  with the bounded SiLU were not read for this. `StaysWrong` has a bound without the condition.
+* `rateBound` is positive but not computed, so nothing here places the rates `0.003` and `0.01` of
+  the recorded runs below it. Those runs also draw 2048 triples for an update, not all of `seen`.
+* The activation is the bounded SiLU. `ActivationTraining` has the theorem for SiLU.
 -/
 
 @[expose] public section

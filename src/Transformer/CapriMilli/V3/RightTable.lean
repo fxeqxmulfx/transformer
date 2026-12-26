@@ -29,11 +29,17 @@ small decay and every `ε` small enough for that decay. They are the hand-writte
 `ExistsTrained`, whose size is not bounded, so nothing places the recorded decay `0.01` and
 `ε = 10⁻⁸` below the bounds. The energy of given weights is a computation over all triples. That
 the energy is high where an offset or a gain is `bound` is not known for any `bound`, and for some
-it is false once such an initial point exists. At the trained shape, exchange two bands `k` apart in
-the queries and keys of every block and head, and move their offsets by `k log(10000) / 16`, one up
-and one down. No score and no penalty changes, so for `bound = k log(10000) / 16`, `k = 2, …, 15`,
-this is a point with an offset of `bound` and the same energy. This is an argument by hand, not a
-theorem here. The recorded runs saw half of the triples and never the whole table.
+it is false once such an initial point exists (`OffsetFaces`): the initial point has a copy with the
+same energy and an offset of `bound`. For `bound = k log(10000) / 16`, `k = 2, …, 15`, at the
+trained shape the copy exchanges two bands `k` apart in the queries and keys of every block and head
+(`eventually_not_faces_exchange`). For `bound = log(1 + 2 π m)`, `m = 1, 2, …`, it lets the first
+band turn by `m` full turns more at each position (`eventually_not_faces_turns`). Both hold for an
+interval around each of these bounds too. So the condition is false for arbitrarily large bounds
+(`exists_not_faces`).
+
+The run is that of openai/grok, whose update `t` has the rate `(t - 1) / warmup` of the peak while
+it warms up; `RightSchedule` has the theorem for every schedule of small rates. The recorded runs
+saw half of the triples and never the whole table.
 -/
 
 @[expose] public section

@@ -14,12 +14,12 @@ which every logit is `0` and no question is answered. This holds for every shape
 width of the feed-forward layer.
 
 So at no width does this training end at right answers with probability `1`. The probability of the
-trap is not computed: nothing here says that it does not become small as the width grows, or that it
-is the reason of any failed run.
+trap is not computed here. At the trained shape a start within `1 / 100` of the center has a
+probability of at most `10⁻⁴⁰⁵⁶³²` (`JointTrapSize.lean`), so a trap inside that ball explains no
+failed run.
 
-For the program's AdamW at the trained shape `CapriMilli.V3.ExistsTraining` proves that a run that
-ends at right answers, or lets an offset or a gain pass a bound, has positive probability too
-(`JointTrapProgram.lean`).
+For the program's AdamW at the trained shape a run that ends at right answers, or lets an offset or
+a gain pass a bound, has positive probability too (`JointTrapStart.lean`).
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, which
 `experiments/capri_milli_v3` shares, for the law of the start; plain gradient descent with decay on

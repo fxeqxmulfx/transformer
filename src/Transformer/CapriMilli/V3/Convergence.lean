@@ -39,6 +39,8 @@ No run is replayed. `ConvergenceDecayed` has the variant without an alternative.
   takes is at most `ε / (8 (L + 1))` for a Lipschitz constant `L ≥ 0`, that is `1.25 · 10⁻⁹` or
   less at `ε = 10⁻⁸`. The runs had `0.003` or `0.01`, and nothing here is about these rates.
 * *Floating point.* The program computes in BF16 and FP32.
+* *SiLU.* The activation here is the bounded SiLU, for any real bound. The ten seeds of
+  `experiments/capri_milli_convergence/task.md` have SiLU itself; `ActivationTraining` is for them.
 * *The cooldown.* The program lowers its rate to `0` over the last tenth of its updates. The runs
   here have no end and keep the peak rate after the warmup.
 * *The answers.* A critical point need not answer a single triple: the zero checkpoint is critical
