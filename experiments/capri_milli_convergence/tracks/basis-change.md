@@ -143,6 +143,7 @@ last units' input is a function of `(x, c)`, but only 48% is one of `x` plus one
 
 Three additive networks of 25 were done when this was written: 94%, 74% and at least 80% of the hidden pairs, against 1% with the front as it is. So the other way round:
 
-26. **A table put into the finished front.** The six finals with a table stage (0, 3, 4, 6, 8, 9). To the state at `c` before block 4 of the finished network is added `i(x, c)` of the same run's
-    network at its table stage. Block 4 drawn anew, 5,000 updates, the task. With the table: at most 10% of the hidden pairs at the end, in at least 5 of 6. *Dealt* (another pair's `i` for each triple):
-    at least half of the hidden pairs in at least 4 of 6.
+26. **A table put into the finished front.** Nine networks that have a saved table stage and are right on hidden pairs later: finals 0, 3, 6, 8, 9 (tables of updates 50,000, 100,000, 100,000, 100,000,
+    50,000) and the cohort's 100, 106, 107, 108 at 160,000 (tables of 50,000, 70,000, 100,000, 60,000). To the state at `c` before block 4 of the finished network is added `i(x, c)` of the same run's
+    network at its table stage. Block 4 drawn anew, 5,000 updates, the task. With the table: at most 10% of the hidden pairs at the end, in at least 7 of 9. *Dealt* (another pair's `i` for each triple):
+    at least half of the hidden pairs in at least 6 of 9.
