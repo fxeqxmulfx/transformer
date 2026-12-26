@@ -1,21 +1,30 @@
 module
 
-public import Transformer.TwoBases.TwoRoads.PriceCommon
-public import Transformer.TwoBases.TwoRoads.Slopes
+public import Transformer.TwoBases.TwoRoads.AnyScores
+public import Transformer.TwoBases.TwoRoads.KeptLabels
+public import Transformer.TwoBases.TwoRoads.RealCosts
 
 /-!
-# What every finished network of this kind pays
+# What every network with real weights pays whose scores are right to the last digit
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`. `Price` for the network of `Defs`,
-with real weights and units of both roads in any numbers.
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: what each road costs, for units of
+both roads with real weights, in any numbers and any mix. The *price* is the sum over the units of
+the product of the sizes of their three parts, and the weight decay pays for the square of all
+weights.
 
-* `network_price_ge`: if the scores of the two roads together are the plain labels, the products of
-  the sizes of the three parts add up to `97 · √9312` at least, over the units of both roads.
-* `network_decay_ge`: so the square of all its weights, which the weight decay pays for, is `1332`
-  at least, whatever the share of the two roads in the work is.
+* `network_price_ge`, `network_decay_ge`: if the two roads write **the plain labels by themselves**,
+  without the guess of the standstill, the price is `97 · √9312` at least and the square of all
+  weights `291 · 9312 ^ (1 / 3)`, near `6122`.
+* `missed_price_ge`, `missed_decay_ge`: if they write **what the guess misses**, as in `networkLoss`
+  of `Defs`, where the guess is given, it is `95 · √9312` and `285 · 9312 ^ (1 / 3)`, near `5996`.
+  This is where the squared error of `networkLoss` is `0`.
 
-**What this does not say.** No network with real weights is said to come near these numbers. At a
-half-learnt state the square is `3 · size²`, near `63` and `50` without a weight decay (`Costs`).
+With complex weights the two numbers for the labels are reached by each road alone (`Price`,
+`PriceCommon`, `DecayPrice`).
+
+**What this does not say.** No network with real weights is said to come near these numbers, and
+nothing here tells which road is the cheaper one with real weights. With a weight decay a network
+does not write its scores to the last digit; `LeastLoss` has the loss for that case.
 -/
 
 @[expose] public section
@@ -23,108 +32,97 @@ half-learnt state the square is `3 · size²`, near `63` and `50` without a weig
 namespace Transformer.TwoBases.TwoRoads
 
 open Finset
-open Transformer.Grokking.FlatSpectrum.DivisionSum (Pair Question fact97)
-open Transformer.TwoBases.Standstill (label partMean partSize)
+open Transformer.Grokking.FlatSpectrum.DivisionSum (Question fact97)
+open Transformer.TwoBases.Standstill (label missed)
 
 attribute [local instance] fact97
 
-lemma sq_partMean_three {Weight : Type*} [NormedAddCommGroup Weight] (weight : Weight) :
-    partMean 3 weight ^ 2 = ‖weight‖ ^ 2 / 3 := by
-  rw [partMean, Real.sq_sqrt (by positivity)]
-  norm_num
-
 variable {k l : Type*} [Fintype k] [Fintype l]
 
-/-- **A finished network of the two roads has products of the size `97 · √9312` together.** -/
-theorem network_price_ge {common : CommonWeights k} {other : OtherWeights l}
-    (fits : ∀ question candidate, commonScores common (question, candidate) +
-      otherScores other (question, candidate) = label question candidate) :
-    97 * √9312 ≤ ∑ which, realSize (firstPart common which) * realSize (secondPart common which) *
-      realSize (thirdPart common which) + ∑ which, realSize (firstPart other which) *
-        realSize (secondPart other which) * realSize (thirdPart other which) := by
-  have price := price_ge (unit := k ⊕ l)
-    (Sum.elim (fun which pair => ((firstPart common which pair.1 *
-      secondPart common which pair.2 : ℝ) : ℂ)) fun which pair => (firstPart other which pair : ℂ))
-    (Sum.elim (fun which pair => (thirdPart common which pair : ℂ)) fun which pair =>
-      ((secondPart other which pair.1 * thirdPart other which pair.2 : ℝ) : ℂ))
-    fun question candidate => by
-      rw [Fintype.sum_sum_type, ← fits, commonScores_apply, otherScores_apply]
-      push_cast
-      simp only [Sum.elim_inl, Sum.elim_inr, mul_assoc]
-  refine price.trans_eq ?_
-  rw [Fintype.sum_sum_type]
-  simp only [Sum.elim_inl, Sum.elim_inr]
-  refine congrArg₂ (· + ·) (sum_congr rfl fun which _ => ?_) (sum_congr rfl fun which _ => ?_)
-  · rw [partSize_ofReal fun pair : Pair => firstPart common which pair.1 *
-      secondPart common which pair.2, partSize_ofReal (thirdPart common which), realSize_mul]
-  · rw [partSize_ofReal fun pair : ZMod 97 × ZMod 97 => secondPart other which pair.1 *
-      thirdPart other which pair.2, partSize_ofReal (firstPart other which), realSize_mul,
-      mul_assoc]
+/-- A third root in numbers. -/
+lemma third_root_bounds : 21.038 < (9312 : ℝ) ^ (1 / 3 : ℝ) := by
+  refine lt_of_pow_lt_pow_left₀ 3 (by positivity) ?_
+  rw [← Real.rpow_natCast ((9312 : ℝ) ^ (1 / 3 : ℝ)), ← Real.rpow_mul (by norm_num)]
+  norm_num
 
-/-- **A finished network of the two roads has weights of the square `1332` at least**, for any
-numbers of units and any share of the two roads in the work. -/
-theorem network_decay_ge {common : CommonWeights k} {other : OtherWeights l}
-    (fits : ∀ question candidate, commonScores common (question, candidate) +
-      otherScores other (question, candidate) = label question candidate) :
-    1332 ≤ ‖common‖ ^ 2 + ‖other‖ ^ 2 := by
-  have price := (network_price_ge fits).trans (add_le_add (sum_sizes_le common)
-    (sum_sizes_le other))
-  have one_nonneg : 0 ≤ partMean 3 common := Real.sqrt_nonneg _
-  have two_nonneg : 0 ≤ partMean 3 other := Real.sqrt_nonneg _
-  rw [← sub_nonneg, show ‖common‖ ^ 2 + ‖other‖ ^ 2 - 1332 =
-    3 * (partMean 3 common ^ 2 + partMean 3 other ^ 2 - 444) by
-      rw [sq_partMean_three, sq_partMean_three]
-      ring]
-  set one := partMean 3 common
-  set two := partMean 3 other
-  set total := one ^ 2 + two ^ 2 with total_eq
-  have total_nonneg : 0 ≤ total := by positivity
-  have one_le : one ≤ √total := Real.le_sqrt_of_sq_le (by linarith [sq_nonneg two])
-  have two_le : two ≤ √total := Real.le_sqrt_of_sq_le (by linarith [sq_nonneg one])
-  have cubes : 97 * √9312 ≤ total * √total := by
-    have first := mul_le_mul_of_nonneg_left one_le (sq_nonneg one)
-    have second := mul_le_mul_of_nonneg_left two_le (sq_nonneg two)
-    refine price.trans (le_trans (le_of_eq ?_) ((add_le_add first second).trans_eq ?_))
-    · ring
-    · rw [total_eq]
-      ring
-  have sixth := pow_le_pow_left₀ (by positivity) cubes 2
-  rw [mul_pow, mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt total_nonneg] at sixth
-  have large : 444 ≤ total := by
-    by_contra small
-    have third := pow_le_pow_left₀ total_nonneg (not_le.1 small).le 3
-    norm_num at sixth third
-    linarith
-  linarith
+section Labels
 
-/-- One unit of the common road for each division: a finished network, though not a cheap one. -/
-noncomputable def finishedWeights : CommonWeights Pair :=
-  WithLp.toLp 2 fun
-    | (pair, .inl numerator) => if pair.1 = numerator then 1 else 0
-    | (pair, .inr (.inl denominator)) => if pair.2 = denominator then 1 else 0
-    | (pair, .inr (.inr place)) => label (pair, place.1) place.2
+variable {common : CommonWeights k} {other : OtherWeights l}
+  (fits : ∀ question candidate, commonScores common (question, candidate) +
+    otherScores other (question, candidate) = label question candidate)
 
-lemma commonScores_finishedWeights (question : Question) (candidate : ZMod 97) :
-    commonScores finishedWeights (question, candidate) = label question candidate := by
-  obtain ⟨⟨numerator, denominator⟩, summand⟩ := question
-  rw [commonScores_apply]
-  change ∑ pair : Pair, (if pair.1 = numerator then (1 : ℝ) else 0) *
-    (if pair.2 = denominator then 1 else 0) * label (pair, summand) candidate = _
-  rw [sum_eq_single (numerator, denominator)]
-  · simp
-  · intro pair _ other
-    by_cases one : pair.1 = numerator
-    · have two : pair.2 ≠ denominator := fun two => other (Prod.ext one two)
-      simp [two]
-    · simp [one]
-  · exact fun absent => absurd (mem_univ _) absent
+include fits
 
-/-- A finished network with units of both roads, where the other road is idle. -/
-example : 1332 ≤ ‖finishedWeights‖ ^ 2 + ‖(0 : OtherWeights (Fin 2))‖ ^ 2 :=
-  network_decay_ge fun question candidate => by
-    rw [commonScores_finishedWeights, otherScores_apply]
-    refine (congrArg _ (sum_eq_zero fun which _ => ?_)).trans (add_zero _)
-    change (0 : ℝ) * _ * _ = 0
-    ring
+/-- **Two roads that write the plain labels by themselves pay `97 · √9312` in products.** -/
+theorem network_price_ge :
+    97 * √9312 ≤ ∑ which, realPrice common which + ∑ which, realPrice other which := by
+  have costs := (network_costs_of_family (EuclideanSpace.basisFun (ZMod 97) ℂ).orthonormal fits
+    fun which => label_keeps _).1
+  rw [ZMod.card] at costs
+  exact_mod_cast costs
+
+/-- **Two roads that write the plain labels by themselves have weights of the square
+`291 · 9312 ^ (1 / 3)` at least**, above `6122`, whatever the share of each road is. -/
+theorem network_decay_ge : 291 * (9312 : ℝ) ^ (1 / 3 : ℝ) ≤ ‖common‖ ^ 2 + ‖other‖ ^ 2 ∧
+    6122 < ‖common‖ ^ 2 + ‖other‖ ^ 2 := by
+  have costs := (network_costs_of_family (EuclideanSpace.basisFun (ZMod 97) ℂ).orthonormal fits
+    fun which => label_keeps _).2
+  rw [ZMod.card] at costs
+  push_cast at costs
+  have root := third_root_bounds
+  norm_num at root
+  constructor <;> linarith
+
+end Labels
+
+section Missed
+
+variable {common : CommonWeights k} {other : OtherWeights l}
+
+/-- What two roads pay for the scores that the guess of the standstill misses. -/
+lemma missed_costs (fits : commonScores common + otherScores other = missedScores) :
+    95 * √9312 ≤ ∑ which, realPrice common which + ∑ which, realPrice other which ∧
+      285 * (9312 : ℝ) ^ (1 / 3 : ℝ) ≤ ‖common‖ ^ 2 + ‖other‖ ^ 2 := by
+  have costs := network_costs_of_family (scores := missed) (common := common) (other := other)
+    (orthonormal_characterVector.comp (fun which : {character : ZMod 96 // character ≠ 0} =>
+      (which : ZMod 96)) Subtype.val_injective)
+    (fun question candidate => congrArg (fun scores : Scores => scores (question, candidate)) fits)
+    fun which => missed_keeps (characterVector_zero _) (sum_characterVector which.2)
+  have number : Fintype.card {character : ZMod 96 // character ≠ 0} = 95 := by
+    rw [Fintype.card_subtype_compl, Fintype.card_subtype_eq, ZMod.card]
+  rw [number] at costs
+  push_cast at costs
+  exact ⟨costs.1, by linarith [costs.2]⟩
+
+/-- **Two roads that give what the guess misses pay `95 · √9312` in products.** The guess of the
+standstill is given, as in `networkLoss`, and the squared error there is `0`. -/
+theorem missed_price_ge (fits : commonScores common + otherScores other = missedScores) :
+    95 * √9312 ≤ ∑ which, realPrice common which + ∑ which, realPrice other which :=
+  (missed_costs fits).1
+
+/-- **Two roads that give what the guess misses have weights of the square `285 · 9312 ^ (1 / 3)` at
+least**, above `5995`. -/
+theorem missed_decay_ge (fits : commonScores common + otherScores other = missedScores) :
+    285 * (9312 : ℝ) ^ (1 / 3 : ℝ) ≤ ‖common‖ ^ 2 + ‖other‖ ^ 2 ∧
+      5995 < ‖common‖ ^ 2 + ‖other‖ ^ 2 := by
+  have root := third_root_bounds
+  norm_num at root
+  have costs := (missed_costs fits).2
+  exact ⟨costs, by linarith⟩
+
+end Missed
+
+/-- Two networks of which this speaks: the common road with a unit for each division writes the
+labels, or what the guess misses, and the other road is idle. -/
+example : 6122 < ‖writeScores (WithLp.toLp 2 fun place => label place.1 place.2)‖ ^ 2 +
+      ‖(0 : OtherWeights (Fin 2))‖ ^ 2 ∧
+    5995 < ‖writeScores missedScores‖ ^ 2 + ‖(0 : OtherWeights (Fin 2))‖ ^ 2 := by
+  have idle : otherScores (0 : OtherWeights (Fin 2)) = 0 := by
+    simpa [otherScores] using roadScores_smul otherCut 0 (0 : OtherWeights (Fin 2))
+  constructor
+  · refine (network_decay_ge fun question candidate => ?_).2
+    rw [commonScores_writeScores, idle]
+    exact add_zero _
+  · exact (missed_decay_ge (by rw [commonScores_writeScores, idle, add_zero])).2
 
 end Transformer.TwoBases.TwoRoads
