@@ -39,6 +39,7 @@ public import Transformer.Landscape.SaddleAvoidance.MetricAvoidance
 public import Transformer.Landscape.SaddleAvoidance.Cutoff
 public import Transformer.Landscape.SaddleAvoidance.OpenAvoidance
 public import Transformer.Landscape.SaddleAvoidance.SublevelConvergence
+public import Transformer.Landscape.SaddleAvoidance.OpenStarts
 public import Transformer.Landscape.SaddleAvoidance.DescentCurve
 public import Transformer.Landscape.SaddleAvoidance.DescentTrap
 public import Transformer.Landscape.SaddleAvoidance.DescentConvergence
@@ -162,6 +163,8 @@ gives them with `κ = 1 - η L`.
 | `SaddleAvoidance.Cutoff` | smooth cutoffs equal to `1` near a compact subset of an open set; near a compact set a `C²` function agrees with one whose gradient is Lipschitz; countably many compact subsets catching every compact subset of an open set; strict saddles depend only on the germ of the function |
 | `SaddleAvoidance.OpenAvoidance` | for `f` and `G` given on an open set, almost no solution of `ẋ = -G(x) ∇f(x)` that stays in a compact subset converges to a strict saddle, nor one that stays in the open set to a strict saddle in it |
 | `SaddleAvoidance.SublevelConvergence` | orbits from a compact set that gradient descent maps into itself depend only on `f` near it, and converge for small steps under the Łojasiewicz inequality; from a compact sublevel set almost every orbit converges to a local minimizer for small steps, without a global Lipschitz constant, and for analytic `f` without the Łojasiewicz hypothesis |
+| `SaddleAvoidance.MinimumTrap` | for small steps the runs from near a local minimum of an analytic function converge to local minima near it with the same value (`exists_tendsto_near_isLocalMin`), with one bound on the step for all local minima in a compact set |
+| `SaddleAvoidance.OpenStarts` | a closed set that every gradient step maps into itself, whose critical points below a start are local minima of the whole space, decides where an open set of starts around it ends (`exists_open_starts_tendsto_near`) |
 | `SaddleAvoidance.DescentCurve` | curves descending `f` at two rates: gradient flows and flows in a metric; translates, monotonicity of `f`, and a curve along which `f` is constant stops |
 | `SaddleAvoidance.DescentTrap` | descent curves starting near a Łojasiewicz point stay near it, with finite length |
 | `SaddleAvoidance.DescentConvergence` | descent curves with a Łojasiewicz limit point up to translations converge, to a critical point |
