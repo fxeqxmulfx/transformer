@@ -15,7 +15,8 @@ is best for this sum has at most the value of the clock, `decay · 3 |G| ^ (4/3)
 * `sqrt_misfit_le`: so with a small `decay` such a layer has a small misfit.
 * `norm_error_le_of_misfit`: and then its errors at a hidden pair are small.
 
-`SmallWeightDecayRight` draws the conclusion about right answers.
+`SmallWeightDecayRight` draws the conclusion about right answers. `DecayObjective` bounds the errors without a
+condition on the number of hidden pairs, and covers the `500` of the runs.
 
 **What it does not say.** That training gets the sum as low as the clock does. The loss is the sum of the
 squared errors and not the cross-entropy, and the decay is in the loss and not taken off the weights as

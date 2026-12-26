@@ -15,7 +15,8 @@ for `experiments/hidden_pair_margin/README.md`, § *The theorem to aim at*, for 
 * `lead_pos_of_three_hidden_of_objective`: for any three hidden pairs the bound `1 / 100000` is enough.
 
 **What it does not say.** The bounds are what the proof gives and not the largest that are true. The `500`
-hidden pairs of the runs are not covered. `SmallWeightDecay` has the other limits.
+hidden pairs of the runs are not covered here but in `DecayObjectiveSets`, which has numbers for the first two
+cases as well. For three pairs the number here is the larger one. `SmallWeightDecay` has the other limits.
 -/
 
 @[expose] public section

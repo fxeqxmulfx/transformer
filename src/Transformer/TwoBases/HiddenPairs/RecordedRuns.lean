@@ -18,7 +18,8 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Pairs `(x, c)` held out w
 
 They speak of the layer of `SelfFound` with complex weights, which is given `a / b` and `c`, and of
 its best solutions. They do not say that the recorded networks are such layers, nor that their training
-ended at such a solution, and the decay is not the one of the runs.
+ended at such a solution, and the decay is not the one of the runs. `DecayLeastSets` and `DecayObjectiveSets`
+have the same for the squares of all weights.
 
 **The hidden sets alone do not explain the runs.** At the rate `0.01` ten runs with these seeds, and so
 with the same hidden pairs, were trained without any weight decay. They end with `0.4%` to `1.4%` of the
