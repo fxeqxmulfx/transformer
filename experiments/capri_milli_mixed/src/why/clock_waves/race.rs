@@ -1,9 +1,9 @@
-//! A model of the switch with nothing in it but the waves of the clock: each amplitude is a product of [`FACTORS`] weights in balance,
+//! A model of the switch with nothing in it but the waves of the clock: each amplitude is a product of so many weights, `factors`, in balance,
 //! the loss of the clock alone pushes it and the decay shrinks it,
 //!
-//! `d ln A_k / dt = pull_k(A) · A_k^(1 − 2 / FACTORS) − λ`.
+//! `d ln A_k / dt = pull_k(A) · A_k^(1 − 2 / factors) − λ`.
 //!
-//! It starts from the amplitudes of a model before its switch and runs until it rests. Does it end with the waves that the network ends
+//! Three is the least there is: the rows at `c`, the rows of the candidates, and what is between them. It starts from the amplitudes of a model before its switch and runs until it rests. Does it end with the waves that the network ends
 //! with? What it leaves out is the table, the noise and everything else of the network.
 
 use super::census::{Reading, area, mean_error, readings, relations, reports, winners};
@@ -13,20 +13,18 @@ use crate::Result;
 use crate::data::Random;
 use std::path::Path;
 
-/// The weights that an amplitude is a product of: the rows at `c`, the rows of the candidates, and what is between them.
-const FACTORS: f64 = 3.0;
 const STEP: f64 = 0.02;
 const STEPS: usize = 40_000;
 
 /// Where the waves come to rest from `start`.
-pub(super) fn raced(start: &[f64], decay: f64) -> Vec<f64> {
+pub(super) fn raced(start: &[f64], factors: f64, decay: f64) -> Vec<f64> {
     let waves: Vec<usize> = (0..FREQUENCIES).collect();
     let mut sizes: Vec<f64> = start.iter().map(|size| size.max(1e-3)).collect();
     for _ in 0..STEPS {
         let pulls = pulls(&waves, &sizes);
         let mut most = 0f64;
         for (size, pull) in sizes.iter_mut().zip(pulls) {
-            let rate = pull * size.powf(1.0 - 2.0 / FACTORS) - decay;
+            let rate = pull * size.powf(1.0 - 2.0 / factors) - decay;
             *size = (*size * (STEP * rate).clamp(-0.2, 0.2).exp()).max(1e-6);
             if *size > 1e-3 {
                 most = most.max(rate.abs());
@@ -45,10 +43,10 @@ fn left_of(sizes: &[f64]) -> Vec<usize> {
     winners(&sizes.iter().map(|size| size * size / total).collect::<Vec<_>>())
 }
 
-/// `race DECAY READINGS.jsonl...`: of the runs that switched, the winners that the model foretells from the last amplitudes before the switch.
+/// `race FACTORS DECAY READINGS.jsonl...`: of the runs that switched, the winners that the model foretells from the last amplitudes before the switch.
 pub fn race(args: &[String]) -> Result<()> {
-    let [decay, files @ ..] = args else { return Err("usage: race DECAY READINGS.jsonl...".into()) };
-    let decay: f64 = decay.parse()?;
+    let [factors, decay, files @ ..] = args else { return Err("usage: race FACTORS DECAY READINGS.jsonl...".into()) };
+    let (factors, decay): (f64, f64) = (factors.parse()?, decay.parse()?);
     let (mut by_size, mut by_race, mut hits, mut size_hits) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut counts, mut sums, mut starts) = (Vec::new(), Vec::new(), Vec::new());
     println!("run, update: area of the amplitudes before, of the model's end; of as many leading waves the winners; the model's winners, their amplitudes' sum and sums of three");
@@ -61,7 +59,7 @@ pub fn race(args: &[String]) -> Result<()> {
             continue;
         }
         let won = winners(&end.clock);
-        let sizes = raced(&pre.cosines, decay);
+        let sizes = raced(&pre.cosines, factors, decay);
         let hit = |values: &[f64]| {
             let mut order: Vec<usize> = (0..FREQUENCIES).collect();
             order.sort_by(|a, b| values[*b].total_cmp(&values[*a]));
@@ -88,7 +86,7 @@ pub fn race(args: &[String]) -> Result<()> {
         for _ in 0..4 {
             let mut start = start.clone();
             random.shuffle(&mut start);
-            let left = left_of(&raced(&start, decay));
+            let left = left_of(&raced(&start, factors, decay));
             counts.push(left.len() as f64);
             sums.push(relations(&left, 1).0 as f64);
         }
@@ -111,7 +109,7 @@ mod tests {
         let waves: Vec<usize> = (0..FREQUENCIES).collect();
         let pull = pulls(&waves, &start);
         assert!(pull[29] > pull[2] && pull[29] > pull[11] && pull[29] > pull[14]);
-        let end = raced(&start, 0.05);
+        let end = raced(&start, 3.0, 0.05);
         assert!(end[29] > 1.0 && end[29] >= end[14]);
     }
 }
