@@ -95,3 +95,16 @@ order of (2). R1 stands. The track `warmup` found the same runs by itself and as
 
 The product model under AdamW has no such trap at any decay tried (seeds 0 to 5, exploration, `p` = 13 and 23, decay to 1): its table reads the products of the first,
 random `u` and `v` and learns from them at once, by a push of degree 1. So its standstill is that of descent only.
+
+## More predictions, before their runs
+
+- **D7**, all three stages in one run of descent: `p` = 13, half of the triples of the seen pairs, 8 pairs hidden, first weights 0.05 (division) and 0.2 (units) from update 0, rate 2,
+  decay 2e-4, 12 seeds. The exit at 0.8 to 1.02 of the foretold time although half of the triples are missing; at least 9 of 12 pass 90% of the held-out triples
+  before 10% of the hidden pairs; at least 8 end with all hidden pairs right by 30 / (rate · decay · 10) = 7,500 updates or more after the exit.
+- **A5**, AdamW with 4, 16 and 47 of the 156 pairs hidden, `p` = 13, otherwise as A1 at 2e-4: the median time to half of the hidden pairs grows with their number, by 1.2 to 2.5
+  times from 4 to 47.
+- **R4 is already lost.** The track `foretelling` reads the clock's shape `A` and the table `T` of the shared runs. On `s100` to `s110`, two models 10,000 updates apart and `A^(−1/3)` give the time
+  to `A = T` to a factor 2.15, not 1.5, and say of 56 of 78 models of runs that did not switch by 160,000 that they would. Seen on the same seeds: `1 / A` falls about on a line, 0.25 every
+  10,000 updates in `s107` for 80,000 updates and 0.08 to 0.11 in `s102`, `s103`, `s109`. So `A' = g A²` with a `g` of each seed's own, and not `A^(4/3)`. To be tested on `s111` to `s131`, whose
+  readings I have not seen: the line of `1 / A` foretells the time better than `A^(−1/3)`, than a line of `ln A` and than the law of the share with `g` = 0.63; the median
+  error of the seeds is below a factor 2.

@@ -152,6 +152,7 @@ pub fn run(args: &[String]) -> Result<()> {
         [command, rest @ ..] if command == "foretell" => foretell::foretell(rest),
         [command, rest @ ..] if command == "symmetric" => foretell::symmetric(rest),
         [command, rest @ ..] if command == "scaled" => real::scaled(rest),
-        _ => Err("usage: why small-model train|foretell|symmetric|scaled ...".into()),
+        [command, rest @ ..] if command == "laws" => real::laws(rest),
+        _ => Err("usage: why small-model train|foretell|symmetric|scaled|laws ...".into()),
     }
 }
