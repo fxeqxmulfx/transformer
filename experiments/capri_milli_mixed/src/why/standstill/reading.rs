@@ -344,6 +344,67 @@ pub fn state(weights: &[f32], shape: Shape, shift: Option<u32>, threads: usize) 
         "writes": operands(weights, shape, shift, threads).iter().map(Operands::value).collect::<Vec<_>>()})
 }
 
+/// The table's rows of the numbers: the share of their power about their mean, of the 96 nonzero numbers, in each pair of characters, and that
+/// of the 97 numbers in each pair of additive waves.
+pub fn rows_of_table(weights: &[f32], shape: Shape) -> Value {
+    let (log, turns) = (logs(), Turns::new());
+    let mut power = [0usize; ORDER];
+    (1..P).for_each(|value| power[log[value]] = value);
+    let entry = |number: usize, channel: usize| f64::from(weights[number * shape.width + channel]);
+    let (mut characters, mut waves) = (vec![0.0; PAIRS], vec![0.0; PAIRS]);
+    for channel in 0..shape.width {
+        for index in 1..=PAIRS {
+            let (real, imaginary) = turns.coefficient(power.iter().map(|&number| entry(number, channel)), index);
+            characters[index - 1] += if index == PAIRS { 1.0 } else { 2.0 } * (real * real + imaginary * imaginary);
+            let wave = |part: fn(f64) -> f64| {
+                (0..P).map(|v| entry(v, channel) * part(TAU * (index * v % P) as f64 / P as f64)).sum::<f64>()
+            };
+            waves[index - 1] += wave(f64::cos).powi(2) + wave(f64::sin).powi(2);
+        }
+    }
+    let shares = |powers: Vec<f64>| {
+        let all: f64 = powers.iter().sum();
+        powers.into_iter().map(|power| power / all).collect::<Vec<_>>()
+    };
+    json!({"characters": shares(characters), "waves": shares(waves)})
+}
+
+/// `weights` with the part of the table's rows in one pair of characters, of index `index`, made so large that its share of the power of the
+/// 96 nonzero numbers about their mean is `share`. With a `scramble` the character is taken of `π(v)`, a permutation of these
+/// numbers drawn by it: a function as large and as rough that has nothing to do with division.
+pub fn implanted(weights: &mut [f32], shape: Shape, index: usize, share: f64, scramble: Option<u64>) {
+    let log = logs();
+    let mut order: Vec<usize> = (1..P).collect();
+    if let Some(seed) = scramble {
+        crate::data::Random(seed ^ 0x726f7773).shuffle(&mut order);
+    }
+    let turn = |v: usize| TAU * (index * log[order[v - 1]] % ORDER) as f64 / ORDER as f64;
+    let entry = |weights: &[f32], v: usize, channel: usize| f64::from(weights[v * shape.width + channel]);
+    let waves: Vec<fn(f64) -> f64> = if index == PAIRS { vec![f64::cos] } else { vec![f64::cos, f64::sin] };
+    let norm = if index == PAIRS { ORDER as f64 } else { ORDER as f64 / 2.0 };
+    let part: Vec<Vec<f64>> = (0..shape.width)
+        .map(|channel| {
+            let of =
+                |wave: &fn(f64) -> f64| (1..P).map(|v| entry(weights, v, channel) * wave(turn(v))).sum::<f64>() / norm;
+            waves.iter().map(of).collect()
+        })
+        .collect();
+    let value = |v: usize, channel: usize| {
+        waves.iter().zip(&part[channel]).map(|(wave, size)| wave(turn(v)) * size).sum::<f64>()
+    };
+    let (mut own, mut all) = (0.0, 0.0);
+    for channel in 0..shape.width {
+        let mean = (1..P).map(|v| entry(weights, v, channel)).sum::<f64>() / ORDER as f64;
+        own += (1..P).map(|v| value(v, channel).powi(2)).sum::<f64>();
+        all += (1..P).map(|v| (entry(weights, v, channel) - mean).powi(2)).sum::<f64>();
+    }
+    // Of the share `s` after a growth of the part by `g`: `g² own = s (all − own + g² own)`.
+    let growth = (share * (all - own) / ((1.0 - share) * own)).sqrt() - 1.0;
+    for v in 1..P {
+        (0..shape.width).for_each(|channel| weights[v * shape.width + channel] += (growth * value(v, channel)) as f32);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,5 +502,24 @@ mod tests {
         // Of the memory, 4 on half of the triples, what `a`, `b` and `c` give by themselves is not lifted.
         let lifts = [0, 1, 2].map(|kind| of(&survey, kind));
         assert!(lifts[1] > 3.5 && lifts[2].abs() < 0.2 && (lifts[0] - 2.0).abs() < 0.1, "{lifts:?}");
+    }
+
+    /// The implant has the share asked for and leaves the other characters' parts as they are; the scrambled one gives no character so much.
+    #[test]
+    fn the_implant_has_the_share_asked_for() {
+        let shape = Shape::new(128, 4, 128, 2);
+        let first = crate::data::initial(3, shape);
+        for index in [11, 48] {
+            let shares = |scramble: Option<u64>| -> Vec<f64> {
+                let mut weights = first.clone();
+                implanted(&mut weights, shape, index, 0.08, scramble);
+                let value = rows_of_table(&weights, shape);
+                value["characters"].as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).collect()
+            };
+            let (own, scrambled) = (shares(None), shares(Some(1)));
+            assert!((own[index - 1] - 0.08).abs() < 1e-3, "{}", own[index - 1]);
+            assert!(scrambled.iter().all(|&share| share < 0.04), "{scrambled:?}");
+            assert!((own.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        }
     }
 }

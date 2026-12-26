@@ -28,6 +28,8 @@ predictions lean on was seen here first.
   computed from what `b` holds. They stay so until 7,500 to 10,000, but for a head or two that look at `a` from both places whatever
   `b` is. Then the heads of the first block open again, one after another, to 20 to 50%, and after the exit two to four of them look at `a` alone
   from `b` (nine of the eleven seeds 100 to 110; in seeds 100 and 106 a head of the second block does part of it).
+- A character of the table's rows: the largest share that one of the 48 pairs of characters has of the rows' power is 2.5 to 3%, what chance gives, from 7,500 until
+  2,500 to 5,000 updates before the exit, and 5 to 19% at the exit (13 seeds, 100 to 112). The track `foretelling` found this first.
 - The matrices grow from 0.089 to 0.70 root mean square, as a walk of independent steps of the rate against the decay does:
   `√(rate / (2 · decay)) = 0.707`. So the drift that the loss gives a weight is small against the noise of the batches.
 
@@ -58,6 +60,7 @@ comparison of one change.
 | E4, memory | from 7,500: `whole`, training on every triple of the pairs that are not hidden, so that there is nothing to remember that is not the rule |
 | E5, doors opened | from 7,500: `open:0`, the queries and keys of the first block as they were before any update, at the size they have now, with gains of 1; `open:3`, the same of the last block, is the sham |
 | E6, doors held | from update 0: `hold:0`, the queries and keys of the first block held as they start; `hold:3`, those of the last block, is the sham |
+| E7, rows | from 7,500: `rows:11:0.08`, the part of the table's rows in the pair of characters 11 made so large that it has 8% of their power (2.1% is chance, 5 to 19% what the leading character has at the exit), with and without `open:0`; the sham `scrambled:11:0.08` is a function as large and as rough that is no character |
 
 ## Predictions
 
@@ -75,3 +78,5 @@ comparison of one change.
 6. E5 (written after the readings of the heads, before any run of the track had come back): `open:0` leaves sooner than the control in at least 5 of 6
    seeds, by 3,000 updates in the median; `open:3` leaves within the spread of E1.
 7. E6: `hold:0` leaves before update 10,000 in at least 4 of 6 seeds; `hold:3` as the recorded runs do.
+8. E7 (written when the first two seeds of E4 to E6 had come back, which break prediction 6): `rows:11:0.08` leaves sooner than the control in at least 5 of 6 seeds, by
+   3,000 updates in the median, and in at least 4 of 6 the largest part of the lift at the exit is that of character 11; the sham leaves within the spread of E1.

@@ -14,7 +14,7 @@
 //! the batches of each order, `own` for those of the recorded run, until `AFTER` updates past the first report whose held-out loss is
 //! under 4.3, or to `UNTIL`, and reads the lift every `EVERY` updates, a multiple of 250, or never if 0; see `training.rs`. It trains
 //! as the recorded run did, or as `SETTINGS` say, see [`Settings`]; `change DIR:UPDATE OUT SETTINGS` writes what it starts from. `sizes OUT.jsonl DIR:UPDATE,...` reads the size of every matrix, and `looks` where
-//! the attention looks.
+//! the attention looks, `rows` the characters and the waves of the table's rows.
 //!
 //! `why standstill push OUT.jsonl DIR:UPDATE,UPDATE...`...: how fast the loss makes the lift grow; see `pushing.rs`.
 //!
@@ -75,6 +75,7 @@ enum Read {
     Lift,
     Sizes,
     Looks,
+    Rows,
     /// The state at `b`, or at `c` of one shift.
     State(Option<u32>),
     /// The lift over so many shifts `c`, on the processor.
@@ -94,6 +95,7 @@ fn read(out: &str, models: &[String], what: Read) -> Result<()> {
             let mut line = match (&cuda, what) {
                 (Some(cuda), _) => Bench { cuda, shape, kinds: kinds.clone() }.survey(&weights)?.value(),
                 (None, Read::Looks) => looking::looking(&weights, shape),
+                (None, Read::Rows) => reading::rows_of_table(&weights, shape),
                 (None, Read::Sizes) => sizes(shape, &weights),
                 (None, Read::State(shift)) => reading::state(&weights, shape, shift, threads()),
                 (None, Read::Slowly(count)) => {
@@ -151,7 +153,9 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
 /// are not hidden, `first:COUNT` for the first of the half alone, `rate:FACTOR` for that many times the rate, and `scale:FACTOR` for
 /// starting from that many times each matrix whose scale the scores do not see, all but Up: the same scores, under smaller steps;
 /// `open:BLOCK` for starting with the queries and keys that the block had before any update, at the size they have now, and its gains
-/// 1, so that its heads look at every position again; and `hold:BLOCK` for holding the block's queries and keys as they start.
+/// 1, so that its heads look at every position again; `hold:BLOCK` for holding the block's queries and keys as they start; and
+/// `rows:INDEX:SHARE` for starting with that share of the power of the table's rows in one pair of characters, `scrambled:INDEX:SHARE` in a
+/// function as rough that is no character, see [`reading::implanted`].
 #[derive(Default)]
 struct Settings {
     whole: bool,
@@ -160,6 +164,7 @@ struct Settings {
     scale: Option<f32>,
     open: Option<usize>,
     hold: Option<usize>,
+    rows: Option<(usize, f64, bool)>,
 }
 
 impl Settings {
@@ -174,6 +179,10 @@ impl Settings {
                 Some(("scale", factor)) => out.scale = Some(factor.parse()?),
                 Some(("open", block)) => out.open = Some(block.parse()?),
                 Some(("hold", block)) => out.hold = Some(block.parse()?),
+                Some((kind @ ("rows" | "scrambled"), rest)) => {
+                    let (index, share) = rest.split_once(':').ok_or("why standstill: rows:INDEX:SHARE")?;
+                    out.rows = Some((index.parse()?, share.parse()?, kind == "scrambled"));
+                }
                 _ => return Err(format!("why standstill: no setting {one}").into()),
             }
         }
@@ -199,6 +208,9 @@ impl Settings {
             }
             let gains = shape.gains() + block * shape.heads;
             weights[gains..gains + shape.heads].fill(1.0);
+        }
+        if let Some((index, share, scrambled)) = self.rows {
+            reading::implanted(&mut weights, shape, index, share, scrambled.then_some(1));
         }
         let scale = self.scale.unwrap_or(1.0);
         let up = |at: usize| (0..shape.layers).any(|l| (shape.up(l)..shape.down(l)).contains(&at));
@@ -317,6 +329,7 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["read", out, _, ..] => read(out, &args[2..], Read::Lift),
         ["read-slowly", count, out, _, ..] => read(out, &args[3..], Read::Slowly(count.parse()?)),
+        ["rows", out, _, ..] => read(out, &args[2..], Read::Rows),
         ["looks", out, _, ..] => read(out, &args[2..], Read::Looks),
         ["sizes", out, _, ..] => read(out, &args[2..], Read::Sizes),
         ["at-b", out, _, ..] => read(out, &args[2..], Read::State(None)),
@@ -331,7 +344,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(
-            "usage: why standstill read|at-b|sizes|looks|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
+            "usage: why standstill read|at-b|sizes|looks|rows|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
                   edit DIR:UPDATE OUT lift|character:INDEX|joint FACTOR... | \
                   exits OUT.jsonl UNTIL EVERY AFTER SETTINGS DIR:UPDATE:ORDER,..."
                 .into(),
