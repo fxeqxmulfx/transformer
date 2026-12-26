@@ -13,6 +13,7 @@ public import Transformer.InklingLoop
 public import Transformer.Capri
 public import Transformer.CapriCenti
 public import Transformer.CapriMilli
+public import Transformer.CapriMilli.Renaming
 public import Transformer.CapriMilli.V3
 public import Transformer.CapriMilli.Wide
 public import Transformer.CapriRL
