@@ -1,0 +1,150 @@
+//! `why roads classify LOG...`: the road of each run by both rules of [`super::reports`], and whether the runs fall in
+//! two groups or lie along one scale. Three scales are asked: the loss of the hidden pairs at the exit, the time of
+//! the exit, and the log of the time to 10% of the hidden pairs over that to 90% of the others. Of each it prints the
+//! share of the variance between the two groups of the best cut and how often as many draws from a uniform
+//! distribution, the flattest with one mode, reach it.
+
+use super::reports::{self, Exit, Report};
+use super::statistics::{below, chance_of_two_groups, deviation, mean, rank_correlation, two_groups};
+use crate::Result;
+use std::path::Path;
+
+const DRAWS: usize = 100_000;
+
+/// What is read of one run.
+pub struct Reading {
+    pub label: String,
+    pub exit: Report,
+    /// The first reports of 10% of the hidden pairs and of 90% of the others.
+    hidden: Option<usize>,
+    others: Option<usize>,
+    without_table: Option<bool>,
+}
+
+impl Reading {
+    fn new(label: String, reports: &[Report]) -> Option<Self> {
+        let update = |report: Option<Report>| report.map(|report| report.update);
+        Some(Reading {
+            label,
+            exit: reports::leaving(reports)?,
+            hidden: update(reports::first(reports, |report| report.hidden >= 0.10)),
+            others: update(reports::first(reports, |report| report.others >= 0.90)),
+            without_table: reports::without_table(reports),
+        })
+    }
+
+    /// The log of the time to 10% of the hidden pairs over the time to 90% of the others.
+    fn delay(&self) -> Option<f64> {
+        Some((self.hidden? as f64 / self.others? as f64).ln())
+    }
+}
+
+/// `min to max` of `values`.
+fn range(values: &[f64]) -> String {
+    let least = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    format!("{least:.2} to {most:.2}")
+}
+
+fn groups_of(name: &str, values: &[f64]) {
+    if values.len() < 4 {
+        return println!("{name}: {} runs, too few", values.len());
+    }
+    let (share, [low, high]) = two_groups(values);
+    let chance = chance_of_two_groups(share, values.len(), DRAWS);
+    println!(
+        "{name}: {} runs, {}; best cut between {low:.2} and {high:.2} holds {:.1}% of the variance; a uniform distribution gives as much with chance {chance:.5}",
+        values.len(),
+        range(values),
+        100.0 * share
+    );
+}
+
+/// The label of a log: its directory of `recipe`'s runs, else its own name.
+fn label(path: &Path) -> String {
+    let named = if path.file_name().is_some_and(|name| name == "train.log") { path.parent() } else { Some(path) };
+    named.and_then(Path::file_stem).map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
+pub fn run(logs: &[String]) -> Result<()> {
+    if logs.is_empty() {
+        return Err("usage: why roads classify LOG...".into());
+    }
+    let (mut readings, mut still) = (Vec::new(), Vec::new());
+    for log in logs {
+        let path = Path::new(log);
+        let found = reports::read(path)?;
+        match Reading::new(label(path), &found) {
+            Some(reading) => readings.push(reading),
+            None => still.push(format!("{} ({} updates)", label(path), found.last().map_or(0, |report| report.update))),
+        }
+    }
+    println!("| run | exit | others there | hidden loss there | early rule | hidden 10% | others 90% | late rule |");
+    println!("| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |");
+    let time = |update: Option<usize>| update.map_or("-".to_string(), |update| format!("{update}"));
+    for reading in &readings {
+        let late = match reading.without_table {
+            None => "open",
+            Some(true) => "no table",
+            Some(false) => "table",
+        };
+        let exit = reading.exit;
+        println!(
+            "| {} | {} | {:.1}% | {:.2} | {} | {} | {} | {late} |",
+            reading.label,
+            exit.update,
+            100.0 * exit.others,
+            exit.hidden_loss,
+            if exit.exit() == Exit::Rule { "rule" } else { "rote" },
+            time(reading.hidden),
+            time(reading.others),
+        );
+    }
+    if !still.is_empty() {
+        println!("still standing at the end: {}", still.join(", "));
+    }
+    let of = |exit: Exit| readings.iter().filter(move |reading| reading.exit.exit() == exit);
+    let (rule, rote) = (of(Exit::Rule).count(), of(Exit::Rote).count());
+    println!("early rule: {rule} by a rule, {rote} by rote");
+    let judged: Vec<_> = readings.iter().filter(|reading| reading.without_table.is_some()).collect();
+    let agree =
+        judged.iter().filter(|reading| reading.without_table == Some(reading.exit.exit() == Exit::Rule)).count();
+    println!(
+        "late rule: {} without a table stage of {}; the early rule says the same of {agree}",
+        judged.iter().filter(|reading| reading.without_table == Some(true)).count(),
+        judged.len()
+    );
+    let losses: Vec<f64> = readings.iter().map(|reading| reading.exit.hidden_loss).collect();
+    let times: Vec<f64> = readings.iter().map(|reading| reading.exit.update as f64 / 1000.0).collect();
+    let delays: Vec<f64> = readings.iter().filter_map(Reading::delay).collect();
+    groups_of("hidden loss at the exit", &losses);
+    groups_of("time of the exit, thousands", &times);
+    groups_of("log of the hidden pairs' delay", &delays);
+    let exits = |exit: Exit| of(exit).map(|reading| reading.exit.update as f64 / 1000.0).collect::<Vec<_>>();
+    if rule > 1 && rote > 1 {
+        let (rule, rote) = (exits(Exit::Rule), exits(Exit::Rote));
+        println!(
+            "time of the exit: rote {:.1} ± {:.1} ({}), rule {:.1} ± {:.1} ({}); a rote one is earlier than a rule one with chance {:.3}",
+            mean(&rote),
+            deviation(&rote),
+            range(&rote),
+            mean(&rule),
+            deviation(&rule),
+            range(&rule),
+            below(&rote, &rule)
+        );
+        for exit in [Exit::Rule, Exit::Rote] {
+            let both: Vec<_> =
+                of(exit).filter_map(|reading| Some((reading.exit.hidden_loss, reading.delay()?))).collect();
+            let (losses, delays): (Vec<f64>, Vec<f64>) = both.into_iter().unzip();
+            if losses.len() > 3 {
+                println!(
+                    "within {exit:?}: rank correlation of the hidden loss at the exit with the delay {:.2} over {}",
+                    rank_correlation(&losses, &delays),
+                    losses.len()
+                );
+            }
+        }
+    }
+    Ok(())
+}
