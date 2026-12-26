@@ -13,7 +13,7 @@ hidden pairs come before 90% of the other held-out triples, else it *has a table
   switch. Runs changed 9,500 to 15,750 updates before the switch keep 86% of the winners (chance 15%).
 - **By what: not the first rows as they are drawn.** By update 10,000 the rows have forgotten how strong each wave was at first. **By the company at the switch:** with a table stage the leading waves stand in sums
   `k1 ± k2 ± k3 = 0` as often as chance has it until the switch, and after it in 13% as many. The waves that lose are the ones in sums, and sums are what the loss of a clock charges for. This is a reading.
-- **Cause: planted waves can win, and they can take the table stage away.** Four random waves raised five times in the first rows lead the clock at 30,000 in all six seeds, and five of the six have 65 to 87% of the hidden pairs right by then. The same
+- **Cause: planted waves can win, and they can take the table stage away.** Four random waves raised five times in the first rows still lead there at 30,000 in all six seeds (area 0.96 or more), and five of the six have 65 to 87% of the hidden pairs right by then. The same
   seeds untouched switch at 135,750 (one) or not by 160,000 (five).
 - **What does that is not the waves but the few directions.** The same rows given to the numbers in a random order take the table stage from five of six too, with the hidden pairs some 13,000 updates later. The same power in 12 waves does it in one of six.
 - **Late, neither the number nor the choice of waves moves the switch**: 12 runs with the rows' waves changed 9,500 to 15,750 updates before it switch within −750 and +1,250 updates of the untouched run.
@@ -131,6 +131,7 @@ Committed before what they speak of: 1 to 4 in `53e4a9965`, 6 to 12 in `eb3e2499
 ## Limits
 
 - Six seeds an arm, one draw of waves each, picked for an early exit; the four seeds before the switch are the first four that switched.
+- At one share of the power, fewer directions are also stronger ones, 5 times against 2.61. The arms do not tell the two apart.
 - That the winners avoid sums, and that the loss is why, is a reading with a model beside it. No run here gave a wave company and changed nothing else with an effect.
 - Why rows in few directions leave no table stage is open. *Guess:* a table of 9,409 pairs needs the numbers told apart in many directions, and rows in 8 do not give them. Nothing here measured it.
 - The natural first rows lie in no few directions, so this does not say why some untouched seeds leave by a rule.
