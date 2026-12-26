@@ -10,7 +10,8 @@ common road the hidden pairs `(x, c)` stay wrong and the divisions `a / b` left 
 right; on the other road it is the other way round, 1% of the left-out divisions are right.
 
 One road by itself, with any number of units, is trained against the plain labels of some questions,
-with half the squared error and a positive weight decay (`seenLoss`).
+with half the squared error and a positive weight decay (`seenLoss`). This is another network than
+that of `networkLoss`: there is no second road and the guess of the standstill is not given.
 
 * `common_silent`: let a pair of a quotient and a summand be hidden, so that no seen question has
   it. At every critical point the table of the sums is `0` at the entry of its answer, in each unit.
@@ -19,8 +20,8 @@ with half the squared error and a positive weight decay (`seenLoss`).
   critical point the table of the divisions is `0` there, in each unit. So the other road gives
   every answer to a question with this division the score `0`.
 
-The reason is the same in both: descent on the seen questions only pushes such an entry down, and
-the weight decay does so for good.
+The reason is the same in both: the seen questions only push such an entry down, and so does the
+weight decay. It is a statement on critical points and not on the way to them.
 
 **What this does not say.** It is about the half with the table. That the half with the rows
 answers what is hidden from it is seen in the runs and not proved here. With both roads in one

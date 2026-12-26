@@ -20,6 +20,8 @@ two theorems do not set the states with one steepest unit apart from the standst
 
 **What this does not say.** It is the plain weight decay in the loss of a network whose tables are
 free weights. AdamW takes its decay apart from the slope, and the trained network has other layers.
+And a local minimum need not be the least loss: at the decay `1` one Legendre unit of the size `4`
+has a lower one (`Costs`, the last example).
 -/
 
 @[expose] public section
@@ -103,6 +105,27 @@ theorem standstill_not_minimum [Nonempty k] [Nonempty l] :
   classical
   have still := common_unit_not_minimum (k := k) (l := l) 0 (Classical.arbitrary k)
   rwa [zero_smul] at still
+
+/-- Small weights at the decay `1`: a Legendre unit of the size `1 / 100` does not lower the
+loss. -/
+example : networkLoss 1 (0 : CommonWeights (Fin 2)) (0 : OtherWeights (Fin 3)) ≤
+    networkLoss 1 ((1 / 100 : ℝ) • legendreWeights (0 : Fin 2)) (0 : OtherWeights (Fin 3)) := by
+  have steep := sqrt_common_bounds.2
+  norm_num at steep
+  have square : ‖(1 / 100 : ℝ) • legendreWeights (0 : Fin 2)‖ ^ 2 = 3 * (1 / 100) ^ 2 := by
+    rw [norm_smul, mul_pow, norm_sq_legendreWeights, Real.norm_of_nonneg (by norm_num)]
+    ring
+  have size : partMean 3 ((1 / 100 : ℝ) • legendreWeights (0 : Fin 2)) = 1 / 100 := by
+    rw [partMean, square]
+    push_cast
+    rw [mul_div_cancel_left₀ _ (by norm_num), Real.sqrt_sq (by norm_num)]
+  have none : partMean 3 (0 : OtherWeights (Fin 3)) = 0 := by
+    rw [partMean, norm_zero, zero_pow two_ne_zero, zero_div, Real.sqrt_zero]
+  refine standstill_loss_le ?_ ?_
+  · rw [size]
+    linarith
+  · rw [none]
+    norm_num
 
 /-- One network of five units: with the decay `1` the standstill is a local minimum, without a decay
 it is not. -/

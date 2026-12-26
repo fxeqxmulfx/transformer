@@ -19,9 +19,8 @@ steepest unit of either road at work, of any size and for any weight decay.
 * `common_unit_deeper`: at every weight decay at which both units have a rest size the state with
   that of the common road has the lower loss.
 
-A state with one unit takes one part in 95 of the loss, or one in 190: these are first steps and not
-finished halves. The unit of the common road is that of the Legendre symbol, and it does not divide.
-`Price` has the cost of the whole task on either road.
+One unit takes one part in 95 of the loss, or one in 190: a first step and no finished half. That of
+the common road reads the Legendre symbol and does not divide. `Price` has the whole task.
 -/
 
 @[expose] public section
@@ -190,5 +189,12 @@ example : ∃ size : ℝ, 0 < size ∧
   refine ⟨size, rests.1, ?_, common_unit_not_minimum size 0⟩
   rw [(losses_without_decay (wave := 4) (by decide) rests rests' (0 : Fin 2) (0 : Fin 3)).1]
   norm_num
+
+/-- At the decay `1` one Legendre unit of the size `4` has a lower loss than the standstill. -/
+example : networkLoss 1 ((4 : ℝ) • legendreWeights (0 : Fin 2)) (0 : OtherWeights (Fin 3)) <
+    442320 := by
+  have steep := sqrt_common_bounds.1
+  norm_num [networkLoss_common_unit, floorAt] at steep ⊢
+  linarith
 
 end Transformer.TwoBases.TwoRoads

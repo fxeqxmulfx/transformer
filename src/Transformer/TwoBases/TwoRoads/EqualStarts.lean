@@ -111,7 +111,29 @@ theorem head_start_ge (wave_ne : wave ≠ 0) (here : k) (there : l)
   rw [mul_sub, mul_div_cancel₀ _ positive.ne', ← mul_assoc, ← root]
   exact low.trans high
 
-/-- Three equal starts at the decay `1`: both roads grow from `1 / 60`, both die from `1 / 100`. The
+/-- A flow of which `head_start_ge` speaks, at the decay `1`: from `1 / 100` the common road dies
+and from `1 / 50` the other one grows. -/
+example : ∃ (common : ℝ → CommonWeights (Fin 2)) (other : ℝ → OtherWeights (Fin 3)),
+    IsRoadsFlow (networkLoss 1) common other ∧ common 0 = (1 / 100 : ℝ) • legendreWeights 0 ∧
+      other 0 = (1 / 50 : ℝ) • sineWeights 4 0 ∧
+        √2 * (1 / 100) - (1 / 100) ^ 4 / √4656 ≤ (1 / 50 : ℝ) := by
+  have wave_ne : (4 : ZMod 97) ≠ 0 := by decide
+  obtain ⟨⟨size, rests⟩, size', rests'⟩ := exists_rests (decay := 1) (by norm_num) (by norm_num)
+  have steep := sqrt_common_bounds
+  have flat := sqrt_other_bounds
+  norm_num at steep flat
+  have start_le := (rests.lt_of_dies (start := 1 / 100) (by positivity) (by linarith)).le
+  have start_le' := (rests'.lt_of_grows (start := 1 / 50) (by linarith)).le
+  obtain ⟨path, path', zero, zero', -, -, flows⟩ := exists_lines_flow wave_ne (0 : Fin 2)
+    (0 : Fin 3) rests rests' (start := 1 / 100) (start' := 1 / 50) (by norm_num) start_le
+    (by norm_num) start_le'
+  have ends := other_alone wave_ne 0 0 one_pos (by norm_num) rests' flows (by simp only [zero])
+    (by simp only [zero'])
+  exact ⟨_, _, flows, by simp only [zero], by simp only [zero'], head_start_ge wave_ne 0 0 rests
+    rests' (by norm_num) start_le (by norm_num) start_le' flows (by simp only [zero])
+      (by simp only [zero']) ends.1 ends.2⟩
+
+/-- Two equal starts at the decay `1`: both roads grow from `1 / 60`, both die from `1 / 100`. The
 start `1 / 80`, from which only the common road grows, is in `RaceStarts`. -/
 example : (∃ (common : ℝ → CommonWeights (Fin 2)) (other : ℝ → OtherWeights (Fin 3))
       (size size' : ℝ), IsRoadsFlow (networkLoss 1) common other ∧ 0 < size ∧ 0 < size' ∧

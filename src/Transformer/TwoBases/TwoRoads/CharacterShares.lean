@@ -123,4 +123,8 @@ theorem two_mul_norm_sq_characterShare_le (row : (ZMod 97)ˣ → ℝ) {character
         ring
     _ ≤ _ := sum_le_univ_sum_of_nonneg fun _ => sq_nonneg _
 
+/-- The row that is `1` at `1` and `0` elsewhere, at the first character. -/
+example := two_mul_norm_sq_characterShare_le (Pi.single 1 1) (character := 1) (by decide)
+  (by decide)
+
 end Transformer.TwoBases.TwoRoads
