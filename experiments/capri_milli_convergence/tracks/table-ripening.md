@@ -108,3 +108,28 @@ beside it in the same weights is the waves of `x`, which the FFNs before the las
 4. **Where in the weights.** The early model with one group of weights of the late one put in, without a refit, and with the same group of the model of 90,000, which stands as far from it by the cosine (0.88 to
    0.92 against 0.87 to 0.90 in the FFNs) and is younger: the control of the shock. Foretold: the FFNs of layers 1 to 3 together wait less than 15,000 from the late model and more than 27,500 from the young one, no single
    group less than 17,000.
+
+## Design, sixth part: the rows of the numbers (after the first look over the seeds, before any run of it)
+
+`foretell` ranks some 360 readings by their correlation with the wait over the seeds that have a table and no switch yet. With seven of them at 100,000 updates many tie by chance, but
+the first ten are nearly one thing: how much of what the stream tells of `c`, and of the 97 rows themselves, is waves of the clock's five frequencies (rank correlation −0.95 to −0.99; the clock's share
+of the scores −0.79). In seed 107 that share of the rows goes 10, 14, 15, 17, 19, 25, 41% at 50,000, 70,000, 90,000, 110,000, 120,000, 130,000, 140,000. The rows are read twice, as `c` and as the candidates, so
+the table's gathering along `q` and `c` may be only the print of theirs.
+
+That can be made by hand without a refit. `rows OUT MODEL FACTOR W,W...` multiplies the waves along the number at these frequencies in the rows. The early model with
+the clock's five times 1.25 has 24.5% of its rows there, as the late one has by itself, still 97% of the seen pairs right, and a table with the late one's shares at the five along `q` (28%) and `c` (15%). The late one with
+them times 0.8 has 19%. The controls do the same to five other frequencies (3, 17, 22, 35, 44).
+
+| Model | Foretold if the rows ripen | If not |
+| --- | ---: | ---: |
+| early, untouched | 25,750 (the cohort's own) | the same |
+| early, the clock's five in the rows × 1.25 | below 15,000 | 22,000 to 29,000 |
+| early, five others × 1.25 | 22,000 to 29,000 | 22,000 to 29,000 |
+| late, untouched | 5,750 | the same |
+| late, the clock's five × 0.8 | above 14,000 | 4,000 to 9,000 |
+| late, five others × 0.8 | 4,000 to 9,000 | 4,000 to 9,000 |
+
+Against the guess stands `s4`: with the rows held from 118,000 on the switch came 4,000 later, not never. I give it two chances in five.
+
+Two more, coarser: the late model with what its layers 1 and 2 write along the waves of `x` at the clock's five taken away (`sway`), and at the five others. Both know only 17 to 18% of the seen pairs at first, so only
+the difference between the two counts: if the waves of `x` ripen, the first waits 8,000 longer or more.
