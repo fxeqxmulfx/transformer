@@ -22,12 +22,14 @@ every schedule of rates in `[0, rateBound]`:
   for as long as no offset and no gain passes `bound`.
 
 The ten seeds do not meet the condition of the second. `log 2 / N` is `1.53 · 10⁻⁶` for their
-`N = 451632` seen triples. In their weight files from the update `50000` on, and in those of 21
+`N = 451632` seen triples. In their weight files from the update `50000` on, and in those of 32
 other runs of the recipe from the update `5000` on, `ε` times the penalty of the decay alone is
 `1.5` to `6.6` times that. After the last update of the ten seeds all seen triples are right,
-and yet the mean loss alone is above it for seven of them. So this theorem does not say why these
-runs keep their answers. `StaysWrong` has what the energy does say of them, a bound of the number of
-wrong triples, and `StaysZeros` a case with `9312` triples in which the condition holds.
+and yet the mean loss alone is above it for seven of them. So this theorem says nothing of these
+runs, which do not keep all their answers before the cooldown either (`StaysHalf`). `StaysWrong` has
+a bound of the number of wrong triples, `StaysWhile` a condition on two updates that three of the
+ten meet after their last one, and `StaysZeros` a case with `9312` triples in which the condition
+here holds.
 
 What is not here. `rateBound` is positive and not computed, so the rate `0.01` of the seeds is not
 covered; their updates see 2048 drawn windows; nothing says that a run reaches an energy below

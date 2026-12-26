@@ -26,7 +26,7 @@ a run with small rates, until an offset or a gain passes `bound`:
 `activationRun_right_while` in `StaysWrong` is nearly this. Its condition has the squared memory of
 the past steps after `first`, which no weight file tells. Here a margin stands in its place, any
 number above `0` that is chosen before the rates (`StaysMemory`). So the condition can be checked on
-the weights after `first` and after `later`.
+the weights after `first` and after `later`. `StaysHalf` says what the recorded files give.
 
 What this does not give. The bound of the rates is positive and not computed. The updates of the
 seeds see `2048` drawn windows. That the loss is below `log 2 / N` after some update is a condition,
@@ -175,8 +175,8 @@ theorem seedRun_right_while (seen : Finset Question) (radius_lt : startRadius < 
         exact mul_comm _ _))
 
 /-! The witnesses, for SiLU at the shape and the constants of the seeds, with any seen triples and
-`128` as the bound of the offsets and the gains. `StaysIdle` has a run in which the condition
-holds. -/
+`128` as the bound of the offsets and the gains. `StaysIdle` and `StaysHalf` have runs in which
+the condition holds. -/
 
 example (seen : Finset Question) := activationRun_loss_le (shape := trainedShape) analyticAt_silu
   seen (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1 / 10 ^ 8) (decay := 1 / 100)

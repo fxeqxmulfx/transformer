@@ -12,6 +12,7 @@ public import Transformer.CapriMilli.V3.OffsetFacesExchange
 public import Transformer.CapriMilli.V3.RightAnswers
 public import Transformer.CapriMilli.V3.RightProgram
 public import Transformer.CapriMilli.V3.Spread
+public import Transformer.CapriMilli.V3.StaysHalf
 public import Transformer.CapriMilli.V3.StaysIdle
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
@@ -43,7 +44,8 @@ is in real arithmetic.
   triples that a run answers wrong; the run with SiLU and the constants of the ten seeds.
   `V3.StaysLetters`, `V3.StaysZeros`: a case in which it keeps `9312` right answers.
 * `V3.StaysMemory`, `V3.StaysWhile`: with SiLU all seen triples stay right while the penalty of the
-  decay has not fallen too far since an update with a loss below `log 2 / N`. `V3.StaysIdle`: a case
+  decay has not fallen too far since an update with a loss below `log 2 / N`. `V3.StaysHalf`: this
+  for the seen half of the ten seeds, and which recorded weights meet it. `V3.StaysIdle`: a case
   that `V3.ActivationTraining` does not have.
 * `V3.StaysTwin`, `V3.StaysSharp`: a loss just above `log 2 / N` with a wrong answer.
 * `V3.StaysRegion`, `V3.StaysEscape`: a region with a wall of the energy keeps a run, for any
@@ -99,8 +101,9 @@ These differ, and a reader of a theorem has to look which one it has:
 * *The activation.* The recorded runs of v3 have the bound `c = 6.07676355567`, the file has `6`
   now; the theorems take any `c`, or any `c > 0`. The ten seeds of
   `experiments/capri_milli_convergence/task.md` have SiLU, which is no `c`. For them there are, in
-  this folder and in `Wide`, only `V3.ActivationTraining` with `V3.StaysWrong` to `V3.StaysZeros`,
-  and `Wide.JointTrapSilu` with `Wide.JointUneven*`.
+  this folder and in `Wide`, only `V3.ActivationTraining` with `V3.StaysWrong`, `V3.StaysSeeds` and
+  the files from there to `V3.StaysHalf` and `V3.StaysSharp`, `V3.ExistsSilu`, and
+  `Wide.JointTrapSilu` with `Wide.JointUneven*`.
 * *The warmup.* `V3.ExistsTraining`, `V3.StaysLimit`, `V3.RightRegion`, `V3.RightTable` and
   `V3.RightAnswers` have the rate `(t - 1) / warmup` of openai/grok, and no cooldown. The program's
   is in `V3.Convergence`, `V3.StaysRuns`, `V3.StaysSchedule` and `V3.RightProgram`.
@@ -119,9 +122,10 @@ These differ, and a reader of a theorem has to look which one it has:
   and their starts are as good as impossible (`Wide.JointTrapSize`).
 * *The energy and the bound of the offsets and the gains.* `V3.StaysRight` and what follows from it
   ask for an energy below `log 2 / N`. The recorded networks with SiLU, right on all seen triples,
-  do not have it at the recorded `ε` and decay (`V3.ActivationTraining`); `V3.StaysWrong` has what
-  is true of them. Their gains reach `100` and their offsets `13`, so with the `bound = 2` of many
-  examples here they are in the case of an escape.
+  do not have it at the recorded `ε` and decay (`V3.ActivationTraining`). `V3.StaysWrong` and
+  `V3.StaysWhile` ask for less, and `V3.StaysHalf` says which recorded weights have it: three, and
+  each is the last of its run. Their gains reach `100` and their offsets `13`, so with the
+  `bound = 2` of many examples here they are in the case of an escape.
 * *A right answer* is here a strictly largest logit; the program takes the first of the largest. So
   what is right here is right there, and where all logits are equal, as at the limits of the trap in
   `Wide`, no triple is right here, and the `9312` of `903264` with the answer `0` are right there.

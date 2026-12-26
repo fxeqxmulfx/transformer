@@ -17,7 +17,7 @@ recorded run among them; the moments begin at `0`. The numbers for the ten seeds
 `StaysWrong`.
 
 `bound` is any number. In the weight files of the ten seeds the gains reach `90.7` and the offsets
-`12.7`, and in 21 other runs of the same recipe `100` and `13.5`. So a useful `bound` is above
+`12.7`, and in 32 other runs of the same recipe `100` and `13.5`. So a useful `bound` is above
 `100`; with `2`, as in some examples of this folder, the runs are in the case that something passes
 it.
 -/
