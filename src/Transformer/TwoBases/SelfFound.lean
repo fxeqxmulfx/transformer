@@ -136,7 +136,7 @@ start and the decay with which the loss never rises. At the loss of a random sta
 `2 * 10 ^ (-12)` (`exists_rise_at_usual_loss`). Whoever sees the weights knows more: `seenRate`,
 from the loss, the gradient and six numbers of the tables, is for one step at a time. In the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end a fifth to a
-seventh of the largest rate that is stable there.
+seventh of the largest rate that is stable there, and far less before.
 
 When is a run safe? No network has a loss below `leastLoss decay`, about `1334.7 * decay`
 (`leastLoss_le`). Below `rightLevel decay`, about `1 / 4 + 1334 * decay`, all 903,264 answers are
