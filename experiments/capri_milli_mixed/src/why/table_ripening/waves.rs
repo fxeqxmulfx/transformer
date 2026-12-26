@@ -97,6 +97,23 @@ pub(super) fn along(powers: &[f64]) -> [Vec<f64>; 3] {
     out
 }
 
+/// How alike a function of these powers is to itself moved by `d` along the three shifts that keep `q − x − c`: `(x + d, c − d, q)`, `(x + d, c, q + d)` and
+/// `(x, c + d, q + d)`: of each the correlation of the largest size over `d ≠ 0`.
+pub(super) fn moved_alike(powers: &[f64]) -> [f64; 3] {
+    let mut sums = [vec![0.0; P], vec![0.0; P], vec![0.0; P]];
+    for (at, power) in powers.iter().enumerate() {
+        let (j, k, l) = (at / (P * P), at / P % P, at % P);
+        for (sum, frequency) in sums.iter_mut().zip([(j + P - k) % P, (j + l) % P, (k + l) % P]) {
+            sum[frequency] += power;
+        }
+    }
+    let total: f64 = powers.iter().sum::<f64>().max(f64::MIN_POSITIVE);
+    sums.map(|sum| {
+        let of = |d: usize| sum.iter().enumerate().map(|(m, power)| power * (TAU * (m * d % P) as f64 / P as f64).cos()).sum::<f64>() / total;
+        (1..P).map(of).fold(0.0, |most: f64, one| if one.abs() > most.abs() { one } else { most })
+    })
+}
+
 /// The power of each Dirichlet character 0 to 48 of `x ≠ 0`, with its mirror, over that of all of them.
 pub(super) fn by_characters(field: &[f32], log: &[usize]) -> Vec<f64> {
     let circle: Vec<(f64, f64)> = (0..ORDER).map(|step| (TAU * step as f64 / ORDER as f64).sin_cos()).collect();
@@ -240,6 +257,10 @@ mod tests {
         }
         let axes = along(&powers);
         assert!((axes[0][3] - 1.0).abs() < 1e-6 && (axes[1][7] - 1.0).abs() < 1e-6 && (axes[2][41] - 1.0).abs() < 1e-6);
+        // A wave of `x + c` and another frequency of `q` stays when `x` gives to `c`.
+        let field: Vec<f32> = (0..CELLS).map(|at| (TAU * (5 * (at / (P * P) + at / P % P) + 8 * (at % P)) as f64 / P as f64).cos() as f32).collect();
+        let alike = moved_alike(&Waves::of(&field).powers());
+        assert!((alike[0] - 1.0).abs() < 1e-6 && (alike[1].abs() - 1.0).abs() < 1e-2);
         let field = noise(1);
         assert!(Waves::of(&field).field().iter().zip(&field).all(|(a, b)| (a - b).abs() < 1e-5));
     }

@@ -4,7 +4,7 @@
 use super::decode::Decoded;
 use super::forward::{Means, Network};
 use super::holders::held;
-use super::waves::{CELLS, Waves, along, by_characters, cosine, folded, of_pairs, of_table, participation, rank, root_mean_square};
+use super::waves::{CELLS, Waves, along, by_characters, cosine, folded, moved_alike, of_pairs, of_table, participation, rank, root_mean_square};
 use crate::Result;
 use crate::analysis::{hidden_of, logs, shape_of};
 use crate::data::Divide;
@@ -213,6 +213,7 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
             "ofStrongestCharacters": of_characters,
             "characterPowers": characters,
             "rank": ranks,
+            "movedAlike": moved_alike(&powers),
             "byKeys": by_keys(&powers, &keys),
             "liftSeen": lift(table, |pair| seen[pair]),
             "liftHidden": lift(table, |pair| !seen[pair]),
