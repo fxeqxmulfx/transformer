@@ -643,6 +643,15 @@ impl Recipe {
         self.decayed = decayed;
     }
 
+    /// Puts the FP32 masters and the two moments where a run left them, [`Recipe::weights`] and [`Recipe::moments`], so that
+    /// it goes on bit for bit: [`Recipe::new`] starts from the BF16 values of its weights and moments of 0.
+    pub fn resume(&mut self, weights: &[f32], first: &[f32], second: &[f32]) -> Result<()> {
+        self.p.write(weights)?;
+        self.m.write(first)?;
+        self.v.write(second)?;
+        Ok(self.low.write(&pack(&weights[..self.shape.gains()]))?)
+    }
+
     /// Holds the weights of `range`, of the table and the matrices, through the updates to come. It
     /// starts and ends where a matrix does.
     pub fn freeze(&mut self, range: std::ops::Range<usize>) {
