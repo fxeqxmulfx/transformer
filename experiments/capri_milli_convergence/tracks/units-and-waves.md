@@ -55,3 +55,41 @@ stream that its function writes. These units are no products `f(a) g(b)`; for on
 
 So I expect the group to be the whole one everywhere, and no trace of the formula in the units of these networks. A result above 0.7 in 4 or 5, or parity in most
 seeds, would say that the formula reaches further than the networks it is proved for.
+
+## The first reading: 19 seeds of the cohort
+
+[`units_and_waves`](../units_and_waves) reads the weight files on the processor.
+
+```sh
+cd experiments/capri_milli_convergence/units_and_waves
+export RUSTFLAGS="-C target-cpu=native"
+cargo test --release
+cargo run --release -- read THREADS FOLDER RUN/weights-160000.f32 ...
+cargo run --release -- report FOLDER/*
+```
+
+| | Predicted | Found |
+| --- | --- | --- |
+| 1. the group | all residues in 19 of 19 | 19 of 19, with 4 to 9 waves |
+| 2. the pair with the Legendre symbol | inside the middle 95% of the random pairings in 16 or more | in 16. But the mean rank is 0.73, where chance has 0.50 ± 0.07 |
+| 3. parity above 95% of the halvings | in at most 6 | in 5. The mean rank is 0.70 |
+| 4. mixtures, rank of the own clock | 0.4 to 0.6 | **0.68** |
+| 5. characters, rank of the own clock | 0.4 to 0.6 | **0.68** |
+| 6. service over the waves of the clock | below 0.1 | **0.12 to 1.06**, median 0.49 |
+
+Predictions 4, 5 and 6 failed, and 2 holds in the letter only. The own clock ranks higher among the 19 than chance has it: if the clocks are dealt out to the networks
+at random, a mean rank as high as that of 4 comes in 4 of 10,000 cases and one as high as that of 5 in 33. With every unit counted the same the ranks are 0.62 and
+0.69 (74 and 16 of 10,000). Neither reaches the 0.7 that I had named for units that follow the formula.
+
+So something links the characters of the units at `b` with the waves of the clock. I had not expected it, so it is a finding of a search in these 19 seeds until other seeds
+have it too.
+
+## The second reading, designed before it was made
+
+**Networks.** The ten recorded seeds, 0 to 9, `runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500`, after the last update, 441,047. All their answers are right. None of their units had been read for this
+track. The clocks of the ten and of the 19 are compared, so that the own clock is ranked among 28 others.
+
+7. If the link is there, the mean ranks of the readings 4 and 5 are both 0.6 or more in the ten seeds (chance: 0.50 ± 0.09), and the mean rank of the pair with the Legendre symbol, among random
+   pairings of the same parity, is 0.6 or more too. If two of the three are below 0.55, the first reading was luck.
+8. *Which comes first?* The units after 40,000 updates of the 16 seeds of the 19 that have less than 2% of the hidden pairs right there, with the clocks of 160,000 (115, 120 and 122 have switched before). If
+   the clock takes its waves so that they suit the units that are there, the ranks of 4 and 5 are 0.6 or more already. I expect less, 0.5 to 0.6: that the units change with the clock.
