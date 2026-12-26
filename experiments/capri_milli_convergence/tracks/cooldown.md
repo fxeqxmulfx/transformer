@@ -151,3 +151,14 @@ three. Every 50 updates a fixed eleventh of the seen triples, 41,058, is scored.
 2. At a tenth it is at most a hundredth of that at the full rate, over the same updates.
 3. At a hundredth the wrong answers go *later* than at a tenth, though the noise is ten times smaller: the weights need `1 / (rate · pull)` updates. This is what tells
    the model from the simple view that less noise means fewer errors at once.
+
+**E. The scatter of the margins, written after I had seen the last files of seeds 0 and 1 and before those of the others.** The scatter of all margins of a file, the
+root of their mean squared distance from their mean, was meant for a check only. In the last files it had fallen from 2.42 to 0.38 (seed 0) and from 3.19 to 0.32
+(seed 1): its square to 0.025 and 0.010 of what it was. The recursion with the pulls of the table, 1.26 and 4.38, gives 0.024 and 0.010. If that is no accident, the last scatter of the other
+seeds is, within a factor of 1.5:
+
+| Seed | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mean square, last over first | 0.0054 | 0.015 | 0.019 | 0.0052 | 0.020 | 0.0049 | 0.017 | 0.020 |
+| Scatter after 400,000 updates | 2.67 | 2.29 | 3.22 | 2.85 | 2.79 | 3.05 | 3.13 | 2.03 |
+| Last scatter, foretold | 0.20 | 0.28 | 0.44 | 0.21 | 0.39 | 0.21 | 0.41 | 0.29 |

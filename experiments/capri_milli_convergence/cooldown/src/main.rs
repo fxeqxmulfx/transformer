@@ -2,11 +2,13 @@
 //! `src/Transformer/TwoBases/Cooldown.lean`.
 //!
 //!     cooldown read THREADS UPDATE RUN...
+//!     cooldown compare THREADS RUN...
 //!     cooldown foretell WRONG:PULL...
 //!     cooldown drop THREADS RUN WARM UPDATES SHARE...
 //!
 //! `read` reads the weights of a run after an update: the margins of all seen triples, the sizes of the matrices, the pulls
 //! and spreads of 64 margins by the linear theory (`linear`), and how many answers more noise in the weights makes wrong.
+//! `compare` sets the weights after 400,000 updates beside the last ones, matrix by matrix and margin by margin.
 //! `foretell` puts a number of wrong triples after 400,000 updates and a pull into the model with margins that are all alike.
 //! `drop` trains on from the weights after 400,000 updates with empty moments: `WARM` updates at the rate that they had, and
 //! then `UPDATES` updates at each of the shares of that rate, always with the same batches.
@@ -87,6 +89,73 @@ fn read(run: &Path, update: usize, threads: usize) -> Outcome<()> {
         let read = readings(&Network::new(moved), &some, threads);
         println!("with {added} of the noise of free weights: {} of {} wrong", wrong(&read), some.len());
     }
+    Ok(())
+}
+
+/// The correlation of two lists of numbers, around 0 or around their means.
+fn correlation(one: &[f64], other: &[f64], around_means: bool) -> f64 {
+    let mean = |list: &[f64]| if around_means { list.iter().sum::<f64>() / list.len() as f64 } else { 0.0 };
+    let (first, second) = (mean(one), mean(other));
+    let product = |left: &[f64], low: f64, right: &[f64], high: f64| {
+        left.iter().zip(right).map(|(left, right)| (left - low) * (right - high)).sum::<f64>()
+    };
+    product(one, first, other, second)
+        / (product(one, first, one, first) * product(other, second, other, second)).sqrt()
+}
+
+fn compare(run: &Path, threads: usize) -> Outcome<()> {
+    let (seed, triples) = seed_and_triples(run)?;
+    let (before, last) = (weights_after(run, FILE)?, weights_after(run, UPDATES)?);
+    let old = readings(&before, &triples, threads);
+    let new = readings(&last, &triples, threads);
+    let loss = new.iter().map(|reading| reading.loss).sum::<f64>();
+    println!(
+        "## seed {seed}: wrong {} then {}, last loss summed over the seen triples {loss:.4}",
+        wrong(&old),
+        wrong(&new)
+    );
+    let margins = |all: &[Reading]| all.iter().map(|reading| reading.margin).collect::<Vec<f64>>();
+    let (old_margins, new_margins) = (margins(&old), margins(&new));
+    let shares = [0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 0.5, 0.9];
+    println!("last margins at {shares:?}: {:.2?}", quantiles(new_margins.iter().copied(), &shares));
+    let mean = |list: &[f64]| list.iter().sum::<f64>() / list.len() as f64;
+    let scatter = |list: &[f64]| {
+        let middle = mean(list);
+        (list.iter().map(|value| (value - middle).powi(2)).sum::<f64>() / list.len() as f64).sqrt()
+    };
+    let changes: Vec<f64> = old_margins.iter().zip(&new_margins).map(|(old, new)| old - new).collect();
+    println!(
+        "margins, first and last: mean {:.2} {:.2}, scatter {:.2} {:.2}, correlation {:.3}; first less last: mean {:.2}, scatter {:.2}",
+        mean(&old_margins),
+        mean(&new_margins),
+        scatter(&old_margins),
+        scatter(&new_margins),
+        correlation(&old_margins, &new_margins, true),
+        mean(&changes),
+        scatter(&changes)
+    );
+    let of_wrong = old_margins.iter().zip(&new_margins).filter(|(old, _)| **old <= 0.0).map(|(_, new)| *new);
+    let of_wrong: Vec<f64> = of_wrong.collect();
+    println!(
+        "last margins of the triples that were wrong: mean {:.2}, least {:.2}",
+        mean(&of_wrong),
+        of_wrong.iter().copied().fold(f64::INFINITY, f64::min)
+    );
+    let (old_squares, new_squares) = (squares(&before), squares(&last));
+    let ratios: Vec<f64> = old_squares.iter().zip(&new_squares).map(|(old, new)| new / old).collect();
+    println!("mean squares of the table and the matrices, last over first {ratios:.2?}");
+    let table = task::PRIME * network::WIDTH;
+    let bounds =
+        (0..=24).map(|part| if part == 0 { 0..table } else { table + (part - 1) * 16384..table + part * 16384 });
+    let alike: Vec<f64> =
+        bounds.map(|part| correlation(&before.weights[part.clone()], &last.weights[part], false)).collect();
+    println!("correlations of the numbers of each {alike:.2?}");
+    let whole = |network: &Network| network.weights[..DECAYED].iter().map(|number| number * number).sum::<f64>();
+    println!(
+        "all decayed weights: last over first {:.3}, correlation {:.3}",
+        whole(&last) / whole(&before),
+        correlation(&before.weights[..DECAYED], &last.weights[..DECAYED], false)
+    );
     Ok(())
 }
 
@@ -171,11 +240,15 @@ fn main() -> Outcome<()> {
             let (threads, update) = (threads.parse()?, update.parse()?);
             runs.iter().try_for_each(|run| read(Path::new(run), update, threads))
         }
+        ["compare", threads, runs @ ..] => {
+            let threads = threads.parse()?;
+            runs.iter().try_for_each(|run| compare(Path::new(run), threads))
+        }
         ["foretell", ..] => foretell(&arguments[1..]),
         ["drop", threads, run, warm, updates, shares @ ..] => {
             let shares = shares.iter().map(|share| share.parse()).collect::<Result<Vec<f64>, _>>()?;
             drop(Path::new(run), warm.parse()?, updates.parse()?, &shares, threads.parse()?)
         }
-        _ => Err("usage: cooldown read|foretell|drop ...; see src/main.rs".into()),
+        _ => Err("usage: cooldown read|compare|foretell|drop ...; see src/main.rs".into()),
     }
 }
