@@ -148,7 +148,11 @@ pairs for its sizes.
   unit gets is sorted by characters: a real function has at most half of its square at one, and of
   what is left of the weights it gets little (`Faint`, `WavePart`, `RealShares`, `RealBound`,
   `RealRoom`). For that the kernel squares matrices of 97 rows (`PackedPower`), and sums the
-  products of rows at each lag (`PackedLags`).
+  products of rows at each lag (`PackedLags`). Mixed with even weights until the hidden pairs have
+  the weight `0`, the same weights bound a layer of which nothing is known there (`RealLeast`).
+* That the clock is the cheapest with complex weights is a theorem of `HiddenPairs`. It is carried
+  over in `RecordedLeast`, after the kernel has repeated the shuffles of the ten seeds
+  (`RecordedDraws`).
 * For few hidden pairs the weights that certify the clock are zero there and are balanced over the
   three lines through each hidden pair (`Balance`), and a unit that mixes characters loses by it
   (`Mixed`, `Along`, `UnitBound`, `Certificate`).
