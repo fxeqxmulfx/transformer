@@ -172,38 +172,25 @@ pub fn waited(logs: &[(String, String)], from: usize, to: usize, fixed: bool) ->
     lines.join("\n")
 }
 
-/// How the share of the hidden pairs right moves over a report, by whether that report is quiet: the reports of either kind that follow one
-/// with the share between 10% and 95%, and the mean change of its logarithm.
-pub fn quiet_and_loud(log: &str) -> [(usize, f64); 2] {
-    let all = reports(log, 0, usize::MAX);
-    let mut out = [(0, 0.0); 2];
-    for two in all.windows(2).filter(|two| two[0].pairs >= 0.1 && two[0].pairs <= 0.95) {
-        let kind = &mut out[usize::from(two[1].loss >= QUIET)];
-        kind.0 += 1;
-        kind.1 += (two[1].pairs.max(1e-3) / two[0].pairs).ln();
-    }
-    out.map(|(count, sum)| (count, sum / count.max(1) as f64))
-}
-
 /// Of a log of `train`: over the reports `from` to `to` updates after its start the mean training loss, the share of the hidden pairs right, and with `added`
-/// the loss of whole pairs and of their averaged scores; and after how many updates the hidden pairs are first under 80%, 50% and 20%, on
-/// a line between two reports.
+/// the loss of whole pairs and of their averaged scores; after how many updates the hidden pairs are first under 80%, 50% and 20%, on
+/// a line between two reports; and up to the first report under 50% the mean training loss and with `added` how far the weights went.
 pub fn spanned(log: &str, from: usize, to: usize) -> Option<String> {
     let start: usize =
         log.lines().next()?.split_whitespace().skip_while(|word| *word != "update").nth(1)?.parse().ok()?;
     let all = reports(log, start, usize::MAX);
-    let inside = |update: usize| update > start + from && update <= start + to;
-    let span: Vec<Report> = all.iter().copied().filter(|line| inside(line.update)).collect();
-    let named = |name: &str| -> Vec<f64> {
+    let span: Vec<Report> =
+        all.iter().copied().filter(|line| line.update > start + from && line.update <= start + to).collect();
+    let named = |name: &str, from: usize, to: usize| -> Vec<f64> {
         let one = |line: &str| {
             let words: Vec<&str> = line.split_whitespace().collect();
-            let update = words.first()?.parse().ok()?;
+            let update: usize = words.first()?.parse().ok()?;
             let value = words.get(words.iter().position(|word| *word == name)? + 1)?.parse().ok()?;
-            inside(update).then_some(value)
+            (update > start + from && update <= start + to).then_some(value)
         };
         log.lines().filter_map(one).collect()
     };
-    let (whole, added) = (named("whole"), named("added"));
+    let (whole, added) = (named("whole", from, to), named("added", from, to));
     let shared = if whole.is_empty() {
         String::new()
     } else {
@@ -216,15 +203,18 @@ pub fn spanned(log: &str, from: usize, to: usize) -> Option<String> {
     let under = |most: f64| {
         let at = all.iter().position(|line| line.pairs < most)?;
         let (before, now) = (if at == 0 { (start, 1.0) } else { (all[at - 1].update, all[at - 1].pairs) }, all[at]);
-        Some(
-            before.0 as f64 - start as f64
-                + (now.update - before.0) as f64 * (before.1 - most) / (before.1 - now.pairs),
-        )
+        Some((before.0 - start) as f64 + (now.update - before.0) as f64 * (before.1 - most) / (before.1 - now.pairs))
     };
     let after = |most: f64| under(most).map_or("-".to_string(), |updates| format!("{updates:.0}"));
+    let half = all.iter().position(|line| line.pairs < 0.5).map_or(String::new(), |at| {
+        let losses: Vec<f64> = all[..=at].iter().map(|line| line.loss).collect();
+        let moved = named("moved", 0, all[at].update - start);
+        let moved = moved.last().map_or(String::new(), |moved| format!(", moved {moved:.3}"));
+        format!("  up to half: train {:.5}{moved}", super::mean(&losses).0)
+    });
     let pairs = span.iter().map(|line| line.pairs).sum::<f64>() / span.len().max(1) as f64;
     Some(format!(
-        "{}  pairs {pairs:.4}{shared}  under 80% after {} 50% {} 20% {}",
+        "{}  pairs {pairs:.4}{shared}  under 80% after {} 50% {} 20% {}{half}",
         priced("train", &span.iter().map(|line| line.loss).collect::<Vec<_>>()),
         after(0.8),
         after(0.5),
@@ -304,16 +294,6 @@ mod tests {
         assert!((chance - 2.0 / 720.0).abs() < 0.002, "{chance}");
     }
 
-    #[test]
-    fn the_quiet_reports_are_told_from_the_loud() {
-        let log =
-            [line(250, 0.1, 1.0, 0.8), line(500, 0.1, 1.0, 0.4), line(750, 0.0, 1.0, 0.4), line(1000, 0.1, 1.0, 0.1)]
-                .concat();
-        let [quiet, loud] = quiet_and_loud(&log);
-        assert_eq!((quiet.0, loud.0), (1, 2));
-        assert!(quiet.1.abs() < 1e-9 && (loud.1 + 1.5 * 2.0f64.ln()).abs() < 1e-9);
-    }
-
     /// A run from update 1,000 that loses the hidden pairs at 10 points a report, with the losses of whole pairs.
     #[test]
     fn a_span_is_counted_from_the_start() {
@@ -329,6 +309,9 @@ mod tests {
             out.starts_with("train 0.03500 ± 0.00500 of 2  pairs 0.6500  whole 0.40000 ± 0.00000  added 0.35000"),
             "{out}"
         );
-        assert!(out.ends_with("share 0.875  under 80% after 200 50% 500 20% 800"), "{out}");
+        assert!(
+            out.ends_with("share 0.875  under 80% after 200 50% 500 20% 800  up to half: train 0.03500, moved 0.100"),
+            "{out}"
+        );
     }
 }

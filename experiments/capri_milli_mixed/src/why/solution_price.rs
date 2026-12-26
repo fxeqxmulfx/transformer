@@ -29,7 +29,6 @@
 //!   network stands on a table or on a clock, the loss just before the switch and well after it, and when the hidden pairs came right.
 //! - `why solution-price wait FROM TO [fixed] LOG...`: whether the dearer table leaves first, its loss read `FROM` to `TO`
 //!   updates after it formed, or with `fixed` at these updates of the run.
-//! - `why solution-price quiet LOG...`: how the hidden pairs are forgotten over reports with next to no loss and over the others.
 //! - `why solution-price span FROM TO LOG...`: the losses of a run of `train` from `FROM` to `TO` updates after its start, and
 //!   when it lost the hidden pairs.
 
@@ -466,7 +465,7 @@ fn reading(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide) -> Result<
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why solution-price train DIR UPDATE OUT LENGTH ARM [cool] [added] [step:F] [every:N] | read DIR OUT.jsonl ARM UPDATE... | rest FROM TO LOG... | wait FROM TO [fixed] LOG... | quiet LOG... | span FROM TO LOG...";
+    let usage = "usage: why solution-price train DIR UPDATE OUT LENGTH ARM [cool] [added] [step:F] [every:N] | read DIR OUT.jsonl ARM UPDATE... | rest FROM TO LOG... | wait FROM TO [fixed] LOG... | span FROM TO LOG...";
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let read = |log: &&str| std::fs::read_to_string(log).map(|text| (log.to_string(), text));
     match words[..] {
@@ -520,13 +519,6 @@ pub fn run(args: &[String]) -> Result<()> {
             let fixed = logs.first() == Some(&"fixed");
             let logs = logs[usize::from(fixed)..].iter().map(read).collect::<std::io::Result<Vec<_>>>()?;
             println!("{}", logs::waited(&logs, from.parse()?, to.parse()?, fixed));
-            Ok(())
-        }
-        ["quiet", ref logs @ ..] => {
-            for (name, log) in logs.iter().map(read).collect::<std::io::Result<Vec<_>>>()? {
-                let [quiet, loud] = logs::quiet_and_loud(&log);
-                println!("{name}  quiet {} by {:.3}  loud {} by {:.3}", quiet.0, quiet.1, loud.0, loud.1);
-            }
             Ok(())
         }
         ["span", from, to, ref logs @ ..] => {
