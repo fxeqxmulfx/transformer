@@ -13,7 +13,7 @@ the sooner it comes. Rank correlation 0.92 on 14 unused seeds, 0.83 and 0.90 on 
 
 **The size of that character in the rows is mostly a sign of the time, and hardly its cause.** Given 2.25 times the power by hand, against 2.25 times less, it moves the event by 396 [125, 688] updates, 0.13 of what its growth
 rate asks for, and two thirds of the change are gone after 250 updates. Taken out of the rows at 10,000, the later winner mostly loses its place (it leads in 3 of 12 seeds, against 9 of 12 when
-another character is taken out), and no shift of the time is resolved: 438 [−646, 1,625] updates. So the rows hold *which* character comes first. What holds *when* is still not found.
+another character is taken out), and no shift of the time is resolved: 438 [−646, 1,625] updates. So the rows seem to hold *which* character comes first (7 seeds against 1, `p = 0.07`). What holds *when* is still not found.
 
 **The switch** can be told at 50,000 in this sense: the balance of clock and table puts 0.83 of the pairs of seeds in order (29 seeds, chance 0.63) and separates soon from not by
 160,000. Among the seeds that switch, the time is told no better than by their mean.
