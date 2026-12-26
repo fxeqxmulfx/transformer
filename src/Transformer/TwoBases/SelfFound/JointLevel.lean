@@ -118,4 +118,9 @@ lemma picksFirst_of_jointLoss_lt {decay : ℝ} (decay_nonneg : 0 ≤ decay) {wei
     Nat.one_le_cast.mpr some
   linarith
 
+/-- Without weights the loss is `451632`, and the bound lets all `903264` answers be wrong. -/
+example : ({question | ¬ PicksFirst (0 : AllWeights (Fin 97) (Fin 97)) question
+    (answer question)}.ncard : ℝ) ≤ 4 * jointLoss 0 (0 : AllWeights (Fin 97) (Fin 97)) :=
+  ncard_wrong_le le_rfl 0
+
 end Transformer.TwoBases.SelfFound

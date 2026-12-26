@@ -141,4 +141,18 @@ theorem joint_descent_can_end_in_two_bases (firstWidth : 97 ≤ Fintype.card k)
 example := joint_descent_can_end_in_two_bases (k := Fin 97) (l := Fin 97) (by simp) (by simp)
   (distance := 1 / 100) (by norm_num)
 
+/-- There are starts with a loss that low: at widths `97` and `97` the cheapest network with the two
+bases is one. -/
+example : ∃ decay > 0, ∃ rate > 0, ∃ start limit : AllWeights (Fin 97) (Fin 97),
+    Tendsto (fun step => (gradientStep (jointLoss decay) rate)^[step] start) atTop (𝓝 limit) ∧
+      IsNearTwoBases (1 / 100) limit := by
+  obtain ⟨small, small_pos, keep⟩ := joint_descent_keeps_two_bases (k := Fin 97) (l := Fin 97)
+    (distance := 1 / 100) (by norm_num)
+  obtain ⟨largest, largest_pos, kept⟩ := keep (small / 2) (by positivity) (by linarith)
+  obtain ⟨cheap, value⟩ := exists_cheapest_weights (k := Fin 97) (l := Fin 97) (by simp) (by simp)
+    (small / 2)
+  obtain ⟨-, -, limit, -, -, tends, near, -⟩ := kept (largest / 2) (by positivity) (by linarith)
+    cheap (value.trans_le (by nlinarith))
+  exact ⟨small / 2, by positivity, largest / 2, by positivity, cheap, limit, tends, near⟩
+
 end Transformer.TwoBases.SelfFound

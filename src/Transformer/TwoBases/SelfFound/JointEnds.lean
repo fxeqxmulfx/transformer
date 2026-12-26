@@ -181,4 +181,13 @@ example : jointLoss 0 (tableNetwork ZMod.stdAddChar
     Complex.ofReal_re, sq, square]
   norm_num
 
+/-- One denominator, one unit in each layer: the table with all scales `1`. -/
+example : 446976 ≤ jointLoss 1 (tableNetwork ZMod.stdAddChar
+    (Function.Embedding.refl ({1} : Finset (ZMod 97)ˣ)) () (fun _ => 1) fun _ => 1) :=
+  IsOneWaveTable.le_jointLoss (tolerance := 1) (living := {1}) (wave := ZMod.stdAddChar)
+    ⟨Function.Embedding.refl _, (), fun _ outside => first_table_eq_zero _ _ _ _ _ outside,
+      fun _ outside => second_table_eq_zero _ _ _ _ _ outside,
+      (eventually_lines _ _ one_ne_zero one_ne_zero one_ne_zero one_ne_zero one_pos).self_of_nhds⟩
+    zero_le_one
+
 end Transformer.TwoBases.SelfFound
