@@ -20,5 +20,10 @@ get there, what sets the times, and when does it fail?
 
 The tracks are under way.
 
+- [`price-by-height`](tracks/price-by-height.md): what a layer of product units pays by how much of a clock it has. The price falls as
+  the clock in it grows, with real weights as far as nine tenths and a half of the clock. With complex weights one wrong answer at a
+  hidden pair already costs more than the clock. With real weights that is open; a search over all ten splits speaks for it. The
+  bounds say nothing of the recorded networks: while most hidden pairs are wrong, some seen pair is wrong too, and the bounds ask
+  for a lead at every seen pair.
 - [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
   ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
