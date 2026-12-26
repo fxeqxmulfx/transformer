@@ -471,10 +471,9 @@ fn size(weights: &[f32]) -> f64 {
 
 /// Writes the model's FP32 masters to `dir/weights-{step}.f32`, little-endian in the order of
 /// [`Shape`], and the shape and seed they belong to to `dir/shape.txt`.
-fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usize, model: &Recipe) -> Result<()> {
+fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: &str, step: usize, model: &Recipe) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let (w, h, f, l, t, n) = (shape.width, shape.heads, shape.ffn, shape.layers, shape.tokens, shape.positions);
-    let hide = if hide > 0 { format!(" hide {hide}") } else { String::new() };
     let activation = shape.activation.name();
     std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} activation {activation} seed {seed}{hide}\n"))?;
     let bytes: Vec<u8> = model.weights()?.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -501,7 +500,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// [`Divide::hiding`] chooses them; the reports score those apart, as `pairs`, and their
 /// held-out accuracy is of the other held-out triples, and without `--hold` the run trains
 /// its whole schedule. `--hide-by numerator` or `numerator-answer` hides pairs `(a, c)` or `(a, q)` in their place;
-/// `shape.txt` does not say so, and the programs that split the scores by halves would read such a run wrongly.
+/// the programs that split the scores by the halves of `(x, c)` refuse such a run.
 /// `--decay-until N` takes the decay away after update `N`. As a run is the same bit for bit every
 /// time, it is then the run without the option up to update `N`, and differs from it by the decay
 /// alone after it. With `--then-decay unseen` the decay stays on the weights whose scale the scores do
@@ -644,8 +643,11 @@ fn recipe(args: &[String]) -> Result<()> {
         Some("numerator-answer") => Divide::hiding_by(split, hide, |&[a, _, _, q]| a as usize * model::P + q as usize),
         Some(other) => return Err(format!("recipe: --hide-by {other} is not known").into()),
     };
+    // What `shape.txt` says of them.
+    let mut hidden = if hide > 0 { format!(" hide {hide}") } else { String::new() };
     if let Some(name) = &hide_by {
         println!("the hidden pairs are by {name}, not (x, c)");
+        hidden += &format!(" by {name}");
     }
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
@@ -728,7 +730,7 @@ fn recipe(args: &[String]) -> Result<()> {
         model.freeze(range.clone());
     }
     if let Some(dir) = &save {
-        saved(dir, shape, split, hide, from, &model)?;
+        saved(dir, shape, split, &hidden, from, &model)?;
     }
     let start = Instant::now();
     let mut step = from;
@@ -767,7 +769,7 @@ fn recipe(args: &[String]) -> Result<()> {
             let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
             if let Some(dir) = save.as_ref().filter(|_| (save_every > 0 && step % save_every == 0) || save_at.contains(&step)) {
-                saved(dir, shape, split, hide, step, &model)?;
+                saved(dir, shape, split, &hidden, step, &model)?;
             }
             if let Some((accuracy, epochs)) = hold {
                 let since = if held > accuracy { *above.get_or_insert(step) } else { above = None; continue };
@@ -784,7 +786,7 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     println!("final  {}", phases.scores(&mut model, &data, half, step)?.0);
     if let Some(dir) = &save {
-        saved(dir, shape, split, hide, step, &model)?;
+        saved(dir, shape, split, &hidden, step, &model)?;
     }
     if phases.first {
         match phases.switched {

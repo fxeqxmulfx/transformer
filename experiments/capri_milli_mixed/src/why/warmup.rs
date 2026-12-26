@@ -1,14 +1,14 @@
 //! The track `warmup` of `experiments/capri_milli_convergence`: which runs leave the standstill, and what differs in the
 //! weights of those that do not.
 //!
-//! `why warmup times LOG...`: of each log of `recipe`, the first report above some shares of the held-out triples and
-//! of the triples trained on, and the last report.
+//! `why warmup times LOG...`: of each log of `recipe`, when the run left, when it was first seen to learn by rote, when its training loss
+//! first fell below 4.50, and the last report; see [`marks`].
 //!
 //! `why warmup rows OUT.f32 DIR:UPDATE apart|turned`: writes the weights with the rows of the table less their mean row, or with another
 //! direction in the mean row's place; see [`parted`].
 //!
-//! `why warmup alone SEED PAIRS...`: what the answers trained on can be known from `c` alone and from `a` alone, with that many pairs
-//! `(x, c)` hidden; see [`alone`].
+//! `why warmup alone SEED PAIRS...`: what the answers trained on can be known from `c`, from `a` and from `b` alone, with that many
+//! pairs `(x, c)` hidden; see [`alone`].
 //!
 //! `why warmup state OUT.jsonl DIR:UPDATE...`: the state of the weights that `recipe --save DIR` wrote at the update, a
 //! line each; see [`state`]. Every number is of the windows of a grid, all of [`GRID`]'s values of `a` with all of its
@@ -336,35 +336,56 @@ fn graft(args: &[String]) -> Result<()> {
     written(out, host, &weights)
 }
 
-/// Of a report line of `recipe`, the update, the share of the triples trained on that it answers, and of the held-out ones.
-fn report(line: &str) -> Option<(usize, f64, f64)> {
+/// A report line of `recipe`: the mean training loss of its updates, the share answered of the triples trained on, and of the held-out
+/// ones the loss and the share answered.
+#[derive(Debug, PartialEq)]
+struct Report {
+    update: usize,
+    train: f64,
+    seen: f64,
+    held_loss: f64,
+    held: f64,
+}
+
+fn report(line: &str) -> Option<Report> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let update = words.first()?.parse().ok()?;
-    let after = |name: &str| words[words.iter().position(|word| *word == name)? + 3].parse().ok();
-    Some((update, after("seen")?, after("held-out")?))
+    let after = |name: &str, places: usize| {
+        words.get(words.iter().position(|word| *word == name)? + places)?.parse::<f64>().ok()
+    };
+    let (train, seen) = (after("train", 1)?, after("seen", 3)?);
+    Some(Report { update, train, seen, held_loss: after("held-out", 1)?, held: after("held-out", 3)? })
+}
+
+/// When a run *leaves*, the first of two reports in a row above 10% of the held-out triples; when it is seen to learn *by rote*, the first of
+/// two in a row with a held-out loss above 4.8 and less than 3% of the held-out triples right, once that loss has been below 4.6, which
+/// the start is not; and the first report with a training loss below 4.50. A run by rote may leave later.
+fn marks(reports: &[Report]) -> [Option<usize>; 3] {
+    let calm = reports.iter().position(|one| one.held_loss < 4.6).unwrap_or(reports.len());
+    let twice = |reports: &[Report], mark: fn(&Report) -> bool| {
+        reports.windows(2).find(|pair| pair.iter().all(mark)).map(|pair| pair[0].update)
+    };
+    let leaves = twice(reports, |one| one.held > 0.1);
+    let rote = twice(&reports[calm..], |one| one.held_loss > 4.8 && one.held < 0.03);
+    [leaves, rote, reports.iter().find(|one| one.train < 4.5).map(|one| one.update)]
 }
 
 fn times(args: &[String]) -> Result<()> {
-    const HELD: [f64; 5] = [0.04, 0.1, 0.2, 0.5, 0.9];
-    println!("log  held-out above {HELD:?}  trained above 0.04, 0.1  last update, trained, held-out");
+    println!("log  leaves  by rote  training loss below 4.50  |  last update, trained, held-out, its loss");
     for path in args {
         let text = std::fs::read_to_string(path)?;
-        let reports: Vec<_> = text.lines().filter_map(report).collect();
-        let first = |above: &dyn Fn(&(usize, f64, f64)) -> bool| {
-            reports.iter().find(|one| above(one)).map_or("-".to_string(), |one| one.0.to_string())
-        };
-        let held: Vec<String> = HELD.iter().map(|&share| first(&|one| one.2 > share)).collect();
-        let trained: Vec<String> = HELD[..2].iter().map(|&share| first(&|one| one.1 > share)).collect();
+        let reports: Vec<Report> = text.lines().filter_map(report).collect();
         let last = reports.last().ok_or(format!("{path} has no report"))?;
-        println!("{path}  {}  |  {}  |  {} {} {}", held.join(" "), trained.join(" "), last.0, last.1, last.2);
+        let marks = marks(&reports).map(|mark| mark.map_or("-".to_string(), |update| update.to_string()));
+        println!("{path}  {}  |  {} {} {} {}", marks.join(" "), last.update, last.seen, last.held, last.held_loss);
     }
     Ok(())
 }
 
-/// How much of the answer, in nats, the best guess from `c` alone and from `a` alone has of the triples `rows`: `ln 97` less the entropy of
+/// How much of the answer, in nats, the best guess from `c`, from `a` and from `b` alone has of the triples `rows`: `ln 97` less the entropy of
 /// the answers after each value, over the triples whose `a` is not 0, which leave every answer possible but `q = c`.
-fn alone(rows: &[Row]) -> [f64; 2] {
-    [2, 0].map(|input| {
+fn alone(rows: &[Row]) -> [f64; 3] {
+    [2, 0, 1].map(|input| {
         let mut counts = vec![0u32; P * P];
         rows.iter().filter(|row| row[0] != 0).for_each(|row| counts[row[input] as usize * P + row[3] as usize] += 1);
         let total: u32 = counts.iter().sum();
@@ -393,8 +414,8 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [what, seed, counts @ ..] if what == "alone" => {
             for count in counts {
-                let [shift, numerator] = alone(&Divide::hiding(seed.parse()?, count.parse()?).seen);
-                println!("{count} pairs hidden: {shift:.4} nats of the answer from c, {numerator:.4} from a");
+                let [shift, numerator, denominator] = alone(&Divide::hiding(seed.parse()?, count.parse()?).seen);
+                println!("{count} pairs hidden: {shift:.4} nats of the answer from c, {numerator:.4} from a, {denominator:.4} from b");
             }
             Ok(())
         }

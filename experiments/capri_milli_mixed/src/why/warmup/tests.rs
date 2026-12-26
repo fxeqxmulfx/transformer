@@ -113,7 +113,8 @@ fn a_graft_of_unseen_sizes_changes_no_score() {
 fn a_report_is_read() {
     let line =
         "   250  train 43.9398  seen 5.0934 acc 0.0128  held-out 5.1211 acc 0.0115  pairs 6.5680 acc 0.0025     0.2 s";
-    assert_eq!(report(line), Some((250, 0.0128, 0.0115)));
+    let expected = Report { update: 250, train: 43.9398, seen: 0.0128, held_loss: 5.1211, held: 0.0115 };
+    assert_eq!(report(line), Some(expected));
     assert_eq!(report("final  seen 5.0934 acc 0.0128  held-out 5.1211 acc 0.0115"), None);
 }
 
@@ -131,10 +132,10 @@ fn only_hidden_pairs_of_the_answer_tell_it_from_one_input() {
     // drawn without replacement.
     let chance = (96.0 * 96.0) / (4.0 * 451_632.0);
     for (name, known, expected) in [
-        ("none", sampled, [chance, chance]),
-        ("(x, c)", shift, [chance + 0.055, chance]),
-        ("(a, c)", numerator, [chance, chance]),
-        ("(a, q)", answer, [chance, chance + 0.055]),
+        ("none", sampled, [chance; 3]),
+        ("(x, c)", shift, [chance + 0.055, chance, chance]),
+        ("(a, c)", numerator, [chance; 3]),
+        ("(a, q)", answer, [chance, chance + 0.055, chance]),
     ] {
         for (one, about) in known.iter().zip(expected) {
             assert!((one - about).abs() < 0.003, "{name}: {known:?} for {expected:?}");
@@ -156,4 +157,26 @@ fn parted_rows_share_nothing_and_turned_ones_as_much() {
         assert!((size(&moved[..shape.q(0)]) / size(&weights[..shape.q(0)]) - 1.0).abs() < 1e-12);
         assert_eq!(moved[shape.q(0)..], weights[shape.q(0)..]);
     }
+}
+
+/// Two reports in a row make a mark and one does not, the high loss of the start is no learning by rote, and a run by rote can leave.
+#[test]
+fn a_run_is_marked_by_two_reports_in_a_row() {
+    let run = |rows: &[(f64, f64, f64)]| {
+        let one = |(i, &(train, held_loss, held)): (usize, &(f64, f64, f64))| Report {
+            update: 250 * (i + 1),
+            train,
+            seen: 0.0,
+            held_loss,
+            held,
+        };
+        marks(&rows.iter().enumerate().map(one).collect::<Vec<_>>())
+    };
+    let start = (43.9, 5.1, 0.011);
+    let stands = (4.53, 4.54, 0.021);
+    let rote = (4.3, 4.9, 0.018);
+    let out = (2.5, 2.6, 0.12);
+    assert_eq!(run(&[start, start, stands, stands]), [None; 3]);
+    assert_eq!(run(&[start, start, stands, rote, stands, out, stands]), [None, None, Some(1_000)]);
+    assert_eq!(run(&[start, start, stands, rote, rote, out, out]), [Some(1_500), Some(1_000), Some(1_000)]);
 }
