@@ -51,3 +51,20 @@ the loop, `ρ` goes with the square of the clock *shown*:
 **The rule.** G holds in this form if the mean over the models of `ρ` is below 0.5 with `clock:0` and above 1.5 with `clock:2`, and both shuffled are between 0.5 and 1.5.
 It is refuted if `clock:0` is above 0.75 and `clock:2` below 1.25. Anything else is a mixed answer and will be called that. If the shuffled `:0` stops the ripening as `clock:0` does, what counts
 is the work and not the clock. I give G 60%.
+
+## Changed after the first model (seed 106), before any other was run
+
+Its natural wait is 19,878 and 19,638. After 12,000 updates of `clock:0`, `clock:1` and `clock:2` the wait is 15,815, 10,850 and 7,162, so `ρ` is 0.33, 0.74 and 1.05; after 4,000 of
+`clock:0` and `clock:2` it is 21,058 and 13,523, so the rate within the cut is 0.66 and 0.80. Three things follow for the design.
+
+1. **The control `shuffled:0` is no control.** The numbers that it adds go by the network's own clock, whose push it does not change, so the change grows with what it makes grow: clock and table
+   went to 15 times their size by the end, and the hidden pairs passed 10% within the cut. It is replaced by `beside:1`: the clock of the start, whatever the network does,
+   added on shuffled candidates for 12,000 updates. That is as much as `clock:0` takes away and `clock:2` puts in. `shuffled:2` (`ρ` = 1.15 in seed 106) is dropped with it.
+2. **The network's clock goes to the clock shown**, within 2,000 updates: at 0.14, 0.62 and 1.16 after 4,000 updates of `clock:0`, `1`, `2`, where 0, 0.56 and 1.13 were shown and 0.80 is natural. So the
+   cut also clamps the real clock, and a cut ends with a clock that is off its natural size. That is the jump, and it makes `ρ` over 12,000 updates a poor reading:
+   the *rate within the cut* is the one that says whether the table goes on ripening.
+3. **A longer cut decides it.** `clock:0:24000` takes the clock away for longer than the whole natural wait. If the table ripens at the 0.66 of seed 106, the wait after it is some 8,000. If G is
+   right, it is no shorter than after 12,000. This goes to every model, seed 106 included.
+
+**The rule for the rate within the cut**, on the mean over the models, for `clock:0` between 4,000 and 12,000 and between 12,000 and 24,000: below 0.25, G holds; above 0.5 the table ripens without the clock and G is
+refuted as it is written. In between, the loop does a part. After seed 106 I expect 0.6 and that G fails.
