@@ -1,26 +1,27 @@
 module
 
-public import Transformer.TwoBases.TwoRoads.HalfLearnt
+public import Transformer.TwoBases.TwoRoads.SteepestUnit
 
 /-!
-# What each half-learnt state costs and wins
+# What one steepest unit of each road costs and wins
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: the two roads have 9,312 divisions
 and 9,409 sums to hold in their tables.
 
 At the standstill the loss is `442320`. A unit takes from it what it has learnt, and pays the weight
-decay on its three parts. `networkLoss_common_state`, `networkLoss_other_state` have the loss at a
-half-learnt state for any weight decay.
+decay on its three parts. `networkLoss_common_unit`, `networkLoss_other_unit` have the loss with one
+steepest unit of either road at work, of any size and for any weight decay.
 
-* `losses_without_decay`: without a weight decay the common road's state has taken `4656` of the
-  loss and the other's half of it, `2328`. The scores, the product of the three parts, have to grow
-  to the size `√9312 ≈ 96.5` in the common road and to `√4656 ≈ 68.2` in the other.
+* `losses_without_decay`: without a weight decay the unit of the common road takes `4656` of the
+  loss and that of the other half of it, `2328`. The scores, the product of the three parts, have to
+  grow to the size `√9312 ≈ 96.5` in the common road and to `√4656 ≈ 68.2` in the other.
 * `product_loss_ge_common`, `product_loss_ge_other`: no single product of either road takes more.
-* `common_state_deeper`: at every weight decay at which both states exist the common road's has the
-  lower loss.
+* `common_unit_deeper`: at every weight decay at which both units have a rest size the state with
+  that of the common road has the lower loss.
 
 A state with one unit takes one part in 95 of the loss, or one in 190: these are first steps and not
-finished halves. `Price` has the cost of the whole task on either road.
+finished halves. The unit of the common road is that of the Legendre symbol, and it does not divide.
+`Price` has the cost of the whole task on either road.
 -/
 
 @[expose] public section
@@ -43,8 +44,8 @@ variable {k l : Type*} [Fintype k] [Fintype l] [DecidableEq k] [DecidableEq l] {
   {decay commonSize otherSize : ℝ}
 
 omit [DecidableEq l] in
-/-- The loss at the common road's state. -/
-theorem networkLoss_common_state (here : k) (size : ℝ) :
+/-- The loss with the Legendre unit alone at work. -/
+theorem networkLoss_common_unit (here : k) (size : ℝ) :
     networkLoss decay (size • legendreWeights here) (0 : OtherWeights l) =
       442320 + floorAt √9312 decay size := by
   have held := inner_missedScores_legendreWeights here
@@ -58,8 +59,8 @@ theorem networkLoss_common_state (here : k) (size : ℝ) :
   norm_num
 
 omit [DecidableEq k] in
-/-- The loss at the other road's state. -/
-theorem networkLoss_other_state (wave_ne : wave ≠ 0) (there : l) (size : ℝ) :
+/-- The loss with one sine unit alone at work. -/
+theorem networkLoss_other_unit (wave_ne : wave ≠ 0) (there : l) (size : ℝ) :
     networkLoss decay (0 : CommonWeights k) (size • sineWeights wave there) =
       442320 + floorAt √4656 decay size := by
   have held := inner_missedScores_sineWeights wave_ne there
@@ -76,8 +77,8 @@ theorem networkLoss_other_state (wave_ne : wave ≠ 0) (there : l) (size : ℝ) 
 lemma IsRestSize.cube_eq {gain top : ℝ} (rests : IsRestSize gain 0 top) : top ^ 3 = gain := by
   linarith [(mul_eq_zero.1 rests.2.1).resolve_left rests.1.ne']
 
-/-- **Without a weight decay the common road's state wins twice as much of the loss**, `4656` of
-`442320` against `2328`, and its product is `√2` times as large. -/
+/-- **Without a weight decay the Legendre unit takes twice as much of the loss as a sine**, `4656`
+of `442320` against `2328`, and its product is `√2` times as large. -/
 theorem losses_without_decay (wave_ne : wave ≠ 0) (rests : IsRestSize √9312 0 commonSize)
     (rests' : IsRestSize √4656 0 otherSize) (here : k) (there : l) :
     networkLoss 0 (commonSize • legendreWeights here) (0 : OtherWeights l) = 442320 - 4656 ∧
@@ -89,9 +90,9 @@ theorem losses_without_decay (wave_ne : wave ≠ 0) (rests : IsRestSize √9312 
     rw [floorAt, show top ^ 6 = (top ^ 3) ^ 2 by ring, rests.cube_eq, ← same]
     ring
   refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [networkLoss_common_state, value rests (Real.sq_sqrt (by norm_num))]
+  · rw [networkLoss_common_unit, value rests (Real.sq_sqrt (by norm_num))]
     norm_num
-  · rw [networkLoss_other_state wave_ne, value rests' (Real.sq_sqrt (by norm_num))]
+  · rw [networkLoss_other_unit wave_ne, value rests' (Real.sq_sqrt (by norm_num))]
     norm_num
   · rw [(line_common here).products, norm_smul, norm_commonScores_legendreWeights, mul_one,
       rests.cube_eq, Real.norm_of_nonneg (Real.sqrt_nonneg _)]
@@ -156,17 +157,18 @@ lemma floorAt_lt {gain gain' top top' : ℝ} (larger : gain' < gain)
   have := mul_pos (sub_pos.2 larger) (pow_pos rests'.1 3)
   linarith
 
-/-- **At every weight decay the common road's state has the lower loss** of the two. -/
-theorem common_state_deeper (wave_ne : wave ≠ 0) (rests : IsRestSize √9312 decay commonSize)
+/-- **At every weight decay at which both have a rest size, the Legendre unit alone has a lower loss
+than one sine unit alone.** -/
+theorem common_unit_deeper (wave_ne : wave ≠ 0) (rests : IsRestSize √9312 decay commonSize)
     (rests' : IsRestSize √4656 decay otherSize) (here : k) (there : l) :
     networkLoss decay (commonSize • legendreWeights here) (0 : OtherWeights l) <
       networkLoss decay (0 : CommonWeights k) (otherSize • sineWeights wave there) := by
-  rw [networkLoss_common_state, networkLoss_other_state wave_ne]
+  rw [networkLoss_common_unit, networkLoss_other_unit wave_ne]
   have := floorAt_lt (Real.sqrt_lt_sqrt (by norm_num) (by norm_num)) rests rests'
   linarith
 
-/-- At the decay `1` both half-learnt states are local minima of one network, and the common road's
-is the deeper one. -/
+/-- At the decay `1` both states with one steepest unit are local minima of one network, and that of
+the common road is the deeper one. -/
 example : ∃ size size' : ℝ, 0 < size ∧ 0 < size' ∧
     IsLocalMin (fun place : CommonWeights (Fin 2) × OtherWeights (Fin 3) =>
       networkLoss 1 place.1 place.2) (size • legendreWeights 0, 0) ∧
@@ -176,8 +178,8 @@ example : ∃ size size' : ℝ, 0 < size ∧ 0 < size' ∧
       networkLoss 1 (0 : CommonWeights (Fin 2)) (size' • sineWeights 4 (0 : Fin 3)) := by
   have wave_ne : (4 : ZMod 97) ≠ 0 := by decide
   obtain ⟨⟨size, rests⟩, size', rests'⟩ := exists_rests (decay := 1) (by norm_num) (by norm_num)
-  exact ⟨size, size', rests.1, rests'.1, common_state_minimum one_pos rests 0,
-    other_state_minimum wave_ne one_pos rests' 0, common_state_deeper wave_ne rests rests' 0 0⟩
+  exact ⟨size, size', rests.1, rests'.1, common_unit_minimum one_pos rests 0,
+    other_unit_minimum wave_ne one_pos rests' 0, common_unit_deeper wave_ne rests rests' 0 0⟩
 
 /-- Without a weight decay the same states exist and are no minima. -/
 example : ∃ size : ℝ, 0 < size ∧
@@ -185,7 +187,7 @@ example : ∃ size : ℝ, 0 < size ∧
     ¬ IsLocalMin (fun place : CommonWeights (Fin 2) × OtherWeights (Fin 3) =>
       networkLoss 0 place.1 place.2) (size • legendreWeights 0, 0) := by
   obtain ⟨⟨size, rests⟩, size', rests'⟩ := exists_rests (decay := 0) (by norm_num) (by norm_num)
-  refine ⟨size, rests.1, ?_, common_state_not_minimum size 0⟩
+  refine ⟨size, rests.1, ?_, common_unit_not_minimum size 0⟩
   rw [(losses_without_decay (wave := 4) (by decide) rests rests' (0 : Fin 2) (0 : Fin 3)).1]
   norm_num
 

@@ -5,8 +5,8 @@ public import Transformer.TwoBases.TwoRoads.Bowl
 /-!
 # A unit at its rest size is a local minimum of the whole network
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`: is a half-learnt state a critical
-point, a saddle or a minimum? A tool of `HalfLearnt`, for a road of any cut beside any second road.
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: the two roads out of the standstill.
+A tool of `SteepestUnit`, for a road of any cut beside any second road.
 
 `isLocalMin_unit`: let no product of the road hold more than `gain` for its size of what is left to
 learn, and let one unit hold so much, at the rest size of a positive weight decay. All other units

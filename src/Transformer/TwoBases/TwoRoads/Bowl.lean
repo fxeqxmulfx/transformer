@@ -6,8 +6,8 @@ public import Transformer.TwoBases.TwoRoads.Size
 /-!
 # The bottom of the bowl in which a grown unit rests
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`: is a half-learnt state a critical
-point, a saddle or a minimum? A tool of `HalfLearnt`, for a road of any cut beside any second road.
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: the two roads out of the standstill.
+A tool of `SteepestUnit`, for a road of any cut beside any second road.
 
 `UnitBowl` puts two facts together that are proved here.
 

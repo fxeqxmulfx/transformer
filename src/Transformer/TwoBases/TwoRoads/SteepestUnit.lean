@@ -5,28 +5,29 @@ public import Transformer.TwoBases.TwoRoads.RaceStarts
 public import Transformer.TwoBases.TwoRoads.UnitBowl
 
 /-!
-# Each half-learnt state: at rest, a saddle without a weight decay, a minimum with one
+# One steepest unit: at rest, a saddle without a weight decay, a minimum with one
 
-Source: `experiments/capri_milli_convergence/tracks/roads.md`. A run on the other road,
-followed to 62,500 updates, had 97.6% of its held-out triples right by then and 1.2% of those with a
-division that it had not seen since 22,500: a half-learnt state lasts.
+Source: `experiments/capri_milli_convergence/tracks/roads.md`: the two roads out of the standstill.
 
-The *half-learnt state* of a road has one unit at work, on the steepest line of that road and at its
-rest size. All other units of both roads are `0`. For the common road the unit divides by the
-Legendre symbol and has a table of the sums, for the other it adds by one wave and has a table of
-the divisions.
+The *state with one steepest unit* of a road has one unit at work, on the steepest line of that road
+and at its rest size. All other units of both roads are `0`. For the common road the unit reads the
+Legendre symbol and has a table of the sums, for the other it reads one wave and has a table of the
+divisions. This is a first step on a road and not a learnt half of the task.
 
-* `common_state_rests`, `other_state_rests`: descent stands still there, for any number of units.
-* `common_state_not_minimum`, `other_state_not_minimum`: without a weight decay the state is no
+* `common_unit_rests`, `other_unit_rests`: descent stands still there, for any number of units.
+* `common_unit_not_minimum`, `other_unit_not_minimum`: without a weight decay the state is no
   minimum. Units of the other road that are as small as one likes lower the loss.
-* `common_state_minimum`, `other_state_minimum`: with a positive weight decay it is a local minimum
+* `common_unit_minimum`, `other_unit_minimum`: with a positive weight decay it is a local minimum
   of the whole network. A product of three small parts wins a third power of its size and pays a
   second power, so nothing new grows from near `0`.
 
 `Costs` has the losses of the two states.
 
-**What this does not say.** These are the states with a single unit. A road with more units at work
-is not covered. A noise of the batches can carry a run over the rim, and there is none here.
+**What this does not say.** One unit takes a small part of the loss, one in 95 or one in 190, and
+does not answer the task. That it rests in a minimum does not set it apart: with a weight decay the
+standstill itself is a local minimum, for the same reason (`StandstillState`). A road with more
+units at work is not covered here. A noise of the batches can carry a run over the rim, and there is
+none here.
 -/
 
 @[expose] public section
@@ -90,9 +91,9 @@ lemma apart_lines (wave : ZMod 97) (here : k) (there : l) :
   simpa using inner_lines wave 1 1 here there
 
 omit [DecidableEq l] in
-/-- **Descent stands still at the half-learnt state of the common road**, in the weights of both
-roads. -/
-theorem common_state_rests (rests : IsRestSize √9312 decay commonSize) (here : k) :
+/-- **Descent stands still at the state with one steepest unit of the common road**, in the weights
+of both roads. -/
+theorem common_unit_rests (rests : IsRestSize √9312 decay commonSize) (here : k) :
     gradient (fun common : CommonWeights k => networkLoss decay common (0 : OtherWeights l))
         (commonSize • legendreWeights here) = 0 ∧
       gradient (networkLoss decay (commonSize • legendreWeights here)) (0 : OtherWeights l) =
@@ -112,9 +113,9 @@ theorem common_state_rests (rests : IsRestSize √9312 decay commonSize) (here :
     exact gradient_line_zero (contDiff_roadScores _) (roadScores_smul _) _ _ _
 
 omit [DecidableEq k] in
-/-- **Descent stands still at the half-learnt state of the other road**, in the weights of both
-roads. -/
-theorem other_state_rests (wave_ne : wave ≠ 0) (rests : IsRestSize √4656 decay otherSize)
+/-- **Descent stands still at the state with one steepest unit of the other road**, in the weights
+of both roads. -/
+theorem other_unit_rests (wave_ne : wave ≠ 0) (rests : IsRestSize √4656 decay otherSize)
     (there : l) :
     gradient (fun common : CommonWeights k => networkLoss decay common
         (otherSize • sineWeights wave there)) 0 = 0 ∧
@@ -133,9 +134,9 @@ theorem other_state_rests (wave_ne : wave ≠ 0) (rests : IsRestSize √4656 dec
       simp only [nothing, inner_zero_right]
       exact hasFDerivAt_const _ _), rests.speed_eq_zero, neg_zero, zero_smul]
 
-/-- **Without a weight decay the common road's state is no minimum**: a small sine in the other road
-lowers the loss. -/
-theorem common_state_not_minimum [Nonempty l] (size : ℝ) (here : k) :
+/-- **Without a weight decay the Legendre unit alone, of any size, is no local minimum**: a small
+sine in the other road lowers the loss. -/
+theorem common_unit_not_minimum [Nonempty l] (size : ℝ) (here : k) :
     ¬ IsLocalMin (fun place : CommonWeights k × OtherWeights l => networkLoss 0 place.1 place.2)
       (size • legendreWeights here, 0) := by
   rw [networkLoss_eq]
@@ -143,9 +144,9 @@ theorem common_state_not_minimum [Nonempty l] (size : ℝ) (here : k) :
   exact not_isLocalMin_line (line_common here) (line_other wave_ne (Classical.arbitrary l))
     (apart_lines 1 here _) (by positivity) size
 
-/-- **Without a weight decay the other road's state is no minimum**: a small Legendre symbol in the
-common road lowers the loss. -/
-theorem other_state_not_minimum [Nonempty k] (wave_ne : wave ≠ 0) (size : ℝ) (there : l) :
+/-- **Without a weight decay the sine unit alone, of any size, is no local minimum**: a small
+Legendre symbol in the common road lowers the loss. -/
+theorem other_unit_not_minimum [Nonempty k] (wave_ne : wave ≠ 0) (size : ℝ) (there : l) :
     ¬ IsLocalMin (fun place : OtherWeights l × CommonWeights k => networkLoss 0 place.2 place.1)
       (size • sineWeights wave there, 0) := by
   rw [networkLoss_eq]
@@ -164,8 +165,9 @@ lemma norm_roadScores_le_cube {unit place first second third : Type*} [Fintype u
   refine Real.sqrt_le_iff.2 ⟨norm_nonneg _, div_le_self (sq_nonneg _) (by norm_num)⟩
 
 omit [DecidableEq l] in
-/-- **With a weight decay the common road's state is a local minimum of the whole network.** -/
-theorem common_state_minimum (decay_pos : 0 < decay) (rests : IsRestSize √9312 decay commonSize)
+/-- **With a weight decay the Legendre unit alone, at its rest size, is a local minimum of the whole
+network.** So is the standstill, `standstill_minimum`. -/
+theorem common_unit_minimum (decay_pos : 0 < decay) (rests : IsRestSize √9312 decay commonSize)
     (here : k) :
     IsLocalMin (fun place : CommonWeights k × OtherWeights l => networkLoss decay place.1 place.2)
       (commonSize • legendreWeights here, 0) := by
@@ -177,8 +179,9 @@ theorem common_state_minimum (decay_pos : 0 < decay) (rests : IsRestSize √9312
   exact inner_missedScores_legendreWeights here
 
 omit [DecidableEq k] in
-/-- **With a weight decay the other road's state is a local minimum of the whole network.** -/
-theorem other_state_minimum (wave_ne : wave ≠ 0) (decay_pos : 0 < decay)
+/-- **With a weight decay the sine unit alone, at its rest size, is a local minimum of the whole
+network.** So is the standstill, `standstill_minimum`. -/
+theorem other_unit_minimum (wave_ne : wave ≠ 0) (decay_pos : 0 < decay)
     (rests : IsRestSize √4656 decay otherSize) (there : l) :
     IsLocalMin (fun place : OtherWeights l × CommonWeights k => networkLoss decay place.2 place.1)
       (otherSize • sineWeights wave there, 0) := by

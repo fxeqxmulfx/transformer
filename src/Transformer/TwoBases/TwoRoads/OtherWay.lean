@@ -1,16 +1,17 @@
 module
 
 public import Transformer.TwoBases.TwoRoads.First
-public import Transformer.TwoBases.TwoRoads.HalfLearnt
+public import Transformer.TwoBases.TwoRoads.SteepestUnit
 
 /-!
 # Closed examples: the race the other way round, and two states at rest
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`. The theorems of `RaceStarts`,
-`First` and `HalfLearnt` on one network with two units of the common road and three of the other.
+`First` and `SteepestUnit` on one network with two units of the common road and three of the other.
 Here are the cases that those files leave out: with twice the start of the common road the other
 road wins, with a weight decay (`other_alone`) and without one (`other_first`), and descent stands
-still at both half-learnt states (`common_state_rests`, `other_state_rests`).
+still at both states with one steepest unit (`common_unit_rests`, `other_unit_rests`). The sine unit
+alone is no minimum without a weight decay (`other_unit_not_minimum`).
 -/
 
 @[expose] public section
@@ -59,13 +60,22 @@ example : ∃ (common : ℝ → CommonWeights (Fin 2)) (other : ℝ → OtherWei
     (by norm_num) (by norm_num) lines (by simp only [zero]) (by simp only [zero'])
   exact ⟨_, _, duration, lines, value, last, by linarith, value'⟩
 
-/-- Descent stands still at both half-learnt states of one network at the weight decay `1`. -/
+/-- Descent stands still at both states with one steepest unit, in one network at the weight decay
+`1`. -/
 example : ∃ size size' : ℝ, 0 < size ∧ 0 < size' ∧
     gradient (networkLoss 1 (size • legendreWeights (0 : Fin 2))) (0 : OtherWeights (Fin 3)) = 0 ∧
       gradient (networkLoss 1 (0 : CommonWeights (Fin 2)))
         (size' • sineWeights 4 (0 : Fin 3)) = 0 := by
   obtain ⟨⟨size, rests⟩, size', rests'⟩ := exists_rests (decay := 1) (by norm_num) (by norm_num)
-  exact ⟨size, size', rests.1, rests'.1, (common_state_rests rests 0).2,
-    (other_state_rests (by decide) rests' 0).2⟩
+  exact ⟨size, size', rests.1, rests'.1, (common_unit_rests rests 0).2,
+    (other_unit_rests (by decide) rests' 0).2⟩
+
+/-- Without a weight decay the sine unit alone, at its rest size, is no local minimum: the network
+has two more units of the common road. -/
+example : ∃ size : ℝ, IsRestSize √4656 0 size ∧
+    ¬ IsLocalMin (fun place : OtherWeights (Fin 3) × CommonWeights (Fin 2) =>
+      networkLoss 0 place.2 place.1) (size • sineWeights 4 0, 0) := by
+  obtain ⟨-, size, rests⟩ := exists_rests (decay := 0) le_rfl (by norm_num)
+  exact ⟨size, rests, other_unit_not_minimum (by decide) size 0⟩
 
 end Transformer.TwoBases.TwoRoads
