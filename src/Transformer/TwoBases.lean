@@ -11,7 +11,10 @@ public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
+public import Transformer.TwoBases.SelfFedEven
+public import Transformer.TwoBases.SelfFedEvenRun
 public import Transformer.TwoBases.SelfFedRun
+public import Transformer.TwoBases.SelfFedStep
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
@@ -54,6 +57,9 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
+* `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that
+  are products of two factors and noisy steps of a fixed size, the two cannot both go faster,
+  whatever the loss. The network's do.
 
 When the scores of a model answer every question, for a clock `F(d)`, the mean score at each
 distance `d` from the answer, and the rest that it leaves:
