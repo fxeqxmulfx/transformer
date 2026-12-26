@@ -22,9 +22,10 @@ Where it comes from: the search of `experiments/capri_milli_convergence/leads_by
 decay with real weights ends at `49.472804`, at a layer of this shape, and the numbers here are rounded.
 
 **What it does not say.** That the layer of least weight decay is itself wrong at `(0, 0)`: the search says so,
-and no proof is given. That this happens modulo 97: from the order 11 on, with up to a tenth of the pairs hidden,
-the search found with real weights only clocks as the cheapest. With complex weights it found none cheaper than
-the clock modulo 7 either, with this pair hidden. And nothing is said of where training ends.
+and no proof is given. That this happens modulo 97: at the orders 11, 13, 17, 19, 23 and 31, with a twentieth of
+the pairs hidden, the search found with real weights only clocks as the cheapest, and modulo 97 nothing cheaper than a known
+clock. With complex weights it found none cheaper than the clock modulo 7 either, with this pair hidden. And
+nothing is said of where training ends.
 -/
 
 @[expose] public section

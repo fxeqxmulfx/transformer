@@ -38,7 +38,7 @@ layer of product units has the least weight decay then, and is it right at the h
   enough coefficient. Some layer that is wrong at the hidden pair has a smaller value than all real clocks.
 
 **What stays open.** Whether the least layer for the 8909 seen pairs of a recorded run is a clock, and right at the
-hidden pairs: the searches found only such layers there, and no proof is given. Which waves a least clock modulo
-97 has. Whether with real weights and every pair seen some layer is cheaper than the clocks. And all of this is
-about the best layers, not about where training ends.
+hidden pairs. The searches found nothing cheaper there than a known clock, and nothing wrong at a hidden pair, and
+no proof is given. Which waves a least clock modulo 97 has. Whether with real weights and every pair seen some
+layer is cheaper than the clocks. And all of this is about the best layers, not about where training ends.
 -/

@@ -108,6 +108,11 @@ fn search_all(task: &Task, width: usize, complex: bool, starts: u64, goal: Goal)
                         }
                     };
                     if let Some(result) = result {
+                        eprintln!(
+                            "start {start} ends at {:.6}, clock share {:.4}",
+                            result.value,
+                            clock_share(order, &result.scores)
+                        );
                         found.lock().unwrap().push((start, result));
                     }
                 }
