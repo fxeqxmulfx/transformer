@@ -20,8 +20,11 @@
 //! directory beside `OUT.jsonl` if it is named by `save=NAME` among the conditions.
 //!
 //! `why feedback-loop speed DIR UPDATE`: updates a second of the plain trainer and under the cut.
+//!
+//! `why feedback-loop outcome OUT.jsonl...`: the ripening rates of the cuts; see `feedback_loop/outcome.rs`.
 
 mod cut;
+mod outcome;
 
 use crate::Result;
 use crate::Run;
@@ -285,7 +288,12 @@ fn speed(runs: &Runs) -> Result<()> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] KIND:SIZE:LENGTH... | speed DIR UPDATE";
+    if let [mode, files @ ..] = args
+        && mode == "outcome"
+    {
+        return outcome::outcome(files);
+    }
+    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] KIND:SIZE:LENGTH... | speed DIR UPDATE | outcome OUT.jsonl...";
     let [mode, dir, update, rest @ ..] = args else { return Err(usage.into()) };
     let cuda = Cuda::new()?;
     let (on, with) = opened(&cuda, Path::new(dir), RATE, DECAY)?;
