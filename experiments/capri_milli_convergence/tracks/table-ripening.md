@@ -137,3 +137,6 @@ the difference between the two counts: if the waves of `x` ripen, the first wait
 **The same in four more seeds**, with the five frequencies strongest in the clock of the early model itself, times 1.25 in the rows, against five others and the model untouched: seed 112 from 70,000
 (it switches 30,250 later), 8 from 100,000 (24,500), 106 from 70,000 (19,500), 111 from 40,000 (26,500). If the rows ripen, the wait with the clock's five is below 0.6 of the untouched one in at least four of the
 five seeds and that with five others is not in any.
+
+**With the rows held** from 110,000 on in seed 107 (`--freeze rows`, up to 170,000), untouched and with the clock's five times 1.25: if the rows are the slow thing, the untouched model does not switch within 50,000 updates, twice its wait,
+and the changed one does as fast as with its rows free, within a quarter.
