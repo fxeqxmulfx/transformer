@@ -14,7 +14,9 @@ triple with the margin `margin` at the minimum is answered wrong only if the wei
 * `IsBowlRun.far_le`: so the chance to be `margin` away is at most
   `2 * exp (- margin ^ 2 / (2 * meanSquare))`.
 
-This is a bound from above. `Normal` has the chance itself, from both sides, for normal draws.
+This is a bound from above, and for noise whose tail is no heavier than that of a normal draw. The
+margins of a recorded network, taken together, have a heavier tail than that (the source). `Normal` has
+the chance itself, from both sides, for normal draws.
 -/
 
 @[expose] public section

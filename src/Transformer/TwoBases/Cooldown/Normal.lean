@@ -10,7 +10,9 @@ public import Transformer.TwoBases.Cooldown.Tail
 Source: `experiments/capri_milli_convergence/tracks/cooldown.md`, *The chance of a wrong answer*. The
 noise of an update is the sum of the draws of 2,048 windows, and a place is a sum over many updates. Here
 the noise is taken to be normal, one pull and one kick hold throughout, and the start is normal too
-(`IsNormalRun`).
+(`IsNormalRun`). **The recorded margins have heavier tails**: after 400,000 updates 2.4 to
+1100 times as many triples are wrong as there would be if all margins of a file had one normal law with
+their mean and variance (the source). So these chances are those of the model, not of the networks.
 
 * `IsNormalRun.law`: after every update the place is normal, with the variance `meanSquare`.
 * `IsNormalRun.wrong_eq`: a triple with the margin `margin` at the minimum, whose margin moves with the

@@ -13,7 +13,7 @@ from the rate `peak` and a pull `pull`.
   quarter of and five times** `kick ^ 2 * peak * (stall / length) ^ 2 / pull`. So it is of the size that
   belongs to the rate `stall` updates before the end. The last rates, which go to `0`, do not count.
 
-* `half_le_meanSquare_end`: **a cooldown that is too short does nothing**. If `pull * peak * length` is at
+* `half_le_meanSquare_end`: **a cooldown that is too short does little**. If `pull * peak * length` is at
   most `3 / 10`, at least half of the mean square is still there at its end.
 
 At one peak and one pull the number of the first point goes as `length ^ (-2 / 3)`. So by the formula a cooldown eight
