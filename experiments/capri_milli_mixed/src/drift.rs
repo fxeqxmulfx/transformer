@@ -433,6 +433,7 @@ pub(crate) fn opened<'a>(cuda: &'a Cuda, dir: &'a Path, rate: f64, decay: f64) -
         batch: WINDOWS,
         updates: 0,
         longer: 0,
+        warmup: None,
         rate,
         decay,
         decay_until: usize::MAX,

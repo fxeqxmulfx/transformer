@@ -59,6 +59,7 @@ mod recipe;
 mod rows;
 mod spectral;
 mod tensor;
+mod why;
 #[cfg(test)]
 mod tests;
 
@@ -80,7 +81,11 @@ const SCORE_WINDOWS: usize = 4096;
 /// `capri_milli_v2.py`: a linear warmup over the first 1% of the updates, then 1, then a cosine to
 /// 0 over the last 10%, the last update included.
 fn wsd(step: usize, updates: usize) -> f64 {
-    let warmup = ((0.01 * updates as f64).round() as usize).max(1);
+    warmed(step, updates, ((0.01 * updates as f64).round() as usize).max(1))
+}
+
+/// [`wsd`] with a warmup of `warmup` updates in place of the first 1%.
+fn warmed(step: usize, updates: usize, warmup: usize) -> f64 {
     let cooldown = updates - (0.10 * updates as f64).round() as usize;
     if step > cooldown {
         0.5 * (1.0 + (std::f64::consts::PI * (step - cooldown) as f64 / (updates - cooldown) as f64).cos())
@@ -267,6 +272,8 @@ struct Run {
     updates: usize,
     /// How many of the updates come on top of the schedule's, at its middle, so at the peak rate.
     longer: usize,
+    /// The updates of the linear warmup, if not 1% of the schedule.
+    warmup: Option<usize>,
     rate: f64,
     decay: f64,
     /// The last update with the decay of all of the table and the matrices; those after it have
@@ -288,7 +295,8 @@ impl Run {
     /// The rate of update `step` (from 1) as a fraction of the peak.
     fn peak(&self, step: usize) -> f64 {
         let updates = self.updates - self.longer;
-        wsd(step.min((updates / 2).max(step.saturating_sub(self.longer))), updates)
+        let step = step.min((updates / 2).max(step.saturating_sub(self.longer)));
+        self.warmup.map_or_else(|| wsd(step, updates), |warmup| warmed(step, updates, warmup))
     }
 
     /// The windows with a target in update `step + 1`.
@@ -430,7 +438,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?.with_trainer(trainer);
-    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0, trainer };
+    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, warmup: None, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0, trainer };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -505,6 +513,9 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// weights of one of [`drift::groups`], and `--stop-at N` ends the run after update `N`.
 /// `--longer N` puts `N` more updates at the peak rate in the middle of the schedule; the first half of it
 /// stays the same bit for bit.
+/// `--start S` and `--split S` take the first weights, and the halves with their hidden pairs, of another seed
+/// than `--seed`, which draws the batches unless `--order` does. `--warmup N` warms up over `N` updates in place of
+/// 1% of the schedule. `--save-at N,N...` names more updates to save at. `--hold 2 1` never stops a run early.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -520,6 +531,8 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut then_decay, mut longer, mut fewer) = (Then::Nothing, 0usize, None::<(usize, usize)>);
     let (mut source, mut order, mut frozen) = (None::<(std::path::PathBuf, usize)>, None::<u64>, None::<String>);
     let mut stop_at = usize::MAX;
+    let (mut warmup, mut start_seed, mut split) = (None::<usize>, None::<u64>, None::<u64>);
+    let mut save_at = Vec::<usize>::new();
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -560,6 +573,10 @@ fn recipe(args: &[String]) -> Result<()> {
             "--stop-at" => stop_at = value()?.parse()?,
             "--longer" => longer = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
+            "--start" => start_seed = Some(value()?.parse()?),
+            "--split" => split = Some(value()?.parse()?),
+            "--warmup" => warmup = Some(value()?.parse()?),
+            "--save-at" => save_at = value()?.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?,
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
             "--save-every" => save_every = value()?.parse()?,
@@ -588,6 +605,15 @@ fn recipe(args: &[String]) -> Result<()> {
     if save_every % EVERY != 0 {
         return Err(format!("recipe: --save-every must be a multiple of {EVERY}").into());
     }
+    if save_at.iter().any(|update| update % EVERY != 0) {
+        return Err(format!("recipe: --save-at takes multiples of {EVERY}").into());
+    }
+    if warmup == Some(0) {
+        return Err("recipe: --warmup takes at least 1 update".into());
+    }
+    if (start_seed.is_some() || split.is_some() || !save_at.is_empty()) && (only || both || then) {
+        return Err("recipe: --start, --split and --save-at are for the table of (a / b + c) mod 97".into());
+    }
     if (save.is_some() || hold.is_some() || hide > 0) && (only || both || then) {
         return Err("recipe: --save, --hold and --hide-pairs are for the table of (a / b + c) mod 97".into());
     }
@@ -608,12 +634,14 @@ fn recipe(args: &[String]) -> Result<()> {
         return Err(format!("recipe: --then-decay needs --decay-until at a multiple of {EVERY}").into());
     }
     let shape = Shape::new(width, heads, ffn, layers).with_activation(activation).check()?;
-    let data = Divide::hiding(seed, hide);
+    // The seeds of the first weights and of the halves with their hidden pairs.
+    let (start_seed, split) = (start_seed.unwrap_or(seed), split.unwrap_or(seed));
+    let data = Divide::hiding(split, hide);
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from, trainer }
+        Run { seed, batch, updates: updates + longer, longer, warmup, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from, trainer }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 {} trainer: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", trainer.name(), shape.parameters());
@@ -664,6 +692,12 @@ fn recipe(args: &[String]) -> Result<()> {
     if hide > 0 {
         println!("{hide} pairs (x, c) held out whole: their {} triples, reported as pairs", data.hidden.len());
     }
+    if start_seed != seed || split != seed {
+        println!("the first weights are of seed {start_seed}, the halves of seed {split}");
+    }
+    if let Some(warmup) = warmup {
+        println!("the warmup takes {warmup} updates");
+    }
     if phases.first {
         let (learned, pairs) = (phases.learned, data.pairs.len());
         println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
@@ -674,7 +708,7 @@ fn recipe(args: &[String]) -> Result<()> {
             println!("from update {update} of {}, batches drawn by {}", dir.display(), run.order);
             drift::saved(dir, shape, *update)?
         }
-        None => data::initial(seed as u32, shape),
+        None => data::initial(start_seed as u32, shape),
     };
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     if let Some(name) = &frozen {
@@ -684,7 +718,7 @@ fn recipe(args: &[String]) -> Result<()> {
         model.freeze(range.clone());
     }
     if let Some(dir) = &save {
-        saved(dir, shape, seed, hide, from, &model)?;
+        saved(dir, shape, split, hide, from, &model)?;
     }
     let start = Instant::now();
     let mut step = from;
@@ -722,8 +756,8 @@ fn recipe(args: &[String]) -> Result<()> {
             let train = model.train_loss()? / (EVERY * run.asked(step - 1)) as f64;
             let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
-            if let Some(dir) = save.as_ref().filter(|_| save_every > 0 && step % save_every == 0) {
-                saved(dir, shape, seed, hide, step, &model)?;
+            if let Some(dir) = save.as_ref().filter(|_| (save_every > 0 && step % save_every == 0) || save_at.contains(&step)) {
+                saved(dir, shape, split, hide, step, &model)?;
             }
             if let Some((accuracy, epochs)) = hold {
                 let since = if held > accuracy { *above.get_or_insert(step) } else { above = None; continue };
@@ -740,7 +774,7 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     println!("final  {}", phases.scores(&mut model, &data, half, step)?.0);
     if let Some(dir) = &save {
-        saved(dir, shape, seed, hide, step, &model)?;
+        saved(dir, shape, split, hide, step, &model)?;
     }
     if phases.first {
         match phases.switched {
@@ -763,6 +797,7 @@ fn main() -> Result<()> {
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
         Some("pairs-figures") => figures::export_pairs(&args[1..]),
+        Some("why") => why::why(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),

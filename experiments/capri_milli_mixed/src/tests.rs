@@ -3,7 +3,7 @@
 //! GPU tests are ignored by default: `cargo test --release -- --include-ignored`.
 
 use crate::recipe::{NONE, Trainer};
-use crate::{Result, Run, Then, wsd};
+use crate::{Result, Run, Then, warmed, wsd};
 use crate::data::{self, Random, Row};
 use crate::engine::{AdamW, Engine, line, matrix};
 use crate::gpu::kernels::Kernels;
@@ -585,6 +585,7 @@ fn a_longer_run_waits_at_the_peak() {
         batch: 1,
         updates: 1000 + longer,
         longer,
+        warmup: None,
         rate: 1.0,
         decay: 0.0,
         decay_until: 0,
@@ -610,6 +611,7 @@ fn fewer_windows_are_the_first_of_the_batch() {
         batch: 8,
         updates: 1000,
         longer: 0,
+        warmup: None,
         rate: 1.0,
         decay: 0.0,
         decay_until: 0,
@@ -627,4 +629,12 @@ fn fewer_windows_are_the_first_of_the_batch() {
         let (update, window) = (at / 24, at % 8);
         assert_eq!(fewer, if update < 2 || window < 3 { all } else { NONE }, "{at}");
     }
+}
+
+/// A warmup of its own moves the ramp alone: from its end the rate is that of the schedule.
+#[test]
+fn a_warmup_of_its_own_changes_the_ramp_alone() {
+    assert!((1..=2000).all(|step| warmed(step, 2000, 20) == wsd(step, 2000)));
+    assert_eq!(warmed(50, 2000, 200), 0.25);
+    assert!((200..=2000).all(|step| warmed(step, 2000, 200) == wsd(step, 2000)));
 }
