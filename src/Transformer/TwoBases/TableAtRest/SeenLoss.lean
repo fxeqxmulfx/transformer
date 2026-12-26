@@ -1,6 +1,7 @@
 module
 
 public import Mathlib.Algebra.Order.Chebyshev
+public import Mathlib.Analysis.SpecialFunctions.Complex.Analytic
 public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 public import Transformer.DirichletClocks.Certificate
 public import Transformer.TwoBases.TableAtRest.TurnTable
@@ -14,9 +15,11 @@ of the 97 candidates at the answer, on triples of the seen pairs only. Here the 
 over the seen pairs, each counted once.
 
 * `seenLoss`: that mean, for any scores.
-* `differentiable_seenLoss`: it has a derivative everywhere, so `recorded_table_not_isLocalMin`: on
-  every recorded split the table of one unit for each seen pair is no local minimum of this loss
-  plus decay.
+* `differentiable_seenLoss`, `analyticOnNhd_seenLoss`: it is smooth everywhere.
+* `fderiv_seenLoss`: its slope along a change of the scores is the mean, over the seen pairs, of the
+  change that softmax expects less the change at the answer.
+* `recorded_table_not_isLocalMin`: on every recorded split no table of one unit for each seen pair,
+  whose units write a peak, is a local minimum of this loss plus decay.
 * `seenLoss_sub_le`: scores that change by little change it by little. The bound is
   `√(2 · (the sum of the squares of the change) / (the number of seen pairs))`.
 -/
@@ -80,6 +83,50 @@ lemma differentiable_seenLoss (seen : Finset (G × G)) : Differentiable ℝ (see
   rw [same]
   exact total.mul_const _
 
+lemma analyticOnNhd_seenLoss (seen : Finset (G × G)) :
+    AnalyticOnNhd ℝ (seenLoss seen) Set.univ := by
+  have entry : ∀ x c q : G, AnalyticOnNhd ℝ (fun scores : Scores G => scores x c q) Set.univ :=
+    fun x c q => ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : G => ℝ) q).comp
+      ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : G => G → ℝ) c).comp
+        (ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : G => G → G → ℝ) x))).analyticOnNhd _
+  have each : ∀ pair : G × G, AnalyticOnNhd ℝ (fun scores : Scores G =>
+      crossEntropy (scores pair.1 pair.2) (pair.1 + pair.2)) Set.univ := fun pair => by
+    have total : AnalyticOnNhd ℝ (fun scores : Scores G =>
+        ∑ q, Real.exp (scores pair.1 pair.2 q)) Set.univ :=
+      Finset.analyticOnNhd_fun_sum _ fun q _ => (entry _ _ q).rexp
+    exact (analyticOnNhd_log.comp total fun scores _ =>
+      sum_exp_pos (scores pair.1 pair.2) (pair.1 + pair.2)).sub (entry _ _ _)
+  have whole : AnalyticOnNhd ℝ (fun scores : Scores G =>
+      ∑ pair ∈ seen, crossEntropy (scores pair.1 pair.2) (pair.1 + pair.2)) Set.univ :=
+    Finset.analyticOnNhd_fun_sum _ fun pair _ => each pair
+  exact whole.div_const
+
+lemma seenLoss_nonneg (seen : Finset (G × G)) (scores : Scores G) : 0 ≤ seenLoss seen scores :=
+  div_nonneg (sum_nonneg fun _ _ => DirichletClocks.crossEntropy_nonneg _ _) (Nat.cast_nonneg _)
+
+/-- The slope of the cross-entropy along a line of scores. -/
+lemma hasDerivAt_crossEntropy_line {ι : Type*} [Fintype ι] (scores change : ι → ℝ) (answer : ι) :
+    HasDerivAt (fun height : ℝ => crossEntropy (scores + height • change) answer)
+      ((∑ q, Real.exp (scores q) * change q) / ∑ q, Real.exp (scores q) - change answer) 0 := by
+  have line : ∀ q, HasDerivAt (fun height : ℝ => scores q + height * change q) (change q) 0 :=
+    fun q => by simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (change q)).const_add (scores q)
+  have total : HasDerivAt (fun height : ℝ => ∑ q, Real.exp (scores q + height * change q))
+      (∑ q, Real.exp (scores q) * change q) 0 :=
+    (HasDerivAt.fun_sum fun q _ => (line q).exp).congr_deriv (by simp)
+  have logs := total.log (by simpa using (sum_exp_pos scores answer).ne')
+  refine (logs.sub (line answer)).congr_deriv ?_
+  simp
+
+/-- **The slope of the training loss.** -/
+theorem fderiv_seenLoss (seen : Finset (G × G)) (scores change : Scores G) :
+    fderiv ℝ (seenLoss seen) scores change =
+      (∑ pair ∈ seen, ((∑ q, Real.exp (scores pair.1 pair.2 q) * change pair.1 pair.2 q) /
+        ∑ q, Real.exp (scores pair.1 pair.2 q) - change pair.1 pair.2 (pair.1 + pair.2))) /
+          #seen :=
+  (hasDerivAt_line (differentiable_seenLoss seen scores) change).unique
+    ((HasDerivAt.fun_sum fun pair _ => hasDerivAt_crossEntropy_line (scores pair.1 pair.2)
+      (change pair.1 pair.2) (pair.1 + pair.2)).div_const _)
+
 /-- **What a change of the scores takes off the training loss at most.** -/
 lemma seenLoss_sub_le (seen : Finset (G × G)) (scores change : Scores G) :
     seenLoss seen scores - √(2 * (∑ x, ∑ c, ∑ q, change x c q ^ 2) / #seen) ≤
@@ -116,8 +163,10 @@ mean cross-entropy on the seen pairs plus the weight decay, at any decay but zer
 `0.01` included. The units of a table here read `x` alone and `c` alone in any way, and write one
 number at the answer and another elsewhere, not both zero. The weights are real and may all move.
 
-It is about layers of product units. Nothing is said of the trained network, whose decay is not a
-term of the loss, or of where the descent from there ends. -/
+**Such a table is not at rest to begin with**, if its units read one pair each (`NotAtRest.lean`), so
+for those the first derivative says it already. The table that is at rest near them, with the pairs
+of a recorded split hidden, is no such layer, and of it nothing is said here. Nor is anything said of
+the trained network, whose decay is not a term of the loss. -/
 theorem recorded_table_not_isLocalMin (seed : Fin 10) (reads others : ZMod 97 → ZMod 97 → ℝ)
     {top bottom : ℝ} (peaked : top ≠ 0 ∨ bottom ≠ 0) {decay : ℝ} (decays : decay ≠ 0) :
     ¬IsLocalMin (objective (seenLoss (TablePrice.recordedSeen seed)) decay)

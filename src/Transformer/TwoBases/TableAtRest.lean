@@ -1,10 +1,10 @@
 module
 
+public import Transformer.TwoBases.TableAtRest.DescentExists
 public import Transformer.TwoBases.TableAtRest.EqualWitness
 public import Transformer.TwoBases.TableAtRest.PairWitness
 public import Transformer.TwoBases.TableAtRest.RaceWitness
 public import Transformer.TwoBases.TableAtRest.RestWitness
-public import Transformer.TwoBases.TableAtRest.SmallWitness
 public import Transformer.TwoBases.TableAtRest.SquaredTable
 public import Transformer.TwoBases.TableAtRest.WallNone
 public import Transformer.TwoBases.TableAtRest.WayToClock

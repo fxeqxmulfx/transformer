@@ -17,7 +17,9 @@ pairs plus weight decay it cannot do so in units that are small.
   `3 / 2 · decay² · N`, never has more, and shrinks at a rate that is at least a fixed number.
 * `IsDescent.small_unit_dies`: it goes to zero.
 
-All units move, those of the table too, and the theorem holds for each unit by itself.
+All units move, those of the table too, and the theorem holds for each unit by itself. That there is a
+descent from every start, and an example in which the loss does pull at the small unit, is in
+`DescentExists.lean`.
 -/
 
 @[expose] public section
