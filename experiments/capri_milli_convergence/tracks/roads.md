@@ -1,209 +1,175 @@
 # Why have some seeds no table stage?
 
-Track `roads`, hypothesis D. Program: `capri-milli-mixed why roads`, in `../../capri_milli_mixed/src/why/roads/`.
+Track `roads`, hypothesis D. Program: `capri-milli-mixed why roads`, in `../../capri_milli_mixed/src/why/roads/`; plans of the runs in `roads-plans/`.
 
 ## Answer
 
-Nothing yet.
+**They are two roads, not the ends of one scale, and nothing at the start decides between them.** Each road learns one half of `(a / b) + c` by a
+rule and the other half by rote:
+
+| | The common road, 30 of the cohort's 32 seeds | The other, 2 of 32 |
+| --- | --- | --- |
+| the rows of the numbers take on | one Dirichlet character | one additive wave |
+| divides | by a rule | **by rote: a table of the pairs `(a, b)`** |
+| adds `c` | by rote: a table of the pairs `(x, c)` | by a rule, the clock |
+| hidden pairs `(x, c)` | wrong until the switch | right soon |
+| divisions `a / b` left out of training | right, as the others are | wrong, 1% |
+
+So a seed "without a table stage" has a table too, of divisions, and the hidden pairs do not show it.
+
+**What decides is a race.** While the score stands still the network learns single training triples by rote. If a character of `x` comes before
+much of that, the run takes the common road; if the memory comes first, the other. Take the memory's use away shortly before the exit, by other triples in place of those known, and
+the runs of all six seeds tried no longer take the other road, where they do so in 12 of 12 runs on the same triples. Lend a memory early, and 4 of 10 seeds change to the other. **Hypothesis D is
+refuted**: the same first weights, halves and batches, shaken by a ten-thousandth, went the seeds' own road in 1 of 6 runs.
 
 ## Words
 
-A run stands still at 2% of the held-out triples for 12,000 to 33,000 updates. Its **exit** is the first report that answers
-10% of the held-out triples of the pairs `(x, c)` that training sees. There the mean loss of the hidden pairs has either fallen
-below 6.0, and the run left **by a rule**, one that holds for pairs it never saw, or it stands above, and the run left **by rote**.
-This is the *early rule*. The *late rule* is the brief's: a run has no table stage if 10% of the hidden pairs come before 90% of
-the other held-out triples.
+- The **exit**: the first report that answers 10% of the held-out triples of the pairs `(x, c)` that training sees; the standstill has 2%.
+- **By rote / by a rule**, the *early rule*: at the exit the hidden pairs' mean loss is above or below 6.0. It says how the run **adds**. In the standstill the loss is about 7, and the exit moves it up or down.
+- The *late rule*, the brief's: no table stage if 10% of the hidden pairs come before 90% of the other held-out triples.
+- The **memory**: held-out less training loss, 500 updates before the first character or wave (held-out loss below 4.2, or 4% right).
 
-## Where the early rule is from
+The early rule was fixed on the ten recorded seeds, where the loss is 3.83 to 4.36 (seeds 1, 2, 5, 7) or 7.91 to 9.37, and committed before the cohort was read. The memory and its cut, 0.35, were
+chosen after 85 runs had been seen.
 
-From the ten recorded seeds of `runs/hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd1e-2-hide500`, whose roads were known. This is a choice
-made after seeing those ten, and before any run of the cohort was looked at.
+## One scale or two roads
 
-| Seed | 1 | 2 | 5 | 7 | 0 | 3 | 4 | 6 | 8 | 9 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| exit, thousands of updates | 27.25 | 22 | 28.25 | 33.25 | 20 | 15.25 | 17.75 | 25.5 | 12.75 | 14.25 |
-| hidden pairs' loss there | 4.36 | 4.09 | 3.83 | 4.06 | 8.40 | 9.34 | 8.03 | 9.37 | 8.80 | 7.91 |
-| late rule | no table | no table | no table | no table | table | table | table | table | table | table |
+The 32 seeds of the cohort, `why roads classify`:
 
-In the standstill the hidden pairs' loss is about 7 in all ten. So the two kinds move it opposite ways at the exit, long before either
-event of the late rule. A run can then be judged at its exit, for some 20,000 updates in place of 50,000 to 150,000.
+| | By rote, 30 seeds | By a rule, 2 (`s115`, `s122`) |
+| --- | --- | --- |
+| exit, thousands of updates | 21.4 ± 7.1 (11.75 to 38.25) | 29, 26.75 |
+| hidden pairs' loss there | 7.73 to 9.94 | 4.04, 3.38 |
+| memory | −0.02 to 0.28 | 0.51, 0.41 |
+| late rule | a table stage in all | none in both |
 
-## Stage 1, the cohort: design and predictions
+- The rules agree on 32 of 32, and on the ten recorded. Of all 149 exits read in this track, many of them of one seed, none has a hidden loss between 5.05 and 7.73.
+- The rows agree too (`why roads bases`, the first weights saved at or after the exit, 138 of those runs): in all 53 by a rule one wave has 13 to 49% of the rows' power and no character over 6.3%; in the 85 by rote one character
+  has 4.5 to 28% and no wave over 4.4%, but for `s120`, read amid its switch, and one run of `parts-on-four`, with 12% in a wave and a hidden loss of 7.82. Random rows have at most 2.7% in either.
+- On the brief's own scale, the log of the hidden pairs' delay, there are no two groups to see: the best cut holds 86% of the variance, and a uniform distribution gives as much with chance 0.05. The time of
+  the exit does not part them either (73%, chance 0.78).
+- The recorded runs were of an earlier build, and 4 of 10 left by a rule; today's trainer gives the same ten seeds 0 of 10. Over 42 seeds it is 2 (Fisher's exact test, one-sided, 0.9%). Why is open. The build differs in
+  the order of its sums; it was not run again.
 
-Written before any log of `runs/why/cohort` was looked at. The 32 seeds 100 to 131 are classified by both rules
-(`why roads classify`). Is it two roads or one scale? Three scales are asked: the hidden pairs' loss at the exit, the time of the
-exit, and the log of the time to 10% of the hidden pairs over that to 90% of the others. Of each the best cut in two groups holds some
-share of the variance; a uniform distribution, the flattest with one mode, gives 75% on average, and the chance that 32 draws of it
-reach the share seen is the test.
+## The first weights, the halves, the batches?
 
-1. 8 to 18 of the 32 leave by a rule (4 of the 10 recorded did).
-2. The two rules agree in at least 30 of 32.
-3. The hidden pairs' loss at the exit is of two groups: at most 2 of 32 seeds between 5.0 and 7.5, at least 90% of the variance between the
-   groups, chance below 0.001.
-4. The log of the delay is of one scale: less than 85% of its variance between the groups, chance above 0.05.
-5. The exit by rote is the earlier one: of a rote and a rule exit drawn at random it comes first with a chance of at least 0.9.
+None of them, nor all together. The crossed design was withdrawn before a run, when it turned out that a seed does not keep its road:
 
-## Stage 2, the crossed design: design and predictions
+| All three the same, what differs | Runs | Went the seed's road |
+| --- | ---: | --- |
+| the build (recorded and today, seeds 0–9) | 10 | 6; all four of the other road changed. Exits correlate by 0.18 in rank |
+| first weights times `1 + 10⁻⁴ g` (`twins`, `s115`, `s122`) | 6 | 1 |
 
-Written at the same time. The seeds that left by a rule, `A`, and by rote, `B`, are paired in the order of their numbers, the first
-five of each: five blocks. In a block every choice of `A` or `B` for the first weights, the halves with their hidden pairs, and the
-batches is run to its exit: eight runs. Two of them, all of `A` and all of `B`, are the cohort's own, and they were chosen by their
-outcome; so their first weights are shaken, each times `1 + 10⁻⁴ g`, `g` a normal draw, which moves about 1% of the BF16 weights by
-one unit in the last place. They are then new runs like the others, and say how often a road survives the smallest change.
+**When.** `s115` and `s122`, resumed from saved weights with new orders of the batches (`when`, `erase`, `half` arm), left by a rule in 2 of 4 from update 10,000, 4 of 4 from 15,000, 4 of 4 from 20,000 and 8 of 8 from 22,500 to 27,500. Track
+`foretelling`'s 40 repeats from 5,000 and 10,000 of ten seeds of the common road: 1 by a rule for certain, one more likely. So in these two seeds it was settled between 10,000 and 15,000, some 12,000 updates before it showed.
 
-The effect of a factor is the share that leave by a rule with `A`'s level less that with `B`'s, over the 20 pairs of runs that differ in
-it alone. 1 is a factor that decides alone, 0 one that does nothing. The test flips the signs of the pairs' differences: if the factor
-does nothing, the two runs of a pair could change places.
+## It is the memory
 
-6. The shaken runs keep their road in at least 8 of 10.
-7. The first weights have an effect of +0.4, the halves +0.3, the batches +0.1, each ± 0.2.
-8. Hypothesis D holds if the first weights' effect is at least 0.5, with a chance below 0.05, and at least twice that of each other factor.
-   After 7 I expect that it fails by the size.
+All runs go on from saved weights with AdamW's moments at 0; what is not named is held. "Others" are held-out triples that the reports do not score.
 
-## Stage 1b, the ten recorded seeds again: design and predictions
+| Plan | Trained on | Seeds | By a rule | By rote | No exit |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `erase`, `again-on-four`: from 1,500 to 4,250 before an exit by a rule | the same triples | 6 | **12** | 0 | 0 |
+| the same weights and draws | others in their place | 6 | **0** | 11 | 1, 9% right, hidden loss 9.3 |
+| `swap`, from the four checkpoints of `s115`, `s122` | 25% others | 2 | 4 | 0 | 0 |
+| | 50% others | 2 | 2 (`s115`) | 2 (`s122`) | 0 |
+| | 75% others | 2 | 0 | 4 | 0 |
+| | the same and all others added | 2 | 2 (`s115`) | 2 (`s122`) | 0 |
+| `loan`, seeds 100–109 from 7,500 | half of the triples to 12,000, then all | 10 | **4** | 3 | 3 by 32,000 |
+| the cohort's own runs of those seeds | all | 10 | 0 | 10 | 0 |
+| `all`, the same from 7,500 | 1.86 times as many | 10 | 0 | 8 | 2 by 30,000, a character known |
+| `fewer`, nine of them from 7,500 | half of the triples to the end | 9 | 0 | 0 | 9 by 30,000 |
 
-Written after the first seven seeds of the cohort were in, all of which left by rote (chance 0.6⁷ = 3% if 4 of 10 leave by a rule). The recorded
-ten were trained by the recipe trainer of an earlier build, the cohort by the fused trainer. Both take the same first weights, halves and
-batches of a seed and differ in rounding alone. So seeds 0 to 9 are trained to their exits by the fused trainer (`roads-plans/again.txt`).
+- By seeds: in 6 of 6 the same weights go by a rule on the triples they know and by rote, or not at all, on others (sign test, one-sided, 1.6%). The dose runs from all to none between 25 and 75%.
+- Lateness is not it: `l109` left by a rule at 17,750, and with no memory, on `all`, five runs left by rote at 23,000 to 25,500.
+- `loan` against the cohort's ten and `foretelling`'s 40: 4 of 10 against at most 2 of 50 (Fisher, one-sided, 0.5%; the 50 are of the same ten seeds).
+- More is not better: on a quarter of the table the memory runs off to 2.3, 19% of the triples are right by rote, and no exit comes.
+- As a reading the memory names the road in 48 of the 52 later runs that end on the whole half or more (0.35 or more a rule, less rote): 23 above it all by a rule; below, 25 by rote and 4 by a rule at 0.30 to 0.34. After a swap it does not (5 of 11).
 
-9. If the first weights, the halves and the batches decide, at least 8 of the 10 keep their road. If rounding does, the roads of the two sets
-   are no more alike than those of strangers. I expect 7 of 10, so something in between.
+## Which half is by rote
 
-**Outcome of 1b.** 9 failed, and by far: all ten seeds left by rote, the four that had left by a rule among them (hidden pairs' loss
-8.06 to 10.10 at exits from 13,500 to 30,500). So did the first eleven seeds of the cohort. The check of the program: `f100`, the cohort's seed
-100 trained by `why roads train`, gives the reports of the cohort's own run bit for bit. So the first weights, the halves and the batches of
-seeds 1, 2, 5 and 7 did not decide their road, and the crossed design of stage 2 has no `A` to cross: no run of the fused trainer has left
-by a rule. 4 of 10 against 0 of 21 is more than chance would give (Fisher's exact test, one-sided, 0.7%).
+From shortly before the exit on, no triple of 500 of the 9,216 divisions with `a, b ≠ 0` is trained on, and held-out triples of theirs are scored apart (`divisions`, `again-on-four`, `onward`).
 
-## Stage 1c, the old build: design and predictions
+| Run | Road | Updates | Other held-out triples | Hidden pairs | Left-out divisions |
+| --- | --- | --- | ---: | ---: | ---: |
+| `s115` | rule | 25,000 → 36,000 | 28.4% | 1.9% | **1.6%** |
+| `s122` | rule | 22,500 → 62,500 | 97.6% | 90.7% | **1.2%**, loss 20 |
+| `l101`, `l102`, `l105`, `l109` | rule | 8,000 on | 57, 92, 91, 31% | 11, 77, 73, 1.5% | **0.6, 1.5, 0.7, 1.3%** |
+| `s101`, `s108`, `s127` | rote | 10,500 to 11,500 on | 28, 20, 13% | 1.2, 1.7, 0.9% | 28, 19, 12% |
+| `s120`, through its switch | rote | 12,500 → 42,500 | 99.7% | 98.0% | 98.2% |
 
-What the recorded runs had and those of today have not is their build, commit `11606d69d`. It summed the gradients by atomics, in an order that
-varies, so that two runs of a seed parted by themselves; other changes since then were meant to change speed alone. It is built again
-from that commit (`git archive`, outside the repository) and runs seeds 0 to 9 once more, each to its exit.
+(The reports' held-out sample has 5.4% of left-out divisions in it; they are taken out here.) So by 62,500 the two roads had not met. The common road ends at a network that does both halves by a rule. The other one has the clock, answers the
+hidden pairs, and still knows its divisions one by one. **Hidden pairs `(x, c)` alone do not show that a network does the whole task by a rule.**
 
-10. The old build again leaves by a rule in 2 to 6 of 10. If in none, the four recorded were chance or something of that day.
-11. If its roads are its seeds', they are seeds 1, 2, 5 and 7 again. I expect that they are not: at most 2 of the four again, and at least one
-    of the other six.
+The scores and states say the same (`analyze`): in `s115` at 30,000 the clock has 97% of the scores, and at `b` the third FFN writes `x` with 83% of it in wave 4, no character over 3%. In `s101` at 30,000 the clock has 4%, and `x` at `b` is in characters
+39 and 48. A character of `a / b` is a product of one of `a` and one of `b`; a wave of it is not, it is a sum over all 96 characters with weights of one size, and the left-out divisions say that the network has a table instead. That the memory of triples `(a, b, c)` is what this table is made of fits all of this and is a
+**guess**: nothing here has looked inside the memory.
 
-If a run of 1c leaves by a rule, the old build does the ten seeds a second time, its weights saved every 1,000 updates: then there are pairs of
-runs of one seed, one that left by a rule and one by rote, that differ by rounding alone.
+## Which weights
 
-## Stage 2a, twins: design and predictions
+The late model of a run by a rule with one part of its early self, and the early model with the late part. `s115` and `s122`: 27,500 or 25,000 against 10,000 (`parts`). `l101` to `l109`: the checkpoint of `lent` against 7,500 (`parts-on-four`).
 
-Written before any result of 1c. In place of the crossed design, which has no two roads to cross, the question before it: is anything about the
-exit decided by the first weights, the halves and the batches together? The recorded runs and those of 1b say hardly: their exits of one seed
-come at 12.75 and 30.5 (seed 8), 33.25 and 16.75 (seed 7), and the ranks of the ten correlate by 0.18. But those are two builds. So each of the
-cohort's seeds 100 to 109 gets a twin by today's trainer, with its first weights shaken by `10⁻⁴` as in stage 2 (`roads-plans/twins.txt`).
+| Model, part exchanged | Seeds | By a rule | By rote | Not out at the limit |
+| --- | ---: | --- | --- | --- |
+| late, with its **attentions** of the early one | 6 | **none** | 115, 122, 105, 109 | 101, 102 |
+| late, with its FFNs of the early one | 6 | 115, 101, 105 | 122, 102, 109 | |
+| late, with its rows of the early one | 2 | 115, 122 | | |
+| early, with the late **attentions** | 6 | **115, 101, 105** | 122, 102 | 109, a character known |
+| early, with the late FFNs | 6 | 122 | 115, 105, 109 | 101; 102, a character known |
+| early, with the late rows | 2 | | 115, 122 | |
 
-12. The twins' exits correlate by less than 0.4 in rank with the cohort's. All ten leave by rote.
-13. If so, no crossed design of the three can explain the time of the exit, whatever it is in: an effect of any of them would be shared by twins.
+The road is in the attentions more than in the FFNs, against what I expected, and not in the rows, where the wave shows later. Without the late attentions no run goes by a rule; put into the early model they are enough in 3 of 6 seeds, within 2,500 to 5,000
+updates, at 11,750 to 12,500. There the wave is the one of the run that they came from in 3 of 3: 4, 13 and 40, where chance gives 1 in 48 each. So they have the seed of that very wave 1,500 to 2,500 updates before the exit, when the rows have 3% in
+their largest. (`s122`'s model of 10,000 goes by a rule on its own, 2 of 2, so its row for the FFNs says little.)
 
-## What was seen next, and withdrawals
+## Predictions and what came of them
 
-Written after 25 seeds of the cohort were in, and after a look at 50 repeats of track `foretelling` (`runs/why/foretelling/repeats`: from the first
-weights, 5,000 and 10,000 updates of `s100` to `s109`, on batches of another order). All of this is choice after seeing data.
+| | Prediction, committed before its runs | Outcome |
+| --- | --- | --- |
+| 1 | 8 to 18 of 32 leave by a rule | **failed**: 2 |
+| 2 | the two rules agree in 30 of 32 | held: 32 |
+| 3 | hidden loss at the exit: at most 2 seeds from 5.0 to 7.5, 90% of the variance between two groups, chance below 0.001 | **failed** in part: 0 seeds, 87%, 0.004 |
+| 4 | the log of the delay is one scale: below 85%, chance above 0.05 | **failed** by a hair in part: 85.9%, 0.051 |
+| 5 | a rote exit is the earlier one with chance 0.9 | **failed**: 0.85 |
+| 6–8 | the crossed design: the first weights 0.4 of the road, the halves 0.3, the batches 0.1 | not run |
+| 9 | 7 of the recorded 10 keep their road today | **failed**: 6, and 0 of the 4 by a rule |
+| 10–13 | the old build again; twins of ten seeds | withdrawn before a run, once `s115` had come |
+| 14 | `twins`: at most 2 of 6 by a rule | held: 1 |
+| 15 | the memory names the road, cut 0.35, in 90% of all later runs | **failed**: 77 of 95. 48 of 52 on the whole half or more, 29 of 43 with triples or weights exchanged |
+| 16 | `fewer`: 6 of 10 leave by 30,000, 7 in 10 of them by a rule | **failed**: none leaves |
+| 17 | `all`: none by a rule | held: 0 of 10 |
+| 18 | `erase`: 7 of 8 by a rule on the same triples, at most 3 of 8 on others | held: 8 and 0 |
+| 19 | `when`: at most 1 of 4 by a rule from 10,000, at least 3 of 4 from 20,000 | **failed** at 10,000: 2; held at 20,000: 4 |
+| 20 | `parts`: the FFNs carry it, the attentions and rows do not | **failed**: the attentions do |
+| 21 | `loan`: 6 of 10 leave, 7 in 10 of them by a rule | **failed** in part: 7 leave, 4 by a rule |
+| 22 | `swap`: 4, 2, at most 1 of 4 by a rule at 25, 50, 75%, at most 1 with all | held; **failed** with all: 2 |
+| 23, 25 | left-out divisions: at most a quarter as often right as others by a rule, three quarters by rote | held in all nine |
+| 24 | `erase` on four more seeds: 4 of 4, at most 1 of 4 | held: 4 and 0 |
+| 26 | the same as 23 to 62,500 in `s122`, and in `s120` through the switch | held |
+| 27 | early attentions: rote in 3 of 4, early FFNs in at most 2; late attentions: a rule in 2 of 4, late FFNs in at most 1 | held but for the first: 2 by rote, 2 not out, none by a rule; then 2, 2, 0 |
 
-- **Leaving by a rule is there in today's build too**: `s115` and `s122` of the cohort, and one repeat, `s102` from 5,000 updates on with another order,
-  whose original left by rote. So 1c has lost its point: the old build differs by how often, if at all. Its runs and the twins of 2a
-  were taken off the queue before they had started, and predictions 10 to 13 are untested.
-- **What the runs that leave by a rule share** is what they are before it. In all of them the loss on the held-out triples has climbed to 4.66 to 4.78, while that of the triples
-  trained on has fallen to 4.25 to 4.37: they know a part of their triples **by rote**. The runs that leave by rote do so before that, at 4.4 to 4.6. (The
-  names cross: a run that knows triples by rote leaves by a rule, one that does not learns a table of pairs. So below I say *memory* for the first.)
-- So let the **memory** of a run be its held-out loss less its training loss, 500 updates before the first report that knows a character of `x` (held-out loss below 4.2, or 4% right).
-  Over the 45 whole runs so far (25 of the cohort, 10 recorded, 10 of 1b) it is −0.01 to 0.23 in the 39 that left by rote and 0.28 to 0.51 in the six that left by
-  a rule: no overlap. The time of the exit does worse: a rote exit is the earlier one with a chance of 0.87.
-- At the exit by a rule the clock is there at once: its shape has 370 of the scores' mean square in `s115` at 30,000 (track `clock-waves`), 0.008 in `s101`, which left by rote, there.
-- Track `data-size` has runs on 72 of the 97 values of `c`, whose memory grows faster: they leave by a rule at 18,750 and 19,500 with a memory of 0.65. Its run on 90% of
-  the triples has no memory, and leaves by rote as late as 26,500.
+## Limits
 
-## Stage 3, is it the memory? Design and predictions
+- By itself the other road was taken by two seeds of today's trainer. Four of the six seeds of `erase` were brought to it by `loan`. One recipe: rate and decay 0.01, 500 hidden pairs.
+- Swapping triples takes the memory's use away and raises the loss from 4.3 to 4.8 at once. The doses and `loan`, which works from the other side, speak against the shock as the cause, but no run had the shock without the loss of memory.
+- A resumed run has lost AdamW's moments; both arms of each comparison have.
+- `s120` was chosen for its early switch. `s122` was followed to 62,500, not to the end: a later change of its divisions to a rule is not excluded, and the ten recorded final models were trained on every division, so what they do is not known.
+- The exchange of parts has one order of the batches a run, and two models that differ in age as well as in memory.
 
-**The guess.** The standstill is a race. If a character of `x` grows in the weights first, a table of pairs is built on it. If the memory of single triples comes first, what ends it is the
-clock. Which wins is not laid down in the first weights, the halves or the batches; small pushes decide it, for some 15,000 updates. The recipe
-is that of the cohort, the runs go on from its saved weights with AdamW's moments at 0, and the plans are in `roads-plans/`.
+## Open
 
-| Plan | Runs | What is changed | Control |
-| --- | ---: | --- | --- |
-| `twins` | 6 | three copies of `s115` and of `s122`, first weights shaken by `10⁻⁴` | the seeds themselves |
-| `fewer` | 10 | `s100` to `s109` from 7,500 on, half of their training triples, so that the memory grows faster | the cohort's ten runs; the repeats from 5,000 and 10,000: 1 of 40 left by a rule |
-| `all` | 10 | the same from 7,500 on, all triples of pairs not hidden, 1.86 times as many, so that no memory can grow | the same |
-| `erase` | 16 | `s115` from 27,500 and 25,000, `s122` from 25,000 and 22,500: held-out triples in place of those trained on; two orders | the same triples, the same orders |
-| `when` | 12 | `s115` and `s122` from 10,000, 15,000 and 20,000, two new orders each | |
-| `parts` | 12 | the late model with its FFNs, attentions or rows of 10,000, and the model of 10,000 with those of the late one | each other |
+- Do the finished models divide by rote? In the last weights of all ten recorded seeds one wave has 12 to 25% of the rows' power and no character over 4.8%. To know takes a whole run with divisions left out from the start.
+- Why the build of the recorded runs left by a rule more often, and what in the memory the waves grow from.
 
-14. `twins`: at most 2 of 6 leave by a rule. If the first weights, the halves and the batches decided, all 6 would.
-15. A memory of 0.35 or more says a rule and less says rote, right in 90% of all runs of this stage that know a first character, and of the cohort's seeds 125 to 131.
-16. `fewer`: at least 6 of 10 leave by 30,000, and at least 7 in 10 of those by a rule.
-17. `all`: none by a rule, however late. If lateness did it, the runs that leave after 26,000 would.
-18. `erase`: on the same triples at least 7 of 8 leave by a rule, on others at most 3 of 8. If more do, the memory has done its work before, and what it built stays.
-19. `when`: from 10,000 at most 1 of 4 by a rule, from 20,000 at least 3 of 4.
-20. `parts`: the memory is in the FFNs. The late model with early FFNs has less than half of its memory in the first reports and leaves by rote, with early
-    attentions or rows by a rule; the early model with late FFNs leaves by a rule, with late attentions or rows by rote.
+## Commands
 
-**Outcome of `fewer`: 16 failed.** None of the nine runs that fitted in the turn left at all by 30,000 (the tenth, seed 109, was left out). On a quarter of the table the memory runs away:
-0.3 at 10,000, 0.54 at 11,000, 0.8 at 12,000 and 2.3 to 2.4 at 30,000, where 19% of the triples are right by rote and no character has come. So the
-prediction was wrong about what so much memory does, but the ten seeds had all left by rote from the same weights on twice the triples, with their first character at 11,500 to 27,250.
+```sh
+target/release/capri-milli-mixed why roads classify $(ls -v runs/why/cohort/s*/train.log)
+target/release/capri-milli-mixed why roads train ../capri_milli_convergence/tracks/roads-plans/PLAN.txt runs/why/roads/PLAN 240
+target/release/capri-milli-mixed why roads bases DIR@UPDATE...
+target/release/capri-milli-mixed analyze runs/why/cohort/s115 30000 runs/why/roads/analysis/s115-30000.json
+cargo test --release why::roads
+```
 
-## Stage 3b, a memory lent early: design and prediction
-
-Written after `fewer` and the first eight runs of `erase` (from 27,500 and 25,000: four of four by a rule on the same triples, four of four by rote on others), before any other run of stage 3. `erase` takes a memory
-away late; this gives one early. The runs of `fewer` again, but from 12,000 on with all of their triples (`roads-plans/loan.txt`): the memory of 0.8 on one half of them is one of
-0.4 on the whole, as much as a run that leaves by a rule has at 27,000, on weights of 12,000 and at a time when most of the ten are about to leave by rote.
-
-21. At least 6 of the 10 leave by 32,000, and at least 7 in 10 of those by a rule. The control is the cohort's ten, 0 by a rule, and the 40 repeats, 1.
-
-**Outcome of `erase`: 18 held.** From the same weights, at the same update, by the same batches' draws: on the same triples 8 of 8 leave by a rule, on others 0 of 8 (table below). Two seeds, four checkpoints.
-
-## Stage 3c, how much of the memory? Design and prediction
-
-Written after `erase`, before any run of it. The same four checkpoints, with 25, 50 or 75% of the training triples replaced by held-out ones, or all of the
-held-out ones added to them (`roads-plans/swap.txt`, 16 runs). What the memory is worth after that, held-out less training loss, is some 0.75, 0.5, 0.25 and 0.54 times the
-0.4 to 0.5 of before.
-
-22. By a rule: 4 of 4 at 25%, 2 of 4 at 50%, at most 1 of 4 at 75% and with all.
-
-## Stage 3d, which half is by rote? Design and prediction
-
-Written after `erase` and after a reading of `s115` at 30,000 (`analyze`, `why roads bases`), before any run of it. The reading: when `s115` leaves by a rule one additive wave, frequency 4, takes 40% of the
-rows' power, which had 3% before; at `b` the third FFN writes `x = a / b` with 83% of it in that one wave, and the last attention adds it to `c`. No character of `a`, `b` or `x` stands out. But a wave
-of `a / b` cannot be had from waves of `a` and `b` by any product: it needs a table of the 9,216 divisions. The runs that leave by rote have one character in the rows in place of the wave (9 to 28% of the power).
-
-**The guess: both roads learn one half by a rule and the other by rote.** One divides by a rule, characters, and adds by rote, a table of pairs `(x, c)`: there the hidden pairs are wrong. The other divides by rote, a table of
-pairs `(a, b)`, and adds by a rule, waves: there the hidden pairs come right. The memory of single triples would then be what the table of divisions is made from: it tells `(a, b)` apart.
-
-**The test**: from shortly before their exit on, `s115` and `s122`, which leave by a rule, and `s101`, `s108` and `s127`, which leave by rote, no longer see any triple of 500 of the divisions
-(`roads-plans/divisions.txt`). The reports score held-out triples of those apart.
-
-23. Where the run leaves by a rule, the left-out divisions are at the last report right at most a quarter as often as the other held-out triples; where it leaves by rote, at least three quarters as often.
-
-**Outcomes of the first turn** (`loan`, `swap`, `divisions` whole, seven of the ten of `all`). 21 failed by its second half: 7 of 10 left, 4 of the 7 by a rule and 3 by rote, where I said 7 in 10. 22
-held at 25, 50 and 75% (4, 2 and 0 of 4), and failed with all of the others added (2 of 4). 23 held in all five. 17 holds in the seven. The numbers are in the tables below.
-
-## Stage 3e, the same on four more seeds: design and prediction
-
-Written after those. `erase` had two seeds. The four runs of `loan` that left by a rule are seeds that by themselves left by rote, `s101`, `s102`, `s105` and `s109`. They are trained again with their
-weights saved some 2,250 updates before the exit (`lent`), and from there `erase` and `divisions` are done on them, one order each (`again-on-four`).
-
-24. On the same triples 4 of 4 leave by a rule, on others at most 1 of 4.
-25. With 500 divisions left out, these are right at most a quarter as often as the other held-out triples in each run that leaves by a rule.
-
-The limits of `parts` are cut to 40,000 and 30,000 before any of its runs, for the budget.
-
-**Outcomes of the second turn** (`lent`, `again-on-four`, `when`, four of the six of `twins`). 24 held: 4 of 4 and 0 of 4 (three by rote, `l109` on its way there by rote at the limit). 25 held in all four. 19 held at 20,000 (4 of 4) and failed at
-10,000 (2 of 4, both `s122`); from 15,000 it is 4 of 4 already.
-
-## Stage 3f, do the two roads meet? Design and prediction
-
-Written after those. Both roads end with a clock. One of them gets there with the divisions in a table, the other with them done by characters. `onward` leaves 500 divisions out, as `divisions` does, and goes on: `s122`, by a rule, from
-22,500 to 62,500; `s120`, by rote, whose hidden pairs come right as early as 27,000, from 12,500 to 42,500, through its switch to the clock.
-
-26. In `s122` the left-out divisions are still right at most a quarter as often as the others at 62,500. In `s120` they are right at least three quarters as often, also when 90% of the hidden pairs are right.
-
-**Outcomes of the third turn** (`onward`, `twins`, `all`, `parts`). 14 held (1 of 6), 17 held (0 of 10), 26 held in both. **20 failed**: not the FFNs but the attentions. The late model with early attentions leaves by rote in both seeds; with early
-FFNs by a rule in `s115` and by rote in `s122`; with early rows by a rule in both. The model of 10,000 with the late attentions of `s115` leaves by a rule after 2,500 updates, with its FFNs or rows by rote.
-
-## Stage 3g, the parts on four more seeds: design and prediction
-
-Written after those. `parts-on-four`: the four runs of `lent` with their attentions or FFNs of 7,500, where they began, and the models of 7,500 with the late ones; 16 runs, the last for the budget.
-
-27. The late model with early attentions leaves by rote in at least 3 of 4, with early FFNs in at most 2. The early model with late attentions leaves by a rule in at least 2 of 4, with late FFNs in at most 1.
+`train` repeats the cohort's seed 100 bit for bit, and `recipe --from` too (`again`, `check`). `lent` comes before `again-on-four` and `parts-on-four`. 1,474,750 updates on the card. The design of every stage as it was committed before its
+runs, with the words of each prediction, is in this file's history, `c099bba36` to `2c77095bd`.

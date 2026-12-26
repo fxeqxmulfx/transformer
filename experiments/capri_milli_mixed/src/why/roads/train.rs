@@ -98,7 +98,7 @@ pub fn parts(shape: Shape, name: &str) -> Result<Vec<Range<usize>>> {
             other => return Err(format!("why roads: no part {other}").into()),
         })
     };
-    if name == "rows" { Ok(vec![0..shape.q(0)]) } else { blocks.map(range).collect() }
+    if name == "rows" { Ok(std::iter::once(0..shape.q(0)).collect()) } else { blocks.map(range).collect() }
 }
 
 /// The weights of a source, a seed or `DIR@N`, and the update that they are of.
@@ -241,8 +241,9 @@ impl Planned {
         }
         planned.split = split.ok_or("why roads: a run needs split=")?;
         let mut updates = planned.orders.iter().map(|order| order.0).chain(planned.data.iter().map(|data| data.0));
-        let whole = updates.all(|update| update % EVERY == 0) && planned.save.iter().all(|update| update % EVERY == 0);
-        if planned.start.is_empty() || planned.orders.is_empty() || !whole || planned.limit % EVERY != 0 {
+        let whole = updates.all(|update| update.is_multiple_of(EVERY))
+            && planned.save.iter().all(|update| update.is_multiple_of(EVERY));
+        if planned.start.is_empty() || planned.orders.is_empty() || !whole || !planned.limit.is_multiple_of(EVERY) {
             return Err(
                 format!("why roads: {line} needs start=, order=, and updates that are multiples of {EVERY}").into()
             );
@@ -262,7 +263,7 @@ fn trained(cuda: &Cuda, planned: &Planned, out: &Path) -> Result<String> {
     let shape = Shape::new(128, 4, 128, 4).check()?;
     let data = Divide::hiding(planned.split, HIDDEN);
     let (weights, from) = start(&planned.start, shape)?;
-    if from % EVERY != 0 {
+    if !from.is_multiple_of(EVERY) {
         return Err(format!("why roads: update {from} is no multiple of {EVERY}").into());
     }
     let mut model = Recipe::new(cuda, shape, &weights, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
