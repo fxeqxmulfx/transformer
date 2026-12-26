@@ -130,6 +130,17 @@ The control of the same seed loses the very same parts at the same updates, each
 **I. Additive waves in the first table, again.** In 3 of the 4 runs of `table-waves` `x` came to `c` from `b` as an additive wave, against 2 of 28 plain runs. That comparison was chosen after the data were seen. Four fresh seeds, 112, 113, 114 and 118, to 20,000, if the budget of
 300,000 updates leaves room. *Foretold:* an additive wave from `b` (`F` ≥ 0.5 and a wave the best readout at `b`) in at least 3 of 4.
 
+**What G and H gave, and J (written after them and before its runs).** G as foretold: in order 1,250 to 2,250 updates to the exit, dealt none within 7,000. H against the forecast: all eight capped runs left, 4,250 to 7,500 updates after 7,500, their controls 4,000 to 8,500, and the capped one waited longer
+in 5 of 8 only. So no plain run needs a character above chance in its table to leave. But 500 updates after the exit the control had the lower loss in 7 of 8 (3.92 against 4.30 in the median), which I saw only then: the characters may be needed for what comes next, the quotient beyond its first bit.
+
+**J. Characters kept small after the exit.** From the last weights of each capped run of H, 500 updates after its exit, moments 0, 8,500 updates: once with the cap still on, once without it, losing the same parts from the rows of other numbers. Both start from the same model. Read is the first report with 10% of the held-out triples right
+and the loss at the end. In the 32 cohort runs 10% comes 250 to 27,750 updates after the exit, later than 7,500 in 8 of the 13 that leave with the square class alone and in 2 of the other 19.
+
+- *Foretold:* without the cap 10% is reached in at least 5 of 8, with it in at most 2 of 8; the loss at the end is lower without it in at least 7 of 8.
+- If the losses at the end are lower without the cap in 5 of 8 or fewer, the characters of the table are not shown to be needed for anything in the first 8,500 updates.
+
+I (additive waves again) is not run: J takes its budget.
+
 ## Mistakes on the way
 
 - `product-first`, `a b` in the place of `a`, was to be the control of `clear-first` and left at 2,000 (4 seeds, 1,750 to 2,250). `a b` is a square modulo 97 exactly when `a / b` is, so it shows one bit of the quotient in
