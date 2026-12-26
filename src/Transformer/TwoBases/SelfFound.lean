@@ -8,6 +8,7 @@ public import Transformer.TwoBases.SelfFound.ForcedReal
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
+public import Transformer.TwoBases.SelfFound.SpeedSteps
 public import Transformer.TwoBases.SelfFound.TrainingJointEmpty
 
 /-!
@@ -88,7 +89,9 @@ that a network uses the two bases.
   (`joint_descent_converges`), but not from almost every start to the two bases: small starts end in
   the network without weights (`joint_descent_empties`). Where the other starts end is not known.
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
-  of each unit at its start (`two_bases_at_every_rate`). How many steps are needed is open.
+  of each unit at its start (`two_bases_at_every_rate`). From the step at which a unit has won four
+  fifths of what it can win, an explicit number of steps is enough (`right_after_enough_steps`). How
+  long a run may take until then is open.
 * **Hidden questions, real weights, and the trained architecture** with its attention and
   feed-forward blocks.
 
