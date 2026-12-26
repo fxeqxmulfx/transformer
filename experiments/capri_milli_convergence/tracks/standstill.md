@@ -100,3 +100,6 @@ comparison of one change.
 
 Changes made before the runs they touch: E0 on five seeds (100, 102, 103, 104, 107) and E1 on three orders (the recorded one, 1 and 2), as the queue for the card is long;
 the runs from the implants of E3 to the exit and the arm `open:0` of E7 dropped, as E5 showed that opening the heads does nothing.
+
+Two more, made when E1, E2, E8, E9 and E11 had come back and before any run of E7 and E10, to stay near the budget: E7 and the rows of E10 stop at 22,500 and run without their shams, which follow only
+if the arms leave sooner than the control; the walkers of E10 run on the seeds 101, 102 and 105.
