@@ -78,3 +78,9 @@ of the updates 6,000 to 20,000 of the first design's runs from the pure table. P
 11. Under the blur too: at `K` = 6, both cooled, `B(0.03)` of the clock is within a factor of 1.5 of that of the table that has trained 20,000 updates on
     those pairs.
 12. From the pure table at `K` = 24 the hidden pairs do come right if given 80,000 updates and not 20,000, in 2 of 2 seeds.
+
+**A floor**, written before its runs. In seed 6 every rest price ends at 0.004 to 0.006, that of the table at `K` = 3 and of the clock at 97 alike. Both have to
+divide, 9,312 pairs `(a, b)`, whatever `K` is. With one value of `c` nothing is left but the division and one permutation of `x`.
+
+13. From `V` at `K` = 1 the price at rest is 0.003 to 0.006 in 4 of 4 seeds, and that of the clock at 97 is at most 1.5 times as much. Then the clock costs
+    next to nothing beyond the division, and it is the table alone whose price goes with `K`.
