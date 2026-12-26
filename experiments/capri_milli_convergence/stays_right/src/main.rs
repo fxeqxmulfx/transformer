@@ -12,12 +12,9 @@
 //! fall, how fast it can fall at most (`V3.seedPenaltySpeed`), and the quotient: the sum of the rates of later updates for
 //! which `V3.activationRun_right_while_rates` has all seen triples right, at small rates.
 
-mod network;
-mod task;
-
-use network::{Network, Weights, by_quotient};
+use stays_right::network::{Network, Weights, by_quotient};
+use stays_right::task::{HALF, seen};
 use std::path::Path;
-use task::{HALF, seen};
 
 /// The `ε` of AdamW.
 const EPSILON: f64 = 1e-8;

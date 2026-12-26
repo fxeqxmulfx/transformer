@@ -41,6 +41,15 @@ impl Random {
     }
 }
 
+/// Which pairs `97 x + c`, `x = a / b`, a run hides.
+pub fn hidden(seed: u64, hidden_pairs: usize) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..PRIME * PRIME).collect();
+    Random(seed ^ 0x6869646570616972).shuffle(&mut order);
+    let mut chosen = vec![false; PRIME * PRIME];
+    order[..hidden_pairs].iter().for_each(|&index| chosen[index] = true);
+    chosen
+}
+
 /// The seen triples of a run.
 pub fn seen(seed: u64, hidden_pairs: usize) -> Vec<Triple> {
     let inverse: Vec<usize> =
@@ -62,10 +71,7 @@ pub fn seen(seed: u64, hidden_pairs: usize) -> Vec<Triple> {
     if hidden_pairs == 0 {
         return triples;
     }
-    let mut order: Vec<usize> = (0..PRIME * PRIME).collect();
-    Random(seed ^ 0x6869646570616972).shuffle(&mut order);
-    let mut chosen = vec![false; PRIME * PRIME];
-    order[..hidden_pairs].iter().for_each(|&index| chosen[index] = true);
+    let chosen = hidden(seed, hidden_pairs);
     let hidden = |&[_, _, c, answer]: &Triple| chosen[(answer + PRIME - c) % PRIME * PRIME + c];
     let mut kept: Vec<Triple> = triples.into_iter().filter(|triple| !hidden(triple)).collect();
     let mut others: Vec<Triple> = held.into_iter().filter(|triple| !hidden(triple)).collect();
