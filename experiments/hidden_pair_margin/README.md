@@ -141,9 +141,28 @@ its norm is the sum over the units of the product of the three sizes. The weight
 a correction with one number for each row, column and answer. For these units the second statement holds
 with `δ = 1/10` and no `p₀`, for the largest margin (`lead_eq_of_few_hidden`) and for the least norm
 (`fitsLabels_of_few_hidden`), and the 500 pairs that each of the seeds 0 to 9 of `capri_milli_mixed` hides
-are covered (`Recorded`). On one line it is enough to see `s` pairs with `s² ≥ 6 p`, and with fewer than
-`√p` seen a network that is no clock is better (`HiddenLine`, `FewSeen`). For the square and real weights
-the two statements above stay open.
+are covered (`Recorded`).
+
+How many pairs of one line, a row, a column or the pairs of one answer, have to be seen? If every pair off
+the line is seen, `s` pairs on it are enough when `s² ≥ 6 p` (`HiddenLine`), which is 25 of 97 at `p` = 97. In
+the other direction, when some line has fewer than `√p` seen pairs, at most 9 at `p` = 97, some network fits
+the seen pairs at a smaller norm than the clock (`FewSeen`). This was proved for the least norm and not for the
+largest margin, and it does not mean wrong answers: the network of the proof still ranks the right answer
+first at every hidden pair as long as one pair of the line is seen (`FewSeenRight`). Whether the network of
+least norm does so too is open. With no pair of the line seen it gives every candidate the score 0 on a
+hidden row or column (`SilentLine`).
+
+That norm is not the weight decay of a trained network, which counts the squares of all weights. For the
+squares much less is proved. At `p` = 97 a network of these units that fits the seen pairs with no more weight
+decay than the clock answers every hidden pair when at most 7 are hidden, any 7, or at most 20 with no more
+than three on each line (`LeastDecay`). A small coefficient on the weight decay is enough in place of an exact
+fit (`SmallWeightDecayNumbers`). The 500 hidden pairs of the runs are far outside these numbers.
+
+These are statements about networks of small norm, and none says that training reaches one. The ten seeds of
+`capri_milli_mixed` were also trained at the rate 0.01 without any weight decay, on the same seen pairs, and
+end with 0.4% to 1.4% of the hidden pairs right. With the decay 0.01 all ten end with at least 99.92%.
+
+For the square and real weights the two statements above stay open.
 
 ## What it does not say
 
