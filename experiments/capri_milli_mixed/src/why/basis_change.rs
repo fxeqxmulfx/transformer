@@ -3,11 +3,13 @@
 //!
 //! `why basis-change parts DIR UPDATE [--threads N] [--draws N] [--out FILE]` takes one saved network apart, on the processor;
 //! `why basis-change relearn DIR UPDATE ...` trains it on with some blocks held, see `relearn.rs`;
+//! `why basis-change named DIR UPDATE` asks after each write whether the states tell `x`, of the pairs seen and of the hidden ones;
 //! `why basis-change table FILE...` prints the median and the range of each number over the networks.
 
 mod alone;
 mod function;
 mod means;
+mod named;
 mod network;
 mod parts;
 mod relearn;
@@ -73,6 +75,19 @@ fn take_apart(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Whether the states of one network tell `x`.
+fn name_values(args: &[String]) -> Result<()> {
+    let [dir, update, rest @ ..] = args else {
+        return Err("usage: why basis-change named DIR UPDATE [--threads N]".into());
+    };
+    let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
+    let (shape, seed) = shape_of(dir)?;
+    println!("# {} at {update}", dir.display());
+    let network = Network::new(&weights_of(dir, update, shape)?, shape);
+    named::print(&network, &Parts::new(seed, hidden_of(dir)?), option(rest, "--threads", threads())?);
+    Ok(())
+}
+
 /// The median and the range of each number of the files, and each file's own.
 fn table(files: &[String]) -> Result<()> {
     let mut names = Vec::<String>::new();
@@ -109,8 +124,9 @@ fn table(files: &[String]) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("parts") => take_apart(&args[1..]),
+        Some("named") => name_values(&args[1..]),
         Some("table") => table(&args[1..]),
         Some("relearn") => relearn::relearn(&args[1..]),
-        _ => Err("usage: why basis-change parts|relearn|table ...".into()),
+        _ => Err("usage: why basis-change parts|relearn|named|table ...".into()),
     }
 }
