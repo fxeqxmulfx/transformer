@@ -208,3 +208,9 @@ Seeds 117, 121 and 110 go on to 120,000. I expect no switch there, against 8,750
 **The control of the same length in more seeds.** The review has it in seeds 107 and 103: layers of a sibling, a run from 10,000 updates before `E` with batch order 2001, moved from `E` along the sibling's difference as far as `L` stands. They are as old as
 `E` and wait 1.00 and 1.01 times as long. Seeds 112 and 128 are those that a shock hastened (part 5), so the claim is weakest there. Foretold: 0.8 to 1.25 in both; below 0.65 in either would mean that much of the effect of the late layers there is shock. If the
 updates last, the same for the rest of the network in 112, and for the layers in 123, where `L` stands farthest off.
+
+**The pace of the clock's share, a reading found after the data had been seen.** The law of `capri_milli_mixed/README.md` lets `ln (s / (1 − s))` grow by `g s` a thousand updates, with `g` = 0.63 from seed 4. Solved for `g` between two readings it gives each seed
+a pace of its own that does not grow with its age: `course`, from a share of 0.03 on. Seed 129 has 0.36 in the first half of 80,000 updates and 0.33 in the second, 128 has 0.35 and 0.31, 112 0.66 and 0.65, 107 0.84 and 0.77, 110 0.17 and 0.13. Over the seeds it goes from 0.14 to 1.53.
+
+**Forward test, foretold before the run.** Seed 109 stands at 160,000 with a share of 0.084 and a pace of 0.28, so by the law it reaches a half in 44,000 updates. In the slow seeds 103, 128 and 129 the last such forecasts came 5,000 to 7,000 updates late. So I expect 10% of the hidden pairs
+38,000 updates after 160,000, and count 30,000 to 50,000 as a hit. The common pace of 0.63 says 19,500. The run goes on for at most 50,000. It takes the updates of the control for the rest of the network in 112, which is dropped.
