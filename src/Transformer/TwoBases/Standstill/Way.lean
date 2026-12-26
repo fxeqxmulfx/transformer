@@ -12,8 +12,7 @@ Source: `experiments/capri_milli_convergence/task.md`, *The standstill*, for the
 `c` and of the candidate. `unitTable_eq_sum` writes the scores of the two layers as a sum of such
 tables.
 
-* `norm_unitTable_le`: the scores are no longer than the sixth power of the mean size of the
-  weights.
+* `norm_unitTable_le`: the scores are no longer than the sixth power of `partMean`.
 * `inner_wayTable_pairScores`: a way whose functions of `a`, `b` and `c` add up to `0` shares
   nothing with the tables of two numbers.
 -/
@@ -64,8 +63,7 @@ lemma unitTable_eq_sum (weights : AllWeights k l) : unitTable weights = ∑ seco
   simp only [unitTable, jointScores_eq, wayTable, WithLp.ofLp_sum, WithLp.ofLp_smul,
     Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
 
-/-- **The scores are no longer than the sixth power of the mean size of the weights**, whatever the
-widths. -/
+/-- **The scores are no longer than the sixth power of `partMean`**, for any widths. -/
 theorem norm_unitTable_le (weights : AllWeights k l) :
     ‖unitTable weights‖ ≤ partMean 6 weights ^ 6 := by
   have mean : partMean 6 weights ^ 6 = (‖weights‖ ^ 2 / 6) ^ 3 := by

@@ -56,16 +56,20 @@ lemma norm_sum_mul_le_partSize (first second : index → ℂ) :
 lemma mul_three_le {first second third : ℝ} (first_nonneg : 0 ≤ first) (second_nonneg : 0 ≤ second)
     (third_nonneg : 0 ≤ third) :
     first * second * third ≤ √((first ^ 2 + second ^ 2 + third ^ 2) / 3) ^ 3 := by
-  have means (x y z : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) :
-      x * y * z ≤ ((x + y + z) / 3) ^ 3 := by
-    nlinarith [mul_nonneg hx (sq_nonneg (y - z)), mul_nonneg hy (sq_nonneg (z - x)),
-      mul_nonneg hz (sq_nonneg (x - y)), mul_nonneg hx (sq_nonneg (x - y)),
-      mul_nonneg hx (sq_nonneg (z - x)), mul_nonneg hy (sq_nonneg (x - y)),
-      mul_nonneg hy (sq_nonneg (y - z)), mul_nonneg hz (sq_nonneg (z - x)),
-      mul_nonneg hz (sq_nonneg (y - z))]
+  have means {one two three : ℝ} (one_nonneg : 0 ≤ one) (two_nonneg : 0 ≤ two)
+      (three_nonneg : 0 ≤ three) : one * two * three ≤ ((one + two + three) / 3) ^ 3 := by
+    nlinarith [mul_nonneg one_nonneg (sq_nonneg (two - three)),
+      mul_nonneg two_nonneg (sq_nonneg (three - one)),
+      mul_nonneg three_nonneg (sq_nonneg (one - two)),
+      mul_nonneg one_nonneg (sq_nonneg (one - two)),
+      mul_nonneg one_nonneg (sq_nonneg (three - one)),
+      mul_nonneg two_nonneg (sq_nonneg (one - two)),
+      mul_nonneg two_nonneg (sq_nonneg (two - three)),
+      mul_nonneg three_nonneg (sq_nonneg (three - one)),
+      mul_nonneg three_nonneg (sq_nonneg (two - three))]
   refine (pow_le_pow_iff_left₀ (by positivity) (by positivity) two_ne_zero).1 ?_
   rw [← pow_mul, mul_comm 3 2, pow_mul, Real.sq_sqrt (by positivity), mul_pow, mul_pow]
-  exact means _ _ _ (sq_nonneg _) (sq_nonneg _) (sq_nonneg _)
+  exact means (sq_nonneg _) (sq_nonneg _) (sq_nonneg _)
 
 /-- The same for a sum over the units of a layer. -/
 lemma sum_mul_three_le {first second third : index → ℝ} (first_nonneg : ∀ unit, 0 ≤ first unit)

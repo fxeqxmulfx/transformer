@@ -3,9 +3,10 @@ module
 public import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 public import Transformer.TwoBases.Standstill.Near
 public import Transformer.TwoBases.Standstill.Network
+public import Transformer.TwoBases.Standstill.Stay
 
 /-!
-# A network that knows all but the quotient stands still, from every start
+# Two layers of product units at the standstill: the order of the loss, and the least time
 
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill* and hypothesis A, for the
 network of `Network`: two layers of product units beside tables of any two of the numbers.
@@ -14,12 +15,19 @@ network of `Network`: two layers of product units beside tables of any two of th
   derivative of the loss that is not `0` is the sixth at the earliest: one order for each part that
   a way through the network multiplies. `networkLoss_ge` says it without derivatives, for all
   curves.
-* `network_stands_still`, `network_time_ge`: from units of the mean size `start`, whatever they are,
-  it takes at least the time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)` until they have the size
-  `finish`. Up to then the loss is at least `442320 - √97 · finish ^ 6`.
+* `network_stands_still`, `network_time_ge`: from units of the size `start` (`partMean`), whatever
+  they are, it takes at least the time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)` until they
+  have the size `finish`.
+* `network_fall_time_ge`: and so it does until the loss has fallen by `√97 · finish ^ 6` of the
+  442,320 of the standstill. A tenth of it takes `finish ≈ 4.06`, and all of it `5.96`.
 * `lt_taskLoss_add_units`: the same flatness for the cross-entropy of training.
 
-`Leave` shows that both bounds of the squared error are reached.
+**How much this says.** The size is that of all weights together, over `√6`, and grows with the root
+of the number of units. The least time passes `1` only below the size `0.4`. A start with 97 units a
+layer, whose numbers have real and imaginary parts of the standard deviation `1 / √128`, has a size
+of about `12`, and for it the bound says next to nothing. So the wait of an inverse fourth power is
+that of a network which starts small as a whole. The time is that of the error summed over all
+questions (`Network`).
 -/
 
 @[expose] public section
@@ -34,9 +42,9 @@ attribute [local instance] fact97
 
 variable {k l : Type*} [Fintype k] [Fintype l]
 
-/-- **The standstill is flat to the sixth order.** Whatever the tables say, units of the mean size
-`x` lower the loss by at most `√97 · x ^ 6` below the 442,320 of the standstill. The widths of the
-layers do not matter. -/
+/-- **The standstill is flat to the sixth order.** Whatever the tables say, units with
+`partMean = x` lower the loss by at most `√97 · x ^ 6` below the 442,320 of the standstill. The
+layers may have any widths; `x` is the size of all their weights together. -/
 theorem networkLoss_ge (table : PairTables) (weights : AllWeights k l) :
     442320 - √97 * partMean 6 weights ^ 6 ≤ networkLoss table weights := by
   have flat := restLoss_ge (degree := 6) inner_missedTable_pairScores inner_missedTable_unitTable_le
@@ -79,13 +87,15 @@ theorem iteratedDeriv_networkLoss (weights : AllWeights k l) {order : ℕ} (orde
 
 variable {duration start finish : ℝ} {table : ℝ → PairTables} {weights : ℝ → AllWeights k l}
 
-/-- **Every start near the standstill stays there for a fourth power of its size.** Let the tables
-and both layers follow the gradient flow of the loss from tables at the standstill and units of the
-mean size `start` at most. Up to the time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)` the units
-have at most the mean size `finish`, and the loss is at least `442320 - √97 · finish ^ 6`.
+/-- **Every start stays for an inverse fourth power of its size.** Let the tables and both layers
+follow the gradient flow of the loss from tables at the standstill and units of the size `start`
+(`partMean`) at most. Up to the time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)` the units have
+at most the size `finish`, and the loss is at least `442320 - √97 · finish ^ 6`.
 
-The bound holds for every start and all widths. It is for gradient flow on the squared error of all
-questions, and says nothing of AdamW, whose steps do not shrink with the slope. -/
+The bound holds for every start and all widths, but it is long only for a start that is small as a
+whole. It is for gradient flow on the squared error, summed over all questions, and says nothing of
+AdamW, whose steps do not shrink with the slope. `OneMode` has a flow that satisfies the
+hypotheses. -/
 theorem network_stands_still (flows : IsJointFlow networkLoss duration table weights)
     (rests : table 0 = 0) (small : partMean 6 (weights 0) ≤ start) (start_pos : 0 < start)
     (finish_pos : 0 < finish) (early : 4 * √97 * duration ≤ (start ^ 4)⁻¹ - (finish ^ 4)⁻¹)
@@ -103,10 +113,10 @@ theorem network_stands_still (flows : IsJointFlow networkLoss duration table wei
   rw [norm_sq_missedTable] at loss
   linarith
 
-/-- **The least time to leave the standstill.** A flow whose units grow from the mean size `start`
-at most to `finish` at least, with the tables at the standstill in the beginning, takes at least the
-time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)`. Halving the start makes the wait 16 times as
-long. -/
+/-- **The least time for the units to grow.** A flow whose units grow from the size `start`
+(`partMean`) at most to `finish` at least, with the tables at the standstill in the beginning, takes
+at least the time `(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)`. Halving the start makes the wait
+16 times as long. -/
 theorem network_time_ge (flows : IsJointFlow networkLoss duration table weights)
     (rests : table 0 = 0) (small : partMean 6 (weights 0) ≤ start) (start_pos : 0 < start)
     (finish_pos : 0 < finish) (large : finish ≤ partMean 6 (weights duration))
@@ -126,9 +136,24 @@ theorem network_time_ge (flows : IsJointFlow networkLoss duration table weights)
   rw [fourth, le_inv_comm₀ (pow_pos finish_pos 4) rest_pos] at power
   exact power.not_gt rest_gt
 
+/-- **The least time for the loss to fall.** From units of the size `start` at most, with the tables
+at the standstill, the loss has fallen by `√97 · finish ^ 6` no earlier than after the time
+`(1 / start ^ 4 - 1 / finish ^ 4) / (4 · √97)`. -/
+theorem network_fall_time_ge (flows : IsJointFlow networkLoss duration table weights)
+    (rests : table 0 = 0) (small : partMean 6 (weights 0) ≤ start) (start_pos : 0 < start)
+    (finish_pos : 0 < finish)
+    (fallen : networkLoss (table duration) (weights duration) ≤ 442320 - √97 * finish ^ 6)
+    (duration_nonneg : 0 ≤ duration) :
+    (start ^ 4)⁻¹ - (finish ^ 4)⁻¹ ≤ 4 * √97 * duration := by
+  refine network_time_ge flows rests small start_pos finish_pos ?_ duration_nonneg
+  have flat := fallen.trans' (networkLoss_ge (table duration) (weights duration))
+  have power : finish ^ 6 ≤ partMean 6 (weights duration) ^ 6 :=
+    le_of_mul_le_mul_left (by linarith) (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 97))
+  exact le_of_pow_le_pow_left₀ (by norm_num) (Real.sqrt_nonneg _) power
+
 /-- **The cross-entropy of training is as flat.** Let the scores be those of any function that does
 not use `a`, `b` and `c` together, plus the real parts of the scores of the two layers, whose
-weights have the mean size `x`. Then the mean cross-entropy over all questions is above
+weights have the size `x` (`partMean`). Then the mean cross-entropy over all questions is above
 `96 / 97 · log 96 - √97 · x ^ 6 / 903264`. This bounds the loss and not the time: in cross-entropy
 the other parts of the network move the units too. -/
 theorem lt_taskLoss_add_units {scores : Question → ZMod 97 → ℝ} (lacks : LacksJointUse scores)

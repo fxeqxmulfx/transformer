@@ -14,17 +14,21 @@ The network is the two layers of product units of `SelfFound.TrainingJoint`, wit
 units, beside three tables: of `(a, b)`, of `(a, c)` and of `(b, c)`, each with the candidate
 (`PairTables`). The tables can say all that needs only two of the three numbers. The error is half
 the squared one against the plain labels of all questions (`networkLoss`), and everything is trained
-at once by gradient flow. `table = 0` means that the tables say the
-guess of the standstill, which is the best they can do without the units.
+at once by gradient flow. `table = 0` means that the tables say the guess of the standstill, which
+is the best they can do without the units.
 
 * `networkLoss_eq`: this is the loss of `Flow` for what the guess misses, `missedTable`.
 * `inner_missedTable_pairScores`, `inner_missedTable_unitTable_le`: the tables hold nothing of it,
-  and the units at most `√97` times the sixth power of their mean size.
+  and the units at most `√97` times the sixth power of `partMean`.
 * `norm_sq_missedTable`: its squared size is 884,640.
 
-`Standing` and `Leave` draw the conclusions. **What is chosen by hand:** squared error in place of
-cross-entropy, complex weights, units that multiply their inputs, tables beside them, gradient flow
-on all questions in place of AdamW on batches, and no weight decay.
+`Standing` and `OneMode` draw the conclusions. The error is a sum over the 903,264 questions, and
+the times of `Standing` and `OneMode` are those of this sum. For the mean over the questions, which
+training uses, each of them is 903,264 times as long.
+
+**What is chosen by hand:** squared error in place of cross-entropy, complex weights, units that
+multiply their inputs, tables beside them, gradient flow on all questions in place of AdamW on
+batches, and no weight decay.
 -/
 
 @[expose] public section
@@ -127,7 +131,7 @@ theorem inner_missedTable_pairScores (table : PairTables) :
   rw [inner_missedTable, ← signal_eq_zero lacks]
   simp [signal, Complex.re_sum]
 
-/-- The units hold at most `√97` times the sixth power of their mean size. -/
+/-- The units hold at most `√97` times the sixth power of `partMean`. -/
 theorem inner_missedTable_unitTable_le (weights : AllWeights k l) :
     ⟪missedTable, unitTable weights⟫_ℝ ≤ √97 * partMean 6 weights ^ 6 := by
   rw [inner_missedTable, partMean, show 6 = 2 * 3 from rfl, pow_mul, Real.sq_sqrt (by positivity)]

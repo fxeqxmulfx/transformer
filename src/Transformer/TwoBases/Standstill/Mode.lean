@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.Standstill.Character
 
 /-!
-# A way out of the standstill: a character for the quotient and a wave for the sum
+# A mode: one character for the quotient and one wave for the sum
 
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill*, for the network of
 `Network`.
@@ -12,8 +12,8 @@ Source: `experiments/capri_milli_convergence/task.md`, *The standstill*, for the
 character, the second reads `c` and writes the candidate in an additive wave, one channel joins
 them, and each of the six parts has the size `1`.
 
-* `norm_sq_outMode`, `norm_unitTable_outMode`: the weights have the mean size `1`, and so have the
-  scores.
+* `norm_sq_outMode`, `norm_unitTable_outMode`: the weights have `partMean = 1`, and the scores have
+  the size `1`.
 * `inner_missedTable_outMode`: it holds the signal `√97`, the most that any weights of this size
   hold (`inner_missedTable_unitTable_le`). This is so for each of the 95 · 96 choices, so none of
   them is steeper than another.
@@ -76,7 +76,7 @@ lemma sq_partSize_ite {index : Type*} [Fintype index] (here : Prop) [Decidable h
   · rw [show (fun place => part place) = part from rfl, one, one_pow]
   · simp [partSize]
 
-/-- **The weights of the mode have the mean size `1`.** -/
+/-- **The weights of the mode have `partMean = 1`.** -/
 theorem norm_sq_outMode (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) (first : k)
     (second : l) : ‖outMode character wave first second‖ ^ 2 = 6 := by
   have channel (value : ℂ) (one : ‖value‖ = 1) :

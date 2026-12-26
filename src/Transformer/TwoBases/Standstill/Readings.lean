@@ -15,7 +15,7 @@ and reads `c` with two given functions of the size `1`. Only its readings of `a`
 * `readingLoss_ge`: the loss is at least `442320 - √97 · x ^ 2`: the second derivative at the
   standstill can be other than `0`, and nothing falls faster.
 
-`ReadingsLeave` has the time that follows, a logarithm of the start.
+`ReadingsMode` has the time that follows, a logarithm of the start.
 -/
 
 @[expose] public section
@@ -53,7 +53,7 @@ lemma inner_missedTable_wayTable_le (numerator : ZMod 97 → ℂ) (denominator :
     (fun number candidate => numerator number * out candidate)
       fun number other => denominator number * summand other)
 
-/-- The products of the two readings are at most the square of the mean size. -/
+/-- The products of the two readings are at most the square of `partMean`. -/
 lemma sum_partSize_mul_le (weights : ReadingWeights k) :
     ∑ unit, partSize (fun number => weights (unit, .inl number)) *
       partSize (fun number => weights (unit, .inr number)) ≤ partMean 2 weights ^ 2 := by

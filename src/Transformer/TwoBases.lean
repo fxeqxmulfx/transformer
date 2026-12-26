@@ -72,7 +72,8 @@ distance `d` from the answer, and the rest that it leaves:
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
 
-Why the same training first stands still at 2/97 of the answers, and for how long, is in `Standstill`.
+What tells the standstill at 2/97 of the answers from progress, and how long gradient flow of a small
+product network stays there, is in `Standstill`.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.

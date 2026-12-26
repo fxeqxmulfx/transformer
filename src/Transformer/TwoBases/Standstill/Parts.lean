@@ -11,12 +11,13 @@ Source: `experiments/capri_milli_convergence/task.md`, *The standstill*; the mod
 of product units of `SelfFound.TrainingJoint`, with all their weights (`AllWeights`, `jointScores`).
 
 A way through the network multiplies six parts: a function of `a`, one of `b`, a write into the
-channels, a read from them, a function of `c` and one of the candidate. The mean size of the weights
-is `√(‖weights‖ ^ 2 / 6)`, the root mean square of the six when there is one unit in each layer.
+channels, a read from them, a function of `c` and one of the candidate. The size here is
+`√(‖weights‖ ^ 2 / 6)`, the length of all weights over `√6`: the root mean square of the sizes of
+the six kinds of part, each taken over all units together.
 
 `norm_sum_missed_mul_jointScores_le`: the scores hold a signal of at most `√97` times the sixth
-power of this mean size. The number of units or of channels does not enter. `Way` bounds the
-Euclidean size of the scores in the same way.
+power of this size. The number of units does not enter but through the size, which grows with its
+root. `Way` bounds the Euclidean size of the scores in the same way.
 -/
 
 @[expose] public section
@@ -81,7 +82,7 @@ lemma norm_sq_eq_parts (weights : AllWeights k l) : ‖weights‖ ^ 2 =
   rfl
 
 /-- The products of the parts, summed over all ways through the network, are at most the sixth power
-of the mean size of the weights. -/
+of `√(‖weights‖ ^ 2 / 6)`. -/
 lemma sum_ways_le (weights : AllWeights k l) :
     ∑ second, ∑ first, partSize (readPart weights second) * partSize (writePart weights first) *
         ((partSize (numeratorPart weights first) * partSize (outPart weights second)) *
@@ -119,8 +120,8 @@ lemma sum_ways_le (weights : AllWeights k l) :
     _ ≤ _ := pow_le_pow_left₀ (by positivity) (by
       nlinarith [sq_nonneg (√front - √back), Real.sq_sqrt front_nonneg, Real.sq_sqrt back_nonneg]) _
 
-/-- **The scores of the two layers hold a signal of at most `√97` times the sixth power of the mean
-size of the weights**, whatever the widths. -/
+/-- **The scores of the two layers hold a signal of at most `√97` times the sixth power of the
+size `√(‖weights‖ ^ 2 / 6)`**, for any widths. -/
 theorem norm_sum_missed_mul_jointScores_le (weights : AllWeights k l) :
     ‖∑ question, ∑ candidate, (missed question candidate : ℂ) *
         jointScores weights question candidate‖ ≤ √97 * (‖weights‖ ^ 2 / 6) ^ 3 := by

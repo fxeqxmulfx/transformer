@@ -1,27 +1,28 @@
 module
 
-public import Transformer.TwoBases.Standstill.Leave
+public import Transformer.TwoBases.Standstill.OneMode
 
 /-!
-# With the slope divided by its size there is no wait
+# With the slope divided by its size a mode grows without a wait
 
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill* and hypothesis A, against
-the times of `Leave`. The recorded runs use AdamW, which divides each slope by a running size of the
-slopes. Without noise that size is the size of the slope itself, and how flat the loss is falls out
-of the step.
+the times of `OneMode`. The recorded runs use AdamW, which divides each slope by a running size of
+the slopes. Without noise that size is the size of the slope itself, and how flat the loss is falls
+out of the step.
 
 Here gradient flow is replaced by the flow that has the same direction and the speed `1`
-(`IsUnitFlow`). AdamW divides coordinate by coordinate and remembers; this is the simplest rule that
-does not see the size of the slope.
+(`IsUnitFlow`). AdamW divides coordinate by coordinate, remembers, and takes steps of a finite
+length; this is the simplest rule that does not see the size of the slope.
 
-* `unit_ray`: along a mode such a flow goes from `start` to `finish` in the time
-  `√degree · (finish - start)`, whatever the order of the saddle is.
-* `network_leaves_at_unit_speed`: for the two layers of `Network` this is `√6 · (finish - start)`,
-  where gradient flow takes `1 / (4 · √97 · start ^ 4)`.
+* `unit_ray`: from a start on a mode, with the tables at rest, such a flow goes from `start` to
+  `finish` in the time `√degree · (finish - start)`, whatever the order of the saddle is.
+* `network_mode_grows_at_unit_speed`: for the two layers of `Network` this is
+  `√6 · (finish - start)`, where gradient flow takes `1 / (4 · √97 · start ^ 4)`.
 
-So the flatness of the standstill alone does not explain a long wait under AdamW. What can hold it
-there is a slope that is small beside its own noise: then the running size is that of the noise, and
-the step is again in proportion to the slope. That is an argument, and nothing here proves it.
+So for these starts the flatness of the loss alone makes no long wait. From other starts nothing is
+said, and nothing of AdamW itself. What could hold AdamW there is a slope that is small beside its
+own noise: then the running size is that of the noise, and the step is again in proportion to the
+slope. That is an argument, and nothing here proves it.
 -/
 
 @[expose] public section
@@ -56,7 +57,8 @@ def IsUnitFlow (loss : Table → Weight → ℝ) (duration : ℝ) (table : ℝ �
 variable {tables : Table →L[ℝ] Score} {units : Weight → Score} {rest : Score} {gain : ℝ}
   {degree : ℕ} {mode : Weight} {start finish : ℝ}
 
-/-- **Along a mode the time at unit speed is the length of the way**, for a saddle of any order. -/
+/-- **Along a mode the time at unit speed is the length of the way**, for a saddle of any order. The
+start is on the mode and the tables are at rest. -/
 theorem unit_ray (degree_pos : 0 < degree) (smooth : Differentiable ℝ units)
     (apart : ∀ table, ⟪rest, tables table⟫_ℝ = 0)
     (weak : ∀ weight, ⟪rest, units weight⟫_ℝ ≤ gain * partMean degree weight ^ degree)
@@ -64,10 +66,11 @@ theorem unit_ray (degree_pos : 0 < degree) (smooth : Differentiable ℝ units)
     (products : ∀ (factor : ℝ) weight, units (factor • weight) = factor ^ degree • units weight)
     (long : ‖mode‖ ^ 2 = degree) (holds : ⟪rest, units mode⟫_ℝ = gain) (one : ‖units mode‖ = 1)
     (other : ∀ table, ⟪units mode, tables table⟫_ℝ = 0) (start_pos : 0 < start)
-    (below : finish ^ degree < gain) :
-    IsUnitFlow (restLoss tables units rest) (√degree * (finish - start)) (fun _ => 0)
-      (fun time => (start + time / √degree) • mode) := by
-  intro time member
+    (start_le : start ≤ finish) (below : finish ^ degree < gain) :
+    0 ≤ √degree * (finish - start) ∧
+      IsUnitFlow (restLoss tables units rest) (√degree * (finish - start)) (fun _ => 0)
+        (fun time => (start + time / √degree) • mode) := by
+  refine ⟨mul_nonneg (Real.sqrt_nonneg _) (sub_nonneg.2 start_le), fun time member => ?_⟩
   have root_pos : 0 < √(degree : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.2 degree_pos)
   have size_mode : ‖mode‖ = √degree := by rw [← long, Real.sqrt_sq (norm_nonneg _)]
   set size := start + time / √degree with size_eq
@@ -104,13 +107,16 @@ end Model
 variable {k l : Type*} [Fintype k] [Fintype l] [DecidableEq k] [DecidableEq l]
   {character : ZMod 96} {wave : ZMod 97} {start finish : ℝ}
 
-/-- **At unit speed the two layers leave the standstill in the time `√6 · (finish - start)`**, along
-each mode. This stays below `√6 · finish` however small the start is, while gradient flow on the
-same loss needs a time that grows as `1 / start ^ 4` (`network_time_ge`). -/
-theorem network_leaves_at_unit_speed (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) (first : k)
-    (second : l) (start_pos : 0 < start) (below : finish ^ 6 < √97) :
-    IsUnitFlow networkLoss (√6 * (finish - start)) (fun _ => (0 : PairTables))
-        (fun time => (start + time / √6) • outMode character wave first second) ∧
+/-- **At unit speed a mode of the two layers grows from `start` to `finish` in the time
+`√6 · (finish - start)`**, when the start is on the mode and the tables are at the standstill. This
+stays below `√6 · finish` however small the start is, while gradient flow on the same loss needs a
+time that grows as `1 / start ^ 4` (`network_time_ge`). -/
+theorem network_mode_grows_at_unit_speed (character_ne : character ≠ 0) (wave_ne : wave ≠ 0)
+    (first : k) (second : l) (start_pos : 0 < start) (start_le : start ≤ finish)
+    (below : finish ^ 6 < √97) :
+    (0 ≤ √6 * (finish - start) ∧ IsUnitFlow networkLoss (√6 * (finish - start))
+        (fun _ => (0 : PairTables))
+          (fun time => (start + time / √6) • outMode character wave first second)) ∧
       start + √6 * (finish - start) / √6 = finish := by
   refine ⟨?_, by field_simp; ring⟩
   rw [networkLoss_eq]
@@ -119,10 +125,10 @@ theorem network_leaves_at_unit_speed (character_ne : character ≠ 0) (wave_ne :
     (by rw [norm_sq_outMode character_ne wave_ne]; norm_num)
     (inner_missedTable_outMode character_ne wave_ne first second)
     (norm_unitTable_outMode character_ne wave_ne first second)
-    (inner_unitTable_outMode_pairScores character_ne wave_ne first second) start_pos below
+    (inner_unitTable_outMode_pairScores character_ne wave_ne first second) start_pos start_le below
 
-example := network_leaves_at_unit_speed (character := 1) (wave := 1) (by decide) (by decide)
+example := network_mode_grows_at_unit_speed (character := 1) (wave := 1) (by decide) (by decide)
   (0 : Fin 2) (0 : Fin 3) (start := 1 / 1000) (finish := 1) (by norm_num)
-  (by rw [one_pow]; exact Real.lt_sqrt_of_sq_lt (by norm_num))
+  (by norm_num) (by rw [one_pow]; exact Real.lt_sqrt_of_sq_lt (by norm_num))
 
 end Transformer.TwoBases.Standstill

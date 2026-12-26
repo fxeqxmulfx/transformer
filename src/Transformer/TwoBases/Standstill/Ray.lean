@@ -1,8 +1,8 @@
 module
 
 public import Mathlib.Analysis.Calculus.LocalExtr.Basic
-public import Transformer.TwoBases.Standstill.Flow
 public import Transformer.TwoBases.Standstill.Path
+public import Transformer.TwoBases.Standstill.Stay
 
 /-!
 # The way out of the standstill, and how long it takes
@@ -38,7 +38,7 @@ variable {Table Weight Score : Type*} [NormedAddCommGroup Table] [InnerProductSp
   {tables : Table →L[ℝ] Score} {units : Weight → Score} {rest : Score} {gain : ℝ} {degree : ℕ}
   {mode : Weight}
 
-/-- On the ray of a mode the mean size is the factor. -/
+/-- On the ray of a mode `partMean` is the factor. -/
 lemma partMean_smul (degree_pos : 0 < degree) (long : ‖mode‖ ^ 2 = degree) {size : ℝ}
     (size_nonneg : 0 ≤ size) : partMean degree (size • mode) = size := by
   have count : (degree : ℝ) ≠ 0 := by exact_mod_cast degree_pos.ne'
@@ -56,7 +56,7 @@ theorem restLoss_ray (apart : ∀ table, ⟪rest, tables table⟫_ℝ = 0)
     mul_one, Real.norm_eq_abs, sq_abs, ← pow_mul, mul_comm degree 2]
   ring
 
-/-- The slope of a power of the mean size, on the ray of a mode. -/
+/-- The slope of a power of `partMean`, on the ray of a mode. -/
 lemma hasFDerivAt_partMean_pow (degree_pos : 0 < degree) (long : ‖mode‖ ^ 2 = degree) {size : ℝ}
     (size_pos : 0 < size) (exponent : ℕ) :
     HasFDerivAt (fun weight : Weight => partMean degree weight ^ exponent)
@@ -139,9 +139,10 @@ theorem gradient_tables_ray (apart : ∀ table, ⟪rest, tables table⟫_ℝ = 0
 
 variable {start finish : ℝ}
 
-/-- **With three missing parts or more the way out takes a power of the start, and no more.** From
-`start · mode` a gradient flow of the units and the tables together reaches `finish · mode` in at
-most the time `(1 / start ^ power - 1 / finish ^ power) / (power · (gain - finish ^ (power + 2)))`.
+/-- **With three missing parts or more a mode grows in an inverse power of the start, and no more.**
+From `start · mode` a gradient flow of the units and the tables together reaches `finish · mode` in
+at most the time
+`(1 / start ^ power - 1 / finish ^ power) / (power · (gain - finish ^ (power + 2)))`.
 -/
 theorem exists_ray_power {power : ℕ} (smooth : Differentiable ℝ units)
     (apart : ∀ table, ⟪rest, tables table⟫_ℝ = 0)
@@ -166,8 +167,8 @@ theorem exists_ray_power {power : ℕ} (smooth : Differentiable ℝ units)
       (start_pos.trans_le (moves time member).1), neg_smul, neg_neg]
     exact (moves time member).2.2.smul_const mode
 
-/-- **With two missing parts the way out takes a logarithm of the start, and no more**: at most the
-time `log (finish / start) / (gain - finish ^ 2)`. -/
+/-- **With two missing parts a mode grows in the logarithm of the inverse of the start, and no
+more**: at most the time `log (finish / start) / (gain - finish ^ 2)`. -/
 theorem exists_ray_log (smooth : Differentiable ℝ units)
     (apart : ∀ table, ⟪rest, tables table⟫_ℝ = 0)
     (weak : ∀ weight, ⟪rest, units weight⟫_ℝ ≤ gain * partMean 2 weight ^ 2)

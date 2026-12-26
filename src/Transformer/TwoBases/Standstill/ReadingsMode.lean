@@ -11,13 +11,16 @@ Source: `experiments/capri_milli_convergence/task.md`, *The standstill*, hypothe
 units of `Readings`: the parts behind the quotient are there and are held, and the readings of `a`
 and `b` are trained beside the tables of any two of the numbers.
 
-* `reading_time_ge`: every start of the mean size `start` needs at least the time
+* `reading_time_ge`: every start of the size `start` (`partMean`) needs at least the time
   `log (finish / start) / √97` to reach the size `finish`.
-* `reading_leaves`: along a character this takes at most
-  `log (finish / start) / (√97 - finish ^ 2)`.
+* `reading_mode_grows`: along a character, in one unit, this takes at most
+  `log (finish / start) / (√97 - finish ^ 2)`. As in `OneMode`, one unit takes at most `48.5` of the
+  442,320 of the loss, so this is the time for its readings to grow, and not for the loss to leave
+  the standstill.
 
-With all six parts missing the time is `1 / (4 · √97 · start ^ 4)` (`Leave`). So the size of the
-start matters little once the parts behind the quotient stand, and very much before.
+With all six parts missing one mode takes the time `1 / (4 · √97 · start ^ 4)` (`OneMode`). So for
+one mode the size of a small start matters little once the parts behind the quotient stand, and very
+much before.
 -/
 
 @[expose] public section
@@ -32,9 +35,9 @@ attribute [local instance] fact97
 
 variable {k : Type*} [Fintype k] {summand out : k → ZMod 97 → ℂ} {duration start finish : ℝ}
 
-/-- **The least time to leave the standstill when two parts are missing.** The units may be any
+/-- **The least time for the readings to grow when only they are missing.** The units may be any
 number, and their held functions any of the size `1`. Halving the start adds `log 2 / √97 ≈ 0.07` to
-the wait. -/
+the wait, in the time of the error summed over all questions. -/
 theorem reading_time_ge {table : ℝ → PairTables} {weights : ℝ → ReadingWeights k}
     (summand_one : ∀ unit, partSize (summand unit) = 1) (out_one : ∀ unit, partSize (out unit) = 1)
     (flows : IsJointFlow (readingLoss summand out) duration table weights) (rests : table 0 = 0)
@@ -82,7 +85,7 @@ lemma readingTable_readingMode {first : k}
   · ext place
     simp [wayTable, readingMode, other]
 
-/-- The readings of the mode have the mean size `1`. -/
+/-- The readings of the mode have `partMean = 1`. -/
 lemma norm_sq_readingMode (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) (first : k) :
     ‖readingMode character wave first‖ ^ 2 = (2 : ℕ) := by
   have front : ∑ number, ‖modePhase character wave * characterPart character number‖ ^ 2 = 1 := by
@@ -98,12 +101,12 @@ lemma norm_sq_readingMode (character_ne : character ≠ 0) (wave_ne : wave ≠ 0
   rw [front, below]
   norm_num
 
-/-- **The time to leave the standstill when two parts are missing, from both sides.** Let one unit
+/-- **The time in which the readings of one unit grow, from both sides.** Let one unit
 read `c` and write the candidate in a nonconstant wave, and let the readings of `a` and `b` start at
 `start` times a nontrivial character. Then gradient flow of the readings and the tables together
 reaches `finish` times the character after a time between `log (finish / start) / √97` and
 `log (finish / start) / (√97 - finish ^ 2)`. The lower bound holds for every start of this size. -/
-theorem reading_leaves (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) {first : k}
+theorem reading_mode_grows (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) {first : k}
     (summand_one : ∀ unit, partSize (summand unit) = 1) (out_one : ∀ unit, partSize (out unit) = 1)
     (adds : summand first = fun number => conj (wavePart wave number))
     (writes : out first = wavePart wave) (start_pos : 0 < start) (start_le : start ≤ finish)
@@ -136,7 +139,7 @@ theorem reading_leaves (character_ne : character ≠ 0) (wave_ne : wave ≠ 0) {
   exact reading_time_ge summand_one out_one flows rfl (by rw [begins, mean start_pos.le]) start_pos
     finish_pos (by rw [ends, mean finish_pos.le]) nonneg
 
-example := reading_leaves (k := Fin 2) (character := 1) (wave := 1) (first := 0)
+example := reading_mode_grows (k := Fin 2) (character := 1) (wave := 1) (first := 0)
   (summand := fun _ number => conj (wavePart 1 number)) (out := fun _ => wavePart 1) (by decide)
   (by decide) (fun _ => (partSize_conj _).trans (partSize_wavePart 1))
   (fun _ => partSize_wavePart 1)

@@ -56,7 +56,8 @@ lemma norm_oneWay_mode {degree : ℕ} (degree_pos : 0 < degree) : ‖oneWay degr
 lemma norm_sq_mode (degree : ℕ) : ‖√(degree : ℝ)‖ ^ 2 = degree := by
   rw [Real.norm_eq_abs, sq_abs, Real.sq_sqrt (Nat.cast_nonneg _)]
 
-/-- **At every order from the third on the smallest network leaves in a power of its start.** -/
+/-- **At every order from the third on the smallest network leaves in an inverse power of its
+start.** -/
 theorem oneWay_leaves (power : ℕ) {start finish : ℝ} (start_pos : 0 < start)
     (start_le : start ≤ finish) (below : finish < 1) :
     ∃ (path : ℝ → ℝ) (duration : ℝ), 0 ≤ duration ∧ path 0 = start ∧ path duration = finish ∧
