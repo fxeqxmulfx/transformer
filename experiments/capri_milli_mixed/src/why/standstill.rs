@@ -20,12 +20,16 @@
 //!
 //! `why standstill blur OUT.jsonl UPDATES DRAWS SHIFTS all|rows|rest DIR:UPDATE...`: what is left of the lift when every weight of the table and the matrices
 //! walks `UPDATES` independent steps of the rate, read over so many shifts on the processor.
+//!
+//! `why standstill twins OUT.jsonl UPDATES PAIRS DIR:UPDATE...`: the same for the noise that training has, read off pairs of runs that part
+//! for `UPDATES` updates; see `twins.rs`.
 
 mod editing;
 mod looking;
 mod pushing;
 mod reading;
 mod training;
+mod twins;
 
 use crate::Result;
 use crate::analysis::{hidden_of, shape_of};
@@ -363,6 +367,13 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["blur", out, updates, draws, shifts, who, _, ..] => {
             blur(out, [updates.parse()?, draws.parse()?, shifts.parse()?], who, &args[6..])
+        }
+        ["twins", out, updates, pairs, _, ..] => {
+            let (cuda, mut file) = (Cuda::new()?, appended(out)?);
+            let (updates, pairs) = (updates.parse()?, pairs.parse()?);
+            args[4..].iter().try_for_each(|model| {
+                twins::twins(&cuda, model, updates, pairs, &mut |line| Ok(writeln!(file, "{line}")?))
+            })
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(

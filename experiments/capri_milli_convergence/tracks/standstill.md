@@ -69,6 +69,7 @@ comparison of one change.
 | E8, wear | from 7,500: `walk:1` and `walk:3` add to every weight, after each 250 updates, the random walk that so many times the variance of independent steps of the rate make, and scale each matrix back to its size: the gradients and the size of the steps stay, the wear is 2 and 4 times as much; `walk:0`, the same restarts with nothing added, is the control |
 | E9, less of it | from 7,500 to 40,000: `walk:0.5`, half as much wear again |
 | E10, where it wears | from 7,500: `apart:0.22`, the differences between the table's rows 1.5 times as large against what the rows share, as they are at 20,000; `turned`, what they share laid another way, is the sham. And `walk:rows:1`, `walk:rest:1`, the added wear of E8 in the table's rows alone and in the matrices alone, to 22,500 |
+| E11, the noise that training has | `twins 100 3`: from the last snapshot before the exit of 104, 107, 102, 101 and 109, 250 updates together, then three pairs of runs on other batches for 100 updates. Half a pair's difference, times √2, is what one run walks at random; the start moved by it each way is read. The control is the same walk with the weights of each matrix in another order |
 
 ## Predictions
 
@@ -82,7 +83,6 @@ comparison of one change.
 4. E3: the implants of 0.001 and 0.01 shrink over the first 1,000 updates in at least 4 of 6 seeds and leave the exit within the spread of
    E1; the implant of 0.1 grows and leaves within 2,500 updates in at least 4 of 6; the sham does nothing.
 5. E4: `whole` leaves later than the control in at least 4 of 6 seeds: memory is what opens the path from `a` and `b` again.
-5. E4: `whole` leaves later than the control in at least 4 of 6 seeds: memory is what opens the path from `a` and `b` again.
 6. E5 (written after the readings of the heads, before any run of the track had come back): `open:0` leaves sooner than the control in at least 5 of 6
    seeds, by 3,000 updates in the median; `open:3` leaves within the spread of E1.
 7. E6: `hold:0` leaves before update 10,000 in at least 4 of 6 seeds; `hold:3` as the recorded runs do.
@@ -94,6 +94,9 @@ comparison of one change.
    its wait from 7,500 is 1.5 times as long or more in the median.
 11. E10 (written when E4 to E6, E8 and E9 had come back): `apart:0.22` leaves sooner than the recorded order's control in at least 5 of 6 seeds, its wait at most 0.7 times as
     long in the median; `turned` does not. `walk:rows:1` does not leave by 22,500 in at least 5 of 6, `walk:rest:1` does in at least 4 of 6.
+
+12. E11 (written before its runs, after E4 to E6, E8 and E9): the walk of 100 updates is 0.5 to 1.3 times that of independent steps of the rate in the median matrix, and takes 10 to
+    35% of the held-out lift of the leading character in at least 4 of 5 seeds, within a factor 2 of what its control takes.
 
 Changes made before the runs they touch: E0 on five seeds (100, 102, 103, 104, 107) and E1 on three orders (the recorded one, 1 and 2), as the queue for the card is long;
 the runs from the implants of E3 to the exit and the arm `open:0` of E7 dropped, as E5 showed that opening the heads does nothing.

@@ -1,7 +1,7 @@
 //! Runs of the recipe out of the standstill: from a model on, on batches of any order, until the held-out loss falls.
 
 use super::editing::{Bench, matrices};
-use super::reading::{Survey, kinds};
+use super::reading::{Survey, kinds, rows_of_table};
 use super::{Result, threads};
 use crate::data::{Divide, Random};
 use crate::model::Shape;
@@ -35,6 +35,42 @@ pub struct Course {
     pub walk: Option<(f64, Walkers)>,
 }
 
+/// The recorded recipe's run after its update `step`, of the seed `order`'s batches and moments that start at 0 there.
+fn recorded(step: usize, order: u64, rate: f64) -> Run {
+    Run {
+        seed: order,
+        batch: 2048,
+        updates: SCHEDULE,
+        longer: 0,
+        warmup: None,
+        rate,
+        decay: 1e-2,
+        decay_until: usize::MAX,
+        then: Then::Nothing,
+        fewer: None,
+        order,
+        from: step,
+        trainer: Trainer::Fused,
+    }
+}
+
+/// `weights` after `count` more updates from update `step` on, on the batches of `order`.
+pub fn updated(
+    cuda: &Cuda,
+    shape: Shape,
+    weights: &[f32],
+    data: &Divide,
+    [step, count]: [usize; 2],
+    order: u64,
+) -> Result<Vec<f32>> {
+    let run = recorded(step, order, 1e-2);
+    let mut model = Recipe::new(cuda, shape, weights, run.batch, 64, count)?.with_trainer(run.trainer);
+    let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), step, count);
+    model.load(&tokens, &targets, &hyper)?;
+    (0..count).try_for_each(|slot| model.update(slot))?;
+    model.weights()
+}
+
 /// The weights that a walk by hand moves: the table and all matrices, the table's rows alone, or the matrices alone.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Walkers {
@@ -66,21 +102,7 @@ impl Walkers {
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
 /// reports' losses and the lifts read.
 pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: &Course) -> Result<Value> {
-    let mut run = Run {
-        seed: course.order,
-        batch: 2048,
-        updates: SCHEDULE,
-        longer: 0,
-        warmup: None,
-        rate: course.rate,
-        decay: 1e-2,
-        decay_until: usize::MAX,
-        then: Then::Nothing,
-        fewer: None,
-        order: course.order,
-        from: course.from,
-        trainer: Trainer::Fused,
-    };
+    let mut run = recorded(course.from, course.order, course.rate);
     let mut model = Recipe::new(cuda, shape, weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     let bench = Bench { cuda, shape, kinds: kinds(data) };
     let mut random = Random(course.order ^ 0x77616c6b);
@@ -112,8 +134,9 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
         }
     }
     // What it knows at its end.
-    let end = bench.survey(&model.weights()?)?;
-    Ok(json!({"left": left, "losses": losses, "lifts": lifts, "end": end.value()}))
+    let last = model.weights()?;
+    let end = bench.survey(&last)?;
+    Ok(json!({"left": left, "losses": losses, "lifts": lifts, "end": end.value(), "rows": rows_of_table(&last, shape)}))
 }
 
 /// `weights` with a normal draw of deviation `size` added to each of the table and the matrices, each matrix then scaled back to the size it had.
