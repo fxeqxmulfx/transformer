@@ -132,4 +132,6 @@ lemma isPairTerm_waveLayer : IsPairTerm fun x c q => (waveLayer.scores x c q).re
 
 example := recorded_pairTerm_mean 4 isPairTerm_waveLayer
 
+example := recorded_sunk_mean 4 isPairTerm_waveLayer.sum_lift.le
+
 end Transformer.TwoBases.TablePrice
