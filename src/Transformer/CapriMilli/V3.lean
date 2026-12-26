@@ -1,5 +1,6 @@
 module
 
+public import Transformer.CapriMilli.V3.ActivationTraining
 public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
@@ -52,4 +53,6 @@ is in real arithmetic.
   `V3.RightSchedule`, `V3.RightProgram`: the same for any schedule and for the program's.
 * `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
   turning one band of LeRoPE less adds to the loss.
+* `V3.Activation`, `V3.ActivationTraining`: the network with any analytic activation, SiLU among
+  them, and the theorems of `V3.Convergence` and `V3.StaysRight` for it.
 -/
