@@ -173,3 +173,4 @@ seeds, and in 7 of 8 at update 160,000; race32 and race24 on new seeds 5 of 6 ea
   of the batches: their agreement is what the three explain *together*, so that no one of them can explain more. That stands in for the arms `--start`, `--split` and `--order`.
 - **R10, does an answer need `x` at `b`?** (`needs`), all 32 seeds, at the first good answers, at 50,000 and at 160,000. Foretold: the review's counts at the first (17, 4, 11) come out within 2; without the function of `x` at `b` less than half are kept in at least 14 of 32 at 50,000 and at least
   26 of 32 at 160,000.
+- **C12, a check of the review's control with our own program:** times 3 at update 0 on a wave through a random order of the numbers (`shuffled`), seeds 108 and 109, characters 5 and 19, to 7,500; 15,000 updates. Foretold: no leader and at most 0.06 of the triples trained on answered in either.
