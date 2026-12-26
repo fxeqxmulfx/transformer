@@ -28,6 +28,8 @@
 //!
 //! `why foretelling precursors DIR UPDATE...`: the largest characters in the rows, at `a` and at `b`.
 //!
+//! `why foretelling winners OUT RUNS REPEATS.jsonl`: whether the same character comes first in the repeats from one checkpoint and in the run.
+//!
 //! `why foretelling part RUNS exit|character LENGTH FITTING.jsonl TESTING.jsonl`: the end of the standstill told by how fast the characters of the rows
 //! part in the first `LENGTH` updates of the repeats, by a line fitted to those of the first file and asked of those of the second.
 //!
@@ -88,7 +90,12 @@ fn times(dirs: &[String]) -> Result<()> {
         let last = reports.last().map_or(0, |report| report.update);
         println!(
             "{:8} {:>8} {:>9} {:>10} {:>10} {:>10} {last:>6}",
-            name_of(dir), at(1, OUT), at(1, 0.9), at(2, 0.1), at(2, SWITCHED), at(2, 0.99)
+            name_of(dir),
+            at(1, OUT),
+            at(1, 0.9),
+            at(2, 0.1),
+            at(2, SWITCHED),
+            at(2, 0.99)
         );
     }
     Ok(())
@@ -112,7 +119,9 @@ fn read(out: &str, dir: &str, updates: &[String], of: impl Fn(&[f32], Shape, usi
 fn repeats(out: &str, event: &str, last: &str, rest: &[String]) -> Result<()> {
     // `gear BLOCK FACTOR` before the orders changes the gains of a block of every model.
     let (gear, rest) = match rest {
-        [word, block, factor, rest @ ..] if word == "gear" => (Some((block.parse::<usize>()?, factor.parse::<f32>()?)), rest),
+        [word, block, factor, rest @ ..] if word == "gear" => {
+            (Some((block.parse::<usize>()?, factor.parse::<f32>()?)), rest)
+        }
         _ => (None, rest),
     };
     let (event, last) = (Event::named(event)?, last.parse::<usize>()?);
@@ -136,13 +145,21 @@ fn repeats(out: &str, event: &str, last: &str, rest: &[String]) -> Result<()> {
             let again = reports.last().filter(|(report, ..)| event.came(report)).map(|(report, ..)| report.update);
             let same = reports.iter().zip(original.iter().skip_while(|report| report.update <= update));
             let same = same.take_while(|((one, ..), other)| one == *other).count();
-            println!("{} from {update}, order {order}: {event:?} at {again:?}, of the run at {came:?}; {same} of {} reports the same", name_of(dir), reports.len());
-            writeln!(file, "{}", json!({"run": name_of(dir), "from": update, "order": order, "event": format!("{event:?}"),
+            println!(
+                "{} from {update}, order {order}: {event:?} at {again:?}, of the run at {came:?}; {same} of {} reports the same",
+                name_of(dir),
+                reports.len()
+            );
+            writeln!(
+                file,
+                "{}",
+                json!({"run": name_of(dir), "from": update, "order": order, "event": format!("{event:?}"),
                 "original": came, "again": again, "last": reports.last().map(|(report, ..)| report.update), "same": same,
                 "gear": gear.map(|(block, factor)| json!([block, factor])),
                 "gains": reports.iter().map(|(.., gains)| gains.iter().map(|gain| (gain * 1e3).round() / 1e3).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 "reports": reports.iter().map(|(report, ..)| json!([report.update, report.losses, report.right])).collect::<Vec<_>>(),
-                "rows": reports.iter().map(|(_, rows, _)| rows.iter().map(|share| (share * 1e6).round() / 1e6).collect::<Vec<_>>()).collect::<Vec<_>>()}))?;
+                "rows": reports.iter().map(|(_, rows, _)| rows.iter().map(|share| (share * 1e6).round() / 1e6).collect::<Vec<_>>()).collect::<Vec<_>>()})
+            )?;
         }
     }
     Ok(())
@@ -154,14 +171,21 @@ fn show(readings: &str, dir: &str) -> Result<()> {
     let reports = reports(dir)?;
     let mut read = lines(&Path::new(readings).join(format!("{}.jsonl", name_of(dir))))?;
     read.sort_by_key(|line| line["update"].as_u64());
-    let names: String = features::OF_LOG[..3].iter().chain(&features::OF_WEIGHTS).map(|name| format!(" {:>8.8}", name)).collect();
+    let names: String =
+        features::OF_LOG[..3].iter().chain(&features::OF_WEIGHTS).map(|name| format!(" {:>8.8}", name)).collect();
     println!("{:6}{names}  characters at b, in rows; wave in rows", name_of(dir));
     for line in &read {
         let update = line["update"].as_u64().unwrap_or(0) as usize;
         let of_log = features::of_log(&reports, update).unwrap_or(vec![f64::NAN; 5]);
-        let numbers: String = of_log[..3].iter().chain(&features::of_weights(line)).map(|value| format!(" {value:8.4}")).collect();
+        let numbers: String =
+            of_log[..3].iter().chain(&features::of_weights(line)).map(|value| format!(" {value:8.4}")).collect();
         let place = |name: &str| features::largest(&line[name]).1;
-        println!("{update:6}{numbers}  {:3} {:3} {:3}", place("charactersAtDenominator"), place("tableCharacters"), place("tableWaves"));
+        println!(
+            "{update:6}{numbers}  {:3} {:3} {:3}",
+            place("charactersAtDenominator"),
+            place("tableCharacters"),
+            place("tableWaves")
+        );
     }
     Ok(())
 }
@@ -178,7 +202,11 @@ fn precursors(dir: &str, updates: &[String]) -> Result<()> {
             order.sort_by(|&one, &other| shares[other].total_cmp(&shares[one]));
             order[..3].iter().map(|&at| format!(" {:2}:{:4.1}", at + 1, 100.0 * shares[at])).collect::<String>()
         };
-        let shown: Vec<String> = ["rows", "at a", "a at b", "b at b", "x at b"].iter().zip(&spectra).map(|(name, shares)| format!("{name}{}", largest(shares))).collect();
+        let shown: Vec<String> = ["rows", "at a", "a at b", "b at b", "x at b"]
+            .iter()
+            .zip(&spectra)
+            .map(|(name, shares)| format!("{name}{}", largest(shares)))
+            .collect();
         println!("{} {update:6}  {}", name_of(dir), shown.join("  | "));
     }
     Ok(())
@@ -200,7 +228,8 @@ pub fn run(args: &[String]) -> Result<()> {
             files.iter().try_for_each(|file| decided::decided(Path::new(runs), Awaited::named(event)?, Path::new(file)))
         }
         ("imitate", [runs, event, file, length, seen_from, grown, otherwise, level @ ..]) => {
-            let rule = growth::Rule { seen_from: seen_from.parse()?, grown: grown.parse()?, otherwise: otherwise.parse()? };
+            let rule =
+                growth::Rule { seen_from: seen_from.parse()?, grown: grown.parse()?, otherwise: otherwise.parse()? };
             let level = level.first().map(|text| text.parse::<f64>()).transpose()?.map(f64::ln);
             growth::imitate(Path::new(runs), Awaited::named(event)?, Path::new(file), length.parse()?, rule, level)
         }
@@ -209,12 +238,22 @@ pub fn run(args: &[String]) -> Result<()> {
             switch::switch(Path::new(readings), Path::new(runs), list, &updates)
         }
         ("precursors", [dir, updates @ ..]) => precursors(dir, updates),
-        ("part", [runs, event, length, fitting, testing]) => {
-            growth::part(Path::new(runs), Awaited::named(event)?, length.parse()?, Path::new(fitting), Path::new(testing))
-        }
-        ("single", [readings, runs, event, update, name, fitting, testing]) => tell::single(
-            Path::new(readings), Path::new(runs), Awaited::named(event)?, update.parse()?, name, [fitting, testing]
+        ("part", [runs, event, length, fitting, testing]) => growth::part(
+            Path::new(runs),
+            Awaited::named(event)?,
+            length.parse()?,
+            Path::new(fitting),
+            Path::new(testing),
         ),
+        ("single", [readings, runs, event, update, name, fitting, testing]) => tell::single(
+            Path::new(readings),
+            Path::new(runs),
+            Awaited::named(event)?,
+            update.parse()?,
+            name,
+            [fitting, testing],
+        ),
+        ("winners", [readings, runs, file]) => growth::winners(Path::new(readings), Path::new(runs), Path::new(file)),
         ("show", [readings, dirs @ ..]) => dirs.iter().try_for_each(|dir| show(readings, dir)),
         ("times", dirs) => times(dirs),
         ("read", [out, dir, updates @ ..]) => read(out, dir, updates, reading::read),

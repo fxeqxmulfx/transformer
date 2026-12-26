@@ -7,8 +7,18 @@ use serde_json::Value;
 pub const OF_LOG: [&str; 5] = ["lossSeen", "lossHeld", "lossHidden", "lossGap", "logExit"];
 /// Of the weights.
 pub const OF_WEIGHTS: [&str; 12] = [
-    "sizeRows", "sizeUp", "sizeAll", "gain", "rowsCharacter", "rowsWave", "quotientAtB", "characterAtB", "sizeScores",
-    "sharePairs", "shareAnswer", "balance",
+    "sizeRows",
+    "sizeUp",
+    "sizeAll",
+    "gain",
+    "rowsCharacter",
+    "rowsWave",
+    "quotientAtB",
+    "characterAtB",
+    "sizeScores",
+    "sharePairs",
+    "shareAnswer",
+    "balance",
 ];
 /// How many reports a loss is averaged over.
 const REPORTS: usize = 4;
@@ -64,8 +74,13 @@ mod tests {
 
     #[test]
     fn a_loss_is_the_mean_of_the_last_reports_and_no_later_one() {
-        let report = |update: usize, loss: f64, held: f64| Report { update, losses: [loss, loss + 1.0, 5.0], right: [0.0, held, 0.0] };
-        let reports: Vec<Report> = (1..=8).map(|at| report(250 * at, at as f64, if at < 6 { 0.02 } else { 0.05 })).collect();
+        let report = |update: usize, loss: f64, held: f64| Report {
+            update,
+            losses: [loss, loss + 1.0, 5.0],
+            right: [0.0, held, 0.0],
+        };
+        let reports: Vec<Report> =
+            (1..=8).map(|at| report(250 * at, at as f64, if at < 6 { 0.02 } else { 0.05 })).collect();
         let at = of_log(&reports, 1250).unwrap();
         assert_eq!(at[..4], [3.5, 4.5, 5.0, 1.0]);
         assert_eq!(at[4], 1250f64.ln());

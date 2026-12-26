@@ -145,9 +145,8 @@ pub fn parts_of(scores: impl Fn(usize, usize, usize) -> Vec<f32> + Sync) -> Scor
     });
     let count = (P * P * P) as f64;
     let total = by_quotient.iter().map(|(_, square)| square).sum::<f64>() / (count * 2.0 * DRAWS as f64);
-    let [one, other] = [0, 1].map(|half| -> Vec<f64> {
-        by_quotient.iter().flat_map(|(halves, _)| halves[half].iter().copied()).collect()
-    });
+    let [one, other] = [0, 1]
+        .map(|half| -> Vec<f64> { by_quotient.iter().flat_map(|(halves, _)| halves[half].iter().copied()).collect() });
     let (first, second) = (Simple::new(&one), Simple::new(&other));
     let mut parts = [0.0; 8];
     for x in 0..P {
@@ -185,8 +184,11 @@ fn spectrum(rows: &[Vec<f64>], turns: impl Fn(usize) -> Option<usize>, period: u
         rows.iter().enumerate().filter_map(|(at, row)| Some((turns(at)?, row))).collect();
     let width = rows[0].len();
     let mut mean = vec![0.0; width];
-    placed.iter().for_each(|(_, row)| mean.iter_mut().zip(*row).for_each(|(sum, value)| *sum += value / placed.len() as f64));
-    let power: f64 = placed.iter().flat_map(|(_, row)| row.iter().zip(&mean)).map(|(value, mean)| (value - mean).powi(2)).sum();
+    placed
+        .iter()
+        .for_each(|(_, row)| mean.iter_mut().zip(*row).for_each(|(sum, value)| *sum += value / placed.len() as f64));
+    let power: f64 =
+        placed.iter().flat_map(|(_, row)| row.iter().zip(&mean)).map(|(value, mean)| (value - mean).powi(2)).sum();
     let total = total.unwrap_or(power);
     (1..=FREQUENCIES)
         .map(|frequency| {
@@ -198,7 +200,8 @@ fn spectrum(rows: &[Vec<f64>], turns: impl Fn(usize) -> Option<usize>, period: u
                     imaginary[at] += value * sine;
                 }
             }
-            let square: f64 = real.iter().zip(&imaginary).map(|(real, imaginary)| real * real + imaginary * imaginary).sum();
+            let square: f64 =
+                real.iter().zip(&imaginary).map(|(real, imaginary)| real * real + imaginary * imaginary).sum();
             let mirrors = if 2 * frequency == period { 1.0 } else { 2.0 };
             mirrors * square / (period as f64 * total)
         })
@@ -219,8 +222,11 @@ fn at_denominator(states: &[Vec<f32>], inverse: &[u32], log: &[usize]) -> (f64, 
         }
     }
     let far = |value: f64, channel: usize| (value - mean[channel]).powi(2);
-    let all: f64 =
-        states.iter().flat_map(|state| state.iter().enumerate()).map(|(channel, &value)| far(f64::from(value), channel)).sum();
+    let all: f64 = states
+        .iter()
+        .flat_map(|state| state.iter().enumerate())
+        .map(|(channel, &value)| far(f64::from(value), channel))
+        .sum();
     let between: f64 =
         means.iter().flat_map(|row| row.iter().enumerate()).map(|(channel, &value)| far(value, channel)).sum::<f64>();
     let share = ORDER as f64 * between / all;
@@ -234,7 +240,8 @@ fn size(weights: &[f32]) -> f64 {
 /// The shares of the power of the table's rows, normalized as the network reads them and less their mean, in each character of `v ≠ 0`.
 pub fn rows_by_character(weights: &[f32], shape: Shape) -> Vec<f64> {
     let row = |number: usize| {
-        let wide: Vec<f64> = weights[number * shape.width..][..shape.width].iter().map(|&weight| f64::from(weight)).collect();
+        let wide: Vec<f64> =
+            weights[number * shape.width..][..shape.width].iter().map(|&weight| f64::from(weight)).collect();
         rms_norm(&wide, ROW_EPS)
     };
     let (rows, log): (Vec<Vec<f64>>, _) = ((0..P).map(row).collect(), logs());
@@ -255,7 +262,8 @@ pub fn read(weights: &[f32], shape: Shape, update: usize) -> Value {
     });
     let rows: Vec<Vec<f64>> =
         network.rows.iter().map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
-    let groups: Value = crate::drift::groups(shape).into_iter().map(|(name, range)| (name, json!(size(&weights[range])))).collect();
+    let groups: Value =
+        crate::drift::groups(shape).into_iter().map(|(name, range)| (name, json!(size(&weights[range])))).collect();
     let ups: Vec<f32> =
         (0..shape.layers).flat_map(|layer| weights[shape.up(layer)..shape.down(layer)].iter().copied()).collect();
     let gains = &weights[shape.gains()..shape.offsets()];
@@ -319,7 +327,8 @@ pub fn anova(table: &[Vec<f32>], sides: &[usize]) -> Vec<f64> {
     // The mean square of the means that keep the coordinates of `mask` is the sum of the parts of all sets inside it.
     let squares: Vec<f64> = (0..sets)
         .map(|mask| {
-            let kept: usize = sides.iter().enumerate().filter(|(at, _)| mask >> at & 1 == 1).map(|(_, side)| side).product();
+            let kept: usize =
+                sides.iter().enumerate().filter(|(at, _)| mask >> at & 1 == 1).map(|(_, side)| side).product();
             let mut means = vec![0.0; kept * width];
             for (at, row) in table.iter().enumerate() {
                 let from = place(at, mask) * width;
@@ -382,7 +391,8 @@ pub fn first_block(weights: &[f32], shape: Shape, update: usize) -> Value {
     let spectra: Value = made
         .into_iter()
         .map(|(name, rows)| {
-            let wide: Vec<Vec<f64>> = rows.iter().map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
+            let wide: Vec<Vec<f64>> =
+                rows.iter().map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
             (name, json!(spectrum(&wide, |v| (v > 0).then(|| log[v]), ORDER, None)))
         })
         .collect();
@@ -421,7 +431,9 @@ mod tests {
                 })
                 .collect()
         });
-        let close = |value: f64, expected: f64, slack: f64| assert!((value - expected).abs() < slack, "{value}, not {expected}");
+        let close = |value: f64, expected: f64, slack: f64| {
+            assert!((value - expected).abs() < slack, "{value}, not {expected}")
+        };
         close(scores.total, 9.5, 0.2);
         close(scores.parts[0], 2.0, 0.02);
         close(scores.parts[2], 0.5, 0.03);
@@ -442,7 +454,9 @@ mod tests {
         let table: Vec<Vec<f32>> = (0..48).map(|at| vec![entry(at / 8, at % 8) as f32]).collect();
         let shares = anova(&table, &[6, 8]);
         // The mean squares are 9 / 2, 4 / 2 and 4 / 4.
-        [(1, 4.5), (2, 2.0), (3, 1.0)].iter().for_each(|&(mask, part)| assert!((shares[mask] - part / 7.5).abs() < 1e-6));
+        [(1, 4.5), (2, 2.0), (3, 1.0)]
+            .iter()
+            .for_each(|&(mask, part)| assert!((shares[mask] - part / 7.5).abs() < 1e-6));
     }
 
     /// A state at `b` that is one character of `x` in two channels, and as much again of a function of `b` in a third.

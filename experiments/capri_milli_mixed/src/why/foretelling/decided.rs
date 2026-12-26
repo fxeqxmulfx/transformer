@@ -36,7 +36,8 @@ fn components(groups: &[Vec<f64>]) -> [f64; 2] {
     let count: usize = groups.iter().map(Vec::len).sum();
     let all = groups.concat();
     let middle = mean(&all);
-    let within: f64 = groups.iter().map(|group| group.iter().map(|value| (value - mean(group)).powi(2)).sum::<f64>()).sum();
+    let within: f64 =
+        groups.iter().map(|group| group.iter().map(|value| (value - mean(group)).powi(2)).sum::<f64>()).sum();
     let between: f64 = groups.iter().map(|group| group.len() as f64 * (mean(group) - middle).powi(2)).sum();
     let within = within / (count - groups.len()) as f64;
     let squares: f64 = groups.iter().map(|group| (group.len() as f64).powi(2)).sum();
@@ -83,7 +84,12 @@ pub fn decided(runs: &Path, event: Awaited, file: &Path) -> Result<()> {
         let thousands = |time: f64| format!("{:7.2}", time.exp() / 1000.0);
         for one in &repeated {
             let others: String = one.others.iter().map(|&time| thousands(time)).collect();
-            println!("  {}  {}; {}; {others}", one.run, thousands(one.original), one.own.map_or("      -".to_string(), thousands));
+            println!(
+                "  {}  {}; {}; {others}",
+                one.run,
+                thousands(one.original),
+                one.own.map_or("      -".to_string(), thousands)
+            );
         }
         let with = |other: &dyn Fn(&Repeated) -> Option<f64>| -> Vec<Vec<f64>> {
             repeated.iter().filter_map(|one| Some(vec![one.original, other(one)?])).collect()
@@ -96,18 +102,26 @@ pub fn decided(runs: &Path, event: Awaited, file: &Path) -> Result<()> {
             let pairs = |at: usize| groups.iter().map(|group| group[at]).collect::<Vec<_>>();
             println!(
                 "  {name:34} decided {share:5.2} [{low:5.2}, {high:5.2}], spread of one {:4.1}%, correlation {:5.2}, ranks {:5.2}, {} seeds",
-                100.0 * within.sqrt(), correlation(&pairs(0), &pairs(1)), rank_correlation(&pairs(0), &pairs(1)), groups.len()
+                100.0 * within.sqrt(),
+                correlation(&pairs(0), &pairs(1)),
+                rank_correlation(&pairs(0), &pairs(1)),
+                groups.len()
             );
         };
         show("the run and its own order again", with(&|one| one.own));
         show("the run and another order", with(&|one| one.others.first().copied()));
-        show("two other orders", repeated.iter().filter(|one| one.others.len() > 1).map(|one| one.others.clone()).collect());
+        show(
+            "two other orders",
+            repeated.iter().filter(|one| one.others.len() > 1).map(|one| one.others.clone()).collect(),
+        );
         // The run foretold by its repeats on other batches, against the mean of the runs.
         let (told, truth): (Vec<f64>, Vec<f64>) =
             repeated.iter().filter(|one| !one.others.is_empty()).map(|one| (mean(&one.others), one.original)).unzip();
         if truth.len() > 4 {
             let Worth { explained, interval: [low, high], chance, .. } = worth(&told, &truth, mean(&truth));
-            println!("  the run told by its repeats on other batches: R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}");
+            println!(
+                "  the run told by its repeats on other batches: R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}"
+            );
         }
         let every = |one: &Repeated| [&[one.original][..], &one.others, one.own.as_slice()].concat();
         show("all", repeated.iter().map(every).filter(|group| group.len() > 1).collect());

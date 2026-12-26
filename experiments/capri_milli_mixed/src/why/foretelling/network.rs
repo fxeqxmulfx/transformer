@@ -63,8 +63,9 @@ fn normalize(values: &mut [f32], epsilon: f64) {
 impl Network {
     pub fn new(weights: &[f32], shape: Shape) -> Self {
         let Shape { width, heads, ffn, layers, .. } = shape;
-        let matrix =
-            |at: usize, outputs: usize, inputs: usize| Matrix::new(&weights[at..at + outputs * inputs], outputs, inputs);
+        let matrix = |at: usize, outputs: usize, inputs: usize| {
+            Matrix::new(&weights[at..at + outputs * inputs], outputs, inputs)
+        };
         let blocks = (0..layers)
             .map(|layer| Block {
                 query: matrix(shape.q(layer), width, width),
@@ -78,7 +79,8 @@ impl Network {
             .collect();
         let rows: Vec<Vec<f32>> = (0..P)
             .map(|number| {
-                let wide: Vec<f64> = weights[number * width..][..width].iter().map(|&weight| f64::from(weight)).collect();
+                let wide: Vec<f64> =
+                    weights[number * width..][..width].iter().map(|&weight| f64::from(weight)).collect();
                 rms_norm(&wide, ROW_EPS).into_iter().map(|value| value as f32).collect()
             })
             .collect();
@@ -128,7 +130,8 @@ impl Network {
                 let range = at * head..(at + 1) * head;
                 let scale = gain * self.positions[position];
                 let of = |keys: &[f32]| {
-                    let dot: f32 = query[range.clone()].iter().zip(&keys[range.clone()]).map(|(one, other)| one * other).sum();
+                    let dot: f32 =
+                        query[range.clone()].iter().zip(&keys[range.clone()]).map(|(one, other)| one * other).sum();
                     scale * dot
                 };
                 let mut scores: Vec<f32> = earlier.iter().map(|other| of(&other.keys[layer])).collect();
@@ -139,7 +142,10 @@ impl Network {
                 let sources = earlier.iter().map(|other| &other.values[layer]).chain([&values[layer]]);
                 for (score, source) in scores.iter().zip(sources) {
                     let share = score / total;
-                    mixed[range.clone()].iter_mut().zip(&source[range.clone()]).for_each(|(sum, &value)| *sum += share * value);
+                    mixed[range.clone()]
+                        .iter_mut()
+                        .zip(&source[range.clone()])
+                        .for_each(|(sum, &value)| *sum += share * value);
                 }
             }
             let mut write = block.out.times(&mixed);
@@ -171,7 +177,10 @@ impl Network {
                 .map(|row| if name == "value" { matrix.times(row) } else { self.turned(matrix.times(row), 0) })
                 .collect();
             for at in 0..self.shape.heads {
-                all.push((format!("{name}{at}"), rows.iter().map(|row| row[at * head..(at + 1) * head].to_vec()).collect()));
+                all.push((
+                    format!("{name}{at}"),
+                    rows.iter().map(|row| row[at * head..(at + 1) * head].to_vec()).collect(),
+                ));
             }
         }
         all.push(("units".to_string(), self.rows.iter().map(|row| block.up.times(row)).collect()));

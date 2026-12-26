@@ -56,8 +56,9 @@ impl Ridge {
         let matrix = (0..count)
             .map(|one| (0..count).map(|other| product(one, other) + if one == other { penalty } else { 0.0 }).collect())
             .collect();
-        let right =
-            (0..count).map(|at| scaled.iter().zip(targets).map(|(row, target)| row[at] * (target - level)).sum()).collect();
+        let right = (0..count)
+            .map(|at| scaled.iter().zip(targets).map(|(row, target)| row[at] * (target - level)).sum())
+            .collect();
         Ridge { slopes: solved(matrix, right), middles, spreads, level, penalty }
     }
 

@@ -99,7 +99,14 @@ pub fn geared(weights: &[f32], shape: Shape, block: usize, factor: f32) -> Vec<f
 }
 
 /// The reports of the run of `model` until `event`, or until `last`, each with the characters of the table's rows and the blocks' gains.
-pub fn repeat(model: &mut Recipe, run: &Run, shape: Shape, data: &Divide, event: Event, last: usize) -> Result<Vec<(Report, Vec<f64>, Vec<f64>)>> {
+pub fn repeat(
+    model: &mut Recipe,
+    run: &Run,
+    shape: Shape,
+    data: &Divide,
+    event: Event,
+    last: usize,
+) -> Result<Vec<(Report, Vec<f64>, Vec<f64>)>> {
     let mut reports = Vec::new();
     let mut update = run.from;
     while update < last {

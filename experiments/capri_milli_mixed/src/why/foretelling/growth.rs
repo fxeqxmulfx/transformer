@@ -5,7 +5,7 @@ use super::decided::reports_of;
 use super::fits::{Ridge, Worth, mean, worth};
 use super::lines;
 use super::record::reports;
-use super::tell::Awaited;
+use super::tell::{Awaited, Seed};
 use crate::Result;
 use serde_json::Value;
 use std::path::Path;
@@ -90,7 +90,9 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
     starts.sort_unstable();
     starts.dedup();
     for from in starts {
-        println!("{event:?} foretold from {length} imitated updates after {from}: the run, foretold; what grows, its excess, its rate a thousand");
+        println!(
+            "{event:?} foretold from {length} imitated updates after {from}: the run, foretold; what grows, its excess, its rate a thousand"
+        );
         let (mut told, mut truth, mut grown_at) = (Vec::new(), Vec::new(), Vec::new());
         for (name, _) in names.iter().filter(|name| name.1 == from) {
             let time = event.time(&reports(&runs.join(name))?) as f64;
@@ -110,7 +112,9 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
                 let count = (length / crate::EVERY).min(rows.len());
                 let (guess, one) = foretold(&rows[..count], now, crate::EVERY as f64, rule);
                 logs.push(guess.ln());
-                shown += &one.map_or("  -".to_string(), |one| format!("  {} {:.3} {:.2}", one.frequency, one.excess, 1000.0 * one.rate));
+                shown += &one.map_or("  -".to_string(), |one| {
+                    format!("  {} {:.3} {:.2}", one.frequency, one.excess, 1000.0 * one.rate)
+                });
             }
             let guess = mean(&logs);
             println!("  {name}  {:6.2}  {:6.2} {shown}", time / 1000.0, guess.exp() / 1000.0);
@@ -125,7 +129,8 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
         }
         let waits: Vec<f64> = truth.iter().map(|time| time.exp() - from as f64 - length as f64).collect();
         println!("  {} seeds; the middle wait is {:.0} updates", told.len(), middle(waits));
-        let Worth { explained, ranks, interval: [low, high], chance } = worth(&told, &truth, level.unwrap_or(mean(&truth)));
+        let Worth { explained, ranks, interval: [low, high], chance } =
+            worth(&told, &truth, level.unwrap_or(mean(&truth)));
         println!("  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2}");
     }
     Ok(())
@@ -161,18 +166,66 @@ fn partings(runs: &Path, event: Awaited, file: &Path, length: usize) -> Result<V
 /// runs repeated in `testing`.
 pub fn part(runs: &Path, event: Awaited, length: usize, fitting: &Path, testing: &Path) -> Result<()> {
     let (known, asked) = (partings(runs, event, fitting, length)?, partings(runs, event, testing, length)?);
-    let columns = |all: &[(String, f64, f64)]| -> (Vec<Vec<f64>>, Vec<f64>) { all.iter().map(|one| (vec![one.1], one.2)).unzip() };
+    let columns = |all: &[(String, f64, f64)]| -> (Vec<Vec<f64>>, Vec<f64>) {
+        all.iter().map(|one| (vec![one.1], one.2)).unzip()
+    };
     let ((rates, times), (asked_rates, truth)) = (columns(&known), columns(&asked));
     let line = Ridge::new(&rates, &times, 1e-9);
-    println!("{event:?} told from how fast the characters part in {length} imitated updates; {} repeats to fit", known.len());
+    println!(
+        "{event:?} told from how fast the characters part in {length} imitated updates; {} repeats to fit",
+        known.len()
+    );
     let told: Vec<f64> = asked_rates.iter().map(|row| line.foretold(row)).collect();
     for ((run, rate, time), told) in asked.iter().zip(&told) {
-        println!("  {run}  parting {rate:6.3} a thousand  {:6.2}  told {:6.2}", time.exp() / 1000.0, told.exp() / 1000.0);
+        println!(
+            "  {run}  parting {rate:6.3} a thousand  {:6.2}  told {:6.2}",
+            time.exp() / 1000.0,
+            told.exp() / 1000.0
+        );
     }
     if told.len() > 4 {
         let Worth { explained, ranks, interval: [low, high], chance } = worth(&told, &truth, mean(&times));
-        println!("  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2}, {} repeats", told.len());
+        println!(
+            "  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2}, {} repeats",
+            told.len()
+        );
     }
+    Ok(())
+}
+
+/// `winners`: the largest character of the rows at the first character `C`, in each repeat in `file` and in its run, there at the first reading after `C`; and the share of the
+/// pairs of runs from one checkpoint that have the same.
+pub fn winners(readings: &Path, runs: &Path, file: &Path) -> Result<()> {
+    let largest = |shares: &[f64]| {
+        (0..shares.len()).max_by(|&one, &other| shares[one].total_cmp(&shares[other])).map_or(0, |at| at + 1)
+    };
+    let mut all: Vec<(String, Vec<usize>)> = Vec::new();
+    for line in lines(file)? {
+        let run = line["run"].as_str().unwrap_or("").to_string();
+        let (reports, rows) = (reports_of(&line), rows_of(&line));
+        let came = Awaited::Character.time(&reports);
+        let Some(at) = reports.iter().position(|report| report.update == came) else { continue };
+        if !all.iter().any(|one| one.0 == run) {
+            let seed = Seed::new(readings, &runs.join(&run))?;
+            let own = seed.first_after(Awaited::Character.time(&seed.reports)).and_then(|update| seed.reading(update));
+            all.push((
+                run.clone(),
+                own.map(|reading| super::features::largest(&reading["tableCharacters"]).1).into_iter().collect(),
+            ));
+        }
+        all.iter_mut().filter(|one| one.0 == run).for_each(|one| one.1.push(largest(&rows[at])));
+    }
+    let (mut same, mut pairs) = (0, 0);
+    for (run, winners) in &all {
+        println!("  {run}  {winners:?}");
+        for one in 0..winners.len() {
+            for other in 0..one {
+                same += usize::from(winners[one] == winners[other]);
+                pairs += 1;
+            }
+        }
+    }
+    println!("the same largest character in {same} of {pairs} pairs from one checkpoint");
     Ok(())
 }
 
@@ -181,7 +234,8 @@ mod tests {
     /// The shares part by a factor of e every 2,000 updates.
     #[test]
     fn characters_part_at_the_rate_they_were_given() {
-        let row = |at: usize| (0..48).map(|k| AT_RANDOM + 1e-4 * (k as f64).sin() * (at as f64 * 0.125).exp()).collect();
+        let row =
+            |at: usize| (0..48).map(|k| AT_RANDOM + 1e-4 * (k as f64).sin() * (at as f64 * 0.125).exp()).collect();
         let rows: Vec<Vec<f64>> = (0..6).map(row).collect();
         assert!((parting(&rows, 250.0) - 0.5).abs() < 1e-9);
     }

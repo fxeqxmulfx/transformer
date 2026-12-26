@@ -43,7 +43,7 @@ impl Awaited {
             Awaited::Character => {
                 let known = |report: &&Report| report.losses[1] < FIRST_CHARACTER || report.right[1] >= OUT;
                 reports.iter().find(known).map(|report| report.update)
-            },
+            }
             Awaited::Switch => first(reports, 2, SWITCHED),
         };
         came.unwrap_or(LAST)
@@ -71,8 +71,16 @@ impl Seed {
 
     /// The first saved update that is 2,500 or more after the exit.
     pub fn just_out(&self) -> Option<usize> {
-        let from = Awaited::Exit.time(&self.reports) + 2500;
-        self.readings.iter().filter_map(|line| line["update"].as_u64()).map(|update| update as usize).find(|&update| update >= from)
+        self.first_after(Awaited::Exit.time(&self.reports) + 2500)
+    }
+
+    /// The first saved update from `from` on.
+    pub fn first_after(&self, from: usize) -> Option<usize> {
+        self.readings
+            .iter()
+            .filter_map(|line| line["update"].as_u64())
+            .map(|update| update as usize)
+            .find(|&update| update >= from)
     }
 }
 
@@ -106,7 +114,9 @@ fn examples(seeds: &[Seed], event: Awaited, update: Option<usize>) -> Vec<Exampl
 
 fn line(name: &str, worth: &Worth, more: &str) {
     let Worth { explained, ranks, interval: [low, high], chance } = worth;
-    println!("    {name:24} R² {explained:6.2}  [{low:6.2}, {high:5.2}]  chance {chance:5.2}  ranks {ranks:5.2}  {more}");
+    println!(
+        "    {name:24} R² {explained:6.2}  [{low:6.2}, {high:5.2}]  chance {chance:5.2}  ranks {ranks:5.2}  {more}"
+    );
 }
 
 pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing: &str) -> Result<()> {
@@ -130,14 +140,19 @@ pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing:
         let of_log = if event == Awaited::Switch { OF_LOG.len() } else { OF_LOG.len() - 1 };
         let log = |all: &[Example]| all.iter().map(|one| one.log[..of_log].to_vec()).collect::<Vec<_>>();
         let weights = |all: &[Example]| all.iter().map(|one| one.weights.clone()).collect::<Vec<_>>();
-        let both = |all: &[Example]| all.iter().map(|one| [&one.log[..of_log], &one.weights[..]].concat()).collect::<Vec<_>>();
+        let both =
+            |all: &[Example]| all.iter().map(|one| [&one.log[..of_log], &one.weights[..]].concat()).collect::<Vec<_>>();
         // The name of a foreteller, its model, the rows it was fitted to and those that it is asked, and what to say of it.
         let show = |name: &str, model: &Ridge, own: &[Vec<f64>], rows: &[Vec<f64>], more: String| {
             let foretold: Vec<f64> = rows.iter().map(|row| model.foretold(row)).collect();
             // On the fitting seeds, each foretold by the others, against the mean of the others.
             let nothing: Vec<Vec<f64>> = own.iter().map(|_| vec![0.0]).collect();
             let inside = 1.0 - left_out(own, &targets, model.penalty) / left_out(&nothing, &targets, 1.0);
-            line(name, &worth(&foretold, &truth, level), &format!("(fitting seeds, one left out {inside:5.2})  {more}"));
+            line(
+                name,
+                &worth(&foretold, &truth, level),
+                &format!("(fitting seeds, one left out {inside:5.2})  {more}"),
+            );
         };
         if update != Some(0) {
             let best = best_single(&log(&known), &targets);
@@ -156,7 +171,13 @@ pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing:
         let mut order: Vec<usize> = (0..names.len()).collect();
         order.sort_by(|&one, &other| model.slopes[other].abs().total_cmp(&model.slopes[one].abs()));
         let largest: String = order[..4].iter().map(|&at| format!(" {} {:+.2}", names[at], model.slopes[at])).collect();
-        show("ridge, log and weights", &model, &both(&known), &both(&asked), format!("penalty {};{largest}", model.penalty));
+        show(
+            "ridge, log and weights",
+            &model,
+            &both(&known),
+            &both(&asked),
+            format!("penalty {};{largest}", model.penalty),
+        );
     }
     Ok(())
 }
@@ -172,7 +193,9 @@ pub fn single(readings: &Path, runs: &Path, event: Awaited, update: usize, name:
         match OF_WEIGHTS.iter().position(|one| *one == name) {
             Some(at) => Some(of_weights(reading)[at]),
             // The gains of `flows`, those of the first block first; a head has 32 channels.
-            None => reading["gains"].as_array().map(|all| mean(&all[..4].iter().filter_map(Value::as_f64).collect::<Vec<_>>()).ln()),
+            None => reading["gains"]
+                .as_array()
+                .map(|all| mean(&all[..4].iter().filter_map(Value::as_f64).collect::<Vec<_>>()).ln()),
         }
     };
     let columns = |list: &str| -> Result<(Vec<Vec<f64>>, Vec<f64>)> {
@@ -188,7 +211,11 @@ pub fn single(readings: &Path, runs: &Path, event: Awaited, update: usize, name:
     println!("{event:?} told at {update} by {name}: {} fitting and {} testing seeds at risk", known.len(), asked.len());
     for (list, rows, times) in [("fitting", &known, &targets), ("testing", &asked, &truth)] {
         let values = rows.concat();
-        println!("    {list}: correlation {:5.2}, ranks {:5.2}", correlation(&values, times), rank_correlation(&values, times));
+        println!(
+            "    {list}: correlation {:5.2}, ranks {:5.2}",
+            correlation(&values, times),
+            rank_correlation(&values, times)
+        );
     }
     line(name, &worth(&foretold, &truth, mean(&targets)), "");
     Ok(())
