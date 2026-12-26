@@ -7,7 +7,8 @@ public import Transformer.CapriMilli.Renaming.Training
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`: the windows `a, b, c` with
 the answer `q = a / b + c` at `c`, one table for all four. The page
-`experiments/capri_milli_convergence/tracks/clock-waves.md` says: "For `m ≠ 0`,
+`experiments/capri_milli_convergence/tracks/clock-waves.md` (commit `53e4a9965`, branch
+`why-clock-waves`) says: "For `m ≠ 0`,
 `(a, b, c, q) → (m a, b, m c, m q)` maps the table on itself […]. So the law of the whole run is the
 same after the map, and each of the 48 frequencies wins with one probability." The first sentence is
 true of the triples. The conclusion does not follow for this network, because the map is no renaming
@@ -23,8 +24,11 @@ its place `b`.
   the rows. `Multiplied` has the law of their training.
 
 So the symmetry of the program compares different tasks. It says nothing of two waves in one run on
-`a / b + c`. `Waves` has what it does say, `Kept` tasks and tables for which the conclusion of the
-page is true, and `Uneven` why it cannot be true of this program if the program learns.
+`a / b + c`. `WavesTasks` has what it does say, and `Kept` tasks and tables for which the
+conclusion of the page is true. For the recorded program the first half of the conclusion, that the
+law of the whole run is the same after the map, is false for all first rates but isolated ones
+(`FirstUpdate`). The second half, that the 48 frequencies win with one probability, does not follow
+from the names and is open.
 -/
 
 @[expose] public section
