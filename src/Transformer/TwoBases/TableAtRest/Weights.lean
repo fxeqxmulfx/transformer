@@ -70,15 +70,14 @@ lemma continuous_layerSquares : Continuous (layerSquares (k := k) (G := G)) := b
 
 variable {loss : Scores G → ℝ} {decay : ℝ} {weights : Weights k G}
 
+omit [Fintype k] in
 /-- A loss along a line has the slope there that its derivative says. -/
-lemma hasDerivAt_line (smooth : DifferentiableAt ℝ loss (layerScores weights))
-    (direction : Scores G) : HasDerivAt
-      (fun height : ℝ => loss (layerScores weights + height • direction))
-      (fderiv ℝ loss (layerScores weights) direction) 0 := by
-  have line : HasDerivAt (fun height : ℝ => layerScores weights + height • direction) direction 0 :=
-    by simpa using ((hasDerivAt_id (0 : ℝ)).smul_const direction).const_add (layerScores weights)
-  exact HasFDerivAt.comp_hasDerivAt (0 : ℝ)
-    (by simpa using smooth.hasFDerivAt) line
+lemma hasDerivAt_line {scores : Scores G} (smooth : DifferentiableAt ℝ loss scores)
+    (direction : Scores G) : HasDerivAt (fun height : ℝ => loss (scores + height • direction))
+      (fderiv ℝ loss scores direction) 0 := by
+  have line : HasDerivAt (fun height : ℝ => scores + height • direction) direction 0 := by
+    simpa using ((hasDerivAt_id (0 : ℝ)).smul_const direction).const_add scores
+  exact HasFDerivAt.comp_hasDerivAt (0 : ℝ) (by simpa using smooth.hasFDerivAt) line
 
 variable [DecidableEq k]
 
