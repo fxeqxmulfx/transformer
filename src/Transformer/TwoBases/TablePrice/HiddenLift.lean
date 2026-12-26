@@ -10,8 +10,8 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, and the que
 why training ends at right answers on pairs that it never saw. The *lift* of an answer is its score
 less the mean score of the candidates, the measure of the experiment
 (`experiments/capri_milli_mixed/README.md`). A clock that leads by `1` lifts every answer by
-`1 - 1 / |G|` at least. A table of the seen pairs is silent at the hidden ones and lifts their
-answers by `0`, and the tables of the experiment sink them.
+`1 - 1 / |G|` at least. A layer that is silent at the hidden pairs lifts their
+answers by `0`, and the tables of the experiment sink them on the mean.
 
 * `seen_lift_le`: if the hidden pairs are spread out (`IsSpread`), what a layer lifts the answers of
   the seen pairs by, less what it lifts those of the hidden pairs by, is at most `√(1 + limit)`
@@ -21,8 +21,9 @@ answers by `0`, and the tables of the experiment sink them.
 * `Layer.Leads.hidden_lift_ge`: and one that is no dearer than the clock must lift the answers of
   the hidden pairs.
 * `Layer.IsReal.sum_lift_le`: with real weights all lifts together are at most `√(|G| / 2)` times
-  the price. For weights of both signs there is no better factor here for real units than the one
-  for complex ones, `√(1 + limit)`, and that is what leaves the comparison open for real weights.
+  the price. With the weight `-1` at the hidden pairs this file has no better factor for real units
+  than the one for complex ones, `√(1 + limit)`, which does not order the two for real weights.
+  `RecordedReal.lean` orders them, with other weights and a bound for real units.
 
 The layers have any number of units of any kind, with complex weights if real ones are not named.
 `Recorded.lean` has the numbers for the splits of the experiment.

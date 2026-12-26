@@ -8,7 +8,9 @@ public import Transformer.TwoBases.TablePrice.DecayTurn
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. In the experiment a table is a
 part of the *scores* (`experiments/capri_milli_mixed/README.md`, the term `pairs`), and nothing is
 said of the units that make it. The prices of `Turn.lean` are those of layers whose units read one
-pair each. This file gives the same scores to other units.
+pair each. This file gives the same scores to other units. They are zero at the hidden pairs,
+while the term `pairs` takes from the hidden answers what it lifts the seen ones by
+(`PairTerm.lean`).
 
 * `exists_same_scores`: the clock, and one unit for each *hidden* pair that takes its score there
   away, have exactly the scores of `tableLayer seen`, zero at the hidden pairs, for
