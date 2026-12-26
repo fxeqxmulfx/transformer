@@ -137,6 +137,13 @@ example (character : MulChar (ZMod 97) ℂ) : ∃ numerator, ∀ r,
       (factor := character ((r / 1 : (ZMod 97)ˣ) : ZMod 97)) fun b => by
         rw [Units.val_mul, map_mul]⟩
 
+/-- The unit with one character satisfies the hypotheses of `one_character_of_service`. -/
+example (character : MulChar (ZMod 97) ℂ) := one_character_of_service (waves := univ)
+  (numerator := partner (waveAt 1) fun b => character (b : ZMod 97))
+  (denominator := fun b => character (b : ZMod 97)) univ_nonempty
+  (ratioGroup_eq_top (by rw [card_univ, card_nonzero]; norm_num))
+  (blur_univ.trans_le meanService_nonneg)
+
 /-- The unit of `squares_need_two` satisfies the hypotheses of `exists_class_of_service`,
 `characters_of_near_service` and `agree_of_full_service` for the waves of the squares. -/
 example : ∃ (numerator : ZMod 97 → ℂ) (denominator : (ZMod 97)ˣ → ℂ), squares.Nonempty ∧

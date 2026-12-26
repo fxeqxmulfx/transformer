@@ -16,7 +16,7 @@ for a unit that serves them only in part. All of it can be computed from the wei
 * `exists_class_of_service`: if it is above the `blur` of the set, characters that agree at all
   ratios of the waves hold an explicit share of the denominators and of the numerators.
 
-`EndsServedSets` has the cases of all waves, of the squares, and of waves whose ratios generate all
+`EndsServedCases` has the cases of all waves, of the squares, and of waves whose ratios generate all
 nonzero residues.
 -/
 
@@ -162,9 +162,10 @@ character such that those that agree with it at all ratios of the waves hold at 
 `((service - blur) / (1 - blur)) ^ 2` of the square of `g`, and the same share of the square of
 `f`, for `f` in the best numerators of these characters.
 
-**What it does not say.** It says nothing for a service below the blur. For real weights the service
-of most units is at most a half (`EndsServedReal`), and a set of few waves can have a blur above
-that. That a trained unit serves its waves well is a hypothesis here. -/
+**What it does not say.** It says nothing for a service below the blur, and the blur of a few waves can
+be near `1`. For real weights a unit with characters that the waves tell from their conjugates has
+at most half of the service (`EndsServedReal`). That a trained unit serves its waves well is a
+hypothesis here. -/
 theorem exists_class_of_service (nonempty : waves.Nonempty)
     (served : blur waves ≤ meanService waves numerator denominator) :
     ∃ character,

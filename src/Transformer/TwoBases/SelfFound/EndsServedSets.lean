@@ -14,11 +14,6 @@ Source: the question what the waves of an end say of the characters in its first
 * `exists_full_service_iff`: with no error this is all there is to say. A function of the
   denominator has numerators that serve all waves of the set with `1` if and only if its characters
   agree at all ratios.
-* `one_character_of_service`: if the ratios generate all nonzero residues, one character is left.
-  More than `48` waves always do (`ratioGroup_eq_top`).
-* `two_characters_of_service`: for the waves of the `48` squares two are left, a character and its
-  product with the Legendre symbol, with the square of the service as their share.
-* `equal_service_is_not_enough`: that a unit serves all waves *equally* well says nothing.
 -/
 
 @[expose] public section
@@ -48,8 +43,8 @@ ratios of the waves hold all of the square of its denominators but the share
 `2 * error / (1 - blur)`.
 
 **What it does not say.** The error has to be below `(1 - blur) / 2`, or nothing is said. That a
-unit of a trained network serves its waves so well is a hypothesis, and with real weights only few
-units can (`EndsServedReal`). -/
+unit of a trained network serves its waves so well is a hypothesis, and a unit with real weights
+cannot if the waves tell its characters from their conjugates (`EndsServedReal`). -/
 theorem characters_of_near_service (nonempty : waves.Nonempty) {error : ℝ}
     (mean : 1 - error ≤ meanService waves numerator denominator) :
     ∃ character, (1 - 2 * error / (1 - blur waves)) * size denominator ^ 2 ≤

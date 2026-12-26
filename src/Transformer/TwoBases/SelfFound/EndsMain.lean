@@ -32,9 +32,13 @@ which loss must each living unit of the first layer be near one Dirichlet charac
   all of them are characters. So this construction gives nothing below `228144`.
 * `characters_of_low_loss` (`EndsExplicit`): at widths of exactly `97` and `97` and a tiny weight
   decay an explicit level does ask for one character in each unit, a multiple of the weight decay.
+* `characters_of_shared` (`EndsServedEnds`): each unit of the ends at any set of waves holds only
+  characters that agree at all ratios of these waves. `exists_class_of_service` (`EndsServed`) and
+  `characters_of_small_excess` (`EndsServedCost`) say this for any weights, up to an explicit share.
 
 Between this level and `228144` the question is open. The theorems here do not say whether there is
-a local minimum with other units there.
+a local minimum with other units there. A candidate at `223488` has the constant wave besides those
+of the squares; see `experiments/capri_milli_convergence/tracks/units-and-waves.md`.
 -/
 
 @[expose] public section

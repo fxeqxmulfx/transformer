@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.SelfFound.EndsServedConjugate
 
 /-!
-# Units with real weights serve most waves only by half
+# What the waves say of units with real weights
 
 Source: the question what the waves of an end say of the characters in its first layer
 (`EndsServed`), for the real weights of a trained network.

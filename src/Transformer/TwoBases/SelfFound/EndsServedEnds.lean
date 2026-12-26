@@ -139,11 +139,19 @@ theorem characters_of_shared [Nonempty waves] (lines : SharedLines waves line tu
       (by rw [pathSize_shared place reader lines first_pos.le second_pos.le]; positivity) share also
 
 /-- The waves of the squares with the even mixtures of two characters: no excess, and `96` units
-with the path size `1`. -/
-example : excess (Function.Embedding.refl squares) (sharedNetwork (Function.Embedding.refl _)
+with the path size `1`, as `characters_of_small_excess` and `characters_of_no_excess` ask. -/
+example : squares.Nonempty ∧ ∀ weights, weights = sharedNetwork (Function.Embedding.refl _)
       (Function.Embedding.refl squares) (mixedLine (fun _ => √(1 / 2)) fun _ => √(1 / 2))
-        (fun i r => characterOf i (r : ZMod 97)) 1 1) = 0 := by
-  have : Nonempty squares := (card_pos.mp (by rw [card_squares]; norm_num)).to_subtype
-  exact excess_shared _ _ (sharedLines_mixed proportions_even) zero_le_one zero_le_one
+        (fun i r => characterOf i (r : ZMod 97)) 1 1 →
+    excess (Function.Embedding.refl squares) weights = 0 ∧
+      ∀ j, pathSize (Function.Embedding.refl squares) weights j = 1 := by
+  have nonempty : squares.Nonempty := card_pos.mp (by rw [card_squares]; norm_num)
+  have : Nonempty squares := nonempty.to_subtype
+  have lines := sharedLines_mixed proportions_even
+  refine ⟨nonempty, ?_⟩
+  rintro weights rfl
+  exact ⟨excess_shared _ _ lines zero_le_one zero_le_one, fun j =>
+    (pathSize_shared (Function.Embedding.refl _) _ lines zero_le_one zero_le_one j).trans
+      (by norm_num)⟩
 
 end Transformer.TwoBases.SelfFound

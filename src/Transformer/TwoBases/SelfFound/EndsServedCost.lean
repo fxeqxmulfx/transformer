@@ -12,9 +12,9 @@ size of the weights beside what the layer delivers to the readers of the waves.
 * `pathSize`: the product of the sizes of the two functions of a unit and of what the readers take
   of its writes.
 * `delivered`: how much of its wave each reader gets, added over the readers.
-* `sum_pathSize_service`: `delivered` is at most `√(97 * n)`, for `n` waves, times the sum of the
-  path sizes, each times the root of the mean service of the unit. So the `excess` of the path sizes
-  over the least that deliver as much is at least what the units lack in service.
+* `norm_delivered_le`: `delivered` is at most `√(97 * n)`, for `n` waves, times the sum of the path
+  sizes, each times the root of the mean service of the unit. So the `excess` of the path sizes over
+  the least that deliver as much is at least what the units lack in service (`sum_lack_le_excess`).
 * `characters_of_small_excess`: a unit whose path size is large beside the excess holds characters
   that agree at all ratios of the waves, up to an explicit share.
 * `characters_of_no_excess`: without excess this holds for every living unit, and exactly.
@@ -141,9 +141,10 @@ the denominators of `j` but the share `4 * excess / (pathSize * (1 - blur))`.
 All numbers here are computed from the weights and the set of the waves. Nothing is assumed of the
 training, of how well a unit serves the waves, or of the other weights.
 
-**What it does not say.** A unit that is small beside the excess can hold anything. The weights are
-those of the two-layer network that multiplies its inputs, and for real weights the excess is never
-small, for real units serve most waves by half (`EndsServedReal`). -/
+**What it does not say.** A unit that is small beside the excess can hold anything. That the excess
+is small is not proved for trained weights, only for the ends of `EndsServedEnds`. The weights are
+those of the two-layer network that multiplies its inputs, and complex: with real ones the excess is
+large if the waves tell the characters of the units from their conjugates (`EndsServedReal`). -/
 theorem characters_of_small_excess (nonempty : waves.Nonempty) {j : k}
     (living : 0 < pathSize reader weights j) :
     ∃ character, (1 - 4 * excess reader weights / (pathSize reader weights j * (1 - blur waves))) *

@@ -11,8 +11,8 @@ additive waves (`EndsServed`).
 * `blur`: the largest mean over the waves of a character that is not the same at all of them. It is
   below `1` (`blur_lt_one`), and `0` for all waves and for the waves of the squares (`blur_univ`,
   `blur_squares`).
-* `norm_sum_mul_conj_le`: so characters that do not agree at the ratios are nearly orthogonal on the
-  waves, up to the blur.
+* `norm_sum_mul_conj_le`: so characters that do not agree at the ratios are orthogonal on the waves up
+  to the blur, which can be near `1`.
 -/
 
 
@@ -38,7 +38,7 @@ noncomputable def blur (waves : Finset (ZMod 97)ˣ) : ℝ :=
 lemma blur_nonneg : 0 ≤ blur waves :=
   Real.iSup_nonneg fun _ => div_nonneg (norm_nonneg _) (Nat.cast_nonneg _)
 
-/-- A character that is not the same at all waves nearly cancels over them. -/
+/-- The sum over the waves of a character that is not the same at all of them, by the blur. -/
 lemma norm_sum_character_le {r s : (ZMod 97)ˣ} (hr : r ∈ waves) (hs : s ∈ waves)
     (differs : character (r : ZMod 97) ≠ character (s : ZMod 97)) :
     ‖∑ r ∈ waves, character (r : ZMod 97)‖ ≤ blur waves * waves.card := by
