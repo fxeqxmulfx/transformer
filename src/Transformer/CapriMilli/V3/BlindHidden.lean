@@ -1,6 +1,7 @@
 module
 
 public import Mathlib.Analysis.Normed.Module.FiniteDimension
+public import Transformer.CapriMilli.V3.Analytic
 public import Transformer.CapriMilli.V3.BlindSplits
 
 /-!
@@ -17,6 +18,9 @@ attention reads, the rows stay `Separate` up to this subspace, and the first cha
 @[expose] public section
 
 namespace Transformer.CapriMilli.V3
+
+open Capri (Layer Row)
+open Landscape.Neural (analyticAt_parameter)
 
 variable {E X : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup X]
   [NormedSpace ℝ X] {point : E} {unread : Submodule ℝ X}
@@ -103,5 +107,19 @@ theorem Separate.add_hidden [FiniteDimensional ℝ X] {family : ZMod 97 → (ZMo
 
 example := (splits_sum.separate (unread := ⊤)).add_hidden (write := fun input => input.1 * input.2)
   (fun _ => by fun_prop) (fun _ => Submodule.mem_top) 2
+
+variable {shape : Shape}
+
+/-- What the feed-forward network of a block writes, as a function of the weights and the row. -/
+lemma differentiableAt_feedForwardWrite (activationBound : ℝ) (block : Layer shape.toShape)
+    (input : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ) :
+    DifferentiableAt ℝ (fun other : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ =>
+      feedForwardWrite activationBound (WithLp.ofLp other.1) block other.2) input :=
+  differentiableAt_pi.2 fun channel => (analyticAt_feedForwardWrite activationBound
+    (weights := fun other : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ =>
+      WithLp.ofLp other.1)
+    (fun coordinate => (analyticAt_parameter coordinate input.1).comp analyticAt_fst) block
+    (fun channel => ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ)
+      channel).analyticAt _).comp analyticAt_snd) channel).differentiableAt
 
 end Transformer.CapriMilli.V3

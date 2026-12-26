@@ -139,11 +139,8 @@ theorem lt_taskLoss_add_units {scores : Question → ZMod 97 → ℝ} (lacks : L
   have total : signal (fun question candidate =>
       scores question candidate + (jointScores weights question candidate).re) =
         ⟪missedTable, unitTable weights⟫_ℝ := by
-    have parts : signal (fun question candidate =>
-        scores question candidate + (jointScores weights question candidate).re) = signal scores +
-          signal fun question candidate => (jointScores weights question candidate).re := by
-      simp only [signal, mul_add, sum_add_distrib]
-    rw [parts, signal_eq_zero lacks, zero_add, inner_missedTable]
+    rw [signal_add scores fun question candidate => (jointScores weights question candidate).re,
+      signal_eq_zero lacks, zero_add, inner_missedTable]
     simp [signal, unitTable, Complex.re_sum]
   rw [taskLoss_eq, total]
   have held := inner_missedTable_unitTable_le weights

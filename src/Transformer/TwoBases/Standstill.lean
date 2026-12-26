@@ -42,7 +42,8 @@ right on 2/97 of the questions. In the order of the argument:
   `log (1 / start) / √97`.
 
 For Capri-Milli v3 itself `Transformer.CapriMilli.V3.BlindLoss` has the bound of the loss, of the
-count, and the first derivative.
+count, and the first derivative, and `Transformer.CapriMilli.V3.BlindOrder` a direction in which the
+third derivative is the first that feels the quotient.
 
 **What this does not say.** The times are those of gradient flow on the squared error of all the
 questions. AdamW divides each step by the size of the slope, so a small slope alone does not hold it

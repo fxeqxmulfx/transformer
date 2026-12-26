@@ -56,18 +56,6 @@ structure StreamSplits (unread : Submodule ℝ (Row shape.toShape ℝ)) (rows : 
     rows numerator denominator other position) point
   last : Splits (fun numerator denominator other => rows numerator denominator other 2) point
 
-/-- What the feed-forward network of a block writes, as a function of the weights and the row. -/
-lemma differentiableAt_feedForwardWrite (activationBound : ℝ) (block : Layer shape.toShape)
-    (input : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ) :
-    DifferentiableAt ℝ (fun other : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ =>
-      feedForwardWrite activationBound (WithLp.ofLp other.1) block other.2) input :=
-  differentiableAt_pi.2 fun channel => (analyticAt_feedForwardWrite activationBound
-    (weights := fun other : EuclideanSpace ℝ (Coordinate shape) × Row shape.toShape ℝ =>
-      WithLp.ofLp other.1)
-    (fun coordinate => (analyticAt_parameter coordinate input.1).comp analyticAt_fst) block
-    (fun channel => ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ)
-      channel).analyticAt _).comp analyticAt_snd) channel).differentiableAt
-
 /-- The feed-forward network writes into the unread rows. -/
 lemma feedForwardWrite_mem (writes : WritesUnread (WithLp.ofLp point) unread) (activationBound : ℝ)
     (block : Layer shape.toShape) (row : Row shape.toShape ℝ) :

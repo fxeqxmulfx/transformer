@@ -42,6 +42,24 @@ def LacksQuotient (scores : Question → ZMod 97 → ℝ) : Prop :=
         second question.1.1 question.2 candidate +
           third (decide (question.1.1 = 0)) question.1.2 question.2 candidate
 
+/-- What two scores hold together. -/
+lemma signal_add (first second : Question → ZMod 97 → ℝ) :
+    signal (fun question candidate => first question candidate + second question candidate) =
+      signal first + signal second := by
+  simp only [signal, mul_add, sum_add_distrib]
+
+/-- A factor of the scores is a factor of what they hold. -/
+lemma signal_const_mul (factor : ℝ) (scores : Question → ZMod 97 → ℝ) :
+    signal (fun question candidate => factor * scores question candidate) =
+      factor * signal scores := by
+  simp only [signal, mul_sum, mul_left_comm]
+
+/-- A number for each question, the same for all candidates, holds nothing. -/
+lemma signal_of_question (value : Question → ℝ) :
+    signal (fun question _ => value question) = 0 := by
+  refine sum_eq_zero fun question _ => ?_
+  rw [← sum_mul, sum_missed_candidate, zero_mul]
+
 /-- **Scores that never use `a`, `b` and `c` together hold nothing of what the guess misses.** -/
 theorem signal_eq_zero {scores : Question → ZMod 97 → ℝ} (lacks : LacksQuotient scores) :
     signal scores = 0 := by

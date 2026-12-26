@@ -24,7 +24,8 @@ rest.
 * `floor_lt_meanLoss_of_onlyZeroRead`: the loss there is above `96 / 97 · log 96`.
 * `card_largestLogit_le_of_onlyZeroRead`: at most 18,624 answers are right, 2/97 of all.
 
-**What this does not say.** It is about one checkpoint and the first derivative. How long training
+**What this does not say.** It is about one checkpoint and the first derivative
+(`BlindOrder` has a third one). How long training
 stays near such a checkpoint is not said. The recorded runs see a random half of the questions, on
 which the sums are only nearly `0`, in batches of 2,048, and AdamW divides the slope by its own
 size. That the recorded networks of the standstill come near to `OnlyZeroRead` was not measured

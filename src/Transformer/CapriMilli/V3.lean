@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.V3.BlindWitness
+public import Transformer.CapriMilli.V3.BlindOrder
 public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
@@ -51,6 +51,7 @@ is in real arithmetic.
   turning one band of LeRoPE less adds to the loss.
 * `V3.BlindLoss`, `V3.Blind*`: at a checkpoint whose attentions read of a number only whether it is
   `0`, the gradient of the loss over all questions is the gradient with labels drawn from the guess
-  of the standstill, and at most 2/97 of the answers are right. `Transformer.TwoBases.Standstill`
-  has the reason.
+  of the standstill, and at most 2/97 of the answers are right. `V3.BlindOrder`: at one of them, in
+  one direction, the quotient lowers the loss with the third power of the move.
+  `Transformer.TwoBases.Standstill` has the reasons.
 -/
