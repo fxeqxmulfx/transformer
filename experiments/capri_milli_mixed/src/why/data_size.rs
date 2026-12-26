@@ -9,7 +9,8 @@
 //! row has its answer and stops; without hidden pairs, one whose clock's shape is half of its scores.
 //!
 //! `why data-size shares DIR UPDATE...` gives the clock's shares of the saved models of `DIR`, to be held against
-//! `spectral`. `why data-size times LOG...` reads the times of the stages from the logs of either trainer.
+//! `spectral`. `why data-size waves DIR UPDATE` with the options of the run ranks the waves of its clock among those of the values of
+//! `c` that it draws. `why data-size times LOG...` reads the times of the stages from the logs of either trainer.
 
 mod choice;
 mod clock;
@@ -44,11 +45,12 @@ pub fn run(args: &[String]) -> Result<()> {
         [command, dir, seed, stop, options @ ..] if command == "train" => {
             train(Path::new(dir), Choice::parse(seed.parse()?, options)?, stop.parse()?)
         }
+        [command, dir, update, options @ ..] if command == "waves" => waves(Path::new(dir), update, options),
         [command, dir, updates @ ..] if command == "shares" => shares(Path::new(dir), updates),
         [command, logs @ ..] if command == "times" => times::times(logs),
         _ => Err("usage: why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] \
                   [--often C --times W] | \
-                  shares DIR UPDATE... | times LOG..."
+                  shares DIR UPDATE... | waves DIR UPDATE [the options of train] | times LOG..."
             .into()),
     }
 }
@@ -122,28 +124,56 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
     saved(dir, shape, seed, choice.hide, step, &model)
 }
 
-/// The clock's shares of the plain runs' models that `--save` wrote to `DIR` at the updates, by the binary64 model on
-/// the processor, from `READ_SAMPLE` triples of the whole table.
+/// The scores of `rows` at `c` by the model that `--save` wrote to `DIR` at the update, in binary64 on the processor.
+fn read(dir: &Path, update: &str, shape: Shape, rows: &[Row]) -> Result<Vec<f32>> {
+    let weights = crate::analysis::weights_of(dir, update.parse()?, shape)?;
+    let table = model::rows(&weights, shape);
+    let logits = |row: &Row| {
+        let states = model::trace(&weights, shape, &row[..3]).states;
+        model::scores(&table, &states[2 * shape.layers][2]).into_iter().map(|score| score as f32)
+    };
+    let some = |rows: &[Row]| rows.iter().flat_map(logits).collect::<Vec<f32>>();
+    let parts: Vec<Vec<f32>> = std::thread::scope(|scope| {
+        let workers: Vec<_> =
+            rows.chunks(rows.len().div_ceil(THREADS)).map(|rows| scope.spawn(|| some(rows))).collect();
+        workers.into_iter().map(|worker| worker.join().expect("the forward pass does not fail")).collect()
+    });
+    Ok(parts.concat())
+}
+
+/// The clock's shares of a plain run's models at the updates, from `READ_SAMPLE` triples of the whole table.
 fn shares(dir: &Path, updates: &[String]) -> Result<()> {
     let (shape, seed) = crate::analysis::shape_of(dir)?;
     let table = Table::new(Choice { hide: crate::analysis::hidden_of(dir)?, ..Choice::plain(seed) })?;
     let sample = table.sample(seed, READ_SAMPLE);
     for update in updates {
-        let weights = crate::analysis::weights_of(dir, update.parse()?, shape)?;
-        let rows = model::rows(&weights, shape);
-        let logits = |row: &Row| {
-            let states = model::trace(&weights, shape, &row[..3]).states;
-            model::scores(&rows, &states[2 * shape.layers][2]).into_iter().map(|score| score as f32)
-        };
-        let read = |some: &[Row]| some.iter().flat_map(logits).collect::<Vec<f32>>();
-        let parts: Vec<Vec<f32>> = std::thread::scope(|scope| {
-            let workers: Vec<_> =
-                sample.chunks(READ_SAMPLE.div_ceil(THREADS)).map(|some| scope.spawn(|| read(some))).collect();
-            workers.into_iter().map(|worker| worker.join().expect("the forward pass does not fail")).collect()
-        });
-        let [form, spike] = clock::shares(&parts.concat(), &sample);
+        let [form, spike] = clock::shares(&read(dir, update, shape, &sample)?, &sample);
         println!("{update:>6}  clock {form:.4} spike {spike:.4}");
     }
+    Ok(())
+}
+
+/// The waves of the clock of a model, the largest first, each with its share of the clock's shape and its rank among
+/// the waves of the shares of the windows that each value of `c` has, `|p̂(k)|²`.
+fn waves(dir: &Path, update: &str, options: &[String]) -> Result<()> {
+    let (shape, seed) = crate::analysis::shape_of(dir)?;
+    let choice = Choice::parse(seed, options)?;
+    let table = Table::new(choice)?;
+    let sample = table.sample(seed, READ_SAMPLE);
+    let mut windows = [0.0; P];
+    table.drawn(choice).iter().for_each(|row| windows[row[2] as usize] += 1.0);
+    let hint = clock::powers(&windows);
+    let clock = clock::powers(&clock::of_distance(&read(dir, update, shape, &sample)?, &sample).0);
+    let ranked = clock::ranked(&hint);
+    let rank = |wave: usize| 1 + ranked.iter().position(|&other| other == wave).expect("every wave has a rank");
+    let largest: Vec<usize> = clock::ranked(&clock);
+    let text = |&wave: &usize| format!("{wave}: {:.0}% rank {}", 100.0 * clock[wave - 1], rank(wave));
+    let mean = largest[..4].iter().map(|&wave| rank(wave) as f64).sum::<f64>() / 4.0;
+    println!(
+        "{} {update}: mean rank of four {mean:.2}; {}",
+        dir.display(),
+        largest[..8].iter().map(text).collect::<Vec<_>>().join(", ")
+    );
     Ok(())
 }
 
