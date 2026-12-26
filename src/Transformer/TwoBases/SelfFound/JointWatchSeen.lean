@@ -28,7 +28,8 @@ to `10 ^ (-5)`, and a run that takes it alone is very slow there. These are meas
 
 **What this does not say.** Steps are taken with exact numbers here, and with the gradient of the
 loss on all questions. Nothing is said about rounding. `JointWatchStep` has a condition for steps in
-other directions. And the watcher has to look at every step.
+other directions, and `JointWatchConverge` says that such runs converge. And the watcher has to look
+at every step.
 -/
 
 @[expose] public section

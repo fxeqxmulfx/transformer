@@ -12,8 +12,8 @@ public import Transformer.TwoBases.SelfFound.JointRateSharp
 public import Transformer.TwoBases.SelfFound.JointSmallest
 public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
+public import Transformer.TwoBases.SelfFound.JointWatchConverge
 public import Transformer.TwoBases.SelfFound.JointWatchRate
-public import Transformer.TwoBases.SelfFound.JointWatchSeen
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
@@ -137,7 +137,8 @@ at most `1` no formula in these two numbers does better by more than `160` times
 `451640`, about that of a random start, some other start has its loss raised by every rate from
 `2 * 10 ^ (-12)` to `1 / 10` (`exists_rise_at_usual_loss`). Which rates below that are safe for all
 starts with this loss is open. Whoever sees the weights knows more: `seenRate`, from the loss, the
-gradient and six numbers of the tables, is for one step at a time. In the runs of
+gradient and six numbers of the tables, is for one step at a time, and a run that takes a share of
+it at every step converges (`seen_run_converges`). In the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end a fifth to a
 seventh of the largest rate that is stable there, and far less before. A step need not go against
 the gradient: `IsSafeStep` is a condition on the change alone, under which it lowers the loss
