@@ -13,6 +13,7 @@ public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
 public import Transformer.TwoBases.SelfFedRun
 public import Transformer.TwoBases.SelfFound
+public import Transformer.TwoBases.TablePrice
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
 public import Transformer.TwoBases.TakeoverLogistic
@@ -67,6 +68,12 @@ distance `d` from the answer, and the rest that it leaves:
 * `ConditionPairs`, `ConditionHidden`, `ConditionHiddenQuestions`: a table of the pairs answers the
   pairs that have a seen question, however large the rest, and what it gives them it takes from the
   hidden pairs.
+
+Whether the clock is the cheaper of the two roads, by the size of the weights:
+
+* `TablePrice`: the least size at which a table of `n` pairs, and at which a clock, leads by `1`. For
+  product units the order turns between 950 and 951 pairs; with free weights for each pair it never
+  turns.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
