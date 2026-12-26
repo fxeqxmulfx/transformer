@@ -133,7 +133,10 @@ from above.
 
 * **Both layers at once, from a usual random start.** The starts of the theorems lie near the ends.
   Which share of the random starts goes to which end is not proved, nor whether a run with a loss
-  below that of a few waves must end with the characters.
+  below that of a few waves must end with the characters. In a small experiment with this network
+  and a small weight decay, 16 of 16 random starts of one range of sizes came to all answers right
+  with nearly all characters and waves. Smaller starts were not done in the time given, and larger
+  weight decay emptied the network (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
 * **How fast.** Whether every small enough choice of the rates works for a layer, as every large
   `count` does for one unit; whether one rate does for all units; how small the rates must be, and
   how many steps are needed.
