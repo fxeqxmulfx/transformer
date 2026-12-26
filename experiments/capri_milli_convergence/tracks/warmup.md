@@ -207,3 +207,7 @@ All arms: SiLU, rate and decay 0.01, `--hold 0.1 1`, seeds 100, 101, 102.
 - Both arms restart with new moments, and the uncut runs are the controls: cohort 3 of 3 leave, long warmup 3 of 3 by rote if seed 102 is.
 - The fifth asks the same of the standing: `none-hidden` stood on 3 of 3 of these seeds with rows alike and units off.
 - Order: as in the table. A run is started only if its limit fits into what is left of 300,000 updates; so the last arms may have fewer seeds.
+
+**One control more, written after the runs above and before its own.** `long-in-full-none` stood for 11,000 updates and then two of its three seeds ended it,
+at 21,250 and 22,750, where the uncut runs of the same seeds, schedule and batches stood to 45,000. A restart alone could do that. `restarted-none`: `none-hidden` at 10,000,
+as it is, with new moments on its own schedule, seeds 100 and 101 (the two that ended it), to 25,000. Predicted: 0 of 2 go below a loss of 4.50. With 266,500 of 300,000 updates used, these 30,000 are the last.
