@@ -9,8 +9,8 @@
 
 use super::{Result, spread};
 use crate::analysis::logs;
-use crate::data::inverses;
-use crate::model::{P, Shape, trace};
+use crate::data::{Divide, inverses};
+use crate::model::{P, Shape, rows, scores, trace};
 use crate::recipe::Recipe;
 use serde_json::{Value, json};
 use std::f64::consts::TAU;
@@ -58,8 +58,6 @@ pub struct Lift {
     /// The root mean square over the pairs `χ ≠ ψ` of what `lift` gives with `χ̄(x) ψ(d)`, of a pair of characters: what
     /// chance gives an entry of `characters`.
     pub chance: f64,
-    /// Of `x = 0`: the mean score of the answer `c` less its mean score at the other `x`.
-    pub zero: f64,
 }
 
 impl Lift {
@@ -97,44 +95,180 @@ impl Lift {
                 count += 1;
             }
         }
-        let column = (1..P).map(|x| distance[x * P]).sum::<f64>() / ORDER as f64;
+        Self { total: characters.iter().sum(), characters, chance: (squares / count as f64).sqrt() }
+    }
+
+    pub fn value(&self) -> Value {
+        json!({"lift": self.total, "chance": self.chance, "characters": self.characters})
+    }
+}
+
+/// Which triples `a, b, c` a run trains on, by their index in the table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Seen,
+    /// Held out, of a pair `(x, c)` that is trained on.
+    Held,
+    /// Of a hidden pair.
+    Hidden,
+}
+
+/// The kinds of the triples of a run.
+pub fn kinds(data: &Divide) -> Vec<Kind> {
+    let mut kinds = vec![Kind::Held; P * ORDER * P];
+    let at = |row: &[u32; 4]| ((row[0] as usize * ORDER + row[1] as usize) - 1) * P + row[2] as usize;
+    data.seen.iter().for_each(|row| kinds[at(row)] = Kind::Seen);
+    data.hidden.iter().for_each(|row| kinds[at(row)] = Kind::Hidden);
+    kinds
+}
+
+/// What the scores of a model are over the table, each score less the mean over the candidates.
+pub struct Survey {
+    /// The mean over `b` and `c` of the score of the candidate `c + d` at the quotient `x`, `P × P`, less what `a` and `b` give by
+    /// themselves, of all triples, of those trained on and of the held-out ones of the same pairs. Of `x = 0` it is 0.
+    pub distance: [Vec<f64>; 3],
+    /// The scores' means over `b`, over `a ≠ 0` and over both, by `(a, c, q)`, `(b, c, q)` and `(c, q)`.
+    pub by_numerator: Vec<f64>,
+    pub by_denominator: Vec<f64>,
+    pub by_shift: Vec<f64>,
+    /// The mean square of the scores of `a ≠ 0`, and of its parts: that of `c` alone, what `a` and what `b` adds to it by itself,
+    /// and what depends on `a` and `b` jointly.
+    pub all: f64,
+    pub parts: [f64; 4],
+    /// Of `x = 0`, the mean score of the answer `c` less its mean score at the other `x`.
+    pub zero: f64,
+}
+
+impl Survey {
+    /// Of the model of `recipe`, over the whole table.
+    pub fn of(recipe: &mut Recipe, kinds: &[Kind], threads: usize) -> Result<Self> {
+        let triples = P * ORDER * P;
+        let mut scores = Vec::with_capacity(triples * P);
+        for start in (0..triples).step_by(WINDOWS) {
+            let end = triples.min(start + WINDOWS);
+            let windows: Vec<[u32; 3]> = (start..end).map(|at| triple(at).map(|token| token as u32)).collect();
+            scores.extend_from_slice(&recipe.last_logits(&windows)?);
+        }
+        Ok(Self::new(&scores, &(0..P).collect::<Vec<_>>(), kinds, threads))
+    }
+
+    /// Of the model of `weights` in binary64, on the processor, over the shifts `c` of `shifts` alone.
+    pub fn slowly(weights: &[f32], shape: Shape, shifts: &[usize], kinds: &[Kind], threads: usize) -> Self {
+        let weights: Vec<f64> = weights.iter().map(|&weight| f64::from(weight)).collect();
+        let rows = rows(&weights, shape);
+        let of_numerator: Vec<Vec<f32>> = spread(P, threads, |a| {
+            let windows = (1..P).flat_map(|b| shifts.iter().map(move |&c| [a as u32, b as u32, c as u32]));
+            let last = |window: [u32; 3]| scores(&rows, &trace(&weights, shape, &window).states[2 * shape.layers][2]);
+            windows.flat_map(|window| last(window).into_iter().map(|score| score as f32)).collect()
+        });
+        Self::new(&of_numerator.concat(), shifts, kinds, threads)
+    }
+
+    /// Of `scores(a, b, c, q)`, `b` from 1 and `c` in the order of `shifts`.
+    pub fn new(scores: &[f32], shifts: &[usize], kinds: &[Kind], threads: usize) -> Self {
+        let count = shifts.len();
+        let inverse = inverses();
+        // The scores of `(a, b)`, by `c` and `q`, and the mean over the candidates of each row.
+        let of_pair = |a: usize, b: usize| &scores[(a * ORDER + b - 1) * count * P..][..count * P];
+        let row_means: Vec<Vec<f64>> = spread(P, threads, |a| {
+            let mean = |row: &[f32]| row.iter().map(|&score| f64::from(score)).sum::<f64>() / P as f64;
+            (1..P).flat_map(|b| of_pair(a, b).chunks(P).map(mean)).collect()
+        });
+        let add = |sums: &mut [f64], a: usize, b: usize| {
+            for ((sums, row), mean) in
+                sums.chunks_mut(P).zip(of_pair(a, b).chunks(P)).zip(&row_means[a][(b - 1) * count..])
+            {
+                sums.iter_mut().zip(row).for_each(|(sum, &score)| *sum += f64::from(score) - mean);
+            }
+        };
+        let meaned = |mut sums: Vec<f64>| {
+            sums.iter_mut().for_each(|sum| *sum /= ORDER as f64);
+            sums
+        };
+        let by_numerator = spread(P, threads, |a| {
+            let mut sums = vec![0.0; count * P];
+            (1..P).for_each(|b| add(&mut sums, a, b));
+            meaned(sums)
+        });
+        let by_denominator = spread(ORDER, threads, |b| {
+            let mut sums = vec![0.0; count * P];
+            (1..P).for_each(|a| add(&mut sums, a, b + 1));
+            meaned(sums)
+        });
+        let by_shift: Vec<f64> =
+            (0..count * P).map(|at| by_denominator.iter().map(|means| means[at]).sum::<f64>() / ORDER as f64).collect();
+        // Of each numerator, the sums of squares and the sums by `x` and `d` of each kind of triples, with their counts.
+        let rest = spread(P, threads, |a| {
+            let (mut all, mut joint) = (0.0, 0.0);
+            let mut sums = vec![[0.0f64; 3]; P * P];
+            let mut counts = vec![[0usize; 3]; P];
+            for b in (1..P).filter(|_| a > 0) {
+                let x = a * inverse[b] as usize % P;
+                for (at, &c) in shifts.iter().enumerate() {
+                    let kind = match kinds[(a * ORDER + b - 1) * P + c] {
+                        Kind::Seen => Some(1),
+                        Kind::Held => Some(2),
+                        Kind::Hidden => None,
+                    };
+                    counts[x][0] += 1;
+                    kind.iter().for_each(|&kind| counts[x][kind] += 1);
+                    let (row, mean) = (&of_pair(a, b)[at * P..][..P], row_means[a][(b - 1) * count + at]);
+                    for q in 0..P {
+                        let score = f64::from(row[q]) - mean;
+                        let place = at * P + q;
+                        let value = score - by_numerator[a][place] - by_denominator[b - 1][place] + by_shift[place];
+                        all += score * score;
+                        joint += value * value;
+                        let to = &mut sums[x * P + (q + P - c) % P];
+                        to[0] += value;
+                        kind.iter().for_each(|&kind| to[kind] += value);
+                    }
+                }
+            }
+            (all, joint, sums, counts)
+        });
+        let distance = [0, 1, 2].map(|kind| {
+            let one = |at: usize| {
+                let taken: usize = rest.iter().map(|(_, _, _, counts)| counts[at / P][kind]).sum();
+                rest.iter().map(|(_, _, sums, _)| sums[at][kind]).sum::<f64>() / taken.max(1) as f64
+            };
+            (0..P * P).map(one).collect()
+        });
+        let scores = (count * P) as f64;
+        let square = |values: &[f64]| values.iter().map(|value| value * value).sum::<f64>() / scores;
+        let shift = square(&by_shift);
+        let of_means = |means: &[Vec<f64>]| means.iter().map(|means| square(means)).sum::<f64>() / ORDER as f64 - shift;
+        let of_all = |sum: f64| sum / (scores * (ORDER * ORDER) as f64);
+        let parts = [
+            shift,
+            of_means(&by_numerator[1..]),
+            of_means(&by_denominator),
+            of_all(rest.iter().map(|one| one.1).sum()),
+        ];
+        let at_answer =
+            |means: &[f64]| shifts.iter().enumerate().map(|(at, &c)| means[at * P + c]).sum::<f64>() / count as f64;
         Self {
-            total: characters.iter().sum(),
-            characters,
-            chance: (squares / count as f64).sqrt(),
-            zero: distance[0] - column,
+            distance,
+            zero: at_answer(&by_numerator[0]) - at_answer(&by_shift),
+            by_numerator: by_numerator.concat(),
+            by_denominator: by_denominator.concat(),
+            by_shift,
+            all: of_all(rest.iter().map(|one| one.0).sum()),
+            parts,
         }
     }
 
     pub fn value(&self) -> Value {
-        json!({"lift": self.total, "lift_zero": self.zero, "chance": self.chance, "characters": self.characters})
+        let [all, seen, held] = [0, 1, 2].map(|kind| Lift::of(&self.distance[kind]).value());
+        let [shift, numerator, denominator, joint] = self.parts;
+        json!({"all": all, "seen": seen, "held": held, "zero": self.zero,
+            "squares": {"all": self.all, "shift": shift, "numerator": numerator, "denominator": denominator, "joint": joint}})
     }
 }
 
-/// `D(x, d)`, the mean over `c` and `b` of the score of the candidate `c + d` less the mean of the candidates, of the
-/// quotient `x`, `P × P`.
-pub fn distances(recipe: &mut Recipe) -> Result<Vec<f64>> {
-    let inverse = inverses();
-    let mut sums = vec![0.0; P * P];
-    let mut windows = Vec::with_capacity(WINDOWS);
-    let triples = P * ORDER * P;
-    for start in (0..triples).step_by(WINDOWS) {
-        windows.clear();
-        windows.extend(
-            (start..triples.min(start + WINDOWS))
-                .map(|at| [at / P / ORDER, at / P % ORDER + 1, at % P].map(|token| token as u32)),
-        );
-        for (&[a, b, c], scores) in windows.iter().zip(recipe.last_logits(&windows)?.chunks(P)) {
-            let x = (a * inverse[b as usize]) as usize % P;
-            let mean = scores.iter().map(|&score| f64::from(score)).sum::<f64>() / P as f64;
-            let row = &mut sums[x * P..(x + 1) * P];
-            // The candidate `c + d`, `d` from 0.
-            let turned = scores[c as usize..].iter().chain(&scores[..c as usize]);
-            row.iter_mut().zip(turned).for_each(|(sum, &score)| *sum += f64::from(score) - mean);
-        }
-    }
-    sums.iter_mut().for_each(|sum| *sum /= (ORDER * P) as f64);
-    Ok(sums)
+/// The triple `a, b, c` of index `at` of the table.
+pub fn triple(at: usize) -> [usize; 3] {
+    [at / P / ORDER, at / P % ORDER + 1, at % P]
 }
 
 /// The state at `b` after a write, of `a ≠ 0`, as mean squares over the pairs `(a, b)` summed over the channels.
@@ -233,7 +367,6 @@ mod tests {
         assert!((lift.characters[4] - 0.7).abs() < 1e-9, "{}", lift.characters[4]);
         assert!(lift.characters.iter().enumerate().all(|(at, value)| at == 4 || value.abs() < 1e-9));
         assert!((lift.total - 0.7).abs() < 1e-9 && lift.chance > 0.01);
-        assert!((lift.zero - 5.0).abs() < 1e-9);
         let direct: f64 = (1..P).map(|x| score(x, x)).sum::<f64>() / 96.0;
         let all: f64 = (1..P).flat_map(|x| (1..P).map(move |d| (x, d))).map(|(x, d)| score(x, d)).sum::<f64>() / 9216.0;
         assert!((lift.total - (direct - all)).abs() < 1e-9);
@@ -263,5 +396,50 @@ mod tests {
         let times: Vec<f64> =
             rough["times_chance"].as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).collect();
         assert!((times.iter().sum::<f64>() / 48.0 - 1.0).abs() < 0.1, "{times:?}");
+    }
+
+    /// The parts of the scores' mean square are those of a sum of functions of `c`, of `a` and `c`, of `b` and `c`, and of all;
+    /// and a score of the answer on the triples trained on alone lifts these alone.
+    #[test]
+    fn the_parts_of_the_scores_are_found() {
+        let shifts = [3usize, 40];
+        let sign = |high: bool| if high { 1.0 } else { -1.0 };
+        // Half of the triples of each `x`, of each `a` and of each `b`.
+        let kinds: Vec<Kind> = (0..P * ORDER * P)
+            .map(triple)
+            .map(|[a, b, _]| if (logs()[a] + 2 * logs()[b]) % 4 < 2 { Kind::Seen } else { Kind::Held })
+            .collect();
+        let inverse = inverses();
+        let scores = |memory: f64| -> Vec<f32> {
+            let mut scores = Vec::new();
+            for a in 0..P {
+                for b in 1..P {
+                    for c in shifts {
+                        let answer = (a * inverse[b] as usize + c) % P;
+                        let (of_a, of_b) = (sign(a > 48), sign(b > 48));
+                        let size = 2.0 + 3.0 * of_a + 5.0 * of_b + 7.0 * of_a * of_b;
+                        let seen = kinds[(a * ORDER + b - 1) * P + c] == Kind::Seen;
+                        scores.extend((0..P).map(|q| {
+                            let shape = if q == c { 1.0 } else { -1.0 / 96.0 };
+                            let known = if seen && q == answer { memory } else { 0.0 };
+                            (size * shape + 11.0 * of_a + known) as f32
+                        }));
+                    }
+                }
+            }
+            scores
+        };
+        // The square of the shape's mean over the candidates.
+        let size = (1.0 + 1.0 / 96.0) / 97.0;
+        let survey = Survey::new(&scores(0.0), &shifts, &kinds, 3);
+        for (part, want) in survey.parts.iter().zip([4.0, 9.0, 25.0, 49.0]) {
+            assert!((part / size - want).abs() < 1e-3, "{} for {want}", part / size);
+        }
+        let of = |survey: &Survey, kind: usize| Lift::of(&survey.distance[kind]).total;
+        assert!((0..3).all(|kind| of(&survey, kind).abs() < 0.02), "{}", of(&survey, 0));
+        let survey = Survey::new(&scores(4.0), &shifts, &kinds, 3);
+        // Of the memory, 4 on half of the triples, what `a`, `b` and `c` give by themselves is not lifted.
+        let lifts = [0, 1, 2].map(|kind| of(&survey, kind));
+        assert!(lifts[1] > 3.5 && lifts[2].abs() < 0.2 && (lifts[0] - 2.0).abs() < 0.1, "{lifts:?}");
     }
 }

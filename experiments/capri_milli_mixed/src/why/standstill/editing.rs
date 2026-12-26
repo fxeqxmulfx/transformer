@@ -1,8 +1,9 @@
-//! A model of the standstill changed by hand: its lift made so many times as large by the least change of the weights, and
-//! by a change of the same size in every matrix that is told of another answer, which is the sham.
+//! A model of the standstill changed by hand: its lift, or the part of its scores that depends on `a` and `b` jointly, made so many
+//! times as large by the least change of the weights; and by a change of the same size in every matrix that is told of
+//! something else, which is the sham.
 
-use super::Result;
-use super::reading::{Lift, ORDER, distances};
+use super::reading::{Kind, ORDER, Survey, triple};
+use super::{Result, threads};
 use crate::data::{Random, inverses};
 use crate::model::{P, Shape};
 use crate::recipe::{NONE, Recipe};
@@ -13,9 +14,14 @@ use std::ops::Range;
 /// Windows of a backward pass, as many as an update of training has.
 const WINDOWS: usize = 2048;
 
-/// What a change of the weights is told to move: a weighted sum of `D(x, d)`, the mean score of the candidate `c + d`
-/// at the quotient `x`, by `P × P` weights.
-pub struct Aim(Vec<f64>);
+/// What a change of the weights is told to move.
+pub enum Aim {
+    /// A weighted sum of `D(x, d)`, the mean score of the candidate `c + d` at the quotient `x`, by `P × P` weights.
+    Distance(Vec<f64>),
+    /// The mean square of the scores' joint part, or of its slope the part along the joint scores of the candidate so many places
+    /// on, which is the sham.
+    Joint(usize),
+}
 
 impl Aim {
     /// The lift of `answer(x)`, a nonzero residue for each nonzero `x`.
@@ -26,7 +32,7 @@ impl Aim {
                 weights[x * P + d] = f64::from(u8::from(d == answer(x))) / ORDER as f64 - 1.0 / (ORDER * ORDER) as f64;
             }
         }
-        Self(weights)
+        Self::Distance(weights)
     }
 
     /// The lift of the answer.
@@ -45,44 +51,83 @@ impl Aim {
                 weights[x * P + d] = both * angle.cos() / (ORDER * ORDER) as f64;
             }
         }
-        Self(weights)
+        Self::Distance(weights)
     }
 
     /// The lift of another answer: `σ(x)`, a permutation of the nonzero residues drawn by `seed`.
-    pub fn sham(seed: u64) -> Self {
+    pub fn scrambled(seed: u64) -> Self {
         let mut order: Vec<usize> = (1..P).collect();
         Random(seed ^ 0x7368616d).shuffle(&mut order);
         Self::of(|x| order[x - 1])
     }
 
-    /// Its value of the scores of `distances`.
-    pub fn value(&self, distance: &[f64]) -> f64 {
-        self.0.iter().zip(distance).map(|(weight, value)| weight * value).sum()
+    /// The aim of a name: `lift`, `character:INDEX` or `joint`; and its sham.
+    pub fn named(name: &str, seed: u64) -> Result<(Self, Self)> {
+        Ok(match (name, name.strip_prefix("character:")) {
+            ("lift", _) => (Self::lift(), Self::scrambled(seed)),
+            ("joint", _) => (Self::Joint(0), Self::Joint(1 + seed as usize % (P - 1))),
+            (_, Some(index)) => (Self::character(index.parse()?), Self::scrambled(seed)),
+            _ => return Err(format!("why standstill: nothing named {name} to aim at").into()),
+        })
+    }
+
+    pub fn value(&self, survey: &Survey) -> f64 {
+        match self {
+            Self::Distance(weights) => {
+                weights.iter().zip(&survey.distance[0]).map(|(weight, value)| weight * value).sum()
+            }
+            Self::Joint(_) => survey.parts[3],
+        }
+    }
+
+    /// Its slopes by the scores of a window, `a`, `b` and `c`, less their mean, times the triples it is a mean over.
+    fn slopes(&self, survey: &Survey, x: usize, [a, b, c]: [usize; 3], scores: &[f32]) -> Vec<f64> {
+        match self {
+            Self::Distance(weights) => (0..P).map(|q| weights[x * P + (q + P - c) % P]).collect(),
+            Self::Joint(_) if a == 0 => vec![0.0; P],
+            Self::Joint(places) => {
+                let mean = scores.iter().map(|&score| f64::from(score)).sum::<f64>() / P as f64;
+                let joint = |q: usize| {
+                    f64::from(scores[q])
+                        - mean
+                        - survey.by_numerator[(a * P + c) * P + q]
+                        - survey.by_denominator[((b - 1) * P + c) * P + q]
+                        + survey.by_shift[c * P + q]
+                };
+                // The mean is over `ORDER² P` triples and `P` candidates.
+                (0..P).map(|q| 2.0 * joint((q + places) % P) / (P * ORDER) as f64).collect()
+            }
+        }
     }
 
     /// Its gradient by the weights of the model, in `Shape`'s order.
-    pub fn gradient(&self, cuda: &Cuda, shape: Shape, weights: &[f32]) -> Result<Vec<f64>> {
-        let mut recipe = Recipe::new(cuda, shape, weights, WINDOWS, 64, 1)?;
+    pub fn gradient(&self, on: &Bench, weights: &[f32], survey: &Survey) -> Result<Vec<f64>> {
+        let mut recipe = Recipe::new(on.cuda, on.shape, weights, WINDOWS, 64, 1)?;
         let inverse = inverses();
         let triples = P * ORDER * P;
-        // The backward pass runs at the scale of a training batch's cotangents.
-        let scale = self.0.iter().fold(0.0, |most: f64, weight| most.max(weight.abs())) * WINDOWS as f64;
-        let mut sum = vec![0.0; shape.parameters()];
+        let mut sum = vec![0.0; on.shape.parameters()];
         for start in (0..triples).step_by(WINDOWS) {
+            let windows: Vec<[usize; 3]> = (start..triples.min(start + WINDOWS)).map(triple).collect();
             let mut tokens = vec![0u32; 3 * WINDOWS];
-            let mut cotangents = vec![0f32; WINDOWS * P];
-            for (window, at) in (start..triples.min(start + WINDOWS)).enumerate() {
-                let (a, b, c) = (at / P / ORDER, at / P % ORDER + 1, at % P);
-                [a, b, c].iter().enumerate().for_each(|(t, &token)| tokens[t * WINDOWS + window] = token as u32);
-                let row = &self.0[a * inverse[b] as usize % P * P..][..P];
-                (0..P).for_each(|d| cotangents[window * P + (c + d) % P] = (row[d] / scale) as f32);
+            for (window, values) in windows.iter().enumerate() {
+                values.iter().enumerate().for_each(|(t, &token)| tokens[t * WINDOWS + window] = token as u32);
             }
             recipe.load(&tokens, &vec![NONE; 3 * WINDOWS], &[1.0, 0.0, 1.0])?;
-            let gradient = recipe.transposed_jacobian(&cotangents)?;
-            sum.iter_mut().zip(&gradient).for_each(|(sum, &one)| *sum += f64::from(one));
+            // The backward pass runs at the scale of a training batch's cotangents.
+            let mut scale = 0.0;
+            let gradient = recipe.gradient_by(0, |scores| {
+                let mut slopes = vec![0.0; WINDOWS * P];
+                for (window, (&[a, b, c], scores)) in windows.iter().zip(scores.chunks(P)).enumerate() {
+                    let x = a * inverse[b] as usize % P;
+                    slopes[window * P..(window + 1) * P].copy_from_slice(&self.slopes(survey, x, [a, b, c], scores));
+                }
+                scale =
+                    slopes.iter().fold(f64::MIN_POSITIVE, |most: f64, slope| most.max(slope.abs())) * WINDOWS as f64;
+                slopes.iter().map(|slope| (slope / scale) as f32).collect()
+            })?;
+            sum.iter_mut().zip(&gradient).for_each(|(sum, &one)| *sum += f64::from(one) * scale);
         }
-        let per_pair = scale / (ORDER * P) as f64;
-        sum.iter_mut().for_each(|sum| *sum *= per_pair);
+        sum.iter_mut().for_each(|sum| *sum /= (ORDER * P) as f64);
         Ok(sum)
     }
 }
@@ -130,74 +175,93 @@ pub fn moved(weights: &[f32], direction: &[f64], length: f64) -> Vec<f32> {
     weights.iter().zip(direction).map(|(&weight, &one)| (f64::from(weight) + length * one) as f32).collect()
 }
 
-/// `D(x, d)` of the model of `weights`.
-pub fn distances_of(cuda: &Cuda, shape: Shape, weights: &[f32]) -> Result<Vec<f64>> {
-    distances(&mut Recipe::new(cuda, shape, weights, 512, 4096, 1)?)
+/// Where models of one run are read: the GPU, their shape and which triples the run trains on.
+pub struct Bench<'a> {
+    pub cuda: &'a Cuda,
+    pub shape: Shape,
+    pub kinds: Vec<Kind>,
 }
 
-/// A model of an edit: how far it went, its weights and its lift.
+impl Bench<'_> {
+    /// What the scores of the model of `weights` are.
+    pub fn survey(&self, weights: &[f32]) -> Result<Survey> {
+        Survey::of(&mut Recipe::new(self.cuda, self.shape, weights, 512, 4096, 1)?, &self.kinds, threads())
+    }
+}
+
+/// A model of an edit: how far it went, its weights and its scores.
 pub struct Edited {
     pub length: f64,
     pub weights: Vec<f32>,
-    pub lift: Lift,
+    pub survey: Survey,
 }
 
-/// The model moved along `direction`, of slope `slope` in the value of `aim`, until that value is `target`, by the secant rule.
-pub fn reach(
-    cuda: &Cuda,
-    shape: Shape,
-    weights: &[f32],
-    aim: &Aim,
-    direction: &[f64],
-    slope: f64,
-    target: f64,
-) -> Result<Edited> {
-    let start = aim.value(&distances_of(cuda, shape, weights)?);
-    let (mut before, mut length) = ((0.0, start), (target - start) / slope);
-    let mut best: Option<(f64, Edited)> = None;
-    for _ in 0..8 {
-        let after = moved(weights, direction, length);
-        let distance = distances_of(cuda, shape, &after)?;
-        let value = aim.value(&distance);
-        let missed = (value - target).abs();
-        if best.as_ref().is_none_or(|(least, _)| missed < *least) {
-            best = Some((missed, Edited { length, weights: after, lift: Lift::of(&distance) }));
-        }
-        if missed < 0.02 * start.abs().max(target.abs()) || value == before.1 {
-            break;
-        }
-        let next = length + (target - value) * (length - before.0) / (value - before.1);
-        before = (length, value);
-        // A step at most twice as far as before, on the same side.
-        length = next.abs().min(2.0 * length.abs()).copysign(length);
+/// The direction to move the model of `weights` in, and the slope of the aim along it.
+pub struct Way {
+    pub direction: Vec<f64>,
+    pub slope: f64,
+}
+
+impl Way {
+    pub fn new(on: &Bench, weights: &[f32], aim: &Aim, survey: &Survey) -> Result<Self> {
+        let gradient = aim.gradient(on, weights, survey)?;
+        let direction = steepest(on.shape, weights, &gradient);
+        let slope = direction.iter().zip(&gradient).map(|(one, other)| one * other).sum();
+        Ok(Self { direction, slope })
     }
-    Ok(best.ok_or("no edit")?.1)
+
+    /// The model moved this way until the value of `aim`, which is `start`, is `target`, by the secant rule.
+    pub fn reach(&self, on: &Bench, weights: &[f32], aim: &Aim, [start, target]: [f64; 2]) -> Result<Edited> {
+        let (mut before, mut length) = ((0.0, start), (target - start) / self.slope);
+        let mut best: Option<(f64, Edited)> = None;
+        for _ in 0..8 {
+            let after = moved(weights, &self.direction, length);
+            let found = on.survey(&after)?;
+            let value = aim.value(&found);
+            let missed = (value - target).abs();
+            if best.as_ref().is_none_or(|(least, _)| missed < *least) {
+                best = Some((missed, Edited { length, weights: after, survey: found }));
+            }
+            if missed < 0.02 * start.abs().max(target.abs()) || value == before.1 {
+                break;
+            }
+            let next = length + (target - value) * (length - before.0) / (value - before.1);
+            before = (length, value);
+            // A step at most twice as far as before, on the same side.
+            length = next.abs().min(2.0 * length.abs()).copysign(length);
+        }
+        Ok(best.ok_or("no edit")?.1)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::reading::Lift;
     use super::*;
     use crate::data;
 
-    /// The gradient of the lift is its slope along a line, and the sham moves each matrix as far.
+    /// The gradient of an aim is its slope along a line, and the sham moves each matrix as far.
     #[test]
     #[ignore = "needs the GPU"]
-    fn the_gradient_is_the_slope_of_the_lift() -> Result<()> {
+    fn the_gradient_is_the_slope_of_the_aim() -> Result<()> {
         let cuda = Cuda::new()?;
         let shape = Shape::new(128, 4, 128, 2);
         let weights = data::initial(3, shape);
-        for aim in [Aim::lift(), Aim::character(48), Aim::sham(1)] {
-            let gradient = aim.gradient(&cuda, shape, &weights)?;
-            let direction = steepest(shape, &weights, &gradient);
-            let slope: f64 = direction.iter().zip(&gradient).map(|(one, other)| one * other).sum();
-            let value = |length: f64| -> Result<f64> {
-                Ok(aim.value(&distances_of(&cuda, shape, &moved(&weights, &direction, length))?))
-            };
+        let kinds = vec![Kind::Seen; P * ORDER * P];
+        let on = Bench { cuda: &cuda, shape, kinds };
+        let start = on.survey(&weights)?;
+        for name in ["lift", "character:48", "joint"] {
+            let (aim, sham) = Aim::named(name, 1)?;
+            let way = Way::new(&on, &weights, &aim, &start)?;
+            let value =
+                |length: f64| -> Result<f64> { Ok(aim.value(&on.survey(&moved(&weights, &way.direction, length))?)) };
             let measured = (value(0.05)? - value(-0.05)?) / 0.1;
-            assert!((measured / slope - 1.0).abs() < 0.05, "{measured} for {slope}");
-            let other = sized(shape, &Aim::sham(2).gradient(&cuda, shape, &weights)?, &direction);
+            println!("{name}: slope {}, measured {measured}", way.slope);
+            assert!((measured / way.slope - 1.0).abs() < 0.05, "{name}: {measured} for {}", way.slope);
+            let other = sized(shape, &sham.gradient(&on, &weights, &start)?, &way.direction);
             for range in matrices(shape) {
-                let [one, other] = [&direction, &other].map(|values| squares(values[range.clone()].iter().copied()));
+                let [one, other] =
+                    [&way.direction, &other].map(|values| squares(values[range.clone()].iter().copied()));
                 assert!((one / other - 1.0).abs() < 1e-6);
             }
         }
@@ -209,9 +273,13 @@ mod tests {
     fn the_aims_are_the_parts_of_the_lift() {
         let distance: Vec<f64> = Random(9).normals(P * P, 1.0).iter().map(|&value| f64::from(value)).collect();
         let lift = Lift::of(&distance);
-        assert!((Aim::lift().value(&distance) - lift.total).abs() < 1e-9);
+        let value = |aim: Aim| match aim {
+            Aim::Distance(weights) => weights.iter().zip(&distance).map(|(one, other)| one * other).sum::<f64>(),
+            Aim::Joint(_) => f64::NAN,
+        };
+        assert!((value(Aim::lift()) - lift.total).abs() < 1e-9);
         for index in [1, 7, 32, 48] {
-            assert!((Aim::character(index).value(&distance) - lift.characters[index - 1]).abs() < 1e-9);
+            assert!((value(Aim::character(index)) - lift.characters[index - 1]).abs() < 1e-9);
         }
     }
 }

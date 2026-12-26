@@ -1,9 +1,9 @@
 //! Runs of the recipe out of the standstill: from a model on, on batches of any order, until the held-out loss falls.
 
-use super::reading::{Lift, distances};
-use super::{Result, editing};
+use super::editing::Bench;
+use super::reading::{Survey, kinds};
+use super::{Result, threads};
 use crate::data::Divide;
-use crate::drift;
 use crate::model::Shape;
 use crate::recipe::{Recipe, Trainer};
 use crate::{EVERY, Run, SAMPLE, SCORE_WINDOWS, Then, answered, asked};
@@ -26,8 +26,6 @@ pub struct Course {
     pub every: usize,
     /// Updates that it goes on after it has left.
     pub after: usize,
-    /// The group of weights that it holds, if any.
-    pub held: Option<String>,
 }
 
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
@@ -49,11 +47,7 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
         trainer: Trainer::Fused,
     };
     let mut model = Recipe::new(cuda, shape, weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
-    if let Some(name) = &course.held {
-        let groups = drift::groups(shape);
-        let (_, range) = groups.iter().find(|group| group.0 == *name).ok_or(format!("no group {name}"))?;
-        model.freeze(range.clone());
-    }
+    let bench = Bench { cuda, shape, kinds: kinds(data) };
     let (mut losses, mut lifts, mut left) = (Vec::new(), Vec::new(), None::<usize>);
     let mut step = course.from;
     while step < course.until && left.is_none_or(|left| step < left + course.after) {
@@ -68,11 +62,11 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
             left = Some(step);
         }
         if course.every > 0 && step % course.every == 0 {
-            let lift = Lift::of(&distances(&mut model)?);
-            lifts.push(json!({"update": step, "reading": lift.value()}));
+            let reading = Survey::of(&mut model, &bench.kinds, threads())?.value();
+            lifts.push(json!({"update": step, "reading": reading}));
         }
     }
     // What it knows at its end.
-    let end = Lift::of(&editing::distances_of(cuda, shape, &model.weights()?)?);
+    let end = bench.survey(&model.weights()?)?;
     Ok(json!({"left": left, "losses": losses, "lifts": lifts, "end": end.value()}))
 }
