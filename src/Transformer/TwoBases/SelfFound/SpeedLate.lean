@@ -1,7 +1,7 @@
 module
 
 public import Transformer.TwoBases.SelfFound.SpeedDrift
-public import Transformer.TwoBases.SelfFound.SpeedLimits
+public import Transformer.TwoBases.SelfFound.SpeedEnd
 public import Transformer.TwoBases.SelfFound.SpeedStage
 
 /-!
@@ -18,8 +18,8 @@ late.
 
 * `IsLate.exists_small`: for every bound there is one number of steps after which the unit misses
   less than that, for all large `step`.
-* `IsLate.crosses`: so it has lowered the error enough after a number of steps that does not depend
-  on `step`.
+* `IsLate.crosses`: so the error is far enough below the error without the unit after a number of
+  steps that does not depend on `step`.
 -/
 
 @[expose] public section
