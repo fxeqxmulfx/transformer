@@ -175,3 +175,16 @@ pairs `(a, b)`, and adds by a rule, waves: there the hidden pairs come right. Th
 (`roads-plans/divisions.txt`). The reports score held-out triples of those apart.
 
 23. Where the run leaves by a rule, the left-out divisions are at the last report right at most a quarter as often as the other held-out triples; where it leaves by rote, at least three quarters as often.
+
+**Outcomes of the first turn** (`loan`, `swap`, `divisions` whole, seven of the ten of `all`). 21 failed by its second half: 7 of 10 left, 4 of the 7 by a rule and 3 by rote, where I said 7 in 10. 22
+held at 25, 50 and 75% (4, 2 and 0 of 4), and failed with all of the others added (2 of 4). 23 held in all five. 17 holds in the seven. The numbers are in the tables below.
+
+## Stage 3e, the same on four more seeds: design and prediction
+
+Written after those. `erase` had two seeds. The four runs of `loan` that left by a rule are seeds that by themselves left by rote, `s101`, `s102`, `s105` and `s109`. They are trained again with their
+weights saved some 2,250 updates before the exit (`lent`), and from there `erase` and `divisions` are done on them, one order each (`again-on-four`).
+
+24. On the same triples 4 of 4 leave by a rule, on others at most 1 of 4.
+25. With 500 divisions left out, these are right at most a quarter as often as the other held-out triples in each run that leaves by a rule.
+
+The limits of `parts` are cut to 40,000 and 30,000 before any of its runs, for the budget.

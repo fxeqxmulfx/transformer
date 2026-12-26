@@ -1,13 +1,13 @@
 # Which weights: a late model with a part of its own at 10,000, and the model of 10,000 with a part of the late one.
-late-115-early-ffn start=runs/why/cohort/s115@27500+ffn:runs/why/cohort/s115@10000 split=115 order=115 limit=50000 save=end
-early-115-late-ffn start=runs/why/cohort/s115@10000+ffn:runs/why/cohort/s115@27500 split=115 order=115 limit=40000 save=end
-late-115-early-attention start=runs/why/cohort/s115@27500+attention:runs/why/cohort/s115@10000 split=115 order=115 limit=50000 save=end
-early-115-late-attention start=runs/why/cohort/s115@10000+attention:runs/why/cohort/s115@27500 split=115 order=115 limit=40000 save=end
-late-115-early-rows start=runs/why/cohort/s115@27500+rows:runs/why/cohort/s115@10000 split=115 order=115 limit=50000 save=end
-early-115-late-rows start=runs/why/cohort/s115@10000+rows:runs/why/cohort/s115@27500 split=115 order=115 limit=40000 save=end
-late-122-early-ffn start=runs/why/cohort/s122@25000+ffn:runs/why/cohort/s122@10000 split=122 order=122 limit=50000 save=end
-early-122-late-ffn start=runs/why/cohort/s122@10000+ffn:runs/why/cohort/s122@25000 split=122 order=122 limit=40000 save=end
-late-122-early-attention start=runs/why/cohort/s122@25000+attention:runs/why/cohort/s122@10000 split=122 order=122 limit=50000 save=end
-early-122-late-attention start=runs/why/cohort/s122@10000+attention:runs/why/cohort/s122@25000 split=122 order=122 limit=40000 save=end
-late-122-early-rows start=runs/why/cohort/s122@25000+rows:runs/why/cohort/s122@10000 split=122 order=122 limit=50000 save=end
-early-122-late-rows start=runs/why/cohort/s122@10000+rows:runs/why/cohort/s122@25000 split=122 order=122 limit=40000 save=end
+late-115-early-ffn start=runs/why/cohort/s115@27500+ffn:runs/why/cohort/s115@10000 split=115 order=115 limit=40000 save=end
+early-115-late-ffn start=runs/why/cohort/s115@10000+ffn:runs/why/cohort/s115@27500 split=115 order=115 limit=30000 save=end
+late-115-early-attention start=runs/why/cohort/s115@27500+attention:runs/why/cohort/s115@10000 split=115 order=115 limit=40000 save=end
+early-115-late-attention start=runs/why/cohort/s115@10000+attention:runs/why/cohort/s115@27500 split=115 order=115 limit=30000 save=end
+late-115-early-rows start=runs/why/cohort/s115@27500+rows:runs/why/cohort/s115@10000 split=115 order=115 limit=40000 save=end
+early-115-late-rows start=runs/why/cohort/s115@10000+rows:runs/why/cohort/s115@27500 split=115 order=115 limit=30000 save=end
+late-122-early-ffn start=runs/why/cohort/s122@25000+ffn:runs/why/cohort/s122@10000 split=122 order=122 limit=40000 save=end
+early-122-late-ffn start=runs/why/cohort/s122@10000+ffn:runs/why/cohort/s122@25000 split=122 order=122 limit=30000 save=end
+late-122-early-attention start=runs/why/cohort/s122@25000+attention:runs/why/cohort/s122@10000 split=122 order=122 limit=40000 save=end
+early-122-late-attention start=runs/why/cohort/s122@10000+attention:runs/why/cohort/s122@25000 split=122 order=122 limit=30000 save=end
+late-122-early-rows start=runs/why/cohort/s122@25000+rows:runs/why/cohort/s122@10000 split=122 order=122 limit=40000 save=end
+early-122-late-rows start=runs/why/cohort/s122@10000+rows:runs/why/cohort/s122@25000 split=122 order=122 limit=30000 save=end
