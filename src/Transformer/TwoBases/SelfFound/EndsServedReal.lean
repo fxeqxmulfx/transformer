@@ -159,7 +159,8 @@ theorem real_unit_of_all_waves (first : ∀ a, conj (numerator a) = numerator a)
     · exact mem_insert.mpr (Or.inr (mem_singleton.mpr (other.eq_of_closure generates)))
 
 /-- The trivial character with its best numerators is a real unit that serves every wave with `1`.
-It satisfies the hypotheses of both theorems, and only the first of their cases can hold. -/
+It satisfies the hypotheses of both theorems, and only the first of their cases can hold. A unit for
+the second case is in `EndsServedSampleReaches`. -/
 example := real_unit_of_all_waves (denominator := fun _ => 1) partner_one_real fun _ => map_one _
 
 example := real_unit_of_service (waves := squares) (denominator := fun _ => 1) partner_one_real

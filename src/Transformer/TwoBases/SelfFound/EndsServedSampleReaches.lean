@@ -81,4 +81,25 @@ example : ∃ (numerator : ZMod 97 → ℂ) (denominator : (ZMod 97)ˣ → ℂ),
   rw [most, mean, sub_self, mul_zero, zero_div, sub_zero] at share
   exact ⟨_, _, by rw [mean]; norm_num, none, best, share⟩
 
+open scoped Classical in
+/-- The second case of `real_unit_of_service`, with its bound `1 / 2` reached: nothing of this unit
+lies in a class that is its own conjugate, so that the first case cannot hold. -/
+example : ∃ (numerator : ZMod 97 → ℂ) (denominator : (ZMod 97)ˣ → ℂ),
+    (meanService sampleWaves numerator denominator - blur sampleWaves) / (1 - blur sampleWaves) =
+      1 / 2 ∧ ∀ character, AgreeOn sampleWaves character character⁻¹ →
+        ∑ another with AgreeOn sampleWaves character another,
+          ‖characterPart denominator another‖ ^ 2 = 0 := by
+  obtain ⟨character, odd, differs⟩ := exists_odd_character
+  obtain ⟨told, mean, -⟩ := sampleReal_reaches odd differs
+  refine ⟨sampleNumerators character, sampleReal character, ?_, fun first own => ?_⟩
+  · rw [mean, blur_sampleWaves]
+    norm_num
+  · refine sum_eq_zero fun another member => ?_
+    have agree := (mem_filter.mp member).2
+    have none : characterPart (sampleReal character) another = 0 := by
+      by_contra part
+      exact told another part fun r hr s hs => (agree r hr s hs).symm.trans
+        ((own r hr s hs).trans (agreeOn_inv.mpr agree r hr s hs))
+    rw [none, norm_zero, zero_pow two_ne_zero]
+
 end Transformer.TwoBases.SelfFound

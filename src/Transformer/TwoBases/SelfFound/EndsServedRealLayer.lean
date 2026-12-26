@@ -77,8 +77,8 @@ the conjugate one. The sum of the `rest`s, each times the path size of its unit,
 `8 * realExcess / (1 - blur)`.
 
 **What it does not say.** It is empty unless `realExcess` is small beside the path sizes, which is
-not proved for any network that training finds. The closed example is a network with one unit in each
-layer (`sampleReal_layer`), and what runs give is in
+not proved for any network that training finds. The closed example is a network with one unit in
+each layer (`sampleReal_layer`), and what runs give is in
 `experiments/capri_milli_convergence/tracks/units-and-waves.md`. The other units, such as one with
 the trivial character, are left out. The network is the one that multiplies its inputs. -/
 theorem real_pairs_of_layer (real : ∀ place, conj (weights place) = weights place)
