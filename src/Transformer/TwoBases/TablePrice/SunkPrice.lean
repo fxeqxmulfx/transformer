@@ -3,20 +3,25 @@ module
 public import Transformer.TwoBases.TablePrice.SunkAnswers
 
 /-!
-# The recorded splits: the price of a table whose lifts sum to nothing
+# The recorded splits: the price of lifts that sum to nothing
 
 Source: `experiments/capri_milli_mixed/README.md`, *What the scores are made of*: "Every term that
 is no clock lifts the answers by 0 on the mean over all pairs, so what it gives the seen pairs it
-takes from the hidden ones." A layer all of whose scores are such a table, right at the seen pairs
-and wrong at the hidden ones, is priced here from both sides, on each of the ten recorded splits.
+takes from the hidden ones." A layer with such lifts is priced here on each of the ten recorded
+splits. The layer may have any units, and its weights may be complex.
 
-* `recorded_sunk_price`: it costs more than `4.17` clocks, and more than `2.94` clocks with real
-  weights. The layer may have any units, and its weights may be complex.
-* `exists_sunk`: some layer with real weights does it for less than `8.01` clocks with real weights,
-  the clock and one unit for each hidden pair.
+* `recorded_sunk_mean`: for its price it gives the seen answers at most `1 / 4.17` of what the clock
+  gives them, and at most `1 / 2.94` of what the clock with real weights does.
+* `recorded_sunk_price`: so if it leads by `1` at the seen pairs it costs more than `4.17` clocks,
+  and more than `2.94` clocks with real weights.
+* `exists_sunk`: some layer with real weights does that for less than `8.01` clocks with real
+  weights, the clock and one unit for each hidden pair.
 
-The trained network has a clock besides its table, and the lifts of its scores as a whole need not
-sum to nothing. So this prices the table alone and not the network.
+**This is not yet the table of the experiment.** That one is the term `pairs` of the scores, which
+has more to it than lifts that sum to nothing. The layer of `exists_sunk` is not such a term, and no
+such term leads at all the seen pairs of a recorded split (`RecordedPairTerm.lean`). Of the theorems
+here only the first is of use for it. The trained network has a clock besides its table, and the
+lifts of its scores as a whole need not sum to nothing (`ClockHeight.lean`).
 -/
 
 @[expose] public section
@@ -40,11 +45,41 @@ lemma sunk_numbers : √(5 : ℝ) < 223607 / 100000 ∧ 139283 / 10000 < √(2 *
     (Real.sqrt_lt' (by norm_num)).mpr (by norm_num),
     (Real.sqrt_lt' (by norm_num)).mpr (by norm_num)⟩
 
-/-- **On every recorded split a table that takes from the hidden answers what it gives the seen ones
+/-- **For its price a layer whose lifts sum to nothing lifts the seen answers by little.** On every
+recorded split it lifts the 8,909 seen answers together by at most `1 / 4.17` of what the clock,
+which lifts each by `96 / 97`, lifts them by for the same price, and by at most `1 / 2.94` of what
+the clock with real weights does. Its lifts sum to nothing or less over all 9,409 pairs, and nothing
+else is asked of it. -/
+theorem recorded_sunk_mean (seed : Fin 10) {layer : Layer (ZMod 97)}
+    (sunk : ∑ pair, layer.lift pair ≤ 0) :
+    417 / 100 * (clockLayer (univ : Finset (ZMod 97))).price *
+        ∑ pair ∈ recordedSeen seed, layer.lift pair ≤ 96 / 97 * 8909 * layer.price ∧
+      294 / 100 * (realClockLayer (ZMod 97)).price *
+        ∑ pair ∈ recordedSeen seed, layer.lift pair ≤ 96 / 97 * 8909 * layer.price := by
+  have few := (abs_le.mp (recorded_sunk_le seed layer)).1
+  have all := sum_add_sum_compl (recordedSeen seed) layer.lift
+  obtain ⟨root, -, double, -⟩ := sunk_numbers
+  have paid : √5 * layer.price ≤ 223607 / 100000 * layer.price :=
+    mul_le_mul_of_nonneg_right root.le layer.price_nonneg
+  have lifted : ∑ pair ∈ recordedSeen seed, layer.lift pair ≤ 223607 / 100000 * layer.price := by
+    linarith
+  obtain ⟨-, -, -, root_lt, -⟩ := table_numbers
+  rw [price_clockLayer, card_univ, price_realClockLayer odd_card, cast_card_97]
+  have price_nonneg := layer.price_nonneg
+  constructor
+  · calc _ ≤ 417 / 100 * ((97 - 1) * √97) * (223607 / 100000 * layer.price) :=
+          mul_le_mul_of_nonneg_left lifted (by positivity)
+      _ ≤ _ := by nlinarith
+  · calc _ ≤ 294 / 100 * ((97 - 1) * √(2 * 97)) * (223607 / 100000 * layer.price) :=
+          mul_le_mul_of_nonneg_left lifted (by positivity)
+      _ ≤ _ := by nlinarith
+
+/-- **On every recorded split a layer that takes from the hidden answers what it gives the seen ones
 is dearer than four clocks**, and dearer than `2.94` clocks with real weights. The layer leads by
 `1` at the seen pairs, and its lifts sum to nothing or less over all 9,409 pairs.
 
-It is about the product of the three sizes, and about a layer whose scores are the table alone. -/
+It is about the product of the three sizes. The term `pairs` of the experiment has such lifts, but
+no such term leads at all the seen pairs (`recorded_pairTerm_not_right`). -/
 theorem recorded_sunk_price {seed : Fin 10} {layer : Layer (ZMod 97)}
     (leads : layer.Leads (recordedSeen seed)) (sunk : ∑ pair, layer.lift pair ≤ 0) :
     417 / 100 * (clockLayer (univ : Finset (ZMod 97))).price < layer.price ∧
@@ -136,9 +171,11 @@ lemma exists_less_table (odd : Odd (Fintype.card G)) (seen : Finset (G × G)) {g
     ring
   · rw [Layer.price_less, Layer.price_times _ nonneg, price_tableLayer, price_realClockLayer odd]
 
-/-- **A table whose lifts sum to nothing, for less than `8.01` clocks** with real weights: the
-clock, and one unit for each of the 500 hidden pairs. The seen pairs may be any 8,909. That no layer
-does it for less is not said. -/
+/-- **Lifts that sum to nothing, for less than `8.01` clocks** with real weights: the clock, and one
+unit for each of the 500 hidden pairs. The layer leads by `1` at the seen pairs, which may be any
+8,909. That no layer does it for less is not said. On a recorded split the scores of this one are
+no table of the pairs as the experiment has it, for none leads at all the seen pairs
+(`recorded_pairTerm_not_right`). -/
 theorem exists_sunk {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909) :
     ∃ layer : Layer (ZMod 97), layer.IsReal ∧ layer.Leads seen ∧ ∑ pair, layer.lift pair = 0 ∧
       layer.price < 801 / 100 * (realClockLayer (ZMod 97)).price := by

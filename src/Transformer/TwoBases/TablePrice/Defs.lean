@@ -26,10 +26,11 @@ the answer `x + c` in a finite abelian group `G`, `ZMod 97` in the experiment.
 
 **Units and scores.** `ReadsOnePair` speaks of the units, and `IsClock` of the scores. They are not
 opposites: with every pair seen the table of one unit a pair is a clock (`isClock_tableLayer_univ`).
-A table in the sense of the experiment is a kind of scores, right at the seen pairs and silent or
-wrong at the hidden ones, and other units may write it for less (`SameScores.lean`). So where a
-theorem has `ReadsOnePair` it prices this way to build a table and not every layer that knows the
-seen pairs only. `Recorded.lean` is about those.
+A table in the sense of the experiment is a kind of scores (`PairTerm.lean`). The scores that
+`tableLayer` writes with a unit for each pair, right at the seen pairs and zero at the hidden ones,
+are another kind, and other units may write them for less (`SameScores.lean`). So where a theorem
+has `ReadsOnePair` it prices one way to write these scores. `Recorded.lean` is about every layer
+that is silent at the hidden pairs.
 -/
 
 @[expose] public section

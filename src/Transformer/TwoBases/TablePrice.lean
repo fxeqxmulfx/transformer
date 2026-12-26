@@ -4,8 +4,8 @@ public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
 public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
+public import Transformer.TwoBases.TablePrice.RecordedPairTerm
 public import Transformer.TwoBases.TablePrice.RecordedReal
-public import Transformer.TwoBases.TablePrice.SunkPrice
 public import Transformer.TwoBases.TablePrice.WrongWinnerPrice
 
 /-!

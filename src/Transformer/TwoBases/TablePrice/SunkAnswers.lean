@@ -7,20 +7,20 @@ public import Transformer.TwoBases.TablePrice.Recorded
 public import Transformer.TwoBases.TablePrice.SplitWeights
 
 /-!
-# The recorded splits: what a table pays that sinks the hidden answers
+# The recorded splits: what a layer pays that sinks the hidden answers
 
 Source: `experiments/capri_milli_mixed/README.md`, *What the scores are made of*. There the table of
 the pairs is a term of the scores, "what is a function of no two of `x`, `c`, `q` and their sums and
 differences", and its lifts of the answers sum to `0` over all pairs: at update 100,000 it lifts
 them by `0.81` on the seen pairs and by `-14.19` on the hidden ones. So such a table is not silent
-at the hidden pairs, it is wrong there, and that is dear.
+at the hidden pairs, it sinks their answers, and that is dear.
 
 * `recorded_sunk_le`: on a recorded split two values of `x`, or two of `c`, have few hidden pairs
   with the same answers. So the sum of the lifts of the 500 hidden answers is at most `√5` times the
   price, up or down, for any layer.
 
-So a layer that leads by `1` at the seen pairs, and whose lifts sum to nothing over all pairs, is a
-dear one. `SunkPrice.lean` has the numbers.
+So a layer whose lifts sum to nothing over all pairs pays much for what it lifts the seen answers
+by. `SunkPrice.lean` has the numbers, and `RecordedPairTerm.lean` what they say of the term itself.
 -/
 
 @[expose] public section
