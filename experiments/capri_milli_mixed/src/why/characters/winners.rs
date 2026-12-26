@@ -263,6 +263,8 @@ pub(super) fn census(args: &[String]) -> Result<()> {
     let [position, folder, arm] = args else { return Err("usage: why characters census b|c FOLDER ARM".into()) };
     let updates_of_table = [1_000, 2_000, 5_000, 7_500, 10_000, 20_000];
     let (mut at_start, mut before, mut kept) = (Vec::new(), Vec::new(), vec![Vec::new(); updates_of_table.len()]);
+    let leads = [2_500, 5_000, 7_500, 10_000];
+    let mut ahead = vec![Vec::new(); leads.len()];
     let (mut under, mut of_divisor, mut second) = (0, 0, Vec::new());
     let mut sums = Vec::new();
     println!("run: first leader at update (its divisor), standing in the first table and in the last before; first winners; second 5,000 updates on; under 1/divisor + 0.12; two that add up to 48 in the first set that could");
@@ -281,6 +283,10 @@ pub(super) fn census(args: &[String]) -> Result<()> {
         let last = &readings[led.saturating_sub(1)];
         at_start.push(standing(first_table, leader));
         before.push(standing(&last.table, leader));
+        for (ahead, lead) in ahead.iter_mut().zip(leads) {
+            let earlier = readings.iter().find(|earlier| earlier.update + lead == reading.update);
+            ahead.extend(earlier.map(|earlier| standing(&earlier.table, leader)));
+        }
         let with_divisor: Vec<(f64, f64)> = readings
             .iter()
             .filter(|reading| !reading.winners().is_empty() && !reading.seen.is_nan())
@@ -307,6 +313,9 @@ pub(super) fn census(args: &[String]) -> Result<()> {
         );
     }
     println!("standing of the first leader in the first table {}, in the last table before {} (chance 0.5)", summary(&at_start), summary(&before));
+    for (ahead, lead) in ahead.iter().zip(leads) {
+        println!("standing of the first leader in the table {lead} updates before it leads {}", summary(ahead));
+    }
     println!("share answered at most 1/divisor + 0.12 in {under} of {of_divisor} readings with a divisor above 1");
     println!("the two strongest 5,000 updates on are twice or three times one another: {}", summary(&second));
     println!("of the runs that 48 leads first, the first set with two others or 24 has two that add up to 48: {}", summary(&sums));
