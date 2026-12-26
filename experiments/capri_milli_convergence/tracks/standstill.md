@@ -104,7 +104,7 @@ Arms start from the same weights at 7,500 and draw the same batches. The control
 | implant 0.001 of character 11 (to 12.5) | – | – | 10.25 | – | 10.25 | 10.5 |
 | implant 0.001 at 5,000 (to 10) | – | – | 7.25 | 8.5 | 7.5 | 6.25 |
 
-The implanted character leads at every exit after an implant, also 11, which leads in 1 of the 76 exits without one. Every implant first shrinks, most of them 10 times or more. Where it fails its lift is under 6e-5 after 500 updates; but some that won had been as low (seed 105 at 5,000: 1.4e-5) and came back, so the size alone does not decide. Under `walk:1` the
+The implanted character leads at every exit after an implant, also 11, which leads in 1 of the 76 exits without one. Of the 18 implants of 0.001 without a walk, 8 grew from the start or fell no more than 4 times, and all 8 won; 10 fell 10 times or more within 500 updates, and of these 4 came back and won and 6 did not by the end. Under `walk:1` the
 implant's lift at 8,500 is smaller than under `walk:0` in 6 of 6. `walk:3` loses even what `c` tells (held-out loss 4.55); `walk:1` keeps it (4.50 to 4.53, as `walk:0` has at 12,500).
 Three of the runs at half the rate remember single triples in place of the rule: at 30,000 the loss is 4.15 to 4.19 in training and 4.91 to 4.95 held out.
 
