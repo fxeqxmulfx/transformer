@@ -1,9 +1,8 @@
 module
 
-public import Transformer.CapriMilli.V3.ActivationTraining
-public import Transformer.CapriMilli.Wide.JointTrapActivation
+public import Transformer.CapriMilli.Wide.JointTrapFlat
 public import Transformer.CapriMilli.Wide.JointTrapProgram
-public import Transformer.CapriMilli.Wide.TrainingLaw
+public import Transformer.CapriMilli.Wide.JointTrapSize
 
 /-!
 # The trap of the program's AdamW, for SiLU
@@ -20,15 +19,24 @@ analytic and `0` at `0` (`activation_fails_with_positive_probability`), so for S
 decay `0.01`, a warmup of `4410` updates). From an open set of starts of positive probability the
 run converges to weights at which every logit is `0` and no question is answered.
 
-What this does not say. The updates of the seeds see 2048 windows drawn from half of the triples,
-and the proof uses that over the full table the products of two rows of the table cancel; so it is
-no statement about the seeds. The set of starts is not computed, and nothing says that it is likely:
-all ten seeds left the standstill.
+**This is no explanation of the standstill of the seeds**, for three reasons.
+
+* The starts of the trap have a probability of at most `10⁻⁴⁰⁵⁶³²`, which is part of the theorem.
+  The proof gives far fewer. Its set is a ball around the zero weights with the radius of
+  `exists_moment_basin`, which each update of warmup makes smaller by the factor
+  `3 + 1 / ((1 - β₁) ε decay)`, about `10¹¹` at these constants. After `4410` of them it is below
+  `10⁻⁴⁸⁵⁰⁰`. So that there is a trap for every warmup says nothing about warmups in practice.
+* The trap needs the full table, over which the products of two rows of the table cancel. On the
+  seen halves of the seeds, and on the full table without the triples of one hidden pair, no ball
+  around the zero weights is a trap for all small rates (`JointUnevenPairs`).
+* The seeds do not stand still near the zero weights. In the weight files of ten runs of the same
+  recipe the decayed numbers have the norm `56` at the start and `358` to `370` at the update
+  `10000`, where the runs still answer about `2 / 97` of the triples.
 -/
 
 @[expose] public section
 
-open Asymptotics Filter Topology MeasureTheory
+open Filter Topology MeasureTheory
 open Transformer.Capri (Token)
 open Transformer.CapriMilli.V3
 open Transformer.Grokking.FlatSpectrum.DivisionSum (Question answer)
@@ -38,60 +46,12 @@ open Transformer.Landscape.Neural (analyticAt_silu silu)
 namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape} {activation : ℝ → ℝ}
-  {point : EuclideanSpace ℝ (Coordinate (divisionShape shape))}
-
-/-- **The loss of the full table near silent weights** is `log 97 + o(‖step‖²)`, for every analytic
-activation that is `0` at `0`. -/
-theorem Silent.meanLossWith_isLittleO (silent : Silent point)
-    (smooth : ∀ value, AnalyticAt ℝ activation value) (zero : activation 0 = 0) :
-    (fun other : EuclideanSpace ℝ (Coordinate (divisionShape shape)) =>
-      meanLossWith activation Finset.univ other - Real.log 97) =o[𝓝 point]
-        fun other => ‖other - point‖ ^ 2 := by
-  let change (other : EuclideanSpace ℝ (Coordinate (divisionShape shape))) (question : Question)
-      (token : Token (divisionShape shape).toShape) : ℝ :=
-    questionLogitsWith activation (WithLp.ofLp other) question token -
-      questionLogits 1 (WithLp.ofLp other) question token
-  have small (question : Question) (token : Token (divisionShape shape).toShape) :
-      (fun other => change other question token) =o[𝓝 point] fun other => ‖other - point‖ ^ 2 :=
-    ((silent.logitsWith_isLittleO smooth zero (questionTokens question) 2 token).sub
-      (silent.logit_isLittleO 1 (questionTokens question) 2 token)).congr_left fun other =>
-        sub_sub_sub_cancel_right _ _ _
-  have total : (fun other => ∑ question : Question, 2 * ∑ token, |change other question token|)
-      =o[𝓝 point] fun other => ‖other - point‖ ^ 2 :=
-    IsLittleO.fun_sum fun question _ => (IsLittleO.fun_sum fun token _ =>
-      (small question token).abs_left).const_mul_left 2
-  have near : (fun other : EuclideanSpace ℝ (Coordinate (divisionShape shape)) =>
-      meanLossWith activation Finset.univ other - meanLoss 1 Finset.univ other) =o[𝓝 point]
-        fun other => ‖other - point‖ ^ 2 := by
-    refine (IsBigO.of_bound 1 (Eventually.of_forall fun other => ?_)).trans_isLittleO total
-    have count : (1 : ℝ) ≤ (Finset.univ : Finset Question).card := by
-      exact_mod_cast Finset.card_pos.2 (Finset.univ_nonempty (α := Question))
-    rw [one_mul, Real.norm_eq_abs, Real.norm_eq_abs]
-    refine le_trans ?_ (le_abs_self _)
-    change |(∑ question, Landscape.Neural.crossEntropy _ _) / _ -
-      (∑ question, Landscape.Neural.crossEntropy _ _) / _| ≤ _
-    rw [← sub_div, ← Finset.sum_sub_distrib, abs_div, abs_of_pos (one_pos.trans_le count)]
-    refine (div_le_self (abs_nonneg _) count).trans ((Finset.abs_sum_le_sum_abs _ _).trans ?_)
-    exact Finset.sum_le_sum fun question _ => abs_crossEntropy_sub_le_sum _ _ _
-  exact (near.add (silent.meanLoss_isLittleO 1)).congr_left fun other => sub_add_sub_cancel _ _ _
-
-/-- A run of AdamW with a schedule of rates keeps the moments that `MomentRun` asks for. -/
-theorem momentRun_scheduledAdamRun {index : Type*} {decayed : index → Bool}
-    {beta1 beta2 eps decay : ℝ} (beta2_nonneg : 0 ≤ beta2) (beta2_le : beta2 ≤ 1) (rates : ℕ → ℝ)
-    (field : (index → ℝ) → index → ℝ) (start : index → ℝ) :
-    MomentRun decayed beta1 beta2 eps decay field (fun step => rates (step + 1))
-      (scheduledAdamRun rates (coordinateDecay decay decayed) beta1 beta2 eps (fun _ => field)
-        start) where
-  first_zero := rfl
-  first_succ _ _ := rfl
-  params_succ step coordinate := by
-    rw [momentQuotient, ← Real.sqrt_div' _ (sub_nonneg.2 (pow_le_one₀ beta2_nonneg beta2_le))]
-    rfl
 
 /-- **The program's AdamW fails with positive probability, at every width and for every analytic
 activation that is `0` at `0`**, if it sees the full table at each update. At every peak rate up to
 `1 / decay` the runs from an open set of starts converge to weights at which every logit is `0`, and
-no weight moves further than `tolerance` from the center of the set. -/
+no weight moves further than `tolerance` from the center of the set. The set depends on the warmup,
+and the one of the proof shrinks by a large factor with each update of it. -/
 theorem activation_fails_with_positive_probability
     (smooth : ∀ value, AnalyticAt ℝ activation value) (zero : activation 0 = 0)
     {beta1 beta2 eps decay tolerance : ℝ} (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1)
@@ -161,36 +121,34 @@ theorem activation_fails_with_positive_probability
       rw [logits_zero question] at less
       exact lt_irrefl _ less
 
-/-- **The network and the constants of the ten seeds, on the full table: training fails with
-positive probability.** SiLU, `trainedShape` with `405664` weights, `β₁ = 0.9`, `β₂ = 0.98`,
-`ε = 10⁻⁸`, the rate `0.01` after a warmup of `4410` updates, the decay `0.01` and the program's
-initialization. The seeds saw drawn windows of half of the triples, so they are not covered. -/
+/-- **The network and the constants of the ten seeds, on the full table: training fails with a
+positive probability, which is at most `10⁻⁴⁰⁵⁶³²` for the starts found here.** SiLU, `trainedShape`
+with `405664` weights, `β₁ = 0.9`, `β₂ = 0.98`, `ε = 10⁻⁸`, the rate `0.01` after a warmup of `4410`
+updates, the decay `0.01` and the program's initialization. The seeds saw drawn windows of half of
+the triples, so they are not covered; see `JointUnevenPairs` for their halves. -/
 theorem silu_fails_with_positive_probability : ∃ starts : Set (Weights trainedShape),
     IsOpen starts ∧ 0 < initialLaw decays (programVariance trainedShape)
-      (undecayedStart trainedShape) starts ∧ ∀ start ∈ starts,
-        ∃ limit : Weights trainedShape, Tendsto (fun step =>
-          (scheduledAdamRun (programRate (1 / 100) 4410) (coordinateDecay (1 / 100) decays) (9 / 10)
-            (49 / 50) (1 / 10 ^ 8) (fun _ => programFieldWith (shape := trainedShape) silu
-              Finset.univ) start step).params) atTop (𝓝 limit) ∧
-          ∀ question : Question,
-            questionLogitsWith (shape := trainedShape) silu limit question = 0 ∧
-              ¬ LargestLogitWith (shape := trainedShape) silu limit question := by
+      (undecayedStart trainedShape) starts ∧ initialLaw decays (programVariance trainedShape)
+        (undecayedStart trainedShape) starts ≤ (1 / 10) ^ 405632 ∧ ∀ start ∈ starts,
+          ∃ limit : Weights trainedShape, Tendsto (fun step =>
+            (scheduledAdamRun (programRate (1 / 100) 4410) (coordinateDecay (1 / 100) decays)
+              (9 / 10) (49 / 50) (1 / 10 ^ 8)
+                (fun _ => programFieldWith (shape := trainedShape) silu Finset.univ) start
+                  step).params) atTop (𝓝 limit) ∧
+            ∀ question : Question,
+              questionLogitsWith (shape := trainedShape) silu limit question = 0 ∧
+                ¬ LargestLogitWith (shape := trainedShape) silu limit question := by
   obtain ⟨starts, isOpen, positive, fails⟩ := activation_fails_with_positive_probability
     (shape := trainedShape) (activation := silu) (beta1 := 9 / 10) (beta2 := 49 / 50)
-    (eps := 1 / 10 ^ 8) (decay := 1 / 100) (tolerance := 1) analyticAt_silu (by simp [silu])
-    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos 4410
-    (variance := programVariance trainedShape)
+    (eps := 1 / 10 ^ 8) (decay := 1 / 100) (tolerance := 1 / 100) analyticAt_silu (by simp [silu])
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num) 4410 (variance := programVariance trainedShape)
     (fun coordinate _ => programVariance_pos (by decide) coordinate)
-  exact ⟨starts, isOpen, positive, fun start member =>
-    (fails (1 / 100) (by norm_num) (by norm_num) start member).2⟩
+  have each (start : Weights trainedShape) (member : start ∈ starts) :=
+    fails (1 / 100) (by norm_num) (by norm_num) start member
+  exact ⟨starts, isOpen, positive, (measure_mono fun start member => (each start member).1 0).trans
+    initialLaw_near_silent_le, fun start member => (each start member).2⟩
 
-/-! The witnesses: the zero weights, and a run on one decayed number with the field `x`. The theorem
-for every activation is applied in `silu_fails_with_positive_probability`. -/
-
-example := (silent_zero (divisionShape trainedShape)).meanLossWith_isLittleO (shape := trainedShape)
-  analyticAt_silu (by simp [silu])
-
-example := momentRun_scheduledAdamRun (index := Fin 1) (decayed := fun _ => true) (beta1 := 9 / 10)
-  (beta2 := 49 / 50) (eps := 1) (decay := 1) (by norm_num) (by norm_num) (fun _ => 1) id 1
+/-! The theorem for every activation is applied in `silu_fails_with_positive_probability`. -/
 
 end Transformer.CapriMilli.Wide
