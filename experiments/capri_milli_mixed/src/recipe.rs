@@ -649,6 +649,12 @@ impl Recipe {
         self.frozen = range;
     }
 
+    /// Sets the weights from `start` on, gains or offsets, whose masters the kernels read, to `values`.
+    pub fn set(&mut self, start: usize, values: &[f32]) -> Result<()> {
+        assert!(start >= self.shape.gains());
+        Ok(self.p.part_mut(start..start + values.len())?.write(values)?)
+    }
+
     /// The normed table, the angles, the lookup and every block over `w` windows of `tokens`, then
     /// the logits: of training, keeping what the backward pass reads.
     fn forward(&mut self, w: usize, train: Option<usize>) -> Result<()> {
