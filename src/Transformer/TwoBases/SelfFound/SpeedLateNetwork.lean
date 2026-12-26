@@ -17,13 +17,15 @@ same number of steps, `enough` or more, gives the right answer the largest score
 questions (`ae_right_from_some_step_on`).
 
 This is more than `two_bases_at_every_rate` says of finitely many steps. There the numbers of steps
-are chosen for each unit after those of the units behind it, and it is open whether a longer
+are chosen for each unit after those of the units behind it, and it is not said whether a longer
 training keeps the answers right.
 
 **What is not said.** How large `enough` is. The part after the crossings is written down in
-`EnoughForBoth`, the crossings are not: they can come as late as one likes when a start is near a
-saddle. Nothing is said about units that take different numbers of steps, beyond
-`right_after_enough_steps`. And a null set of starts is left out.
+`EnoughForBoth`, the crossings are not. The number has to depend on the start, and no
+formula that is continuous in the start gives it, at rates of `1 / 100000001` or less
+(`no_continuous_number_of_steps` of `SpeedBlindNetwork`). Nothing is said about units that take
+different numbers of steps, beyond `right_after_enough_steps`. And a null set of starts is left out.
+It is not empty (`blindStart_never_right`).
 -/
 
 @[expose] public section

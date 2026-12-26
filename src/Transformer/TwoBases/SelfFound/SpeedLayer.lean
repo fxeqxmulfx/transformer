@@ -12,6 +12,7 @@ fast, for the training of `DescentLayer`.
 * `ae_layer_by_every_rate`: for almost every choice of the starts, every choice of constant rates
   `1 / (number j + 1)` that fit the starts (`FitsRate`), one for each unit, leads to a layer that
   has found the characters and reproduces the labels. `ae_layer_by_descent` says this of some rates.
+  Its last part says what every unit meets: a table of the form of the labels.
 * `eventually_fitsRate`: almost every start is fitted by every large number. So all units may have
   the same rate, if it fits all of them.
 * `ae_exists_floor_layer`: one bound does for all units.

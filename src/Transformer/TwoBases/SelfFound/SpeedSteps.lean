@@ -9,11 +9,12 @@ public import Transformer.TwoBases.SelfFound.SpeedLeft
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, here how many steps are needed, for the training of `Main`.
 
-A number of steps that works for all starts does not exist, for a run may stay near a saddle for as
-long as one likes. But the time near the saddles can be seen in the run: it ends when the squared
-error has fallen by a fixed amount. `right_after_enough_steps` says how many steps are enough from
-then on. Let `total` bound the sum of the three squared sizes of every unit at its start, and `W`
-stand for `total + 5`. Let every unit of the first layer take
+No number of steps works for almost every start (`no_steps_for_almost_every_start` of
+`SpeedBlindNetwork`), for a run may stay near a saddle for as long as one likes. But the time near
+the saddles can be seen in the run: it ends when the squared error has fallen by a fixed amount.
+`right_after_enough_steps` says how many steps are enough from then on. Let `total` bound the sum of
+the three squared sizes of every unit at its start, and `W` stand for `total + 5`. Let every unit of
+the first layer take
 
 `600 * W ^ 2 * (number + 1)` steps
 

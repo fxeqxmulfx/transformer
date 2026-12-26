@@ -28,9 +28,10 @@ the second `96` times as much, for `96` pairs share a quotient. For example thre
 
 **What is not said.** That larger rates fail: the numbers `64` and `5` are not the best ones. A null
 set of starts is left out, one for all choices of the rates, so nothing is said about a start that
-is given in advance. The rates have the form `1 / (number + 1)`. The numbers of steps in
-the last conclusion are chosen, not computed: `ae_right_from_some_step_on` of `SpeedLateNetwork` has
-one number for all units, from which on every answer is right.
+is given in advance. It is not empty: `blindStart_never_right` of `SpeedBlindNetwork` has such a
+start. The rates have the form `1 / (number + 1)`. The numbers of steps in the last conclusion are
+chosen, not computed: `ae_right_from_some_step_on` of `SpeedLateNetwork` has one number for all
+units, from which on every answer is right.
 -/
 
 @[expose] public section

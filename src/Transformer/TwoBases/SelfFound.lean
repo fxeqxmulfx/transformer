@@ -8,6 +8,7 @@ public import Transformer.TwoBases.SelfFound.ForcedReal
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
+public import Transformer.TwoBases.SelfFound.SpeedBlindNetwork
 public import Transformer.TwoBases.SelfFound.SpeedExamples
 public import Transformer.TwoBases.SelfFound.SpeedLateNetwork
 public import Transformer.TwoBases.SelfFound.SpeedSteps
@@ -94,7 +95,9 @@ that a network uses the two bases.
   of each unit at its start (`two_bases_at_every_rate`). From the step at which a unit has won four
   fifths of what it can win, an explicit number of steps is enough (`right_after_enough_steps`).
   Almost every run gets there, and from some number of steps on, the same for all `194` units, every
-  answer is right (`ae_right_from_some_step_on`). How long a run takes to get there is open.
+  answer is right (`ae_right_from_some_step_on`). That number has to depend on the start. At
+  rates of `1 / 100000001` or less no formula that is continuous in the start gives it
+  (`no_continuous_number_of_steps`). Which share of the starts a given number does for is open.
 * **Hidden questions, real weights, and the trained architecture** with its attention and
   feed-forward blocks.
 

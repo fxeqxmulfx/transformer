@@ -54,7 +54,8 @@ steps for all units is enough, and every larger one, is `ae_right_from_some_step
 fifths of what it can win, is in `right_after_enough_steps` of `SpeedSteps`.
 
 **What is not said.** A null set of starts is left out, one for all choices of the rates, so nothing
-is said about a start that is given in advance.
+is said about a start that is given in advance. It is not empty: `blindStart` of `SpeedBlindStart`
+is written down with whole numbers, and no training from it gives the right answers.
 -/
 
 @[expose] public section
