@@ -50,8 +50,9 @@ without rescaling.
 depends on the loss at the start, converges to a critical point, from almost every start to one that
 is not a strict saddle (`joint_descent_converges` in `TrainingJoint`). One such point is the network
 without weights, and a whole ball of starts ends in it (`joint_descent_empties` in
-`TrainingJointEmpty`), so there not almost every start finds the two bases. Whether the
-other limits have a single character in every unit is open.
+`TrainingJointEmpty`), so there not almost every start finds the two bases. The other limits need
+not have a single character in every unit either: `joint_descent_finds_right_answers` in `JointMain`
+has an open set of starts whose runs end with all answers right and a table of the denominators.
 -/
 
 @[expose] public section

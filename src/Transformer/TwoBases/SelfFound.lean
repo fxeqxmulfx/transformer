@@ -5,7 +5,8 @@ public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance
 public import Transformer.TwoBases.SelfFound.ForcedReal
-public import Transformer.TwoBases.SelfFound.JointLocalMinimum
+public import Transformer.TwoBases.SelfFound.JointMain
+public import Transformer.TwoBases.SelfFound.JointSmallest
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
@@ -22,7 +23,9 @@ characters. Here the data are the plain labels: `1` at the right answer and `0` 
 
 **In short.** Inside each of the two operations, yes, for two layers of units that multiply their
 inputs. That the task consists of two operations is told to the network, by training one layer after
-the other. Whether it would find that too is open.
+the other. With both layers trained at once it need not find that: some runs end with all answers
+right and a lookup table in place of the characters, and some know only a part of the denominators.
+How often a usual random start finds the two bases is open.
 
 ## What it finds by itself
 
@@ -82,12 +85,34 @@ unit (`one_more_unit_fits`), a wide layer can be a lookup table (`lookup_table_f
 without waves rank the right sum first (`powers_rank_answer_first`). Right answers alone do not show
 that a network uses the two bases.
 
+## Both layers at once
+
+Then nothing tells the network to divide first. With weight decay gradient descent converges, from
+almost every start to a point that is no strict saddle (`joint_descent_converges`). Such points are
+of more than one kind. Each kind here has an open set of starts of positive volume, so none of them
+is a rare exception that measure zero could excuse.
+
+* *No weights.* Small starts end in the network without weights (`joint_descent_empties`).
+* *Right answers without characters.* From some starts, at which every answer is off by the same
+  shift, the run ends with all 903,264 answers right and with a unit of the first layer for each of
+  the 96 denominators. No unit of that layer has a Dirichlet character
+  (`joint_descent_finds_right_answers`).
+* *A part of the division.* For every nonempty set of denominators some runs end in a local minimum
+  that answers right for these. For every other denominator it answers some questions wrong, at any
+  width (`joint_descent_stops_at_a_part`).
+
+The last two ends use a single additive wave, and for one wave every function of `b` has numerators
+that suit it equally well (`norm_partner`), a line of a table as well as a character. More waves
+change this. If the same numerators are the best ones for two waves whose ratio generates the
+nonzero residues, up to a factor, the denominators of the unit are a Dirichlet character
+(`character_of_two_waves`), and every character serves all waves in this way (`partner_character`).
+That is algebra: that a training makes its units serve many waves is not proved.
+
 ## What is open
 
-* **All units and both layers at once.** Then nothing tells the network to divide first. With weight
-  decay gradient descent converges, from almost every start to a point that is no strict saddle
-  (`joint_descent_converges`), but not from almost every start to the two bases: small starts end in
-  the network without weights (`joint_descent_empties`). Where the other starts end is not known.
+* **Both layers at once, from a usual random start.** The starts found above lie near networks of
+  the kind in which they end. Which share of the random starts goes to which end is not known, and
+  no theorem here gives a set of starts from which this training ends with the two bases.
 * **How fast.** Whether every small enough choice of the rates works for a layer, as every large
   `count` does for one unit; whether one rate does for all units; how small the rates must be, and
   how many steps are needed.
