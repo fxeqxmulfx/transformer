@@ -160,7 +160,8 @@ theorem excess_shared [Nonempty waves] (lines : SharedLines waves line turn)
   ring
 
 /-- The waves of the squares with the even mixtures of two characters: no excess, and `96` units
-with the path size `1`, as `characters_of_small_excess` and `characters_of_no_excess` ask. -/
+with the path size `1`, as `characters_of_small_excess`, `characters_of_no_excess` and
+`takes_alike_of_no_excess` ask. -/
 example : squares.Nonempty ∧ ∀ weights, weights = sharedNetwork (Function.Embedding.refl _)
       (Function.Embedding.refl squares) (mixedLine (fun _ => √(1 / 2)) fun _ => √(1 / 2))
         (fun i r => characterOf i (r : ZMod 97)) 1 1 →

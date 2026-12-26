@@ -59,8 +59,7 @@ noncomputable def delivered : ℝ :=
     jointScores weights question candidate * conj (waveAt r (answer question - candidate))‖
 
 /-- **The excess of a first layer**: its path sizes, less the least that can deliver as much. Two
-networks with the same scores differ in it only by their path sizes. It is `0` only if each unit is
-taken alike for all waves. -/
+networks with the same scores differ in it only by their path sizes. -/
 noncomputable def excess : ℝ :=
   ∑ j, pathSize waves weights j - delivered waves weights / √(97 * waves.card)
 

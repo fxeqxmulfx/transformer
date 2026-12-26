@@ -15,6 +15,7 @@ the layer (`EndsServedCost`).
   most `4 * excess / (1 - blur)`.
 * `characters_of_small_excess`: the same for one unit.
 * `characters_of_no_excess`: without excess this holds for every living unit, and exactly.
+* `takes_alike_of_no_excess`: and the second layer takes the unit with one modulus for all waves.
 
 All of this is for complex weights. For real ones the excess is large as soon as the waves tell the
 characters of the units from their conjugates; `EndsServedRealLayer` has the statement for them.
@@ -112,5 +113,69 @@ theorem characters_of_no_excess (nonempty : waves.Nonempty) (least : excess wave
     (sum_lack_le_excess weights nonempty)).trans_eq least
   have full := nonpos_of_mul_nonpos_right one living
   exact agree_of_full_service nonempty (Real.one_le_sqrt.mp (by linarith)) share also
+
+/-- How unevenly the second layer takes the units for the waves, each with the sizes of its two
+functions, adds up to at most the excess too. -/
+lemma sum_uneven_le_excess (nonempty : waves.Nonempty) :
+    ∑ j, size (numerators weights j) * size (denominators weights j) *
+      (size (takes waves weights j) - (∑ r, ‖takes waves weights j r‖) / √waves.card) ≤
+        excess waves weights := by
+  have root : 0 < √(waves.card : ℝ) :=
+    Real.sqrt_pos.mpr (Nat.cast_pos.mpr (card_pos.mpr nonempty))
+  have bound : delivered waves weights ≤ √97 * ∑ j, size (numerators weights j) *
+      size (denominators weights j) * ∑ r, ‖takes waves weights j r‖ := by
+    rw [delivered_eq]
+    refine (sum_le_sum fun r _ => norm_sum_le_of_le _ fun j _ => (norm_mul _ _).le).trans ?_
+    rw [sum_comm, mul_sum]
+    refine sum_le_sum fun j _ => ?_
+    rw [mul_sum, mul_sum]
+    refine sum_le_sum fun r _ => ?_
+    exact (mul_le_mul_of_nonneg_left (norm_wavePairing_le (waveAt_ne r) _ _)
+      (norm_nonneg _)).trans_eq (by ring)
+  have least : delivered waves weights / √(97 * waves.card) ≤ ∑ j, size (numerators weights j) *
+      size (denominators weights j) * ((∑ r, ‖takes waves weights j r‖) / √waves.card) := by
+    rw [div_le_iff₀ (by positivity), Real.sqrt_mul (by norm_num)]
+    refine bound.trans_eq ?_
+    rw [mul_sum, sum_mul]
+    exact sum_congr rfl fun j _ => by field_simp
+  simp only [mul_sub, sum_sub_distrib]
+  exact sub_le_sub_left least _
+
+/-- **Without excess every living unit is taken with one modulus for all waves.** Its phases are
+free. -/
+theorem takes_alike_of_no_excess (nonempty : waves.Nonempty) (least : excess waves weights = 0)
+    {j : k} (living : 0 < pathSize waves weights j) (r s : waves) :
+    ‖takes waves weights j r‖ = ‖takes waves weights j s‖ := by
+  have card_pos : (0 : ℝ) < waves.card := Nat.cast_pos.mpr (card_pos.mpr nonempty)
+  have root := Real.sqrt_pos.mpr card_pos
+  have product (i : k) : 0 ≤ size (numerators weights i) * size (denominators weights i) :=
+    mul_nonneg (zero_le_size _) (zero_le_size _)
+  have mean_le (i : k) : (∑ r, ‖takes waves weights i r‖) / √waves.card ≤
+      size (takes waves weights i) := by
+    rw [div_le_iff₀ root, size, ← Real.sqrt_mul (by positivity)]
+    refine Real.le_sqrt_of_sq_le ?_
+    have h := sq_sum_le_card_mul_sum_sq (s := (univ : Finset waves))
+      (f := fun r => ‖takes waves weights i r‖)
+    rwa [card_univ, Fintype.card_coe, mul_comm] at h
+  have one := ((single_le_sum (fun i _ => mul_nonneg (product i) (sub_nonneg.mpr (mean_le i)))
+    (mem_univ j)).trans (sum_uneven_le_excess weights nonempty)).trans_eq least
+  have factor : 0 < size (numerators weights j) * size (denominators weights j) :=
+    (product j).lt_of_ne fun zero => by simp [pathSize, ← zero] at living
+  have full := (mean_le j).antisymm (sub_nonpos.mp (nonpos_of_mul_nonpos_right one factor))
+  set mean := (∑ r, ‖takes waves weights j r‖) / waves.card with hmean
+  have squares : ∑ r, (‖takes waves weights j r‖ - mean) ^ 2 = 0 := by
+    have whole : ∑ r, ‖takes waves weights j r‖ ^ 2 =
+        (∑ r, ‖takes waves weights j r‖) ^ 2 / waves.card := by
+      have h := congrArg (· ^ 2) full
+      simp only [div_pow, Real.sq_sqrt card_pos.le, size] at h
+      rw [h, Real.sq_sqrt (by positivity)]
+    simp only [sub_sq, sum_add_distrib, sum_sub_distrib, ← sum_mul, ← mul_sum, whole, sum_const,
+      card_univ, Fintype.card_coe, nsmul_eq_mul, hmean]
+    field_simp
+    ring
+  have each (r : waves) : ‖takes waves weights j r‖ = mean := by
+    have h := (sum_eq_zero_iff_of_nonneg fun r _ => sq_nonneg _).mp squares r (mem_univ r)
+    exact sub_eq_zero.mp (pow_eq_zero_iff two_ne_zero |>.mp h)
+  rw [each r, each s]
 
 end Transformer.TwoBases.SelfFound
