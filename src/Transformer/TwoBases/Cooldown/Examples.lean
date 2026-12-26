@@ -91,6 +91,10 @@ example := meanSquare_end_le_of_stall (peak := 1 / 100) (pull := 10) (kick := 1)
   (by norm_num) (by norm_num) le_rfl
   (div_nonneg (mul_nonneg (by norm_num) (cooling_nonneg (by norm_num) _ _)) (by norm_num))
 
+/-- The pull `1 / 2000` with the recipe's cooldown: at least half of the mean square stays. -/
+example := half_le_meanSquare_end (peak := 1 / 100) (pull := 1 / 2000) (kick := 1) (start := 1)
+  (length := 44105) (by norm_num) (by norm_num) (by norm_num) zero_le_one (by norm_num)
+
 /-- The rate `0.0099` of the update 400,000, as the program has it. -/
 example := recipe_rate_eq (time := 3057) (by norm_num)
 
