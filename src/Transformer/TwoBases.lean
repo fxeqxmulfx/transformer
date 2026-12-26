@@ -118,10 +118,11 @@ Whether the clock is the cheaper of the two roads, by the size of the weights:
 * `TablePrice`: the least size at which a layer leads by `1` at the seen pairs. On the recorded
   splits, by the product of the three sizes, the cheapest layer of product units that is silent at
   the hidden pairs costs more than the clock, by 0.8 to 38 percent with real weights and by 3.6 to
-  53 percent with complex ones. For the plain weight decay, and for a layer with a wrong winner at
-  each hidden pair, the order is open. With free weights for each pair the silent scores are the
-  cheaper ones. The table that the experiment takes out of the scores is not among these layers: by
-  itself it is wrong at some seen pair of every recorded split.
+  53 percent with complex ones. With complex weights the clock is the cheapest of all layers that
+  lead at the seen pairs of these splits, so a wrong winner at a hidden pair costs more. With real
+  weights that is open, and so is the order for the plain weight decay. With free weights for each
+  pair the silent scores are the cheaper ones. The table that the experiment takes out of the scores
+  is not among these layers: by itself it is wrong at some seen pair of every recorded split.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.

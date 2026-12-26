@@ -17,7 +17,8 @@ the three sizes.
   than `1.17` clocks as well.
 * `recorded_wrong_winner`: so on a recorded split the least price of leading by `1` at the seen
   pairs and being wrong at each hidden one lies between `0.988` and `1.17` clocks. On which side of
-  one clock it lies is open.
+  one clock it lies is open. With complex weights, against the complex clock, it is above it
+  (`RecordedLeast.lean`).
 
 `RecordedReal.lean` puts a layer above the clock that does not lift the hidden answers on the mean.
 The layers here lift them, so it says nothing of them. Nor can other weights on the pairs alone.
