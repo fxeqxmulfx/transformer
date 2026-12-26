@@ -4,8 +4,8 @@
 //! - `why characters read OUT.jsonl DIR [UPDATE...]` reads saved models, see [`reading`];
 //! - `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]` changes characters of a table, see
 //!   [`planting`];
-//! - `why characters story|census|compare b|c ...` prints which characters came when, what the first ones of an arm have in
-//!   common, and how far two arms have the same ones, see [`winners`].
+//! - `why characters story|census|roads|compare ...` prints which characters came when, what the first ones of an arm have in
+//!   common, which part of the network holds `x`, and how far two arms have the same characters, see [`winners`].
 
 mod passes;
 mod planting;
@@ -15,12 +15,13 @@ mod winners;
 use crate::Result;
 
 pub fn run(args: &[String]) -> Result<()> {
-    let [command, rest @ ..] = args else { return Err("usage: why characters read|plant|story|census|compare ...".into()) };
+    let [command, rest @ ..] = args else { return Err("usage: why characters read|plant|story|census|roads|compare ...".into()) };
     match command.as_str() {
         "read" => reading::read(rest),
         "plant" => planting::plant(rest),
         "story" => winners::story(rest),
         "census" => winners::census(rest),
+        "roads" => winners::roads(rest),
         "compare" => winners::compare(rest),
         other => Err(format!("why characters: no command {other}").into()),
     }
