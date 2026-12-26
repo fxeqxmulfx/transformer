@@ -220,6 +220,15 @@ impl Table {
         )
     }
 
+    /// The sets without the triples of the values of `c` that are drawn less often than others, if any are. A clock on
+    /// 24 often ones alone has a sixteenth of the scores of the whole table, where they are as large everywhere.
+    pub fn of_often(&self, choice: Choice) -> Self {
+        let often = occurring(choice.seed ^ SHIFTS, if choice.often == 0 { P } else { choice.often });
+        let some = |rows: &[Row]| rows.iter().filter(|row| often[row[2] as usize]).copied().collect();
+        let [seen, others, hidden, absent, divisions] = self.sets().map(|(_, rows)| some(rows));
+        Self { seen, others, hidden, absent, divisions }
+    }
+
     /// `count` triples drawn from all those whose values occur, with replacement.
     pub fn sample(&self, seed: u64, count: usize) -> Vec<Row> {
         let sets = [&self.seen, &self.others, &self.hidden];
@@ -336,6 +345,10 @@ mod tests {
         let left = Table::new(Choice { shifts: 24, triples: 9_000, ..Choice::plain(5) }).unwrap();
         let often: HashSet<u32> = left.seen.iter().map(|row| row[2]).collect();
         assert_eq!(often.len(), 24);
+        let of_often = table.of_often(choice);
+        assert!(of_often.seen.iter().all(|row| often.contains(&row[2])));
+        assert_eq!(of_often.seen.len(), often.iter().map(|&value| seen[value as usize]).sum::<usize>());
+        assert_eq!(table.of_often(Choice::plain(5)).hidden, table.hidden);
         for (value, (&drawn, &seen)) in of_shift.iter().zip(&seen).enumerate() {
             assert_eq!(drawn, if often.contains(&(value as u32)) { 10 * seen } else { seen });
         }

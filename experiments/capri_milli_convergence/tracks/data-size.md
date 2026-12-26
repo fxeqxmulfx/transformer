@@ -188,3 +188,11 @@ All have 24 · 97 pairs less 121 hidden ones and 105,936 triples, less those of 
 - P6. At least 80% of the hidden pairs `(x, c)` and at most 3% of the left-out `(a, b)` at 40,000, both seeds.
 
 That is 10,000 + 135,000 + 15,000 + 60,000 = 220,000 updates of the 300,000 that are left; the rest is for what these leave open.
+
+*Written after those runs, before the next.* P1 failed, 0 of 3; P2 and P3 held, all six by rote; P4 held in the control; P5 failed as worded, the largest wave is the set's second in 3 of 3 and its first the next; P6 held in one seed of two (left-out
+divisions 1.5 and 3.2% at 40,000).
+
+**4. Must the other values be absent, or only rare?** Tenfold drawing of 24 values gave no clock, one weighting. Its share had been read over all values of `c`, where a clock on 24 of them hardly shows; read on the 24 alone (`of_often`) it is 0.2 to 3.4% as well.
+Now 24 values drawn 30 and 100 times as often as the others, nothing of the table absent but 466 pairs `(a, b)`, seeds 101 to 103, 10,000 updates: the others have 9 and 3% of the windows, and `x` alone tells 0.99 and 1.23 nats (tenfold 0.60, 24 values alone 1.40).
+
+- P7. A hundredfold: the clock at once, on the 24 values, in 3 of 3; thirtyfold in at least 2 of 3. (If absence is what counts: 0 of 6.)

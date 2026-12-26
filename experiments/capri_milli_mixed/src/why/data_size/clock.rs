@@ -53,17 +53,17 @@ fn taken(values: &mut [Complex], direction: &[Complex]) -> Complex {
     [real, imaginary]
 }
 
-/// The share of the scores that functions of one input at most have, those of `q`, `q − x`, `q − c`, `q − 2x` and
-/// `q − 2c`, and what the shape of the clock, without its spike, adds to them. Where all pairs `(x, c)` occur the
+/// The shares of the scores that functions of one input at most have, those of `q`, `q − x`, `q − c`, `q − 2x` and
+/// `q − 2c`, each less those before it, and what the shape of the clock, without its spike, adds to them. Where all pairs `(x, c)` occur the
 /// second is the first of [`shares`]. Where few values of `c` do, `q − x` alone tells which candidates are possible,
 /// and a part of what `shares` calls the clock is no more than that.
-pub fn beyond(logits: &[f32], rows: &[Row]) -> [f64; 2] {
+pub fn beyond(logits: &[f32], rows: &[Row]) -> ([f64; 5], f64) {
     let square = of_distance(logits, rows).1;
     let turns: Vec<Complex> =
         (0..P).map(|at| TAU * at as f64 / P as f64).map(|angle| [angle.cos(), angle.sin()]).collect();
     let pairs: Vec<[usize; 2]> = rows.iter().map(super::pair).collect();
     let least = 1e-6 * rows.len() as f64;
-    let (mut lone, mut adds) = (0.0, Vec::new());
+    let (mut lone, mut adds) = ([0.0; 5], Vec::new());
     // Half of the waves; the others are their conjugates.
     for wave in 1..=P / 2 {
         // What the function of `q − at` with this wave alone is, over the rows; `at` is `of[0] x + of[1] c`.
@@ -79,7 +79,7 @@ pub fn beyond(logits: &[f32], rows: &[Row]) -> [f64; 2] {
         let mut scores: Vec<Complex> = logits.chunks(P).map(transform).collect();
         let mut clock = along([1, 1]);
         let mut directions: Vec<Vec<Complex>> = Vec::new();
-        for of in [[0, 0], [1, 0], [0, 1], [2, 0], [0, 2]] {
+        for (own, of) in lone.iter_mut().zip([[0, 0], [1, 0], [0, 1], [2, 0], [0, 2]]) {
             let mut direction = along(of);
             for other in &directions {
                 taken(&mut direction, other);
@@ -88,7 +88,7 @@ pub fn beyond(logits: &[f32], rows: &[Row]) -> [f64; 2] {
             // The functions of an input that takes one or two values are among those before.
             if size > least {
                 taken(&mut clock, &direction);
-                lone += taken(&mut scores, &direction).iter().map(|part| part * part).sum::<f64>() * size;
+                *own += taken(&mut scores, &direction).iter().map(|part| part * part).sum::<f64>() * size;
                 directions.push(direction);
             }
         }
@@ -98,7 +98,8 @@ pub fn beyond(logits: &[f32], rows: &[Row]) -> [f64; 2] {
     // A spike at the answer has the same coefficient in every wave.
     let spike = adds.iter().map(|(part, _)| part[0]).sum::<f64>() / adds.len() as f64;
     let adds: f64 = adds.iter().map(|(part, size)| ((part[0] - spike).powi(2) + part[1].powi(2)) * size).sum();
-    [lone, adds].map(|part| 2.0 * part / (P as f64 * square))
+    let share = |part: f64| 2.0 * part / (P as f64 * square);
+    (lone.map(share), share(adds))
 }
 
 /// The share of each of the 48 waves, `1` first, in the variance of a function of a residue.
@@ -174,7 +175,8 @@ mod tests {
                 let mean = values.iter().sum::<f64>() / P as f64;
                 values.into_iter().map(move |value| (value - mean) as f32).collect::<Vec<_>>()
             };
-            beyond(&rows.iter().flat_map(scores).collect::<Vec<_>>(), &rows)
+            let (lone, adds) = beyond(&rows.iter().flat_map(scores).collect::<Vec<_>>(), &rows);
+            [lone.iter().sum(), adds]
         };
         let spike = (1.0 + 1.0 / 96.0) / 48.5;
         let plain = Choice::plain(3);

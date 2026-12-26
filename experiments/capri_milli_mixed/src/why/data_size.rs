@@ -116,7 +116,7 @@ fn train(dir: &Path, choice: Choice, stop: usize, source: Option<(&Path, usize)>
         None => data::initial(seed as u32, shape),
     };
     let mut model = Recipe::new(&cuda, shape, &weights, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
-    let sample = table.sample(seed, CLOCK_SAMPLE);
+    let sample = table.of_often(choice).sample(seed, CLOCK_SAMPLE);
     let (start, mut step, mut held) = (Instant::now(), from, 0);
     saved(dir, shape, seed, choice.hide, from, &model)?;
     while step < stop && held < HELD {
@@ -182,7 +182,7 @@ fn waves(dir: &Path, update: &str, options: &[String]) -> Result<()> {
     let (shape, seed) = crate::analysis::shape_of(dir)?;
     let choice = Choice::parse(seed, options)?;
     let table = Table::new(choice)?;
-    let sample = table.sample(seed, READ_SAMPLE);
+    let sample = table.of_often(choice).sample(seed, READ_SAMPLE);
     let mut windows = [0.0; P];
     table.drawn(choice).iter().for_each(|row| windows[choice.few(pair(row))] += 1.0);
     let hint = clock::powers(&windows);
@@ -200,14 +200,25 @@ fn waves(dir: &Path, update: &str, options: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// What the clock adds to the functions of one input, and the share right of the first `PART` triples of each set.
+/// The shares of the functions of one input, what the clock adds to them, and the share right of the first `PART`
+/// triples of each set. Where some values of `c` are drawn more often it reads those alone first, then all.
 fn parts(dir: &Path, update: &str, options: &[String]) -> Result<()> {
     let (shape, seed) = crate::analysis::shape_of(dir)?;
-    let table = Table::new(Choice::parse(seed, options)?)?;
+    let choice = Choice::parse(seed, options)?;
+    let table = Table::new(choice)?;
+    if choice.often > 0 {
+        print!("often: ");
+        parts_of(&table.of_often(choice), dir, update, shape, seed)?;
+    }
+    parts_of(&table, dir, update, shape, seed)
+}
+
+fn parts_of(table: &Table, dir: &Path, update: &str, shape: Shape, seed: u64) -> Result<()> {
     let sample = table.sample(seed, READ_SAMPLE);
     let scores = read(dir, update, shape, &sample)?;
-    let ([form, spike], [lone, adds]) = (clock::shares(&scores, &sample), clock::beyond(&scores, &sample));
-    print!("{} {update}: clock {form:.3} spike {spike:.3} one input {lone:.3} clock adds {adds:.3}", dir.display());
+    let ([form, spike], (lone, adds)) = (clock::shares(&scores, &sample), clock::beyond(&scores, &sample));
+    let lone = lone.map(|share| format!("{share:.3}")).join(" ");
+    print!("{} {update}: clock {form:.3} spike {spike:.3} of q, x, c, 2x, 2c {lone} clock adds {adds:.3}", dir.display());
     for (name, rows) in table.sets() {
         let rows = &rows[..PART.min(rows.len())];
         if rows.is_empty() {
