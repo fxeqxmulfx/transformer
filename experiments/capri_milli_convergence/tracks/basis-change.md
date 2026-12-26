@@ -147,3 +147,9 @@ Three additive networks of 25 were done when this was written: 94%, 74% and at l
     50,000) and the cohort's 100, 106, 107, 108 at 160,000 (tables of 50,000, 70,000, 100,000, 60,000). To the state at `c` before block 4 of the finished network is added `i(x, c)` of the same run's
     network at its table stage. Block 4 drawn anew, 5,000 updates, the task. With the table: at most 10% of the hidden pairs at the end, in at least 7 of 9. *Dealt* (another pair's `i` for each triple):
     at least half of the hidden pairs in at least 6 of 9.
+
+**Prediction 26 failed**, and shows why. In the five finals the added table held 67 to 80% of the variance over `(x, c)`, and the new block ended with 59, 28, 5, 6 and 5% of the hidden pairs, with the dealt one 95, 83,
+18, 58 and 36%. In the four cohort networks it held 18 to 28%, and the block got 96 to 100% with either. A front of the table stage has 34 to 58%.
+
+27. **The same dose for all.** The nine networks of 26, the added table scaled to hold half of the variance over `(x, c)`: the new block ends with less than half as many hidden pairs right as with the
+    dealt one, in at least 7 of 9.
