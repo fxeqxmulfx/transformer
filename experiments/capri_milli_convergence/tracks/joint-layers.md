@@ -2,11 +2,11 @@
 
 ## Question
 
-`JointMain`, `JointCharacters` and `JointTwoBases` in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound.lean)
-prove where gradient descent on `(a / b + c) mod 97` *can* end when nothing tells the network to divide first: with one
-additive wave and a table of the denominators, with one wave and the characters, with a part of the denominators, or with the
-two bases. All these starts lie near the ends. Where do usual random starts go, and how far from the table does a run still
-end there?
+`JointMain`, `JointCharacters` and `JointTwoBases` in
+[`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound.lean) prove where gradient descent on
+`(a / b + c) mod 97` *can* end when nothing tells the network to divide first: with one additive wave and a table of the
+denominators, with one wave and the characters, with a part of the denominators, or with the two bases. All these starts lie
+near the ends. Where do usual random starts go, and how far from the table does a run still end there?
 
 [`joint_layers`](../joint_layers) trains the network of the theorems, not the transformer: products of complex functions of
 `a`, `b` and what the second layer reads, and of `c` and the candidate; the squared error over all 903,264 questions and all
@@ -52,3 +52,33 @@ Written before these runs, all with decay 0.01.
    pure.
 4. *97, 97, table and 0.6, 3,000 steps.* The random part is now larger than the functions of the table, of size 0.47. At least
    2 of 4 leave the table for an error below 0.9.
+
+## What the runs gave
+
+| Prediction | All answers right | Error, by seed | Pure units, first / second layer | Held? |
+| --- | --- | --- | --- | --- |
+| 1, random, 0.8 | 4 of 4 | 0.0309, 0.0308, 0.0619, 0.0762 | 94, 96, 96, 91 / 96, 96, 93, 93 | yes |
+| 2, 20 units in the second layer | 4 of 4 | 0.80412, 0.79381, 0.79596, 0.79586 | 95, 96, 94, 96 / 20, 20, 20, 20 | yes |
+| 3, table and 0.3 | 2 of 4, one answer wrong in the others | 0.98969 in each | 0 / 1 in each | yes |
+| 4, table and 0.6 | 2 of 4 | 0.966, 0.134, 0.112, 0.982 | 1, 97, 95, 1 / 4, 91, 91, 1 | yes, by the least margin |
+
+- **Random starts of size 0.5 to 1.2 find nearly all characters and all waves**, with both layers trained at once and nothing
+  that tells the network to divide first: at widths 97 and 97 in all 16 runs. They miss a few of each, because some units
+  double up. Most errors stand near a multiple of `1 / 97`, the step of the theorem.
+- **The bound of the theorem is reached.** With 20 units in the second layer the best run has the error 0.793814, which is
+  `77 / 97` to six digits. These runs have the characters too, and all answers right at four fifths of the error.
+- **The table has more room than the theorem says.** A random part of size 0.3, against functions of size 0.47 in the first
+  layer, does not lead away from it within 3,000 steps in 8 of 8 runs.
+- **From further away the characters take the place of the table.** At 0.6 all four runs first come to the error of one
+  wave, stand there for about 1,000 steps, and then fall below it. The two that got through in time had more waves and 97
+  and 95 of the 97 units of the first layer pure. Run again for 9,000 steps, which was not planned, the third got through
+  too (error 0.072, 96 and 95 pure units, all answers right), and the fourth was at 0.930 and falling, with 12 and 11.
+  `character_of_two_waves` says why a unit that serves two waves as well as it can must have a character. That the runs
+  change for this reason is a reading: no run was made in which only this differs.
+
+## Limits
+
+These are readings, and four seeds for each setting. The program adapts the rate at every step, where the
+theorems have a constant small one. It stops after a number of steps and not at rest: seed 23 of prediction 1 and seeds 20 and 23
+of prediction 4 were still falling. The network multiplies complex functions and sees every question, so nothing here says what
+the transformer of `capri_milli_mixed` does or how it answers hidden pairs.
