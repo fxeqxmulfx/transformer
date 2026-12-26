@@ -161,6 +161,23 @@ the loss for any number of windows, and what sets batches apart is the distribut
 Limits: 2.0 times the seed's wait with 2,048 held. One update with 32,768 windows costs 16 of the control's, so all together are held to 175 s of the card, 294,000 updates' worth. Seed 106 comes last and is run if at least 1.3 times its
 wait fits in what is left, else not at all. Between 1.5 and 2, or with the seeds on both sides, the answer is "in part".
 
+**What came.** The waits with 2,048 windows held were 3,750, 5,000 and 6,000 updates (seeds 100, 107, 106), with 32,768 held 5,625 and 6,625 (seeds 100, 107), 1.50 and 1.32 times as long; seed 106 did not fit any more.
+K1 failed on one seed of three (1.00, 1.18, 1.04), K2 held for 2,048 windows (0.72, 0.88, 0.82) and *failed* for 32,768: the draw fills 0.55 and 0.66, not 0.25. The loss falls with the noise, to 0.061 and 0.005, and then
+hangs on few triples, so its draw stays large beside its gradient. By the rule above the test says that short steps were what kept the switch away, and nothing about a switch with little noise. K3 is at the edge of its range, K4 failed: 0.17 and 0.05.
+
+**A second design, written after these runs and before its own.** A gradient without any noise at a price that can be paid: `--only 8192` takes 8,192 triples of the training half, drawn once by the seed, and
+`--windows 8192 --draws cycle` asks all of them at every update, so the step is along the whole gradient of the loss that is trained and nothing is random. Its control draws 2,048 windows an update out of the same 8,192 triples. Both start from the same
+models as above (seeds 100 and 107, weights that were trained on the whole half), with steps held at 0.0056. The triples ask 60% of the seen pairs `(x, c)`, so this is not the recipe's data, and the control says what that does.
+
+| | Asked | Expected |
+| --- | --- | --- |
+| N1 | the control on 8,192 triples, over 2,048 windows held on all triples (3,750 and 5,000) | the switch comes on both seeds, 1.0 (0.6 to 2.0) |
+| N2 | the draw's share in the arm without noise | 0 but for rounding, below 10⁻⁶: a check of the reading |
+| N3 | the wait without noise, over the control on the same triples | 1.5 (0.8 to 2.0). Not by 2.0 times on both seeds: the switch needs the draw, or is less than half as fast without it |
+
+Limits: twice the wait of the arm before it. If a control does not switch, its seed says nothing about N3; if neither does, the same is tried once with 16,384 triples on seed 100. All arms of this page's amendment together stay below the
+worth of 300,000 updates of 2,048 windows (211,000 are used).
+
 ## Limits
 
 - The whole road was not run with any batch but the control's: that 8,192 windows with decay 0.04 end at right answers is not shown. It is the run to make next.
