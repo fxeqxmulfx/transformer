@@ -10,7 +10,9 @@
 //! last report's updates moved them against it. With `--draws fresh` and one pass of 2,048 windows it is `recipe`, bit for
 //! bit.
 //!
-//! `why batch-noise read LOG...` prints the first reports above the accuracies that end the stages.
+//! `why batch-noise read LOG...` prints the first reports above the accuracies that end the stages. `why batch-noise compare
+//! held:A|pairs:A CONTROL KIND...`, each of the last a directory of runs `sSEED/train.log`, prints how many updates after its start
+//! each run has its first report at the accuracy, and that over the control's of the same seed.
 //!
 //! `why batch-noise path ...` is in [`path`].
 
@@ -297,6 +299,8 @@ struct Report {
     loss: f64,
     held: f64,
     pairs: f64,
+    /// How far the last update moved the weights against their size, 0 of a log of `recipe`.
+    one: f64,
 }
 
 impl Report {
@@ -311,6 +315,7 @@ impl Report {
             loss: after("train", 1).unwrap_or(0.0),
             held: after("held-out", 3)?,
             pairs: after("pairs", 3).unwrap_or(0.0),
+            one: after("one", 1).unwrap_or(0.0),
         })
     }
 }
@@ -345,12 +350,93 @@ fn read(logs: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// A run as `compare` sees it.
+struct Outcome {
+    seed: String,
+    /// The updates from its start to the end asked for, or none.
+    wait: Option<usize>,
+    /// The updates from its start to its last report.
+    length: usize,
+    /// The mean training loss and the mean size of an update's move against the weights.
+    loss: f64,
+    one: f64,
+}
+
+/// The first number after `words` in `text`.
+fn number_after(text: &str, words: &str) -> Option<usize> {
+    let rest = &text[text.find(words)? + words.len()..];
+    rest.split(|letter: char| !letter.is_ascii_digit()).find(|word| !word.is_empty())?.parse().ok()
+}
+
+/// The runs under `directory`, by seed.
+fn outcomes(directory: &Path, name: &str, share: f64) -> Result<Vec<Outcome>> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let Ok(text) = std::fs::read_to_string(entry.path().join("train.log")) else { continue };
+        let from = text.lines().next().and_then(|line| number_after(line, "from update")).unwrap_or(0);
+        let reports: Vec<Report> = text.lines().filter_map(Report::read).filter(|report| report.update > 0).collect();
+        let Some(last) = reports.last() else { continue };
+        let above = |report: &&Report| (if name == "held" { report.held } else { report.pairs }) >= share;
+        let mean = |of: fn(&Report) -> f64| reports.iter().map(of).sum::<f64>() / reports.len() as f64;
+        all.push(Outcome {
+            seed: entry.file_name().to_string_lossy().into_owned(),
+            wait: reports.iter().find(above).map(|report| report.update - from),
+            length: last.update - from,
+            loss: mean(|report| report.loss),
+            one: mean(|report| report.one),
+        });
+    }
+    all.sort_by(|one, other| one.seed.cmp(&other.seed));
+    Ok(all)
+}
+
+/// `compare held:A|pairs:A CONTROL KIND...`
+fn compare(args: &[String]) -> Result<()> {
+    let [end, control, kinds @ ..] = args else {
+        return Err("usage: why batch-noise compare held:A|pairs:A CONTROL KIND...".into());
+    };
+    let (name, share) = end.split_once(':').ok_or("batch-noise: an end is held:A or pairs:A")?;
+    let share: f64 = share.parse()?;
+    let controls = outcomes(Path::new(control), name, share)?;
+    for kind in std::iter::once(control).chain(kinds) {
+        let mut logarithms = Vec::new();
+        println!("{kind}");
+        for run in outcomes(Path::new(kind), name, share)? {
+            let Some(control) = controls.iter().find(|control| control.seed == run.seed) else { continue };
+            // A run that was given up counts as longer than it was, and is not in the mean.
+            let wait = run.wait.map_or(format!(">{}", run.length), |wait| wait.to_string());
+            let ratio = run.wait.zip(control.wait).map(|(one, other)| one as f64 / other as f64);
+            logarithms.extend(ratio.map(f64::ln));
+            let ratio = ratio.map_or("-".into(), |ratio| format!("{ratio:.2}"));
+            println!("  {:6} {wait:>7}  {ratio:>5}  loss {:.4}  one {:.2e}", run.seed, run.loss, run.one);
+        }
+        let count = logarithms.len() as f64;
+        let mean = logarithms.iter().sum::<f64>() / count;
+        let spread = (logarithms.iter().map(|one| (one - mean).powi(2)).sum::<f64>() / (count - 1.0)).sqrt();
+        logarithms.sort_by(f64::total_cmp);
+        let median = if logarithms.is_empty() {
+            f64::NAN
+        } else {
+            (logarithms[(logarithms.len() - 1) / 2] + logarithms[logarithms.len() / 2]) / 2.0
+        };
+        println!(
+            "  {count} ratios: median {:.2}, geometric mean {:.2}, spread by a factor {:.2}",
+            median.exp(),
+            mean.exp(),
+            spread.exp()
+        );
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args.split_first() {
         Some((mode, rest)) if mode == "train" => train(rest),
         Some((mode, rest)) if mode == "read" => read(rest),
+        Some((mode, rest)) if mode == "compare" => compare(rest),
         Some((mode, rest)) if mode == "path" => path::path(rest),
-        _ => Err("usage: why batch-noise train ... | read LOG... | path ...".into()),
+        _ => Err("usage: why batch-noise train ... | read LOG... | compare END CONTROL KIND... | path ...".into()),
     }
 }
 

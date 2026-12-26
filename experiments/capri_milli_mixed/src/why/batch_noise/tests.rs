@@ -37,7 +37,7 @@ fn the_first_reports_are_read_off_a_log() {
     };
     let lines = [line(250, 0.02, 0.01), line(500, 0.04, 0.01), line(750, 0.95, 0.2), line(1000, 0.99, 0.5)];
     let reports: Vec<Report> = lines.iter().filter_map(|line| Report::read(line)).collect();
-    assert_eq!(reports[2], Report { update: 750, loss: 0.5, held: 0.95, pairs: 0.2 });
+    assert_eq!(reports[2], Report { update: 750, loss: 0.5, held: 0.95, pairs: 0.2, one: 0.0 });
     assert_eq!(ends(&reports), [Some(500), Some(750), Some(750), Some(750), Some(1000), None]);
     assert_eq!(Report::read("# Kernite BF16 fused trainer"), None);
 }
@@ -81,4 +81,11 @@ fn four_passes_are_one_of_all_their_windows() -> Result<()> {
     }
     assert!(apart(after_four, after_one) < 1e-3);
     Ok(())
+}
+
+/// The start of a run is read off its first line.
+#[test]
+fn a_run_says_where_it_starts() {
+    assert_eq!(number_after("# batch-noise: seed 100, from update 35000, 2048 windows", "from update"), Some(35_000));
+    assert_eq!(number_after("# Kernite BF16 fused trainer", "from update"), None);
 }
