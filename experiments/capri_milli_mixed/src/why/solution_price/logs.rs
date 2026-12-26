@@ -49,8 +49,11 @@ fn priced(name: &str, losses: &[f64]) -> String {
     let (middle, error) = super::mean(losses);
     let loud: Vec<f64> = losses.iter().copied().filter(|&loss| loss >= QUIET).collect();
     let quiet = losses.len() - loud.len();
-    let without =
-        if quiet > 0 { format!(", {:.5} without {quiet} quiet", super::mean(&loud).0) } else { String::new() };
+    let without = match quiet {
+        0 => String::new(),
+        _ if loud.is_empty() => ", all quiet".to_string(),
+        _ => format!(", {:.5} without {quiet} quiet", super::mean(&loud).0),
+    };
     format!("{name} {middle:.5} ± {error:.5} of {}{without}", losses.len())
 }
 
