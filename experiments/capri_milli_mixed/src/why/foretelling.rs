@@ -15,8 +15,12 @@
 //! `why foretelling decided RUNS exit|character|switch REPEATS.jsonl...`: the share of the variance of `ln` of the time that lies between
 //! the seeds and not between the repeats of one, of what `repeat` wrote.
 //!
-//! `why foretelling imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL]`: the end of the standstill foretold
+//! `why foretelling switch OUT RUNS FROM-TO UPDATE... | imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL]`: the end of the standstill foretold
 //! from the first `LENGTH` updates of the repeats by the rule of `growth.rs`, scored against `LEVEL` updates.
+//!
+//! `why foretelling switch OUT RUNS FROM-TO UPDATE...`: the switch told by the rules of `switch.rs`, which are not fitted to the seeds asked.
+//!
+//! `why foretelling precursors DIR UPDATE...`: the largest characters in the rows, at `a` and at `b`.
 //!
 //! `why foretelling repeat OUT.jsonl exit|switch LAST ORDER... -- DIR:UPDATE...`: each saved model trained on as the cohort was, on the
 //! batches of each `ORDER`, until the event or update `LAST`; the order `own` is that of the run itself. At update 0 the moments
@@ -30,6 +34,7 @@ mod network;
 mod reading;
 mod record;
 mod repeat;
+mod switch;
 mod tell;
 
 use crate::Result;
@@ -141,8 +146,26 @@ fn show(readings: &str, dir: &str) -> Result<()> {
     Ok(())
 }
 
+/// The three largest characters of each of `reading::precursors`, in percent.
+fn precursors(dir: &str, updates: &[String]) -> Result<()> {
+    let dir = Path::new(dir);
+    let shape = shape_of(dir)?.0;
+    for update in updates {
+        let update: usize = update.parse()?;
+        let spectra = reading::precursors(&reading::weights_at(dir, shape, update)?, shape);
+        let largest = |shares: &Vec<f64>| {
+            let mut order: Vec<usize> = (0..shares.len()).collect();
+            order.sort_by(|&one, &other| shares[other].total_cmp(&shares[one]));
+            order[..3].iter().map(|&at| format!(" {:2}:{:4.1}", at + 1, 100.0 * shares[at])).collect::<String>()
+        };
+        let shown: Vec<String> = ["rows", "at a", "a at b", "b at b", "x at b"].iter().zip(&spectra).map(|(name, shares)| format!("{name}{}", largest(shares))).collect();
+        println!("{} {update:6}  {}", name_of(dir), shown.join("  | "));
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why foretelling times DIR... | read OUT DIR UPDATE... | show OUT DIR... | \
+    let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | show OUT DIR... | \
                  fit OUT RUNS exit|character|switch FROM-TO FROM-TO | \
                  decided RUNS exit|character|switch REPEATS.jsonl... | \
                  imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL] | \
@@ -160,6 +183,11 @@ pub fn run(args: &[String]) -> Result<()> {
             let level = level.first().map(|text| text.parse::<f64>()).transpose()?.map(f64::ln);
             growth::imitate(Path::new(runs), Awaited::named(event)?, Path::new(file), length.parse()?, rule, level)
         }
+        ("switch", [readings, runs, list, updates @ ..]) => {
+            let updates = updates.iter().map(|text| text.parse()).collect::<std::result::Result<Vec<usize>, _>>()?;
+            switch::switch(Path::new(readings), Path::new(runs), list, &updates)
+        }
+        ("precursors", [dir, updates @ ..]) => precursors(dir, updates),
         ("show", [readings, dirs @ ..]) => dirs.iter().try_for_each(|dir| show(readings, dir)),
         ("times", dirs) => times(dirs),
         ("read", [out, dir, updates @ ..]) => read(out, dir, updates),

@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// The last update of the cohort: a switch that has not come by then is given this time.
-const LAST: usize = 160_000;
+pub const LAST: usize = 160_000;
 /// The held-out loss, half way from the standstill's to `ln (97 / 2)`, that a first character of `x` brings a run under.
 const FIRST_CHARACTER: f64 = 4.2;
 /// Fewer seeds than this at risk, fitting or testing, are not scored.
@@ -52,6 +52,7 @@ impl Awaited {
 
 /// A seed of the cohort: its reports and what was read of its weights.
 pub struct Seed {
+    pub name: String,
     pub reports: Vec<Report>,
     readings: Vec<Value>,
 }
@@ -61,7 +62,7 @@ impl Seed {
         let name = name_of(dir);
         let mut readings = lines(&readings.join(format!("{name}.jsonl")))?;
         readings.sort_by_key(|line| line["update"].as_u64());
-        Ok(Seed { reports: reports(dir)?, readings })
+        Ok(Seed { name, reports: reports(dir)?, readings })
     }
 
     pub fn reading(&self, update: usize) -> Option<&Value> {

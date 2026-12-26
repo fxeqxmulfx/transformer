@@ -277,7 +277,31 @@ pub fn read(weights: &[f32], shape: Shape, update: usize) -> Value {
     })
 }
 
-/// The scores and the state at `b` of a model are read by [`read`]; this is a check of its input alone.
+/// Where a character shows first: the shares of the variance in each character of `v ≠ 0` of the table's rows; of the state at `a` after the last write; of
+/// what the state at `b` after the last write has of `a` alone and of `b` alone, their means over the other; and of its function of `x`, each over the variance
+/// of that function itself.
+pub fn precursors(weights: &[f32], shape: Shape) -> [Vec<f64>; 5] {
+    let (inverse, log) = (inverses(), logs());
+    let network = Network::new(weights, shape);
+    let firsts: Vec<Position> = (0..P).map(|a| network.read(a, &[])).collect();
+    let seconds = in_parallel(P * ORDER, |at| network.read(at % ORDER + 1, &[&firsts[at / ORDER]]).state);
+    let wide = |state: &[f32]| state.iter().map(|&value| f64::from(value)).collect::<Vec<f64>>();
+    let mut means = vec![vec![vec![0.0; shape.width]; P]; 3];
+    for (at, state) in seconds.iter().enumerate() {
+        let (a, b) = (at / ORDER, at % ORDER + 1);
+        if a == 0 {
+            continue;
+        }
+        for (table, number) in means.iter_mut().zip([a, b, a * inverse[b] as usize % P]) {
+            table[number].iter_mut().zip(state).for_each(|(sum, &value)| *sum += f64::from(value) / ORDER as f64);
+        }
+    }
+    let of = |rows: &[Vec<f64>]| spectrum(rows, |v| (v > 0).then(|| log[v]), ORDER, None);
+    let at_numerator: Vec<Vec<f64>> = firsts.iter().map(|first| wide(&first.state)).collect();
+    [rows_by_character(weights, shape), of(&at_numerator), of(&means[0]), of(&means[1]), of(&means[2])]
+}
+
+/// The weights that `recipe --save` wrote.
 pub fn weights_at(dir: &std::path::Path, shape: Shape, update: usize) -> Result<Vec<f32>> {
     crate::drift::saved(dir, shape, update)
 }
