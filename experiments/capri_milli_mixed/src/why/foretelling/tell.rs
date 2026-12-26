@@ -1,0 +1,161 @@
+//! `why foretelling fit`: the fitted foretellers of the design, fitted to one list of seeds and scored on another.
+
+use super::features::{OF_LOG, OF_WEIGHTS, of_log, of_weights};
+use super::fits::{Ridge, Worth, best_single, chosen, left_out, mean, ridge, worth};
+use super::record::{OUT, Report, SWITCHED, first, reports};
+use super::{lines, name_of};
+use crate::Result;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// The last update of the cohort: a switch that has not come by then is given this time.
+const LAST: usize = 160_000;
+/// The held-out loss, half way from the standstill's to `ln (97 / 2)`, that a first character of `x` brings a run under.
+const FIRST_CHARACTER: f64 = 4.2;
+/// Fewer seeds than this at risk, fitting or testing, are not scored.
+const LEAST: usize = 5;
+
+/// The events that are foretold.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Awaited {
+    /// The first report with 4% of the held-out triples right.
+    Exit,
+    /// The first report with a held-out loss below [`FIRST_CHARACTER`], or the exit if that comes first.
+    Character,
+    /// The first report with half of the hidden pairs right.
+    Switch,
+}
+
+impl Awaited {
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "exit" => Ok(Awaited::Exit),
+            "character" => Ok(Awaited::Character),
+            "switch" => Ok(Awaited::Switch),
+            other => Err(format!("why foretelling: no event {other}").into()),
+        }
+    }
+
+    /// When it came, [`LAST`] if it did not.
+    pub fn time(self, reports: &[Report]) -> usize {
+        let came = match self {
+            Awaited::Exit => first(reports, 1, OUT),
+            Awaited::Character => {
+                let known = |report: &&Report| report.losses[1] < FIRST_CHARACTER || report.right[1] >= OUT;
+                reports.iter().find(known).map(|report| report.update)
+            },
+            Awaited::Switch => first(reports, 2, SWITCHED),
+        };
+        came.unwrap_or(LAST)
+    }
+}
+
+/// A seed of the cohort: its reports and what was read of its weights.
+pub struct Seed {
+    pub reports: Vec<Report>,
+    readings: Vec<Value>,
+}
+
+impl Seed {
+    pub fn new(readings: &Path, dir: &Path) -> Result<Self> {
+        let name = name_of(dir);
+        let mut readings = lines(&readings.join(format!("{name}.jsonl")))?;
+        readings.sort_by_key(|line| line["update"].as_u64());
+        Ok(Seed { reports: reports(dir)?, readings })
+    }
+
+    pub fn reading(&self, update: usize) -> Option<&Value> {
+        self.readings.iter().find(|line| line["update"].as_u64() == Some(update as u64))
+    }
+
+    /// The first saved update that is 2,500 or more after the exit.
+    pub fn just_out(&self) -> Option<usize> {
+        let from = Awaited::Exit.time(&self.reports) + 2500;
+        self.readings.iter().filter_map(|line| line["update"].as_u64()).map(|update| update as usize).find(|&update| update >= from)
+    }
+}
+
+/// `100-115` as the runs `s100` to `s115` in `runs`.
+pub fn seeds(readings: &Path, runs: &Path, list: &str) -> Result<Vec<Seed>> {
+    let (from, to) = list.split_once('-').ok_or("why foretelling: seeds are FROM-TO")?;
+    let (from, to) = (from.parse::<usize>()?, to.parse::<usize>()?);
+    let dirs = (from..=to).map(|seed| runs.join(format!("s{seed}")));
+    dirs.filter(|dir| dir.join("train.log").exists()).map(|dir: PathBuf| Seed::new(readings, &dir)).collect()
+}
+
+/// What one seed gives a fit: its features and `ln` of its time.
+struct Example {
+    log: Vec<f64>,
+    weights: Vec<f64>,
+    target: f64,
+}
+
+/// The seeds still at risk at `update`, or just out if that is `None`.
+fn examples(seeds: &[Seed], event: Awaited, update: Option<usize>) -> Vec<Example> {
+    let of = |seed: &Seed| {
+        let at = update.or_else(|| seed.just_out())?;
+        let time = event.time(&seed.reports);
+        let reading = seed.reading(at)?;
+        // Before the first report the log says nothing: the same for every seed.
+        let log = of_log(&seed.reports, at).unwrap_or(vec![0.0; OF_LOG.len()]);
+        (time > at).then(|| Example { log, weights: of_weights(reading), target: (time as f64).ln() })
+    };
+    seeds.iter().filter_map(of).collect()
+}
+
+fn line(name: &str, worth: &Worth, more: &str) {
+    let Worth { explained, ranks, interval: [low, high], chance } = worth;
+    println!("    {name:24} R² {explained:6.2}  [{low:6.2}, {high:5.2}]  chance {chance:5.2}  ranks {ranks:5.2}  {more}");
+}
+
+pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing: &str) -> Result<()> {
+    let (fitting, testing) = (seeds(readings, runs, fitting)?, seeds(readings, runs, testing)?);
+    let updates: &[usize] = match event {
+        Awaited::Switch => &[0, 10_000, 20_000, 30_000, 40_000, 50_000, 70_000, 100_000],
+        _ => &[0, 1000, 5000, 7500, 10_000, 12_500, 15_000, 17_500, 20_000],
+    };
+    let just_out = if event == Awaited::Switch { vec![None] } else { vec![] };
+    for update in updates.iter().map(|&update| Some(update)).chain(just_out) {
+        let (known, asked) = (examples(&fitting, event, update), examples(&testing, event, update));
+        let when = update.map_or("just out".to_string(), |update| update.to_string());
+        println!("{event:?} told at {when}: {} fitting and {} testing seeds at risk", known.len(), asked.len());
+        if known.len() < LEAST || asked.len() < LEAST {
+            continue;
+        }
+        let targets: Vec<f64> = known.iter().map(|one| one.target).collect();
+        let truth: Vec<f64> = asked.iter().map(|one| one.target).collect();
+        let level = mean(&targets);
+        // The exit's own logarithm says nothing of the exit.
+        let of_log = if event == Awaited::Switch { OF_LOG.len() } else { OF_LOG.len() - 1 };
+        let log = |all: &[Example]| all.iter().map(|one| one.log[..of_log].to_vec()).collect::<Vec<_>>();
+        let weights = |all: &[Example]| all.iter().map(|one| one.weights.clone()).collect::<Vec<_>>();
+        let both = |all: &[Example]| all.iter().map(|one| [&one.log[..of_log], &one.weights[..]].concat()).collect::<Vec<_>>();
+        // The name of a foreteller, its model, the rows it was fitted to and those that it is asked, and what to say of it.
+        let show = |name: &str, model: &Ridge, own: &[Vec<f64>], rows: &[Vec<f64>], more: String| {
+            let foretold: Vec<f64> = rows.iter().map(|row| model.foretold(row)).collect();
+            // On the fitting seeds, each foretold by the others, against the mean of the others.
+            let nothing: Vec<Vec<f64>> = own.iter().map(|_| vec![0.0]).collect();
+            let inside = 1.0 - left_out(own, &targets, model.penalty) / left_out(&nothing, &targets, 1.0);
+            line(name, &worth(&foretold, &truth, level), &format!("(fitting seeds, one left out {inside:5.2})  {more}"));
+        };
+        if update != Some(0) {
+            let best = best_single(&log(&known), &targets);
+            let model = Ridge::new(&chosen(&log(&known), &[best]), &targets, 1e-9);
+            let of = |all: &[Example]| chosen(&log(all), &[best]);
+            show("best of the log", &model, &of(&known), &of(&asked), OF_LOG[best].to_string());
+            let model = ridge(&log(&known), &targets);
+            show("ridge, log", &model, &log(&known), &log(&asked), format!("penalty {}", model.penalty));
+        }
+        let best = best_single(&weights(&known), &targets);
+        let model = Ridge::new(&chosen(&weights(&known), &[best]), &targets, 1e-9);
+        let of = |all: &[Example]| chosen(&weights(all), &[best]);
+        show("best of the weights", &model, &of(&known), &of(&asked), OF_WEIGHTS[best].to_string());
+        let model = ridge(&both(&known), &targets);
+        let names: Vec<&str> = OF_LOG[..of_log].iter().chain(&OF_WEIGHTS).copied().collect();
+        let mut order: Vec<usize> = (0..names.len()).collect();
+        order.sort_by(|&one, &other| model.slopes[other].abs().total_cmp(&model.slopes[one].abs()));
+        let largest: String = order[..4].iter().map(|&at| format!(" {} {:+.2}", names[at], model.slopes[at])).collect();
+        show("ridge, log and weights", &model, &both(&known), &both(&asked), format!("penalty {};{largest}", model.penalty));
+    }
+    Ok(())
+}

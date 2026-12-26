@@ -54,3 +54,26 @@ if they come as far apart as those with another order, it is not the batches as 
 4. `S` just out: the log group alone reaches `R² = 0.4`, most of it by the loss on the hidden pairs and `E`; the weights add less than 0.1.
 5. `S` after 50,000: the law of the share with nothing fitted has a median error of the wait below a factor of 2, and beats the fitted readings.
 6. `S` from 50,000 with another order: the checkpoint fixes 90% or more.
+
+## Amendment, committed before any testing seed is read
+
+Written after `s100` to `s110` were read and ten of them repeated. The testing seeds have not been looked at.
+
+- **The exit is two events.** In some seeds (`s100`, `s106`) the first character that `x` is learned in is the one of order 2, whether a number is a
+  square. It halves the candidates: the loss falls to `ln (97 / 2) = 3.88` and the held-out accuracy to 3%, below the 4% that dates `E`.
+  So a second time is told beside `E`: `C`, the *first character*, the first report with a held-out loss below 4.2 or with 4% right.
+- **Repeats so far**, ten fitting seeds: from 10,000 updates the run and a repeat on other batches agree, 87% of the variance of `ln C` lies between
+  the seeds; from 5,000 it is 25% with an interval that has 0 in it, from 0 it is −14%. So prediction 1 holds so far and prediction 2 is wrong about
+  the checkpoint.
+- **The mechanistic foreteller of `C` and `E`.** While the loss stands still one Dirichlet character grows in the rows of the table, by itself, and the exit
+  comes when its share of the rows' power is about 0.08 above the share at random, 2/96. From a checkpoint the run is imitated for 1,000 updates on one
+  other order of the batches, and the rows are read every 250. A character counts as growing when its share is 0.006 above random and
+  rising; its excess is carried on at its exponential rate to 0.08. The time told is that of the first to get there. With none growing, the time
+  told is 6,000 updates after the end of the imitation, the middle wait of the fitting seeds, and never later than that. All four numbers are from the fitting seeds.
+- **A guess among the readings.** At 10,000 the loss on the seen triples has the correlation 0.78 with the mean `ln C` of the run and its repeats, over
+  ten seeds, the largest of some 45 quantities tried. Of 45 by chance the largest would be about 0.7. The testing seeds decide.
+- **The shared runs are late.** The testing seeds and `s112` to `s115` are therefore made here to their exit by the command of the cohort, in
+  `runs/why/foretelling/seeds`; the trainer repeats a run bit for bit, so they are the cohort's own. The switch is told on the seeds of the cohort there are.
+
+**Predictions for the 16 testing seeds**, of `C` after 10,000 updates: a repeat on other batches explains `R² ≥ 0.6`; the loss on the seen triples has a rank
+correlation of 0.5 or more with `C`; the ridge on all features explains 0.3; the mechanistic foreteller explains 0.3 at 10,000 and more later. After 5,000: nothing above 0.1.
