@@ -154,3 +154,33 @@ From `experiments/capri_milli_mixed`, runs in `runs/why/basis-change/` with thei
     why basis-change relearn F 441047 --redraw from-4 --hold before-4 --target task|multiplied|renamed|renamed-shift|renamed-answer --updates 5000 --report 50
     ... --processor 6 [--front additive|dealt|with-table|with-dealt --table 50000 --table-share 0.5]
     why basis-change relearn F 100000 --redraw nothing --hold rows|under-4|block-4 --updates 35000
+
+## After the review: design and predictions, written before the runs
+
+A reviewer took the track apart (`runs/why/basis-change/review/`). What decides between the old answer and its objections, each with my
+guess. Code networks: finals 0, 3, 4, 6, 8, 9 and the cohort's 126, 127, 128, 130, 131, which the first study never opened (eleven; seed 1 apart).
+Wave networks: 2, 5, 7, 115, 122.
+
+- **What a unit reads** (`why basis-change features`). The units of feed-forward 3 at `c` read `m + F(x) + g(c)`, `F` in place of the unit's own function `f`
+  of `x`: nothing; its `K` best characters (1, 3, 6); all but those three; its three best waves; three characters drawn for each unit, and six random directions,
+  both brought to the power of the three best characters. The value at `x = 0`, where a character is 0, is kept in all. *Gain*: the used waves of `x` in the last units'
+  inputs, 0 with `F = 0`, 100 with `F = f`. The same for the softmax of attention 4, by its log-odds against `c`.
+28. Three best characters: gain at least 50 (median of eleven) and at least 40 in 8 of 11; drawn characters and random directions at most 15 (median); three best waves at most 40.
+29. Softmax 4 reading three best characters of each log-odds: gain at least 50 (median).
+30. In the twelve code networks of the cohort the pair one block earlier (softmax 3 held, SiLU 2 at `c` by lines) leaves fewer waves than the pair the study named in at most 5 of 12.
+31. Characters taken out of `x` at `b`, the four best, after the write where `x` needs the fewest: at most 20% right in 9 of 11 code networks, at least 60% in 4 of 5 wave networks; there after
+    attention 1 at least 80% in 4 of 5. Control: what is taken, of another value of `x`.
+- **What a new block finds by itself.** *Fair control*: the trained rows kept, blocks 1 to 3 drawn anew and held, for the five finals that the reviewer did not run. *All renamed*: `ρ(π(x) + σ(c))`, three
+  permutations, so that the waves in the held rows serve neither `x`, `c` nor the answer.
+32. Fair control: at most 2% of the hidden pairs and 5% of the other held-out triples in 5 of 5.
+33. All renamed: half of the hidden pairs within 5,000 updates in at most 2 of 10.
+- **The table in the front and the old block 4**, front held, 5,000 updates, on the ten networks of the table stage.
+34. As it is at most 3% of the hidden pairs in all ten; additive at least half in 8 of 10; dealt less than half in 8 of 10.
+- **The same in ordinary training**: every weight trains, and what block 4 reads at `c` has the front's own `i(x, c)` taken out, worked out anew every 100 updates from all triples; the gradient passes as if nothing were
+  added. *Dealt*: `i` of a random pair in its place. The six networks of prediction 21, 10,000 updates, where with nothing changed half of the hidden pairs came after 12,000 to 28,000. Asked with the change and without it.
+  Known answers: with a table of zeros the run is the old one bit for bit; with the front held it does what the processor did.
+35. Additive: half of the hidden pairs within 5,000 updates in 5 of 6, asked with the change; without it, at 10,000, half in 4 of 6. Dealt: none by 10,000 in 4 of 6, and later than additive in 6 of 6.
+36. If the card's budget lasts: `i` added once more, networks 0, 100, 108: half of the hidden pairs later than 1.25 times the time with nothing changed, in 3 of 3; not so with `i` of random pairs added.
+- **When the front's table goes** (a reading): the share of `i` in the variance of the state at `c` before block 4, every 250 updates in two runs with nothing changed, and at the saved updates of ten networks of the cohort.
+37. When half of the hidden pairs are right, `i` still has at least 60% of the share it began with, in 2 of 2: the front's table goes after the switch and not before it.
+38. Feed-forward 3 writes at least half of `i` at the table stage in 8 of 10.
