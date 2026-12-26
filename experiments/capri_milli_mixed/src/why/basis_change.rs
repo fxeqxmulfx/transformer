@@ -68,12 +68,12 @@ fn table(files: &[String]) -> Result<()> {
     let mut all = Vec::new();
     for file in files {
         let value: Value = serde_json::from_str(&std::fs::read_to_string(file)?)?;
-        let readings: Vec<(String, f64)> = serde_json::from_value(value["readings"].clone())?;
+        let readings: Vec<(String, Option<f64>)> = serde_json::from_value(value["readings"].clone())?;
         names.extend(readings.iter().map(|reading| reading.0.clone()).filter(|name| !names.contains(name)).collect::<Vec<_>>());
         all.push(readings);
     }
     for name in names {
-        let own: Vec<Option<f64>> = all.iter().map(|readings| readings.iter().find(|reading| reading.0 == name).map(|reading| reading.1)).collect();
+        let own: Vec<Option<f64>> = all.iter().map(|readings| readings.iter().find(|reading| reading.0 == name).and_then(|reading| reading.1)).collect();
         let mut sorted: Vec<f64> = own.iter().flatten().copied().collect();
         sorted.sort_by(f64::total_cmp);
         let middle = (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0;

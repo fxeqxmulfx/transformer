@@ -335,6 +335,18 @@ impl<'a> Subject<'a> {
         readings.put(format!("{name}: values of x in use, of 97"), weigh(&|f| 97.0 * spread(f)));
         readings.put(format!("{name}: characters for 90% of the x they give"), weigh(&|f| Spectrum::of(f, Basis::Characters).holding(0.9).len() as f64));
         readings.put(format!("{name}: best wave of the x they give"), weigh(&|f| 100.0 * Spectrum::of(f, Basis::Waves).largest().1));
+        if l + 1 == self.last() {
+            readings.put(format!("{name}: the used waves given back"), 100.0 * self.given_back(l, &table, &self.used));
+            let mut random = Random(self.seed ^ 0x6261636b);
+            let others: Vec<f64> = (0..9)
+                .map(|_| {
+                    let mut all: Vec<usize> = (1..=FREQUENCIES).filter(|k| !self.used.contains(k)).collect();
+                    random.shuffle(&mut all);
+                    100.0 * self.given_back(l, &table, &all[..self.used.len()])
+                })
+                .collect();
+            readings.put(format!("{name}: as many other waves given back, the median of 9 draws"), median(&others));
+        }
         let mut own: Vec<Option<(usize, f64)>> = vec![None; P];
         let mut strongest = [0f64; P];
         for (v, f) in units.iter().enumerate() {
@@ -347,6 +359,26 @@ impl<'a> Subject<'a> {
         }
         readings.put(format!("{name}: values with a unit of their own"), own.iter().flatten().count() as f64);
         own
+    }
+
+    /// What a table that adds up, for each value, the waves of the values that its units answer to gives back: of the functions of
+    /// `frequencies`, the share of their power that stays in them, `G f` with `G(x, y) = Σ_v |Down_v|² f_v(x) f_v(y)`. 1 when each value has a unit
+    /// of its own, the share of the frequencies among 48 by chance.
+    fn given_back(&self, l: usize, units: &[f32], frequencies: &[usize]) -> f64 {
+        let (width, ffn) = (self.network.shape.width, self.network.shape.ffn);
+        let sizes: Vec<f32> = (0..ffn).map(|v| power(&self.network.down(l)[v * width..(v + 1) * width]) as f32).collect();
+        let functions = functions_of(Basis::Waves, frequencies);
+        let (mut stays, mut whole) = (0.0, 0.0);
+        for function in &functions {
+            let mut along = vec![0f32; ffn];
+            for (row, &value) in units.chunks_exact(ffn).zip(function) {
+                along.iter_mut().zip(row).for_each(|(sum, f)| *sum += value as f32 * f);
+            }
+            let back: Vec<f32> = units.chunks_exact(ffn).map(|row| row.iter().zip(&along).zip(&sizes).map(|((f, a), s)| f * a * s).sum()).collect();
+            whole += power(&back);
+            stays += power(&projected(&back, &functions));
+        }
+        stays / whole
     }
 
     /// The table edited: the units of two values write each other's columns of Down. How many of the answers of the two values go

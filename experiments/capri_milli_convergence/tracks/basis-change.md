@@ -77,3 +77,29 @@ rate comes down), committed before any of them was read:
     other values stay right.
 14. Last units: by parabolas at least 99% right, reading the used waves alone at least 99%, by lines at most 5%; the fewest for 99% right between 60 and 100.
 15. The closed form gives at least 70% of the scores in 7 of 8, and at least 85% up to one factor.
+
+## Third design, after all ten finals
+
+There are two kinds of finished networks. In seeds 0, 1, 3, 4, 6, 8 and 9 (*code seeds*) `x` stands in 1 to 9 characters somewhere at `b` and the last units add in 8 to
+13 waves. In seeds 2, 5 and 7 (*wave seeds*) `x` never stands in few characters, at `b` it leans to waves from feed-forward 1 or attention 2 on, and three waves are used. This was
+not foreseen; predictions 10, 14 and 15 fail through it.
+
+**Relearning, as designed first but for the hold of blocks 1 and 2 too.** Of a finished network the blocks from `n` on are drawn anew and trained, all before them, their gains and all rotary
+offsets held, rate 0.01, warmup 1,000. Targets: the task; `5 (a / b) + c` (*multiplied*: the same characters, other waves); `π(a / b) + c` (*renamed*, `π` a random permutation).
+A pilot on seed 0, seen before this was written: block 4 alone has 90% of the hidden pairs after 1,000 updates on the task and after 750 on the renamed one.
+The number is the first report, one every 50 updates, above 90% of the hidden pairs.
+
+16. *Block 4 alone, 5,000 updates.* Task: within 2,000 updates in all ten. Renamed and multiplied: in the code seeds within twice the task's time (medians); in the three wave seeds at least
+    three times as long or never, for a stream that holds `x` in a few waves has no other function of `x` to give. Everything before block 4 untrained: never above 5%.
+17. *Blocks 3 and 4, 20,000 updates, the seven code seeds.* Task: 5 of 7 get there. Renamed: within twice the time (median).
+
+**The same at the table stage.** Networks saved while the seen pairs are right and the hidden ones are not (under 2%), 10,000 updates or more before the hidden ones pass 10%.
+Block 4 drawn anew and trained alone for 5,000 updates, against the network trained on whole, from the same file, with new batches and moments at 0 in both.
+
+18. The new block 4 gets 50% of the hidden pairs within 5,000 updates in at least half of the networks, and the whole network trained on stays under 5% in all. Then what stands in the way of the
+    clock at the table stage is the old last block and not the lack of `x` in front of it.
+
+**The cohort, read by `parts` where 99% of the hidden pairs were right by 160,000**, in addition to 10 to 15:
+
+19. All networks that had 90% of the other held-out triples before 10% of the hidden pairs are of the first kind: at least 6 waves used, and 1 to 9 characters for 90% of `x` after some write
+    at `b`.

@@ -37,48 +37,56 @@ fn held(shape: Shape, name: &str) -> Result<(Range<usize>, Vec<Range<usize>>)> {
     let next = |l: usize| if l == last { shape.gains() } else { shape.q(l + 1) };
     Ok(match name {
         "nothing" => (0..0, Vec::new()),
-        "front" => (0..shape.q(last), vec![gains(0..last), offsets]),
-        "last" => (shape.q(last)..shape.gains(), vec![gains(last..last + 1), offsets]),
-        other => {
-            let block: usize = other.strip_prefix("block-").and_then(|block| block.parse().ok()).ok_or(format!("nothing to hold named {other}"))?;
-            if block == 0 || block > shape.layers {
-                return Err(format!("no block {block}").into());
-            }
-            let l = block - 1;
-            (shape.q(l)..next(l), vec![gains(l..l + 1), offsets])
+        other => match numbered(shape, other)? {
+            ("before", l) => (0..shape.q(l), vec![gains(0..l), offsets]),
+            ("block", l) => (shape.q(l)..next(l), vec![gains(l..l + 1), offsets]),
+            _ => return Err(format!("nothing to hold named {other}").into()),
         }
     })
+}
+
+/// The word and the index of the block, from 0, of a name like `before-3`.
+fn numbered(shape: Shape, name: &str) -> Result<(&str, usize)> {
+    let (word, block) = name.split_once('-').ok_or_else(|| format!("no part named {name}"))?;
+    let block: usize = block.parse()?;
+    if block == 0 || block > shape.layers {
+        return Err(format!("no block {block}").into());
+    }
+    Ok((word, block - 1))
 }
 
 /// The first weights: those saved, the parts named drawn anew.
 fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f32>> {
     let mut weights = saved;
     let fresh = initial(seed as u32, shape);
-    let last = shape.layers - 1;
-    let gains = shape.gains() + last * shape.heads..shape.offsets();
     let ranges = match redraw {
         "nothing" => vec![],
-        "last" => vec![shape.q(last)..shape.gains(), gains],
-        "attention" => vec![shape.q(last)..shape.up(last), gains],
-        "feed-forward" => vec![shape.up(last)..shape.gains()],
-        // The control: nothing before the last block is trained either.
+        // The control: nothing before the block that is trained has learned.
         "all" => vec![0..shape.parameters()],
-        other => return Err(format!("nothing to draw anew named {other}").into()),
+        other => match numbered(shape, other)? {
+            ("from", l) => vec![shape.q(l)..shape.gains(), shape.gains() + l * shape.heads..shape.offsets()],
+            _ => return Err(format!("nothing to draw anew named {other}").into()),
+        },
     };
     ranges.into_iter().for_each(|range| weights[range.clone()].copy_from_slice(&fresh[range]));
     Ok(weights)
 }
 
-/// `why basis-change relearn DIR UPDATE [--redraw last|attention|feed-forward|all|nothing] [--hold front|last|block-N|nothing]
-/// [--target task|multiplied|renamed] [--updates N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
-/// warmup of 1,000 updates, on the halves of its own run, and stops at the first report with every hidden pair right.
+/// `why basis-change relearn DIR UPDATE [--redraw from-N|all|nothing] [--hold before-N|block-N|nothing]
+/// [--target task|multiplied|renamed] [--updates N] [--report N] [--seed S] [--save DIR]`: trains from a saved network at the rate 0.01, after a
+/// warmup of 1,000 updates, on the halves of its own run, and stops at the first report, one every
+/// `--report` updates, 250 at most, with every hidden pair right.
 pub fn relearn(args: &[String]) -> Result<()> {
     let [dir, update, rest @ ..] = args else { return Err("usage: why basis-change relearn DIR UPDATE ...".into()) };
     let (dir, update) = (Path::new(dir), update.parse::<usize>()?);
     let text = |name: &str, otherwise: &str| option(rest, name, otherwise.to_string());
-    let (redraw, hold, target) = (text("--redraw", "last")?, text("--hold", "front")?, text("--target", "task")?);
+    let (redraw, hold, target) = (text("--redraw", "from-4")?, text("--hold", "before-4")?, text("--target", "task")?);
     let updates: usize = option(rest, "--updates", 20_000)?;
     let (shape, seed) = shape_of(dir)?;
+    let every: usize = option(rest, "--report", EVERY)?;
+    if every == 0 || every > EVERY {
+        return Err(format!("--report takes 1 to {EVERY} updates").into());
+    }
     let draw: u64 = option(rest, "--seed", seed + 1000)?;
     let save: PathBuf = option(rest, "--save", PathBuf::new())?;
     let weights = first(shape, crate::drift::saved(dir, shape, update)?, &redraw, draw)?;
@@ -100,16 +108,16 @@ pub fn relearn(args: &[String]) -> Result<()> {
     let levels = [0.1, 0.5, 0.9, 0.99];
     let mut step = 0;
     while step < updates {
-        let (tokens, targets, hyper) = run.windows(seen.len(), |i| asked(seen[i], false), step, EVERY);
+        let (tokens, targets, hyper) = run.windows(seen.len(), |i| asked(seen[i], false), step, every);
         model.load(&tokens, &targets, &hyper)?;
-        for i in 0..EVERY {
+        for i in 0..every {
             model.update(i)?;
             for range in &scalars {
                 model.set(range.start, &weights[range.clone()])?;
             }
         }
-        step += EVERY;
-        let loss = model.train_loss()? / (EVERY * batch) as f64;
+        step += every;
+        let loss = model.train_loss()? / (every * batch) as f64;
         let sampled = |rows: &[Row]| rows[..SAMPLE.min(rows.len())].to_vec();
         let mut right = [0.0; 3];
         for (right, rows) in right.iter_mut().zip([sampled(&seen), sampled(&held_out[..others]), sampled(&hidden)]) {
@@ -167,14 +175,14 @@ mod tests {
         let changed = |redraw: &str| -> Result<Vec<usize>> {
             Ok(first(shape, saved.clone(), redraw, 1)?.iter().enumerate().filter(|(_, w)| **w != 7.0).map(|(i, _)| i).collect())
         };
-        let last = changed("last")?;
+        let last = changed("from-3")?;
         assert_eq!((last[0], last.len()), (shape.q(2), shape.gains() - shape.q(2) + 2));
         assert!(changed("nothing")?.is_empty() && changed("all")?.len() == shape.parameters());
-        assert_eq!(changed("attention")?.len() + changed("feed-forward")?.len(), last.len());
-        let (range, scalars) = held(shape, "front")?;
+        assert_eq!(changed("from-2")?[0], shape.q(1));
+        assert!(changed("from-4").is_err() && changed("before-2").is_err());
+        let (range, scalars) = held(shape, "before-3")?;
         assert_eq!((range, scalars[0].clone()), (0..shape.q(2), shape.gains()..shape.gains() + 4));
         assert_eq!(held(shape, "block-2")?.0, shape.q(1)..shape.q(2));
-        assert_eq!(held(shape, "block-3")?, held(shape, "last")?);
         Ok(())
     }
 }
