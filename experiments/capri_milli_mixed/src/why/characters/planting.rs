@@ -1,10 +1,12 @@
-//! `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,CHARACTER... [noise SEED]` writes a start of
+//! `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,CHARACTER... [noise|shuffled SEED]` writes a start of
 //! `recipe --from INTO:UPDATE`: the model of `FROM` at the update with those characters of its table changed, all else
 //! the same bit for bit. The part of the 96 normalized rows of the numbers that are not 0 which lies in the
 //! characters, each with its mirror, is multiplied by the factor (0 takes it away), then each row gets its old
-//! length back. A FACTOR `share:S` brings each of the characters to the share `S` of the table's power in place of a common
-//! factor. With `noise SEED` the rows get normal noise in place of that, as long as the change that the factor makes: the
-//! control of the same size.
+//! length back. In place of a common factor, `share:S` brings each of the characters to the share `S` of the power that the rows have in
+//! characters, and `whole:S` to the share `S` of all of their power, the part that they have in common counted; the network
+//! reads the whole rows, and an aged table has most of its power in that part. Two controls go in the place of the
+//! change: `noise SEED` gives the rows normal noise as long as the change that the factor makes, and `shuffled SEED`
+//! makes the same change with the 96 numbers in a random order, a wave as large and as concentrated as the character that is none.
 
 use super::reading::{ORDER, character_powers};
 use crate::Result;
@@ -78,6 +80,29 @@ fn factors_to(rows: &[Vec<f64>], characters: &[usize], share: f64, logarithms: &
     characters.iter().map(|&character| (character, (wanted / powers[character - 1]).sqrt())).collect()
 }
 
+/// The factors that bring each of the characters to the share of all of the power of the rows, once the rows have their old lengths again.
+fn factors_to_whole(rows: &[Vec<f64>], characters: &[usize], share: f64, logarithms: &[usize]) -> Vec<(usize, f64)> {
+    let mut factors: Vec<(usize, f64)> = characters.iter().map(|&character| (character, 1.0)).collect();
+    for _ in 0..200 {
+        let now = whole_shares(&planted(rows, &factors, logarithms), logarithms);
+        factors.iter_mut().for_each(|(character, factor)| *factor *= (share / now[*character - 1]).powf(0.4));
+    }
+    factors
+}
+
+/// The share of each character in all of the power of the rows of the numbers that are not 0.
+fn whole_shares(rows: &[Vec<f64>], logarithms: &[usize]) -> Vec<f64> {
+    let power = rows[1..].iter().flatten().map(|value| value * value).sum::<f64>() / ORDER as f64;
+    character_powers(rows, logarithms).iter().map(|of_character| of_character / power).collect()
+}
+
+/// The places of the numbers on the circle of a character, dealt out at random; the number 0 keeps its own.
+fn shuffled(logarithms: &[usize], seed: u64) -> Vec<usize> {
+    let mut places = logarithms.to_vec();
+    Random(seed ^ 0x73687566666c6501).shuffle(&mut places[1..]);
+    places
+}
+
 /// The rows of the numbers that are not 0 moved by normal noise over a distance of `size`.
 fn noisy(rows: &[Vec<f64>], size: f64, seed: u64) -> Vec<Vec<f64>> {
     let channels = rows[0].len();
@@ -101,7 +126,7 @@ fn noisy(rows: &[Vec<f64>], size: f64, seed: u64) -> Vec<Vec<f64>> {
 
 pub(super) fn plant(args: &[String]) -> Result<()> {
     let [source, into, factor, characters, rest @ ..] = args else {
-        return Err("usage: why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]".into());
+        return Err("usage: why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise|shuffled SEED]".into());
     };
     let (from, update) = source.rsplit_once(':').ok_or("why characters plant: FROM:UPDATE")?;
     let (from, into, update): (_, _, usize) = (Path::new(from), Path::new(into), update.parse()?);
@@ -111,11 +136,16 @@ pub(super) fn plant(args: &[String]) -> Result<()> {
     }
     let (shape, _) = shape_of(from)?;
     let weights = weights_of(from, update, shape)?;
-    let logarithms = logs();
     let rows = model::rows(&weights, shape);
-    let factors = match factor.strip_prefix("share:") {
-        Some(share) => factors_to(&rows, &characters, share.parse()?, &logarithms),
-        None => {
+    // Where the numbers stand on the circle of a character: by their logarithms, or for the control in a random order.
+    let logarithms = match rest {
+        [word, seed] if word == "shuffled" => shuffled(&logs(), seed.parse()?),
+        _ => logs(),
+    };
+    let factors = match (factor.strip_prefix("share:"), factor.strip_prefix("whole:")) {
+        (Some(share), _) => factors_to(&rows, &characters, share.parse()?, &logarithms),
+        (_, Some(share)) => factors_to_whole(&rows, &characters, share.parse()?, &logarithms),
+        _ => {
             let factor = factor.parse()?;
             characters.iter().map(|&character| (character, factor)).collect()
         }
@@ -124,24 +154,28 @@ pub(super) fn plant(args: &[String]) -> Result<()> {
     let size = distance(&rows, &aimed);
     let new = match rest {
         [] => aimed,
+        [word, _] if word == "shuffled" => aimed,
         [word, seed] if word == "noise" => noisy(&rows, size, seed.parse()?),
-        _ => return Err("why characters plant: after the characters only `noise SEED`".into()),
+        _ => return Err("why characters plant: after the characters only `noise SEED` or `shuffled SEED`".into()),
+    };
+    let listed = |shares: Vec<f64>| {
+        let list = characters.iter().map(|&character| format!("{character}:{:.3}", shares[character - 1]));
+        list.collect::<Vec<_>>().join(" ")
     };
     let share = |rows: &[Vec<f64>]| {
         let powers = character_powers(rows, &logarithms);
         let total: f64 = powers.iter().sum();
-        characters
-            .iter()
-            .map(|&character| format!("{character}:{:.3}", powers[character - 1] / total))
-            .collect::<Vec<_>>()
-            .join(" ")
+        listed(powers.iter().map(|power| power / total).collect())
     };
+    let whole = |rows: &[Vec<f64>]| listed(whole_shares(rows, &logarithms));
     let all = rows[1..].iter().map(|row| length(row).powi(2)).sum::<f64>().sqrt();
     println!(
-        "moved by {:.4} of the rows' length; shares of the table's power {} -> {}",
+        "moved by {:.4} of the rows' length; shares of the power in characters {} -> {}, of all power {} -> {}",
         distance(&rows, &new) / all,
         share(&rows),
-        share(&new)
+        share(&new),
+        whole(&rows),
+        whole(&new)
     );
     let mut bytes = std::fs::read(from.join(format!("weights-{update}.f32")))?;
     for number in 1..P {
@@ -185,6 +219,19 @@ mod tests {
         let shares = powers(&planted(&rows, &factors_to(&rows, &[5, 48], 0.1, &logarithms), &logarithms));
         let total: f64 = shares.iter().sum();
         assert!((shares[4] / total - 0.1).abs() < 5e-3 && (shares[47] / total - 0.1).abs() < 5e-3);
+        // Rows of which three quarters of the power are common: a share of all of it is asked for and got.
+        let alike: Vec<Vec<f64>> =
+            rows.iter().map(|row| row.iter().map(|value| value + 3f64.sqrt()).collect()).collect();
+        let shares = whole_shares(
+            &planted(&alike, &factors_to_whole(&alike, &[5], 0.15, &logarithms), &logarithms),
+            &logarithms,
+        );
+        assert!((shares[4] - 0.15).abs() < 1e-6 && shares.iter().sum::<f64>() < 0.4, "{shares:?}");
+        // The wave through a random order is as large in that order and is spread over the characters.
+        let places = shuffled(&logarithms, 1);
+        let wave = planted(&rows, &[(7, 4.0)], &places);
+        let shares = whole_shares(&wave, &logarithms);
+        assert!(whole_shares(&wave, &places)[6] > 0.2 && shares.iter().all(|&share| share < 0.05), "{shares:?}");
         let noise = powers(&moved);
         assert!((noise[6] / before[6] - noise[19] / before[19]).abs() < 0.05);
     }

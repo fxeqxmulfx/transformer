@@ -5,8 +5,10 @@
 //! - `why characters plant FROM:UPDATE INTO FACTOR CHARACTER,... [noise SEED]` changes characters of a table, see
 //!   [`planting`];
 //! - `why characters story|census|roads|compare ...` prints which characters came when, what the first ones of an arm have in
-//!   common, which part of the network holds `x`, and how far two arms have the same characters, see [`winners`].
+//!   common, which part of the network holds `x`, and how far two arms have the same characters, see [`winners`];
+//! - `why characters needs first|UPDATE DIR...` says which of the answers need what `b` knows of the quotient, see [`needs`].
 
+mod needs;
 mod passes;
 mod planting;
 mod reading;
@@ -16,11 +18,12 @@ use crate::Result;
 
 pub fn run(args: &[String]) -> Result<()> {
     let [command, rest @ ..] = args else {
-        return Err("usage: why characters read|plant|story|census|roads|compare ...".into());
+        return Err("usage: why characters read|plant|needs|story|census|roads|compare ...".into());
     };
     match command.as_str() {
         "read" => reading::read(rest),
         "plant" => planting::plant(rest),
+        "needs" => needs::print(rest),
         "story" => winners::story(rest),
         "census" => winners::census(rest),
         "roads" => winners::roads(rest),

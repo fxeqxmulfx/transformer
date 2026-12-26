@@ -90,7 +90,7 @@ fn rounded(values: &[f64]) -> Vec<f64> {
 }
 
 /// The numbers `c` that the windows read at the position of `c` end with, six of the 97, drawn once for good.
-const SHIFTS: [usize; 6] = [5, 22, 38, 61, 74, 93];
+pub(super) const SHIFTS: [usize; 6] = [5, 22, 38, 61, 74, 93];
 
 /// One state over the windows with `a ≠ 0` and one `c`: its mean at each quotient, and at the quotient 0 the mean of
 /// those means; its variance, and the part of it that is a function of the quotient.

@@ -99,6 +99,21 @@ impl Passes {
         all
     }
 
+    /// What states at a position give the later ones: `states` are those that [`Self::states`] returns, or others in their place.
+    pub(super) fn given(&self, states: &[Vec<f32>], position: usize) -> Given {
+        let read = |(block, state): (&Block, &Vec<f32>)| {
+            (self.heads(&block.key.times(state), position), block.value.times(state))
+        };
+        self.blocks.iter().zip(states.iter().step_by(2)).map(read).collect()
+    }
+
+    /// The number whose row has the largest product with the last state.
+    pub(super) fn answer(&self, state: &[f32]) -> usize {
+        let score = |row: &Vec<f32>| row.iter().zip(state).map(|(row, value)| row * value).sum::<f32>();
+        let scores: Vec<f32> = self.rows.iter().map(score).collect();
+        (1..scores.len()).fold(0, |best, number| if scores[number] > scores[best] { number } else { best })
+    }
+
     /// The states of `token` at the position after those that gave `before`, after the table and after each write, and
     /// what it gives.
     pub(super) fn states(&self, token: usize, before: &[&Given]) -> (Vec<Vec<f32>>, Given) {
@@ -154,7 +169,11 @@ mod tests {
             let trace = model::trace(&weights, shape, &window);
             let (first, of_first) = passes.states(window[0] as usize, &[]);
             let (second, of_second) = passes.states(window[1] as usize, &[&of_first]);
+            assert!(passes.given(&second, 1) == of_second);
             let (third, _) = passes.states(window[2] as usize, &[&of_first, &of_second]);
+            let reference = model::scores(&model::rows(&weights, shape), &trace.states[2 * shape.layers][2]);
+            let largest = reference.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert_eq!(reference[passes.answer(&third[2 * shape.layers])], largest);
             for (position, states) in [first, second, third].iter().enumerate() {
                 for (state, reference) in states.iter().zip(&trace.states) {
                     for (value, reference) in state.iter().zip(&reference[position]) {

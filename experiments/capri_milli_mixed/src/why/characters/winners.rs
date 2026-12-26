@@ -1,22 +1,23 @@
 //! Which characters came when, from the lines that `why characters read` wrote.
 //!
-//! Every command takes a position, `b` or `c`: the state at `b` before the last of four blocks, which the last attention at `c`
-//! can read, or the state at `c` after the second block. A reading of a run *has characters* there if one of them holds
+//! Every command takes a position, `b`, `c` or `any`: the state at `b` before the last of four blocks, which the last attention at `c`
+//! can read, the state at `c` after the second block, or that at `c` where one of its characters leads and else that at `b` if the function
+//! of the quotient has [`THERE`] of the variance there too, so that a run whose quotient is made at `b` is not taken for one without. A reading of a run *has characters* there if one of them holds
 //! [`LEADS`] of the power of the function of the quotient or more, where an even spread gives each 1/48 = 0.021, and if
 //! that function is not nothing: at `c` it has [`THERE`] of the variance or more, twice what chance gives. That one *leads*, and those with [`WINS`] or more are its *winners*. `divisor` is the greatest number that divides 96 and all of the
 //! winners: `x` and `x · 5^(96 / divisor)` then look the same through them, so that they tell the quotient up to `divisor` numbers.
 //!
-//! `why characters story b|c READINGS.jsonl...` prints of each run every reading, with the share answered of the triples
+//! `why characters story b|c|any READINGS.jsonl...` prints of each run every reading, with the share answered of the triples
 //! trained on, and in which order the characters came to win.
 //!
-//! `why characters census b|c FOLDER ARM` takes the runs `FOLDER/ARM-s*.jsonl` and prints of each its first leader with its place in
+//! `why characters census b|c|any FOLDER ARM` takes the runs `FOLDER/ARM-s*.jsonl` and prints of each its first leader with its place in
 //! the tables before, whether the share answered keeps to `1 / divisor`, and how long the table keeps the shares of the first one.
 //!
 //! `why characters roads FOLDER ARM RUNS` prints of each run which part of the variance is a function of `x` at `b` and at `c` when 0.2 of
 //! the triples trained on are first answered, what holds `x` at `b` at updates 50,000 and 160,000, and from the log
 //! `RUNS/s*/train.log` whether it had a table stage: the held-out triples passed 90% before the hidden pairs passed 10%.
 //!
-//! `why characters compare b|c UPDATE FOLDER ARM ARM` pairs the runs of two arms that have one seed,
+//! `why characters compare b|c|any UPDATE FOLDER ARM ARM` pairs the runs of two arms that have one seed,
 //! and prints how far they have the same winners at the update, or at the last reading of each run with `last` in its place: the correlation over the 48 characters
 //! of winning (0 on the mean for sets drawn at random, 1 for equal ones), of the shares, and of the shares of the
 //! table's power; how often the same character led first; and the same of the pairs of runs of different seeds, which is what
@@ -37,7 +38,7 @@ fn place_of(position: &str) -> Result<(&'static str, usize)> {
     match position {
         "b" => Ok(("states", 6)),
         "c" => Ok(("at_c", 4)),
-        other => Err(format!("why characters: a position is b or c, not {other}").into()),
+        other => Err(format!("why characters: a position is b, c or any, not {other}").into()),
     }
 }
 
@@ -59,6 +60,17 @@ fn numbers(value: &Value) -> Vec<f64> {
 
 /// The readings of one run, in the order of their updates.
 pub(super) fn readings(file: &Path, position: &str) -> Result<Vec<Reading>> {
+    if position != "any" {
+        return readings_at(file, position);
+    }
+    let either = |(at_c, mut at_b): (Reading, Reading)| {
+        at_b.least = THERE;
+        if at_c.leader().is_none() && at_b.leader().is_some() { at_b } else { at_c }
+    };
+    Ok(readings_at(file, "c")?.into_iter().zip(readings_at(file, "b")?).map(either).collect())
+}
+
+fn readings_at(file: &Path, position: &str) -> Result<Vec<Reading>> {
     let (states, place) = place_of(position)?;
     let mut readings = Vec::new();
     for line in std::fs::read_to_string(file)?.lines() {
@@ -117,7 +129,9 @@ fn listed(values: &[f64], count: usize, least: f64) -> String {
 }
 
 pub(super) fn story(args: &[String]) -> Result<()> {
-    let [position, files @ ..] = args else { return Err("usage: why characters story b|c READINGS.jsonl...".into()) };
+    let [position, files @ ..] = args else {
+        return Err("usage: why characters story b|c|any READINGS.jsonl...".into());
+    };
     for file in files {
         let readings = readings(Path::new(file), position)?;
         println!("{file}");
@@ -215,6 +229,13 @@ fn partners(winners: &[usize]) -> Option<(Vec<usize>, bool)> {
     Some((winners.to_vec(), found))
 }
 
+/// How often a set of `count` of the 47 characters beside 48, drawn evenly, has 24 or two that add up to 48: it has not if it takes no more than
+/// one of each of the 23 pairs, `C(23, count) · 2^count` sets of `C(47, count)`.
+fn chance_of_partners(count: usize) -> f64 {
+    let without = (0..count).map(|taken| 2.0 * (23.0 - taken as f64).max(0.0) / (47.0 - taken as f64)).product::<f64>();
+    1.0 - without
+}
+
 /// The first update of a log after which the share answered of `name` is above `least`.
 fn passed(log: &str, name: &str, least: f64) -> Option<usize> {
     log.lines().find_map(|line| {
@@ -268,13 +289,13 @@ pub(super) fn roads(args: &[String]) -> Result<()> {
 }
 
 pub(super) fn census(args: &[String]) -> Result<()> {
-    let [position, folder, arm] = args else { return Err("usage: why characters census b|c FOLDER ARM".into()) };
+    let [position, folder, arm] = args else { return Err("usage: why characters census b|c|any FOLDER ARM".into()) };
     let updates_of_table = [1_000, 2_000, 5_000, 7_500, 10_000, 20_000];
     let (mut at_start, mut before, mut kept) = (Vec::new(), Vec::new(), vec![Vec::new(); updates_of_table.len()]);
     let leads = [2_500, 5_000, 7_500, 10_000];
     let mut ahead = vec![Vec::new(); leads.len()];
-    let (mut under, mut of_divisor, mut second) = (0, 0, Vec::new());
-    let mut sums = Vec::new();
+    let (mut under, mut of_divisor, mut second) = (0, 0, [Vec::new(), Vec::new()]);
+    let (mut sums, mut sums_of_two, mut chances) = (Vec::new(), Vec::new(), Vec::new());
     println!(
         "run: first leader at update (its divisor), standing in the first table and in the last before; first winners; second 5,000 updates on; under 1/divisor + 0.12; two that add up to 48 in the first set that could"
     );
@@ -312,10 +333,14 @@ pub(super) fn census(args: &[String]) -> Result<()> {
         (under, of_divisor) = (under + fitting, of_divisor + with_divisor.len());
         let later = readings.iter().find(|later| later.update >= reading.update + 5_000);
         let pair = later.map(|later| ranked(&later.characters)).map(|ranked| (ranked[0], ranked[1]));
-        second.extend(pair.map(|(one, other)| f64::from(u8::from(related(one, other)))));
+        second[usize::from(leader == REAL)].extend(pair.map(|(one, other)| f64::from(u8::from(related(one, other)))));
         let partners = readings.iter().find_map(|reading| partners(&reading.winners()));
         if leader == REAL {
             sums.extend(partners.as_ref().map(|(_, found)| f64::from(u8::from(*found))));
+            if let Some((winners, found)) = partners.as_ref().filter(|(winners, _)| winners.len() > 2) {
+                sums_of_two.push(f64::from(u8::from(*found)));
+                chances.push(chance_of_partners(winners.len() - 1));
+            }
         }
         println!(
             "  {arm}-s{seed}: {leader} at {} ({}), {:.2}, {:.2}; {:?}; {pair:?}; {fitting} of {}; {partners:?}",
@@ -336,10 +361,19 @@ pub(super) fn census(args: &[String]) -> Result<()> {
         println!("standing of the first leader in the table {lead} updates before it leads {}", summary(ahead));
     }
     println!("share answered at most 1/divisor + 0.12 in {under} of {of_divisor} readings with a divisor above 1");
-    println!("the two strongest 5,000 updates on are twice or three times one another: {}", summary(&second));
+    println!(
+        "the two strongest 5,000 updates on are twice or three times one another: {} led first by 48, {} by others",
+        summary(&second[1]),
+        summary(&second[0])
+    );
     println!(
         "of the runs that 48 leads first, the first set with two others or 24 has two that add up to 48: {}",
         summary(&sums)
+    );
+    println!(
+        "  the same of the sets with two others or more: {}, chance {:.3}",
+        summary(&sums_of_two),
+        chances.iter().sum::<f64>() / chances.len().max(1) as f64
     );
     for (kept, update) in kept.iter().zip(updates_of_table) {
         println!("the table's shares at {update} correlate with the first ones by {}", summary(kept));
@@ -378,7 +412,7 @@ fn outcomes(position: &str, folder: &str, arm: &str, update: Option<usize>) -> R
 
 pub(super) fn compare(args: &[String]) -> Result<()> {
     let [position, update, folder, one, other] = args else {
-        return Err("usage: why characters compare b|c UPDATE FOLDER ARM ARM".into());
+        return Err("usage: why characters compare b|c|any UPDATE FOLDER ARM ARM".into());
     };
     let at = if update == "last" { None } else { Some(update.parse()?) };
     let (ones, others) = (outcomes(position, folder, one, at)?, outcomes(position, folder, other, at)?);
@@ -431,6 +465,10 @@ mod tests {
         assert!(related(43, 10) && related(33, 43) && related(28, 40) && !related(43, 28));
         assert_eq!(partners(&[48, 31, 17]), Some((vec![48, 31, 17], true)));
         assert_eq!((partners(&[48, 31]), partners(&[48, 24]).is_some_and(|(_, found)| found)), (None, true));
+        // Of the 1,081 pairs 23 add up to 48 and 46 have 24.
+        assert!(
+            (chance_of_partners(2) - 69.0 / 1081.0).abs() < 1e-12 && (chance_of_partners(1) - 1.0 / 47.0).abs() < 1e-12
+        );
         let log = "  250  train 4.5  seen 4.5 acc 0.02  held-out 4.5 acc 0.02  pairs 5.0 acc 0.01  0.2 s\n  500  train 1.0  seen 1.0 acc 0.95  held-out 1.1 acc 0.93  pairs 9.0 acc 0.01  0.4 s\n";
         assert_eq!((passed(log, "held-out", 0.9), passed(log, "pairs", 0.1)), (Some(500), None));
         assert_eq!((standing(&[0.1, 0.4, 0.2], 2), standing(&[0.1, 0.4, 0.2], 3)), (1.0, 0.5));
