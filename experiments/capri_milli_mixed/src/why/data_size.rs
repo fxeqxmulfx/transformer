@@ -16,7 +16,7 @@ mod clock;
 mod times;
 
 use crate::data::{self, Row};
-use crate::model::{P, Shape};
+use crate::model::{self, P, Shape};
 use crate::recipe::{Recipe, Trainer};
 use crate::{EVERY, Result, Run, SAMPLE, SCORE_WINDOWS, Then, answered, asked, saved};
 use choice::{Choice, Table};
@@ -35,6 +35,9 @@ const SAVE_EVERY: usize = 10_000;
 const HELD: usize = 8;
 /// Triples of the sample that the clock's shares are read from.
 const CLOCK_SAMPLE: usize = 4096;
+/// The same of `shares`, which reads them on this many threads of the processor.
+const READ_SAMPLE: usize = 2048;
+const THREADS: usize = 6;
 
 pub fn run(args: &[String]) -> Result<()> {
     match args {
@@ -119,17 +122,26 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
     saved(dir, shape, seed, choice.hide, step, &model)
 }
 
-/// The clock's shares of the models of `recipe --save DIR` at the updates, from the same sample as in training.
+/// The clock's shares of the plain runs' models that `--save` wrote to `DIR` at the updates, by the binary64 model on
+/// the processor, from `READ_SAMPLE` triples of the whole table.
 fn shares(dir: &Path, updates: &[String]) -> Result<()> {
     let (shape, seed) = crate::analysis::shape_of(dir)?;
-    let hide = crate::analysis::hidden_of(dir)?;
-    let table = Table::new(Choice { hide, ..Choice::plain(seed) })?;
-    let sample = table.sample(seed, CLOCK_SAMPLE);
-    let cuda = Cuda::new()?;
+    let table = Table::new(Choice { hide: crate::analysis::hidden_of(dir)?, ..Choice::plain(seed) })?;
+    let sample = table.sample(seed, READ_SAMPLE);
     for update in updates {
-        let weights = crate::drift::saved(dir, shape, update.parse()?)?;
-        let mut model = Recipe::new(&cuda, shape, &weights, BATCH, SCORE_WINDOWS, 1)?;
-        let [form, spike] = clock::shares(&model.last_logits(&clock::windows(&sample))?, &sample);
+        let weights = crate::analysis::weights_of(dir, update.parse()?, shape)?;
+        let rows = model::rows(&weights, shape);
+        let logits = |row: &Row| {
+            let states = model::trace(&weights, shape, &row[..3]).states;
+            model::scores(&rows, &states[2 * shape.layers][2]).into_iter().map(|score| score as f32)
+        };
+        let read = |some: &[Row]| some.iter().flat_map(logits).collect::<Vec<f32>>();
+        let parts: Vec<Vec<f32>> = std::thread::scope(|scope| {
+            let workers: Vec<_> =
+                sample.chunks(READ_SAMPLE.div_ceil(THREADS)).map(|some| scope.spawn(|| read(some))).collect();
+            workers.into_iter().map(|worker| worker.join().expect("the forward pass does not fail")).collect()
+        });
+        let [form, spike] = clock::shares(&parts.concat(), &sample);
         println!("{update:>6}  clock {form:.4} spike {spike:.4}");
     }
     Ok(())
