@@ -2,7 +2,7 @@
 //! of the clock's share.
 
 use super::features::{OF_WEIGHTS, largest, of_log, of_weights};
-use super::fits::{correlation, explained, mean};
+use super::fits::{correlation, dealt, explained, mean, worth};
 use super::tell::{Awaited, LAST, Seed, seeds};
 use crate::Result;
 use std::path::Path;
@@ -21,6 +21,9 @@ const READINGS: usize = 3;
 const PACE: f64 = 0.63e-3;
 /// The clock's share of itself and the table at which half of the hidden pairs are right, of the same seed.
 const HALF_RIGHT: f64 = 0.71;
+
+/// The seeds whose mean `ln S` is what a foreteller that knows nothing tells: the fitting seeds of the design.
+const FITTING: &str = "100-115";
 
 /// The share of the pairs of seeds whose times differ that are told in the right order, a tie counting half.
 pub fn in_order(foretold: &[f64], times: &[f64]) -> f64 {
@@ -111,7 +114,7 @@ fn just_out(seeds: &[Seed]) {
 
 /// The switch of the seeds still at risk at each update, told by each foreteller.
 pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Result<()> {
-    let seeds = seeds(readings, runs, list)?;
+    let (fitting, seeds) = (seeds(readings, runs, FITTING)?, seeds(readings, runs, list)?);
     let place = |name: &str| OF_WEIGHTS.iter().position(|one| *one == name).unwrap();
     for &update in updates {
         println!(
@@ -141,8 +144,9 @@ pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Re
         println!("  crowded rows: {right} of {count} right about a switch by {LAST}");
         for (name, told) in ["the largest character", "the wave carried on", "the law of the share"].iter().zip(&told) {
             println!(
-                "  {name:22} pairs in order {:.2}, correlation {:.2}",
+                "  {name:22} pairs in order {:.2} (dealt at random {:.2}), correlation {:.2}",
                 in_order(told, &times),
+                dealt(told, |told| in_order(told, &times)),
                 correlation(told, &times)
             );
         }
@@ -155,8 +159,16 @@ pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Re
                 came.map(|(time, told)| ((told - update as f64) / (time - update as f64)).ln().abs().exp()).collect();
             factors.sort_by(f64::total_cmp);
             let factor = factors.get(factors.len() / 2).copied().unwrap_or(f64::NAN);
+            // Those of the fitting seeds that are at risk now.
+            let known: Vec<f64> = fitting.iter().map(|seed| Awaited::Switch.time(&seed.reports) as f64).collect();
+            let known: Vec<f64> = known.into_iter().filter(|&time| time > update as f64).collect();
+            let told_so = worth(&logs(told), &truth, mean(&logs(&known)));
             println!(
-                "  {name:22} R² {:.2}; the wait off by a factor of {factor:.2} in the middle of the {} that switched",
+                "  {name:22} R² {:.2} [{:.2}, {:.2}], chance {:.2}, against the mean of these seeds {:.2}; the wait off by a factor of {factor:.2} in the middle of the {} that switched",
+                told_so.explained,
+                told_so.interval[0],
+                told_so.interval[1],
+                told_so.chance,
                 explained(&logs(told), &truth, mean(&truth)),
                 factors.len()
             );

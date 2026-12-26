@@ -173,6 +173,20 @@ pub fn worth(foretold: &[f64], targets: &[f64], level: f64) -> Worth {
     }
 }
 
+/// The 95th percentile of `score` when the foretold values are dealt to the seeds at random.
+pub fn dealt(foretold: &[f64], score: impl Fn(&[f64]) -> f64) -> f64 {
+    let mut random = Random(0x6465616c74);
+    let mut scores: Vec<f64> = (0..DRAWS)
+        .map(|_| {
+            let mut foretold = foretold.to_vec();
+            random.shuffle(&mut foretold);
+            score(&foretold)
+        })
+        .collect();
+    scores.sort_by(f64::total_cmp);
+    scores[(DRAWS - 1) * 95 / 100]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
