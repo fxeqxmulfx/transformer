@@ -100,6 +100,22 @@ of that length were fresh in `batches` and 2,018 of 2,048 in `whole`. A `guarded
 7. All answers are right at the end of each of the nine.
 8. In `guarded` the loss never rises. After 1,024 steps it is still above 451,000, and fewer than 20,000 answers are right.
 
+## A second measurement: the rate that the theorem on AdamW asks for
+
+Written on 2026-12-26 after the first results below and before these runs. The second reader of this track found that the runs
+count fresh and safe steps, but never the condition on the rate in `isSafeStep_adam`. The program now counts it in two forms.
+A step is `slow` if the rate times the bend is at most the mean of what AdamW divides by, where every number counts with the
+square of its direction. It is slow for `each` if that holds for every number that moves, which is how the theorem was stated
+at first. A step that is fresh and slow is `certified`: the theorem says that it is safe. All four arms run again with the
+same draws, so the other counts have to come out as before.
+
+Known before: for the seed 11 of `batches` the second reader counted `each` at 0 of 4,096 steps, with a rate 320,000 times too
+large in the median.
+
+9. `each` holds at no step of the nine runs of `batches`, `slower` and `whole`.
+10. In each of the nine at most 1% of the steps are slow. In each run of `batches` and `whole` at least one step is certified.
+11. In each of the nine the rate is in the median between 100 and 2,000 times too large for `slow`.
+
 ## What came out
 
 The runs of the design, with the seeds 10, 11 and 12. Counts are out of 4,096 steps, in `guarded` out of 1,024; three numbers are

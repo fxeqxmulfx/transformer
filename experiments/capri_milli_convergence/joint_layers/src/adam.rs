@@ -14,6 +14,10 @@
 //!
 //! * `down`: does the loss fall in the direction of the step, to first order? If not, the step is safe at no rate;
 //! * `fresh`: are the moments fresh, as in `HasFreshMoments` of `AdamSafe.lean`? Then the step is down;
+//! * `slow`: is the rate as small as `isSafeStep_adam` asks? The rate times the bend is then at most the mean of what AdamW
+//!   divides by, `adamSpread`, where every number counts with the square of its direction;
+//! * `each`: is the rate times the bend at most `adamSpread` for every single number that moves? Then the step is slow;
+//! * `certified`: is the step both fresh and slow? Then it is safe, by `isSafeStep_adam`;
 //! * `safe`: is the step an `IsSafeStep` of `JointWatchStep.lean`?
 //! * `falls`: is the loss lower after the step?
 //!
@@ -21,7 +25,8 @@
 //! and `risen` the sum of all rises that happened. The other numbers are medians. `stale` is what `HasFreshMoments` compares,
 //! the squared distance of the moments from the gradient over that of `0`, so fresh moments have at most `1`. `too long` is the
 //! rate taken over the largest rate at which a step in this direction is safe, `safe rate` this largest rate, both over the
-//! steps that go down.
+//! steps that go down. `too fast` is the rate times the bend over the mean that `slow` allows, and `for each` the same over the
+//! least `adamSpread`, so these are at most `1` for the steps that are `slow` and `each`.
 //!
 //! The last line of a run is about all its steps and names the first twenty safe ones, counted from 0.
 //!
@@ -194,6 +199,18 @@ fn stale(direction: &Weights, spread: &Weights, gradient: &Weights) -> f64 {
     miss / whole
 }
 
+/// The mean of what AdamW divides by, where every number counts with the square of its direction, and the least of it over the
+/// numbers that move.
+fn spreads(direction: &Weights, spread: &Weights) -> (f64, f64) {
+    let (mut sum, mut whole, mut least) = (0.0, 0.0, f64::INFINITY);
+    for (direction, spread) in numbers(direction).zip(numbers(spread)).filter(|(direction, _)| **direction != 0.0) {
+        sum += spread * direction * direction;
+        whole += direction * direction;
+        least = least.min(*spread);
+    }
+    (sum / whole, least)
+}
+
 fn median(values: &mut [f64]) -> String {
     values.sort_by(f64::total_cmp);
     values.get(values.len() / 2).map_or("none".to_string(), |value| format!("{value:.1e}"))
@@ -204,6 +221,9 @@ struct Tally {
     steps: usize,
     down: usize,
     fresh: usize,
+    slow: usize,
+    each: usize,
+    certified: usize,
     safe: usize,
     falls: usize,
     paid: f64,
@@ -211,22 +231,29 @@ struct Tally {
     stale: Vec<f64>,
     ratios: Vec<f64>,
     rates: Vec<f64>,
+    fast: Vec<f64>,
+    fast_for_each: Vec<f64>,
 }
 
 impl Tally {
     fn described(&mut self) -> String {
         format!(
-            "of {} steps down {} fresh {} safe {} falls {} paid {:.1e} risen {:.2e} stale {} too long {} safe rate {}",
+            "of {} steps down {} fresh {} slow {} each {} certified {} safe {} falls {} paid {:.1e} risen {:.2e} stale {} too long {} safe rate {} too fast {} for each {}",
             self.steps,
             self.down,
             self.fresh,
+            self.slow,
+            self.each,
+            self.certified,
             self.safe,
             self.falls,
             self.paid,
             self.risen,
             median(&mut self.stale),
             median(&mut self.ratios),
-            median(&mut self.rates)
+            median(&mut self.rates),
+            median(&mut self.fast),
+            median(&mut self.fast_for_each)
         )
     }
 }
@@ -289,7 +316,11 @@ pub fn run(residues: &Residues, plan: &Plan, seed: u64) {
         }
         let (length, first_order) = (rate * size, -rate * speed);
         let stale = stale(&direction, &spread, &gradient);
-        let safe = change_bend(seen, length, value, plan.decay) * length * length <= -2.0 * first_order;
+        let bend = change_bend(seen, length, value, plan.decay);
+        let safe = bend * length * length <= -2.0 * first_order;
+        let (mean, least) = spreads(&direction, &spread);
+        let (fast, fast_for_each) = (rate * bend / mean, rate * bend / least);
+        assert!(safe || stale > 1.0 - 1e-9 || fast > 1.0 - 1e-9, "a fresh and slow step is not safe at step {step}");
         let cost = step_cost(seen, length, error, plan.decay, first_order);
         weights.iter_mut().zip(&direction).for_each(|(weight, direction)| weight.add(-rate, direction));
         let before = value;
@@ -301,6 +332,11 @@ pub fn run(residues: &Residues, plan: &Plan, seed: u64) {
             tally.down += usize::from(speed > 0.0);
             tally.fresh += usize::from(stale <= 1.0);
             tally.stale.push(stale);
+            tally.slow += usize::from(fast <= 1.0);
+            tally.each += usize::from(fast_for_each <= 1.0);
+            tally.certified += usize::from(stale <= 1.0 && fast <= 1.0);
+            tally.fast.push(fast);
+            tally.fast_for_each.push(fast_for_each);
             tally.safe += usize::from(safe);
             tally.falls += usize::from(value < before);
             tally.paid += cost.max(0.0);
