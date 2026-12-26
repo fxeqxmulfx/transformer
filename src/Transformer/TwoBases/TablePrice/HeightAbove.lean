@@ -71,6 +71,24 @@ theorem isLeast_price_of_height [Nontrivial G] (seen : Finset (G × G)) {height 
     refine le_of_mul_le_mul_left (le_trans (le_of_eq ?_) h) (Real.sqrt_pos.mpr card_pos)
     linear_combination Fintype.card G * height * Real.mul_self_sqrt card_pos.le
 
+omit [DecidableEq G] in
+/-- What a layer with real weights pays at least for the sum of its lifts. -/
+lemma Layer.IsReal.price_ge_of_sum_lift {layer : Layer G} (real : layer.IsReal)
+    (odd : Odd (Fintype.card G)) {height : ℝ}
+    (sum : ∑ pair, layer.lift pair = (Fintype.card G : ℝ) ^ 2 * height) :
+    Fintype.card G * √(2 * Fintype.card G : ℝ) * height ≤ layer.price := by
+  have card_pos : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
+  have h := real.sum_lift_le odd
+  rw [sum] at h
+  have double : √(2 * Fintype.card G : ℝ) = 2 * √(Fintype.card G / 2 : ℝ) := by
+    rw [show (2 * Fintype.card G : ℝ) = 2 ^ 2 * (Fintype.card G / 2) by ring,
+      Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
+  refine le_of_mul_le_mul_left (le_trans (le_of_eq ?_) h)
+    (Real.sqrt_pos.mpr (by positivity : (0 : ℝ) < Fintype.card G / 2))
+  rw [double]
+  linear_combination 2 * Fintype.card G * height *
+    Real.mul_self_sqrt (by positivity : (0 : ℝ) ≤ Fintype.card G / 2)
+
 /-- **The same with real weights**, on a group of odd order: `|G| √(2 |G|)` times the height, the
 price of the clock with real weights times a number. Layers that are no clocks may cost as little
 (`exists_least_price_not_isClock`). -/
@@ -93,16 +111,7 @@ theorem isLeast_real_price_of_height [Nontrivial G] (odd : Odd (Fintype.card G))
   · rw [Layer.price_times _ (by linarith), price_realClockLayer odd, ← mul_assoc, factor]
     ring
   · rintro _ ⟨layer, ⟨real, -, sum⟩, rfl⟩
-    have h := real.sum_lift_le odd
-    rw [sum] at h
-    have double : √(2 * Fintype.card G : ℝ) = 2 * √(Fintype.card G / 2 : ℝ) := by
-      rw [show (2 * Fintype.card G : ℝ) = 2 ^ 2 * (Fintype.card G / 2) by ring,
-        Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
-    refine le_of_mul_le_mul_left (le_trans (le_of_eq ?_) h)
-      (Real.sqrt_pos.mpr (by positivity : (0 : ℝ) < Fintype.card G / 2))
-    rw [double]
-    linear_combination 2 * Fintype.card G * height *
-      Real.mul_self_sqrt (by positivity : (0 : ℝ) ≤ Fintype.card G / 2)
+    exact real.price_ge_of_sum_lift odd sum
 
 omit [DecidableEq G] in
 /-- **The lifts of a layer that is no clock sum to less than its price allows**, `√|G|` times it.

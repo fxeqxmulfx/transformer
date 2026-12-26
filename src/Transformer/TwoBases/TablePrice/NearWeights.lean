@@ -33,6 +33,14 @@ lemma sum_re_weighedPairing (layer : Layer G) (weight : G × G → ℝ) :
   simp only [Complex.re_ofReal_mul] at h
   exact h
 
+/-- What one unit gets out of the weighed pairs, by the lifts that it gives alone. -/
+lemma re_weighedPairing_eq_sum_lift (weight : G × G → ℝ) (left right out : G → ℂ) :
+    (weighedPairing weight left right (centered out)).re = ∑ pair, weight pair *
+      (Layer.ofUnits (k := Unit) (fun _ => left) (fun _ => right) fun _ => out).lift pair := by
+  rw [← sum_re_weighedPairing]
+  exact ((Equiv.sum_comp (Fintype.equivFin Unit).symm fun _ =>
+    (weighedPairing weight left right (centered out)).re).trans (by simp)).symm
+
 /-- Weights of absolute value at most `most` get at most `√|G|` times it times the price out of
 the lifts of a layer. -/
 lemma sum_mul_lift_le (layer : Layer G) {weight : G × G → ℝ} {most : ℝ} (most_nonneg : 0 ≤ most)

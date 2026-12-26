@@ -9,6 +9,7 @@ public import Transformer.TwoBases.TablePrice.Recorded
 public import Transformer.TwoBases.TablePrice.RecordedPairTerm
 public import Transformer.TwoBases.TablePrice.RecordedReal
 public import Transformer.TwoBases.TablePrice.SeenLift
+public import Transformer.TwoBases.TablePrice.SeenLoss
 public import Transformer.TwoBases.TablePrice.WrongWinnerPrice
 
 /-!
@@ -80,6 +81,10 @@ cheaper ones, by at least 2.6 percent.
   weights the clock is never dearer (`recorded_mean_lift_price`). With real weights it is cheaper if
   the layer lifts the hidden answers by at most `0.32` of that mean
   (`recorded_real_mean_lift_price`).
+* **For the cross-entropy of the seen pairs plus a decay times the price** no clock is the best real
+  layer as soon as one pair is hidden, if its scores are the labels times a positive number
+  (`exists_better_than_clock`). The best one may be near it, and nothing is said of its answers at
+  the hidden pairs.
 * **Lifts that sum to nothing.** A layer that takes from the hidden answers what it gives the seen
   ones, and leads at the seen pairs, costs more than `2.94` clocks with real weights and more than
   `4.17` with complex ones (`recorded_sunk_price`). Some layer does that for less than `8.01`
