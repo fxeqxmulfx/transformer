@@ -1,9 +1,9 @@
 module
 
 public import Transformer.TwoBases.HiddenPairs.DecayLeads
-public import Transformer.TwoBases.HiddenPairs.DecayNearWitness
 public import Transformer.TwoBases.HiddenPairs.DecayReal
 public import Transformer.TwoBases.HiddenPairs.DecaySilentLine
+public import Transformer.TwoBases.HiddenPairs.DecaySilentWitness
 public import Transformer.TwoBases.HiddenPairs.DecayWitness
 public import Transformer.TwoBases.HiddenPairs.FewSeenRight
 public import Transformer.TwoBases.HiddenPairs.HiddenLine

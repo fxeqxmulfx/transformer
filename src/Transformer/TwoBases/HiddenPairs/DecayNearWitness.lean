@@ -5,9 +5,9 @@ public import Transformer.TwoBases.HiddenPairs.DecayClock
 /-!
 # The witnesses for the layers near the least weight decay
 
-Source: the witnesses of `VolumeNear`, `DecayChange`, `DecayNear`, `DecayObjective` and `DecayClock`. Modulo
-11 the pair `(0, 0)` is hidden. The layers are the clock of `SelfFound.exists_least_decay` and a global
-minimum of loss and weight decay, or any layer whatever where the theorem allows it.
+Source: the witnesses of `DecayDisturbed`, `DecayChange`, `DecayObjective` and `DecayClock`. Modulo 11 the pair
+`(0, 0)` is hidden. The layers are global minima of loss and weight decay, or any layer whatever where the
+theorem allows it. `DecaySilentWitness` has those of `VolumeNear` and `DecayNear`.
 -/
 
 @[expose] public section
@@ -55,19 +55,6 @@ example (left right out : Fin 5 → ZMod 11 → ℂ) (shift : ZMod 11) :
     balanced traded.toZeroSums spread_nonneg reach_nonneg small_scale steady shift (left j) (right j),
     table, size_le⟩
 
-/-- The witness of `trace_le_weightDecay`: the clock, with nothing changed. -/
-example : ∃ left right out : Fin 11 → ZMod 11 → ℂ,
-    2 * ((0 : Matrix (ZMod 11) (ZMod 11) ℂ).trace.re / Fintype.card (ZMod 11)) -
-        5 * (frobeniusSq (0 : Matrix (ZMod 11) (ZMod 11) ℂ) / Fintype.card (ZMod 11) ^ 2) ≤
-      weightDecay left right out / (Fintype.card (ZMod 11) : ℝ) ^ (1 / 3 : ℝ) -
-        3 * Fintype.card (ZMod 11) := by
-  obtain ⟨left, right, out, fits, -⟩ := exists_least_decay (G := ZMod 11) (k := Fin 11) (by simp)
-  obtain ⟨weight, balanced, -, steady⟩ := exists_balanced_of_few_hidden few_allButZeroPair
-  refine ⟨left, right, out, trace_le_weightDecay (fun j => size_weightedMeeting_le balanced
-    (by norm_num) (by norm_num) steady (left j) (right j)) ?_ (by simp [frobeniusSq])⟩
-  rw [add_zero]
-  exact readTable_of_fits balanced (fitsSeen_of_fitsLabels fits _)
-
 /-- A global minimum of loss and weight decay with `11` units, for a small coefficient. -/
 lemma exists_objective_eleven : ∃ (decay : ℝ) (left right out : Fin 11 → ZMod 11 → ℂ), 0 < decay ∧
     750 * (decay * (Fintype.card (ZMod 11) : ℝ) ^ (4 / 3 : ℝ)) ≤ 1 ∧
@@ -108,38 +95,22 @@ example : ∃ left right out : Fin 11 → ZMod 11 → ℂ, ∀ x y candidate, ca
   exact ⟨left, right, out, fun x y _ => lead_pos_of_readable_of_objective (by norm_num) readable decay_pos
     decay_small enough objective x y⟩
 
-/-- The witness of `price_of_error`: the clock. -/
-example : ∃ (left right out : Fin 11 → ZMod 11 → ℂ) (part : ℝ), 0 < part ∧ ∀ best,
-    2 * (part * ‖error left right out 0 0 best‖ / Fintype.card (ZMod 11)) + 3 * Fintype.card (ZMod 11) ≤
-      weightDecay left right out / (Fintype.card (ZMod 11) : ℝ) ^ (1 / 3 : ℝ) +
-        2 * (√2 * √(misfit allButZeroPair left right out)) + 5 * (√2 * √(misfit allButZeroPair left right out) +
-          part * ‖error left right out 0 0 best‖ / √(Fintype.card (ZMod 11))) ^ 2 := by
-  obtain ⟨left, right, out, fits, -⟩ := exists_least_decay (G := ZMod 11) (k := Fin 11) (by simp)
-  obtain ⟨weight, trade, spread, reach, balanced, traded, spread_nonneg, reach_nonneg, steady, small⟩ :=
-    readable_allButZeroPair
-  have part_pos : 0 < √(Fintype.card (ZMod 11) : ℝ) / 240 := by
-    rw [ZMod.card]
-    positivity
-  have none (candidate : ZMod 11) : error left right out 0 0 candidate = 0 := by
-    rw [error, fits, sub_self]
-  refine ⟨left, right, out, _, part_pos, fun best => price_of_error (pair := (0, 0)) balanced traded
-    (by simp [allButZeroPair]) spread_nonneg reach_nonneg part_pos.le small steady best (fun candidate => ?_) ?_⟩
-  · simp only [none, le_refl]
-  · simp only [none, misfit_eq_zero (fitsSeen_of_fitsLabels fits allButZeroPair)]
-    norm_num
-
-/-- The witness of `characters_of_small_weightDecay`: some global minimum with `12` units is within `1` of a
-layer with one unit for each of the `11` characters, in every weight. -/
-example : ∃ (left _right _out left' right' out' : Fin 12 → ZMod 11 → ℂ)
-    (unit : AddChar (ZMod 11) ℂ ↪ Fin 12),
+/-- The witness of `characters_of_small_weightDecay`: at some positive coefficient a global minimum with `12`
+units, all its weights within `1` of a layer with one unit for each of the `11` characters. -/
+example : ∃ (decay : ℝ) (left right out left' right' out' : Fin 12 → ZMod 11 → ℂ)
+    (unit : AddChar (ZMod 11) ℂ ↪ Fin 12), 0 < decay ∧
+    (∀ first second third : Fin 12 → ZMod 11 → ℂ,
+      misfit allButZeroPair left right out / 2 + decay * weightDecay left right out ≤
+        misfit allButZeroPair first second third / 2 + decay * weightDecay first second third) ∧
     (∀ character, IsCharacterUnit left' right' out' (unit character) character) ∧
-      ∀ j x, ‖left j x - left' j x‖ < 1 := by
+      (∀ j x, ‖left j x - left' j x‖ < 1) ∧ (∀ j x, ‖right j x - right' j x‖ < 1) ∧
+        ∀ j x, ‖out j x - out' j x‖ < 1 := by
   obtain ⟨weight, balanced, -, steady⟩ := exists_balanced_of_few_hidden few_allButZeroPair
   obtain ⟨small, small_pos, near⟩ := characters_of_small_weightDecay (k := Fin 12) balanced (by norm_num)
     (by norm_num) steady (by simp) one_pos
   obtain ⟨left, right, out, least⟩ := exists_minimum_seen (k := Fin 12) allButZeroPair (half_pos small_pos)
-  obtain ⟨left', right', out', unit, -, characters, -, close, -⟩ :=
+  obtain ⟨left', right', out', unit, -, characters, -, close⟩ :=
     near (small / 2) (half_pos small_pos) (half_lt_self small_pos) left right out least
-  exact ⟨left, right, out, left', right', out', unit, characters, close⟩
+  exact ⟨small / 2, left, right, out, left', right', out', unit, half_pos small_pos, least, characters, close⟩
 
 end Transformer.TwoBases.HiddenPairs

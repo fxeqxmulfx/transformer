@@ -4,7 +4,7 @@ public import Transformer.TwoBases.HiddenPairs.DecayNear
 public import Transformer.TwoBases.HiddenPairs.Readable
 
 /-!
-# With a small coefficient on the weight decay the hidden pairs are nearly right
+# With a small coefficient on the weight decay readable hidden pairs are nearly right
 
 Source: `experiments/capri_milli_mixed/README.md`, § *Weight decay and the hidden pairs*, and the argument
 for `experiments/hidden_pair_margin/README.md`, § *The theorem to aim at*, for product units. `DecayLeast`
@@ -12,17 +12,20 @@ speaks of layers that fit the seen pairs exactly. Training lowers a sum: half th
 pairs plus `decay` times the squares of all weights. A layer that is best for this sum is no worse than the
 clock, whose value is `decay · 3 |G| ^ (4/3)`.
 
-* `norm_error_le_of_objective`: **with `750 · decay · |G| ^ (4/3) ≤ 1` a layer that is no worse than the
-  clock for the sum has at the hidden pair, for every candidate, an error of at most
-  `9/4 · decay · |G| ^ (4/3) / part`.** The error goes to `0` with the decay, in proportion to it.
-* `lead_pos_of_readable_of_objective`: so with a small `decay` it answers every pair right, when every hidden
-  pair is `Readable` with one number `factor`. `DecayObjectiveSets` has sets and numbers.
+* `norm_error_le_of_objective`: let the seen pairs carry balanced weights and a `Trade` for the hidden pair, and
+  let the two be steady together at `part`, as in `NearLeast`. **With a positive `decay` and
+  `750 · decay · |G| ^ (4/3) ≤ 1` a layer that is no worse than the clock for the sum has at the hidden pair,
+  for every candidate, an error of at most `9/4 · decay · |G| ^ (4/3) / part`.** The bound goes to `0` with the
+  decay, in proportion to it.
+* `lead_pos_of_readable_of_objective`: so with a small positive `decay` it answers every pair right, when every
+  hidden pair is `Readable` with one number `factor`. `DecayObjectiveSets` has sets and numbers.
 
 `SmallWeightDecay` has such a bound for a few hidden pairs only, for it goes through the cost.
 
 **What it does not say.** That training makes the sum as small as the clock does. The loss is the sum of the
 squared errors and not the cross-entropy, and the decay is in the loss and not taken off the weights as
-AdamW does.
+AdamW does. No trade is given here for the hidden pairs of one line (`HiddenLine`). At `decay = 0` nothing
+follows, for then every layer that fits the seen pairs is a best one.
 -/
 
 @[expose] public section
@@ -46,9 +49,12 @@ lemma misfit_le_of_objective (decay_pos : 0 < decay)
     mul_nonneg decay_pos.le (sum_nonneg fun j _ => by positivity)
   linarith
 
-/-- **With a small coefficient on the weight decay the hidden pair is nearly right**: a layer for which half
-the misfit of the seen pairs plus `decay` times the squares of all weights is at most the value of the
-clock. -/
+/-- **How far a hidden pair can be from its label, with a small coefficient on the weight decay.** The seen
+pairs carry balanced weights and a trade for the hidden pair, and the two are steady together at this `part`:
+`(spread + part · reach)² + 2 (spread + part · reach) ≤ 1`. The `decay` is positive, with
+`750 · decay · |G| ^ (4/3) ≤ 1`. For a layer for which half the misfit of the seen pairs plus `decay` times the
+squares of all weights is at most the value of the clock, `part` times each error at the hidden pair is at
+most `9/4 · decay · |G| ^ (4/3)`. It says nothing when `part` is `0`. -/
 theorem norm_error_le_of_objective (balanced : Balanced seen weight) (traded : Trade seen pair trade)
     (outside : pair ∉ seen) (spread_nonneg : 0 ≤ spread) (reach_nonneg : 0 ≤ reach)
     (part_nonneg : 0 ≤ part)
@@ -114,7 +120,7 @@ theorem norm_error_le_of_objective (balanced : Balanced seen weight) (traded : T
   ring
 
 /-- **Right answers from the sum of loss and weight decay**, at every pair: every hidden pair is readable with
-one number `factor`, and `decay` is small enough for it. -/
+one number `factor`, and `decay` is positive and small enough for it. -/
 theorem lead_pos_of_readable_of_objective (factor_pos : 0 < factor)
     (readable : ∀ pair, pair ∉ seen → Readable seen pair factor) (decay_pos : 0 < decay)
     (decay_small : 750 * (decay * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ)) ≤ 1)

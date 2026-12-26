@@ -9,13 +9,18 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Weight decay and the hidd
 for `experiments/hidden_pair_margin/README.md`, § *The theorem to aim at*, for product units. `DecayLeast`
 speaks of layers that fit the seen pairs exactly. This is the bound for any other layer.
 
-`price_of_error`: **an error at a hidden pair is paid for by errors of the seen pairs or by weight decay
-above that of the clock**, `3 |G| ^ (4/3)`. The conditions on the hidden set are those of `NearLeast`:
-balanced weights on the seen pairs, a `Trade` for the hidden pair, and `spread + part · reach ≤ √2 - 1`. The
-errors have to be small enough for the second order (`near`).
+* `price_of_error`: **a small error at a hidden pair is paid for by errors of the seen pairs or by weight decay
+  above that of the clock**, `3 |G| ^ (4/3)`. The conditions on the hidden set are those of `NearLeast`:
+  balanced weights on the seen pairs, a `Trade` for the hidden pair, and `spread + part · reach ≤ √2 - 1`.
+* `min_error_le_of_fitsSeen`: for a layer that fits the seen pairs an error of any size at a hidden pair is
+  paid for by weight decay above that of the clock.
 
-`DecayObjective` draws the conclusion for a layer that is trained with weight decay, with the arithmetic of
-`wrong_le`.
+**What it does not say.** `price_of_error` has a term of second order, and the error stands in it too. Let the
+seen pairs be fitted exactly. Then the price is `2 wrong / |G|` for `wrong`, the error times `part`, and the
+term gives back `5 wrong² / |G|`. So something is left to pay only when `wrong < 2 / 5`. From there on the
+inequality says no more than `le_weightDecay_of_fitsSeen`. For a larger error it has to be used with a
+smaller `part`, which it allows. `min_error_le_of_fitsSeen` does this, and `DecayObjective`, with the
+arithmetic of `wrong_le`, for a layer that is trained with weight decay.
 -/
 
 @[expose] public section
@@ -30,8 +35,10 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {seen : Finset
   {weight trade : G → G → ℝ} {spread reach part : ℝ} {k : Type*} [Fintype k]
   {left right out : k → G → ℂ} {pair : G × G}
 
-/-- **What an error at a hidden pair costs**, for any layer: `best` is the candidate with the largest error
-there. The seen pairs pay by their misfit, or the layer pays by weight decay above that of the clock. -/
+/-- **What a small error at a hidden pair costs**, up to a term of second order. `best` is the candidate with
+the largest error there. The seen pairs pay by their misfit, or the layer pays by weight decay above that of
+the clock. The last term contains the error itself. With no misfit it is smaller than the price only while
+`part` times the error is below `2 / 5`. For a larger error take a smaller `part`. -/
 theorem price_of_error (balanced : Balanced seen weight) (traded : Trade seen pair trade)
     (outside : pair ∉ seen) (spread_nonneg : 0 ≤ spread) (reach_nonneg : 0 ≤ reach)
     (part_nonneg : 0 ≤ part)
@@ -93,6 +100,62 @@ theorem price_of_error (balanced : Balanced seen weight) (traded : Trade seen pa
     rw [le_div_iff₀ card_pos, sub_mul, div_mul_cancel₀ _ card_pos.ne']
     linarith
   linarith
+
+/-- **What an error at a hidden pair costs a layer that fits the seen pairs**: weight decay above that of the
+clock. `|G| ^ (2/3)` times this excess is at least the smaller one of `1/5` and `part` times the error. So an
+error of any size has a price, and the bound does not grow once `part` times the error is above `1/5`. It says
+nothing when `part` is `0`. -/
+theorem min_error_le_of_fitsSeen (balanced : Balanced seen weight) (traded : Trade seen pair trade)
+    (outside : pair ∉ seen) (spread_nonneg : 0 ≤ spread) (reach_nonneg : 0 ≤ reach)
+    (part_nonneg : 0 ≤ part)
+    (small : (spread + part * reach) ^ 2 + 2 * (spread + part * reach) ≤ 1)
+    (steady : SteadyTogether spread reach weight trade) (fits : FitsSeen seen left right out)
+    (candidate : G) :
+    min (1 / 5) (part * ‖error left right out pair.1 pair.2 candidate‖) ≤
+      (Fintype.card G : ℝ) ^ (2 / 3 : ℝ) *
+        (weightDecay left right out - 3 * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ)) := by
+  have card_ge : (1 : ℝ) ≤ Fintype.card G := Nat.one_le_cast.mpr Fintype.card_pos
+  have card_pos : (0 : ℝ) < Fintype.card G := by linarith
+  have root_ge : 1 ≤ √(Fintype.card G) := Real.one_le_sqrt.mpr card_ge
+  have third_pos := Real.rpow_pos_of_pos card_pos (1 / 3 : ℝ)
+  have power : (Fintype.card G : ℝ) ^ (2 / 3 : ℝ) = Fintype.card G / (Fintype.card G : ℝ) ^ (1 / 3 : ℝ) := by
+    rw [show (2 / 3 : ℝ) = 1 - 1 / 3 by norm_num, Real.rpow_sub card_pos, Real.rpow_one]
+  obtain ⟨best, largest⟩ := Finite.exists_max fun candidate =>
+    ‖error left right out pair.1 pair.2 candidate‖
+  refine (min_le_min_left _ (mul_le_mul_of_nonneg_left (largest candidate) part_nonneg)).trans ?_
+  set top := ‖error left right out pair.1 pair.2 best‖ with top_eq
+  have top_nonneg : 0 ≤ top := norm_nonneg _
+  -- A smaller part, at which the share of the error is the minimum.
+  obtain ⟨less, less_nonneg, less_le, share⟩ :
+      ∃ less, 0 ≤ less ∧ less ≤ part ∧ less * top = min (1 / 5) (part * top) := by
+    by_cases tame : part * top ≤ 1 / 5
+    · exact ⟨part, part_nonneg, le_rfl, (min_eq_right tame).symm⟩
+    · rw [not_le] at tame
+      have top_pos : 0 < top := pos_of_mul_pos_right (by linarith) part_nonneg
+      exact ⟨1 / 5 / top, by positivity, (div_le_iff₀ top_pos).mpr tame.le, by
+        rw [div_mul_cancel₀ _ top_pos.ne', min_eq_left tame.le]⟩
+  have product_nonneg := mul_nonneg less_nonneg top_nonneg
+  have product_le : less * top ≤ 1 / 5 := share.trans_le (min_le_left _ _)
+  have none := misfit_eq_zero fits
+  have paid := price_of_error (left := left) (right := right) (out := out) balanced traded outside
+    spread_nonneg reach_nonneg less_nonneg (by
+      have : less * reach ≤ part * reach := mul_le_mul_of_nonneg_right less_le reach_nonneg
+      have := mul_nonneg less_nonneg reach_nonneg
+      nlinarith) steady best largest (by
+      rw [none, Real.sqrt_zero, mul_zero, zero_add]
+      exact (div_le_self product_nonneg root_ge).trans product_le)
+  rw [none, Real.sqrt_zero, mul_zero, mul_zero, zero_add, add_zero, div_pow, Real.sq_sqrt card_pos.le,
+    ← top_eq] at paid
+  have second : 5 * ((less * top) ^ 2 / Fintype.card G) ≤ less * top / Fintype.card G := by
+    rw [← mul_div_assoc]
+    exact div_le_div_of_nonneg_right (by nlinarith) card_pos.le
+  rw [← share, power, rpow_four_thirds card_pos, div_mul_eq_mul_div, le_div_iff₀ third_pos]
+  have scaled : less * top / Fintype.card G ≤
+      weightDecay left right out / (Fintype.card G : ℝ) ^ (1 / 3 : ℝ) - 3 * Fintype.card G := by linarith
+  rw [div_le_iff₀ card_pos] at scaled
+  have := mul_le_mul_of_nonneg_right scaled third_pos.le
+  refine this.trans_eq ?_
+  field_simp
 
 /-- The arithmetic of `norm_error_le_of_objective` in `DecayObjective`: `rate` is the coefficient times
 `|G| ^ (1/3)`, `wrong` the error times `part`, and `price` the weight decay over `|G| ^ (1/3)`. -/
