@@ -3,11 +3,12 @@ module
 public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
 public import Transformer.TwoBases.TablePrice.HeightFalls
-public import Transformer.TwoBases.TablePrice.PairWeightsLimit
+public import Transformer.TwoBases.TablePrice.HeightOthers
 public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
 public import Transformer.TwoBases.TablePrice.RecordedPairTerm
 public import Transformer.TwoBases.TablePrice.RecordedReal
+public import Transformer.TwoBases.TablePrice.SeenLift
 public import Transformer.TwoBases.TablePrice.WrongWinnerPrice
 
 /-!
@@ -33,9 +34,11 @@ both have real weights or both complex ones. The cheapest layer that is silent a
 pairs costs between `1.008` and `1.38` clocks with real weights, as in the network, and between
 `1.036` and `1.53` with complex ones. With complex weights the clock is even the cheapest of all
 layers that lead at the seen pairs of a recorded split, and one wrong winner at a hidden pair makes
-a layer dearer. With real weights, as in the network, that is open, and so is the order in the plain
-weight decay. If a network could hold free weights for each pair, the scores that are silent there
-would be the cheaper ones, by at least 2.6 percent.
+a layer dearer. With real weights, as in the network, the clock is known to be no dearer
+than a layer that lifts the hidden answers by at most `0.32` on the mean, or all answers by at least
+what the clock does. For the others that is open, and so is the order in the plain weight decay. If
+a network could hold free weights for each pair, the scores that are silent there would be the
+cheaper ones, by at least 2.6 percent.
 
 ## The recorded splits, by the product of the three sizes (`Layer.price`)
 
@@ -59,14 +62,24 @@ would be the cheaper ones, by at least 2.6 percent.
   layer that leads at the seen pairs costs more than `0.994` clocks (`recorded_real_least`).
 * **By how much of a clock there is.** The mean lift of all 9,409 answers is the lift of the clock
   part of the scores (`sum_lift_eq_clockPart`), `96 / 97` for the whole clock. With real weights a
-  layer that leads at the seen pairs and has less than `0.95` of it is dearer than the clock
-  (`recorded_low_height_dearer`). The bounds from below fall as this height grows
-  (`recorded_height_le`), and for each height some layer costs less than
+  layer that leads at the seen pairs and has at most `0.95` of it is dearer than the clock
+  (`recorded_low_height_dearer`), and one that has `96 / 97` or more is not cheaper
+  (`recorded_real_clock_le`). So a cheaper one, if there is one, lies between. The bounds from below
+  fall as this height grows (`recorded_height_le`), and for each height some layer costs less than
   `1 + 7.08 (96 / 97 - height)` clocks (`exists_height`, `exists_height_price`). The prices fall
-  too, up to the height of the clock: to each layer that leads at the seen pairs there is a cheaper
-  one at any greater height (`recorded_height_falls`), with real weights if the first has at most
-  `0.95` (`recorded_height_falls_real`). From the height of the clock on, the least price is in
-  proportion to the height (`isLeast_price_of_height`, `isLeast_real_price_of_height`).
+  too, up to the height of the clock: a mix with the clock is cheaper than the layer
+  (`recorded_height_falls`), with real weights if the layer has at most `0.95`
+  (`recorded_height_falls_real`). Below the height `0.937` a layer that leads at the seen pairs
+  has hidden answers under the mean candidate (`Layer.Leads.hidden_lift_le`).
+* **From the height of the clock on** the least price is in proportion to the height
+  (`isLeast_price_of_height`, `isLeast_real_price_of_height`). With complex weights only clocks are
+  so cheap (`isClock_of_price_of_height`). With real weights others are, at each height above that
+  of the clock (`exists_least_price_not_isClock`).
+* **Without a lead.** A layer that is wrong at seen pairs too is compared with the clock that lifts
+  the seen answers by the same mean, each pair with a weight that belongs to the split. With complex
+  weights the clock is never dearer (`recorded_mean_lift_price`). With real weights it is cheaper if
+  the layer lifts the hidden answers by at most `0.32` of that mean
+  (`recorded_real_mean_lift_price`).
 * **Lifts that sum to nothing.** A layer that takes from the hidden answers what it gives the seen
   ones, and leads at the seen pairs, costs more than `2.94` clocks with real weights and more than
   `4.17` with complex ones (`recorded_sunk_price`). Some layer does that for less than `8.01`
@@ -80,9 +93,9 @@ would be the cheaper ones, by at least 2.6 percent.
 * **A wrong winner at each hidden pair** is another matter, for the answer may be lifted all the
   same. Some layer with real weights that leads at the seen pairs has a wrong candidate that wins,
   by little, at each hidden pair, for less than `1.17` clocks (`strict_wrong_winner_price`). Whether
-  every such layer with real weights costs more than one clock is open: more than `0.994` is proved,
-  and weights on the pairs alone, the method of these bounds, prove less than one clock whatever
-  they are (`pair_weights_below_clock`).
+  every such layer with real weights costs more than one clock is open: more than `0.994` is proved.
+  Weights on the pairs alone, the method of these bounds, cannot settle it: whatever they are, for
+  some such layer they prove less than one clock (`pair_weights_miss_wrong_winners`).
 
 ## One unit for each pair
 
