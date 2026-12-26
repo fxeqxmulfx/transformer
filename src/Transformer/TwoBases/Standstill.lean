@@ -1,6 +1,7 @@
 module
 
 public import Transformer.TwoBases.Standstill.Count
+public import Transformer.TwoBases.Standstill.OneWay
 public import Transformer.TwoBases.Standstill.Ranking
 public import Transformer.TwoBases.Standstill.Slope
 
@@ -23,8 +24,13 @@ right on 2/97 of the questions. In the order of the argument:
 * `Slope`: the loss moves with such a change of the scores as it would with labels drawn from the
   guess. In two layers of product units neither the reading of `a` alone nor that of `b` alone
   lowers the loss below the bound, whatever the change; both together can give every answer.
+* `Growth`, `Wait`, `Flow`, `Path`, `Ray`, `OneWay`: the time to leave a saddle where a product of
+  `power + 2` parts is missing, for gradient flow on a squared error: at least
+  `(1 / start ^ power - 1 / finish ^ power) / (power · gain)` from every start of the size `start`,
+  or `log (finish / start) / gain` for two parts, and no longer than that, up to a factor near `1`,
+  along the best direction.
 
-**What this does not say.** It is about the loss and its first derivative on all the
-questions. A random half of them has the sums only nearly, and how long training stands still is not
-said.
+**What this does not say.** The times are those of gradient flow on the squared error of all the
+questions. AdamW divides each step by the size of the slope, so a small slope alone does not hold it
+back, and the noise of a batch and of a random half of the questions gives slopes of its own.
 -/
