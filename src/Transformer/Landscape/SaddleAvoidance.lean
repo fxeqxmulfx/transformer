@@ -33,6 +33,7 @@ public import Transformer.Landscape.SaddleAvoidance.Sublevel
 public import Transformer.Landscape.SaddleAvoidance.LevelParabola
 public import Transformer.Landscape.SaddleAvoidance.LevelRun
 public import Transformer.Landscape.SaddleAvoidance.LevelStep
+public import Transformer.Landscape.SaddleAvoidance.RiseStep
 public import Transformer.Landscape.SaddleAvoidance.FlowAvoidance
 public import Transformer.Landscape.SaddleAvoidance.FlowLandscape
 public import Transformer.Landscape.SaddleAvoidance.Symmetrizable
@@ -159,6 +160,7 @@ gives them with `κ = 1 - η L`.
 | `SaddleAvoidance.Sublevel` | avoidance on a forward-invariant set; small steps keep gradient descent in a compact sublevel set, from which almost no start converges to a strict saddle |
 | `SaddleAvoidance.LevelParabola` | a function of the time that falls at first and whose second derivative is bounded only while it is low stays below a parabola until the parabola comes back to its start (`le_parabola_of_level`) |
 | `SaddleAvoidance.LevelStep` | a bound `bend` of the second derivatives on a sublevel set alone, not on a neighbourhood of it, allows every gradient step up to `2 / bend` (`gradientStep_le_of_level`); for one step in any direction in which the loss falls, a bound along the ray is enough (`step_le_of_ray`) |
+| `SaddleAvoidance.RiseStep` | a step in any direction, up or down, raises the loss by at most its slope there and half the bend times the squared length, when the bend is bounded only where the loss is below the end of this parabola (`add_le_of_level`); along a ray (`add_le_of_ray`) |
 | `SaddleAvoidance.LevelRun` | with such steps the loss never rises, and the rates may change (`run_antitone_of_level`); with one rate below `2 / bend` an analytic loss with a compact sublevel set converges (`tendsto_critical_of_level`) |
 | `SaddleAvoidance.FlowAvoidance` | the gradient flow is a one-parameter group whose integer times iterate the time-one map; gradient descent and ascent flows almost never converge to a strict saddle |
 | `SaddleAvoidance.FlowLandscape` | limits of gradient flows are critical; if every critical point is a global minimizer or a strict saddle, almost every trajectory converges to a global minimizer; for periodic functions without a hypothesis on the trajectories |
