@@ -48,9 +48,13 @@ rate for all units does, as soon as it fits all starts: `two_bases_at_every_rate
 from which this theorem follows. `FitsRate` is the condition, a formula in the three sizes of a unit
 at its start.
 
-**What is not said.** No number of steps is given here. The stopping times exist, but not every
-longer training is claimed to do as well. A null set of starts is left out, one for all choices of
-the rates, so nothing is said about a start that is given in advance.
+**How many steps.** Here the stopping times exist, and nothing more is said. That one number of
+steps for all units is enough, and every larger one, is `ae_right_from_some_step_on` of
+`SpeedLateNetwork`. An explicit number of steps, counted from the step at which a unit has won four
+fifths of what it can win, is in `right_after_enough_steps` of `SpeedSteps`.
+
+**What is not said.** A null set of starts is left out, one for all choices of the rates, so nothing
+is said about a start that is given in advance.
 -/
 
 @[expose] public section

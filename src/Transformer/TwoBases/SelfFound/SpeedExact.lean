@@ -101,6 +101,17 @@ theorem mass_mul_missing_le_gradient (parts : IsParts part) (waves : IsOrthogona
 
 end Features
 
+/-- Eight data share one channel. -/
+example := dataError_formData (features := fun (_ : Fin 8) (_ : Fin 1) => 1) (part := diagonalPart)
+  (wave := diagonalWave) (mass := 1) isOrthogonal_shared (diagonalUnit 0)
+
+/-- The unit of the diagonal table with one place misses nothing. -/
+example := mass_mul_missing_le (reach := 1) isParts_diagonal (isOrthogonal_diagonal (J := Fin 1))
+  (unit := diagonalUnit 0) (by
+    simp [missing, volume3, correlation, formTable, diagonalUnit, diagonalWave, diagonalPart, size]
+    norm_num)
+  (fun role => by fin_cases role <;> simp [roleSize, diagonalUnit, size])
+
 /-- Eight data share one channel, and the unit has reached the label `1` but for a factor. -/
 example := mass_mul_missing_le_gradient (features := fun (_ : Fin 8) (_ : Fin 1) => 1) (reach := 1)
   isOrthogonal_shared isParts_diagonal (isOrthogonal_diagonal (J := Fin 1))

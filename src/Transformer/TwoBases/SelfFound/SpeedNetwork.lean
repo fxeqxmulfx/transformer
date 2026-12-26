@@ -28,7 +28,9 @@ the second `96` times as much, for `96` pairs share a quotient. For example thre
 
 **What is not said.** That larger rates fail: the numbers `64` and `5` are not the best ones. A null
 set of starts is left out, one for all choices of the rates, so nothing is said about a start that
-is given in advance. The rates have the form `1 / (number + 1)`. No number of steps is given.
+is given in advance. The rates have the form `1 / (number + 1)`. The numbers of steps in
+the last conclusion are chosen, not computed: `ae_right_from_some_step_on` of `SpeedLateNetwork` has
+one number for all units, from which on every answer is right.
 -/
 
 @[expose] public section
@@ -97,8 +99,8 @@ theorem two_bases_at_every_rate :
   rw [← allLabels_eq] at two
   filter_upwards [Measure.quasiMeasurePreserving_fst.ae one,
     Measure.quasiMeasurePreserving_snd.ae two] with start one two number fits
-  obtain ⟨first_tends, first_found, first_near⟩ := one number.1 (by simpa using fits.first)
-  obtain ⟨second_tends, second_found, second_near⟩ := two number.2 (by simpa using fits.second)
+  obtain ⟨first_tends, first_found, first_near, -⟩ := one number.1 (by simpa using fits.first)
+  obtain ⟨second_tends, second_found, second_near, -⟩ := two number.2 (by simpa using fits.second)
   obtain ⟨⟨character, single, count⟩, output⟩ := dirichlet_of_singleWave first_found
   obtain ⟨wave, waves, wave_count, sums⟩ := second_found
   intro network

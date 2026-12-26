@@ -33,8 +33,9 @@ unit, as long as the units after it cross in the training as it then runs. The c
 numbers that anybody who trains the network sees: the starts, the rates and the errors. It names no
 wave, and it asks nothing about the differences of the sizes.
 
-**What is not said.** When a unit crosses, or that it does. The number `600` is not the best one. It pays for the worst case, in which every
-unit multiplies the errors of all units before it.
+**What is not said.** When a unit crosses. That almost every run does, at rates that fit the start,
+is `ae_enough_steps` of `SpeedLateNetwork`. The number `600` is not the best one. It pays for the
+worst case, in which every unit multiplies the errors of all units before it.
 -/
 
 @[expose] public section

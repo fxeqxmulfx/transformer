@@ -124,9 +124,11 @@ theorem ae_layer_by_every_rate (waves : IsOrthogonal wave mass)
           (∀ j, SingleWave wave part (character j) (layer j)) ∧
           (∀ i, (#{j | character j = i} : ℂ) = (part i).trace) ∧
           ∑ j, contribution features (layer j) = labels) ∧
-        ∀ near ∈ 𝓝 layer, ∀ late : ℕ, ∃ stop : Fin width → ℕ, (∀ j, late ≤ stop j) ∧
+        (∀ near ∈ 𝓝 layer, ∀ late : ℕ, ∃ stop : Fin width → ℕ, (∀ j, late ≤ stop j) ∧
           ∀ᶠ other in 𝓝 features,
-            trainedOnData other labels (descendFor number stop start) ∈ near := by
+            trainedOnData other labels (descendFor number stop start) ∈ near) ∧
+        ∀ j, ∃ rest, IsParts rest ∧ leftOnData features labels (descendToTheEnd number start)
+          j.castSucc = formData features wave rest ∧ ∃ i, SingleWave wave rest i (layer j) := by
   obtain ⟨scale, scale_pos, cube⟩ := exists_scale orthogonal.mass_pos
   have seenRun (number : ℕ) (residual : D → B → A → ℂ) (start : ProductUnit A B A) :=
     gatheredRules_seen orthogonal scale_pos.ne' cube number residual start

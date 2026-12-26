@@ -110,6 +110,11 @@ theorem exists_leader (one : IsShare first) (two : IsShare second) (three : IsSh
   obtain rfl := same_place one three two agreement_pos large turn'' first_large third_large
   exact ⟨i, first_large, second_large, third_large⟩
 
+/-- Three families that hold all they can at the first of two places. -/
+example := exists_leader (first := ![1, 0]) (second := ![1, 0]) (third := ![1, 0]) (agreement := 1)
+  ⟨by simp [Fin.forall_fin_two], by simp⟩ ⟨by simp [Fin.forall_fin_two], by simp⟩
+  ⟨by simp [Fin.forall_fin_two], by simp⟩ one_pos (by norm_num) (by simp)
+
 /-- What the other places hold of one family. -/
 lemma IsShare.sum_others_sq_le [DecidableEq I] (shares : IsShare first)
     (agreement_nonneg : 0 ≤ agreement) {i : I} (lead : agreement ≤ first i) :
