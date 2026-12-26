@@ -68,3 +68,19 @@ batches of a seed and differ in rounding alone. So seeds 0 to 9 are trained to t
 
 9. If the first weights, the halves and the batches decide, at least 8 of the 10 keep their road. If rounding does, the roads of the two sets
    are no more alike than those of strangers. I expect 7 of 10, so something in between.
+
+**Outcome of 1b.** 9 failed, and by far: all ten seeds left by rote, the four that had left by a rule among them (hidden pairs' loss
+8.06 to 10.10 at exits from 13,500 to 30,500). So did the first eleven seeds of the cohort. The check of the program: `f100`, the cohort's seed
+100 trained by `why roads train`, gives the reports of the cohort's own run bit for bit. So the first weights, the halves and the batches of
+seeds 1, 2, 5 and 7 did not decide their road, and the crossed design of stage 2 has no `A` to cross: no run of the fused trainer has left
+by a rule. 4 of 10 against 0 of 21 is more than chance would give (Fisher's exact test, one-sided, 0.7%).
+
+## Stage 1c, the old build: design and predictions
+
+What the recorded runs had and those of today have not is their build, commit `11606d69d`. It summed the gradients by atomics, in an order that
+varies, so that two runs of a seed parted by themselves; other changes since then were meant to change speed alone. It is built again
+from that commit (`git archive`, outside the repository) and runs seeds 0 to 9 once more, each to its exit.
+
+10. The old build again leaves by a rule in 2 to 6 of 10. If in none, the four recorded were chance or something of that day.
+11. If its roads are its seeds', they are seeds 1, 2, 5 and 7 again. I expect that they are not: at most 2 of the four again, and at least one
+    of the other six.
