@@ -8,7 +8,10 @@
 //!
 //! `why roads crossed PLAN OUT` tests what the first weights, the halves and the batches do to the road, by the
 //! runs of a plan that differ in one of them alone; see [`crossed`].
+//!
+//! `why roads apart DIR DIR UPDATE...` says how far two runs stand apart; see [`apart`].
 
+mod apart;
 mod classify;
 mod crossed;
 mod reports;
@@ -20,9 +23,13 @@ use crate::Result;
 /// Runs the program of the track that the first argument names.
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
+        Some("apart") => apart::run(&args[1..]),
         Some("classify") => classify::run(&args[1..]),
         Some("train") => train::run(&args[1..]),
         Some("crossed") => crossed::run(&args[1..]),
-        _ => Err("usage: why roads classify LOG... | train PLAN OUT SECONDS | crossed PLAN OUT".into()),
+        _ => Err(
+            "usage: why roads classify LOG... | train PLAN OUT SECONDS | crossed PLAN OUT | apart DIR DIR UPDATE..."
+                .into(),
+        ),
     }
 }

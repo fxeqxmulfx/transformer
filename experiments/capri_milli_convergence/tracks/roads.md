@@ -92,7 +92,7 @@ runs of one seed, one that left by a rule and one by rote, that differ by roundi
 
 Written before any result of 1c. In place of the crossed design, which has no two roads to cross, the question before it: is anything about the
 exit decided by the first weights, the halves and the batches together? The recorded runs and those of 1b say hardly: their exits of one seed
-come at 12.75 and 30.5 (seed 8), 33.25 and 16.75 (seed 7), and the ranks of the ten correlate by about −0.1. But those are two builds. So each of the
+come at 12.75 and 30.5 (seed 8), 33.25 and 16.75 (seed 7), and the ranks of the ten correlate by 0.18. But those are two builds. So each of the
 cohort's seeds 100 to 109 gets a twin by today's trainer, with its first weights shaken by `10⁻⁴` as in stage 2 (`roads-plans/twins.txt`).
 
 12. The twins' exits correlate by less than 0.4 in rank with the cohort's. All ten leave by rote.
