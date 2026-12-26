@@ -8,6 +8,7 @@ public import Transformer.TwoBases.SelfFound.ForcedReal
 public import Transformer.TwoBases.SelfFound.JointLevel
 public import Transformer.TwoBases.SelfFound.JointMain
 public import Transformer.TwoBases.SelfFound.JointSmallest
+public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
