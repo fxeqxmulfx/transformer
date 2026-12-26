@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.Standstill.Floor
+public import Transformer.TwoBases.Standstill.Near
 
 /-!
 # At the floor of the loss half of the answers can be right
@@ -12,12 +12,16 @@ the three numbers unread (`Count`). It is not so for scores that add up what the
 
 * `exists_ranks_half_near_floor`: as near to the floor of the loss as one likes there are such
   scores that put the right answer first at 456,288 questions of 903,264, which is 49/97.
+* `exists_not_first`: no such scores put it first at every question.
 
-They use that `2 q n - q ^ 2` is largest at `q = n`. With the quotient and `c` as whole numbers from
-`0` to `96` and `n` their sum, this is a function of `(a, b, q)` plus one of `(c, q)`. It is right
-where `n ≤ 96`, and any small multiple of it is enough to decide the ties of the guess. So in this
-class the floor binds the loss, and the number of right answers has no such bound of 2/97: a
-standing loss does not explain a standing score. The recorded networks stand still in both.
+So the most that they can have right is at least 49/97 and less than all. What it is, is open.
+
+The scores of the first theorem use that `2 q n - q ^ 2` is largest at `q = n`. With the quotient
+and `c` as whole numbers from `0` to `96` and `n` their sum, this is a function of `(a, b, q)` plus
+one of `(c, q)`. It is right where `n ≤ 96`, and any small multiple of it is enough to decide the
+ties of the guess. So in this class the floor binds the loss, and the number of right answers has no
+such bound of 2/97: a standing loss does not explain a standing score. The recorded networks stand
+still in both.
 -/
 
 @[expose] public section
@@ -88,7 +92,8 @@ lemma card_wholeSum_lt : #{question : Question | wholeSum question < 97} = 45628
 
 /-- **As near to the floor of the loss as one likes, scores without `a`, `b` and `c` together can
 put the right answer first at 49/97 of the questions**, 456,288 of 903,264. So the least loss
-`96 / 97 · log 96` does not bound the number of right answers by 2/97. -/
+`96 / 97 · log 96` does not bound the number of right answers by 2/97. It is a number that is
+reached, and not the most that can be. -/
 theorem exists_ranks_half_near_floor {margin : ℝ} (margin_pos : 0 < margin) :
     ∃ scores, LacksJointUse scores ∧ taskLoss scores < 96 / 97 * Real.log 96 + margin ∧
       456288 ≤ #{question | ∀ candidate, candidate ≠ answer question →
@@ -119,6 +124,51 @@ theorem exists_ranks_half_near_floor {margin : ℝ} (margin_pos : 0 < margin) :
   · exact zero_le_one
   · exact le_rfl
 
+/-- If the right answer led everywhere, the scores would hold what the guess misses. -/
+lemma signal_pos_of_leads {scores : Question → ZMod 97 → ℝ}
+    (leads : ∀ question candidate, candidate ≠ answer question →
+      scores question candidate < scores question (answer question)) {place : Question}
+    {other : ZMod 97} (nonzero : place.1.1 ≠ 0) (other_ne : other ≠ place.2)
+    (wrong : other ≠ answer place) : 0 < signal scores := by
+  have single (question : Question) : ∑ candidate, missed question candidate *
+      scores question candidate = ∑ candidate, guess question candidate *
+        (scores question (answer question) - scores question candidate) := by
+    have whole : ∑ candidate, guess question candidate = 1 := by
+      have both := sum_missed_candidate question
+      simp only [missed, sum_sub_distrib, sum_label_candidate] at both
+      linarith
+    simp only [missed, sub_mul, mul_sub, sum_sub_distrib, ← sum_mul, whole, label, ite_mul, one_mul,
+      zero_mul, sum_ite_eq', mem_univ, ite_true]
+  have guess_nonneg (question : Question) (candidate : ZMod 97) : 0 ≤ guess question candidate := by
+    unfold guess
+    split_ifs <;> norm_num
+  have each (question : Question) (candidate : ZMod 97) : 0 ≤ guess question candidate *
+      (scores question (answer question) - scores question candidate) := by
+    refine mul_nonneg (guess_nonneg _ _) ?_
+    by_cases right : candidate = answer question
+    · rw [right, sub_self]
+    · exact (sub_pos.2 (leads question candidate right)).le
+  have value : guess place other = 1 / 96 := by simp [guess, nonzero, other_ne]
+  rw [signal, sum_congr rfl fun question _ => single question]
+  refine sum_pos' (fun question _ => sum_nonneg fun candidate _ => each question candidate)
+    ⟨place, @mem_univ _ (_) place, sum_pos' (fun candidate _ => each _ candidate)
+      ⟨other, mem_univ _, ?_⟩⟩
+  rw [value]
+  exact mul_pos (by norm_num) (sub_pos.2 (leads _ other wrong))
+
+/-- **Scores without `a`, `b` and `c` together never put the right answer first at all questions**:
+at one of them another candidate scores as high or higher. -/
+theorem exists_not_first {scores : Question → ZMod 97 → ℝ} (lacks : LacksJointUse scores) :
+    ∃ question, ∃ candidate ≠ answer question,
+      scores question (answer question) ≤ scores question candidate := by
+  by_contra! leads
+  have wrong : (2 : ZMod 97) ≠ answer (((1, 1), 0) : Question) := by
+    rw [show answer (((1, 1), 0) : Question) = 1 by simp [answer]]
+    decide
+  exact (signal_pos_of_leads leads (by decide) (by decide) wrong).ne' (signal_eq_zero lacks)
+
 example := exists_ranks_half_near_floor (margin := 1 / 1000) (by norm_num)
+
+example := exists_not_first (lacksJointUse_level_add_whole 1 1)
 
 end Transformer.TwoBases.Standstill

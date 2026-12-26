@@ -3,17 +3,18 @@ module
 public import Transformer.TwoBases.Standstill.Defs
 
 /-!
-# Scores that never use `a`, `b` and `c` together hold nothing of the quotient
+# Scores that never use `a`, `b` and `c` together hold nothing of what the guess misses
 
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill* and hypothesis A: "The
 answer hangs on `a`, `b` and `c` together".
 
 * `LacksJointUse`: the scores are a sum of a function of `(a, b)`, one of `(a, c)` and one of
   `(b, c)`, where the last may also see whether `a = 0`. No function in the sum has all three
-  numbers.
+  numbers. The class does not lack the quotient: any function of `a / b` and the candidate is in it,
+  and `Ranking` makes use of one. What it lacks is a function in which the quotient meets `c`.
 * `signal`: how much of `missed`, which is what the guess of the standstill misses, some scores
   hold.
-* `signal_eq_zero`: it is `0` for all scores that lack the quotient.
+* `signal_eq_zero`: it is `0` for all scores of the class.
 
 The probabilities of such a network are not a sum of this kind: the softmax multiplies them. So the
 statements that follow are about the loss, in which the scores of the right answers stand as a sum.

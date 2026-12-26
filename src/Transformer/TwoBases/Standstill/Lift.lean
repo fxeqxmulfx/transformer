@@ -5,8 +5,7 @@ public import Transformer.TwoBases.Standstill.Defs
 /-!
 # The signal that a product can hold is at most `√97` times its size
 
-Source: `experiments/capri_milli_convergence/task.md`, *The standstill*: how flat the loss is where
-the network has no part of the quotient.
+Source: `experiments/capri_milli_convergence/task.md`, *The standstill*: how flat the loss is there.
 
 What the guess of the standstill misses is a table of `a`, `b`, `c` and the candidate. Read it as a
 matrix from the pairs `(b, c)` to the pairs `(a, candidate)`. It lengthens no function of `(b, c)`
@@ -14,11 +13,9 @@ by more than `√97` (`sum_sq_missed_le`): `missed` is what the labels make of a
 to `0` over `b`, two different `b` do not meet on it, and one `b` permutes the 97 values of `c` once
 for each `a`.
 
-* `norm_sum_missed_mul_le`: so a product of a function of `(a, candidate)` and one of `(b, c)` holds
-  a signal of at most `√97` times the two sizes.
-
-A character for the quotient and a wave for `c` and the candidate reach `√97` (`Mode`), so no choice
-of the parts has a steeper way out of the standstill.
+`norm_sum_missed_mul_le`: so a product of a function of `(a, candidate)` and one of `(b, c)` holds a
+signal of at most `√97` times the two sizes. A character for the quotient and a wave for `c` and the
+candidate reach `√97` (`Mode`).
 -/
 
 @[expose] public section

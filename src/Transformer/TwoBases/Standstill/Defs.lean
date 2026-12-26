@@ -3,7 +3,7 @@ module
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.Defs
 
 /-!
-# What `a / b + c` looks like to a network that does not divide
+# What `a / b + c` looks like to a network that never uses `a`, `b` and `c` together
 
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill*. The score stays near 2/97,
 which is what `q = c` for `a = 0` and a guess elsewhere gives.

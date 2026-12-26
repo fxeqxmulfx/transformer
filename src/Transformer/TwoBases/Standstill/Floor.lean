@@ -14,13 +14,11 @@ cross-entropy over all 903,264 questions (`taskLoss`).
   it is trained as if the labels were drawn from the guess: `c` for `a = 0`, and for `a ≠ 0` any
   other number at random.
 * `floor_lt_taskLoss`: scores without `a`, `b` and `c` together have a loss above
-  `96 / 97 · log 96 ≈ 4.5173`.
-* `taskLoss_levelScores_le`: the scores that say `level` for `c` when `a = 0`, and `-level` for `c`
-  otherwise, come within `exp (-level)` of it. So this number is the greatest lower bound
-  (`isGLB_taskLoss`), and no finite scores reach it.
+  `96 / 97 · log 96 ≈ 4.5173`. `Near` shows that this is the best bound of its kind.
 
-The recorded runs on the full table stand at 4.53 for some 10,000 updates
-(`experiments/capri_milli_mixed`, runs `table`). That is a measurement and no theorem.
+The recorded runs on the full table (`experiments/capri_milli_mixed`, runs `table`), which train on
+a random half of it, stand at 4.53 from about update 9,500 to 17,000. That is a measurement and no
+theorem. It is `0.013` above the bound: near it, and not at it.
 -/
 
 @[expose] public section
@@ -62,40 +60,46 @@ theorem taskLoss_eq (scores : Question → ZMod 97 → ℝ) :
     ← sum_sub_distrib]
   exact congrArg₂ _ (sum_congr rfl fun question _ => single question) (by norm_num)
 
+/-- The numbers other than one are 96. -/
+lemma card_others (summand : ZMod 97) : (#(univ.erase summand) : ℝ) = 96 := by
+  rw [card_erase_of_mem (mem_univ _), card_univ, ZMod.card]
+  norm_num
+
+/-- The mean cross-entropy of the 96 numbers other than `c`. -/
+lemma mean_crossEntropy_eq (scores : ZMod 97 → ℝ) (summand : ZMod 97) :
+    ∑ candidate, (if candidate = summand then 0 else 1 / 96) * crossEntropy scores candidate =
+      Real.log (∑ other, Real.exp (scores other)) -
+        (∑ candidate ∈ univ.erase summand, scores candidate) / 96 := by
+  rw [← add_sum_erase univ _ (mem_univ summand), ite_eq_left rfl, zero_mul, zero_add]
+  have terms : ∀ candidate ∈ univ.erase summand, (if candidate = summand then 0 else 1 / 96) *
+      crossEntropy scores candidate =
+        1 / 96 * Real.log (∑ other, Real.exp (scores other)) - scores candidate / 96 :=
+    fun candidate member => by
+      rw [ite_eq_right (ne_of_mem_erase member), crossEntropy]
+      ring
+  rw [sum_congr rfl terms, sum_sub_distrib, sum_const, nsmul_eq_mul, card_others, ← sum_div]
+  ring
+
 /-- Whatever the scores, the 96 numbers other than `c` have a mean cross-entropy above `log 96`. -/
 lemma log_lt_mean_crossEntropy (scores : ZMod 97 → ℝ) (summand : ZMod 97) :
     Real.log 96 < ∑ candidate, (if candidate = summand then 0 else 1 / 96) *
       crossEntropy scores candidate := by
-  set others := univ.erase summand
-  have count : (#others : ℝ) = 96 := by
-    rw [card_erase_of_mem (mem_univ _), card_univ, ZMod.card]
-    norm_num
-  set mean := (∑ candidate ∈ others, scores candidate) / 96
-  have value : ∑ candidate, (if candidate = summand then 0 else 1 / 96) *
-      crossEntropy scores candidate = Real.log (∑ other, Real.exp (scores other)) - mean := by
-    rw [← add_sum_erase univ _ (mem_univ summand), ite_eq_left rfl, zero_mul, zero_add]
-    have terms : ∀ candidate ∈ others, (if candidate = summand then 0 else 1 / 96) *
-        crossEntropy scores candidate =
-          1 / 96 * Real.log (∑ other, Real.exp (scores other)) - scores candidate / 96 :=
-      fun candidate member => by
-        rw [ite_eq_right (ne_of_mem_erase member), crossEntropy]
-        ring
-    rw [sum_congr rfl terms, sum_sub_distrib, sum_const, nsmul_eq_mul, count, ← sum_div]
-    ring
+  set mean := (∑ candidate ∈ univ.erase summand, scores candidate) / 96 with mean_eq
   have above : 96 * Real.exp mean < ∑ other, Real.exp (scores other) := by
     rw [← add_sum_erase univ _ (mem_univ summand)]
-    have tangent : ∑ candidate ∈ others, Real.exp mean * (scores candidate - mean + 1) ≤
-        ∑ candidate ∈ others, Real.exp (scores candidate) := by
+    have tangent : ∑ candidate ∈ univ.erase summand, Real.exp mean *
+        (scores candidate - mean + 1) ≤
+          ∑ candidate ∈ univ.erase summand, Real.exp (scores candidate) := by
       refine sum_le_sum fun candidate _ => ?_
       calc _ ≤ Real.exp mean * Real.exp (scores candidate - mean) :=
             mul_le_mul_of_nonneg_left (Real.add_one_le_exp _) (Real.exp_pos _).le
         _ = _ := by rw [← Real.exp_add, add_sub_cancel]
     rw [← mul_sum, sum_add_distrib, sum_sub_distrib, sum_const, sum_const, nsmul_eq_mul,
-      nsmul_eq_mul, count, show ∑ candidate ∈ others, scores candidate = 96 * mean by
-        rw [mul_div_cancel₀ _ (by norm_num)]] at tangent
+      nsmul_eq_mul, card_others, show ∑ candidate ∈ univ.erase summand, scores candidate =
+        96 * mean by rw [mean_eq, mul_div_cancel₀ _ (by norm_num)]] at tangent
     linarith [Real.exp_pos (scores summand)]
-  rw [value, lt_sub_iff_add_lt, ← Real.log_exp mean, ← Real.log_mul (by norm_num)
-    (Real.exp_pos _).ne']
+  rw [mean_crossEntropy_eq, ← mean_eq, lt_sub_iff_add_lt, ← Real.log_exp mean,
+    ← Real.log_mul (by norm_num) (Real.exp_pos _).ne']
   exact Real.log_lt_log (by positivity) above
 
 /-- **No scores have a loss against the guess at or below `96 / 97 · log 96`.** -/
@@ -124,77 +128,6 @@ theorem floor_lt_taskLoss {scores : Question → ZMod 97 → ℝ} (lacks : Lacks
   rw [taskLoss_eq, signal_eq_zero lacks, zero_div, sub_zero]
   exact floor_lt_guessLoss scores
 
-/-- The scores of the standstill: `level` for `c` when `a = 0`, and `-level` for `c` otherwise. -/
-def levelScores (level : ℝ) (question : Question) (candidate : ZMod 97) : ℝ :=
-  if candidate = question.2 then if question.1.1 = 0 then level else -level else 0
-
-lemma lacksJointUse_levelScores (level : ℝ) : LacksJointUse (levelScores level) :=
-  ⟨0, fun numerator summand => levelScores level ((numerator, 1), summand), 0,
-    fun question candidate => by simp [levelScores]⟩
-
-example : 96 / 97 * Real.log 96 < taskLoss (levelScores 1) :=
-  floor_lt_taskLoss (lacksJointUse_levelScores 1)
-
-/-- **The scores of the standstill come within `exp (-level)` of the floor.** -/
-theorem taskLoss_levelScores_le (level : ℝ) :
-    taskLoss (levelScores level) ≤ 96 / 97 * Real.log 96 + Real.exp (-level) := by
-  have others (summand : ZMod 97) : (#(univ.erase summand) : ℝ) = 96 := by
-    rw [card_erase_of_mem (mem_univ _), card_univ, ZMod.card]
-    norm_num
-  have partition (question : Question) (value : ℝ) (states : ∀ candidate,
-      levelScores level question candidate = if candidate = question.2 then value else 0) :
-      ∑ candidate, Real.exp (levelScores level question candidate) = Real.exp value + 96 := by
-    rw [← add_sum_erase univ _ (mem_univ question.2), states, ite_eq_left rfl, sum_congr rfl
-      fun candidate member => by rw [states, ite_eq_right (ne_of_mem_erase member), Real.exp_zero],
-      sum_const, nsmul_eq_mul, others, mul_one]
-  have single (question : Question) :
-      ∑ candidate, guess question candidate * crossEntropy (levelScores level question) candidate ≤
-        if question.1.1 = 0 then 96 * Real.exp (-level) else
-          Real.log 96 + Real.exp (-level) / 96 := by
-    by_cases zero : question.1.1 = 0
-    · have total := partition question level fun candidate => by simp [levelScores, zero]
-      have least := Real.log_le_sub_one_of_pos (x := 1 + 96 * Real.exp (-level)) (by positivity)
-      have split : Real.exp level + 96 = Real.exp level * (1 + 96 * Real.exp (-level)) := by
-        rw [mul_add, mul_one, mul_left_comm, ← Real.exp_add, add_neg_cancel, Real.exp_zero, mul_one]
-      simp only [guess, zero, ite_true, ite_mul, one_mul, zero_mul, sum_ite_eq', mem_univ,
-        crossEntropy, total]
-      rw [split, Real.log_mul (Real.exp_pos _).ne' (by positivity), Real.log_exp]
-      simp only [levelScores, zero, ite_true]
-      linarith
-    · have total := partition question (-level) fun candidate => by simp [levelScores, zero]
-      have least := Real.log_le_sub_one_of_pos (x := 1 + Real.exp (-level) / 96) (by positivity)
-      have split : Real.exp (-level) + 96 = 96 * (1 + Real.exp (-level) / 96) := by ring
-      rw [ite_eq_right zero, ← add_sum_erase univ _ (mem_univ question.2)]
-      have terms : ∀ candidate ∈ univ.erase question.2, guess question candidate *
-          crossEntropy (levelScores level question) candidate =
-            1 / 96 * Real.log (Real.exp (-level) + 96) := fun candidate member => by
-        rw [crossEntropy, total]
-        simp [guess, zero, levelScores, ne_of_mem_erase member]
-      rw [sum_congr rfl terms, sum_const, nsmul_eq_mul, others]
-      simp only [guess, zero, ite_false, ite_true, zero_mul, zero_add]
-      rw [split, Real.log_mul (by norm_num) (by positivity)]
-      linarith
-  have total : ∑ question : Question, (if question.1.1 = 0 then 96 * Real.exp (-level) else
-      Real.log 96 + Real.exp (-level) / 96) =
-        (96 / 97 * Real.log 96 + Real.exp (-level)) * 903264 := by
-    rw [sum_by_numerator]
-    ring
-  rw [taskLoss_eq, signal_eq_zero (lacksJointUse_levelScores level), zero_div, sub_zero, guessLoss,
-    div_le_iff₀ (by norm_num), ← total]
-  exact sum_le_sum fun question _ => single question
-
-/-- **`96 / 97 · log 96` is the greatest lower bound of the loss without `a`, `b` and `c`
-together.** It is not reached: that takes the probability `0` for `c` when `a ≠ 0`. -/
-theorem isGLB_taskLoss :
-    IsGLB (taskLoss '' {scores | LacksJointUse scores}) (96 / 97 * Real.log 96) := by
-  refine ⟨?_, fun bound below => ?_⟩
-  · rintro _ ⟨scores, lacks, rfl⟩
-    exact (floor_lt_taskLoss lacks).le
-  · have limit : Filter.Tendsto (fun level : ℝ => 96 / 97 * Real.log 96 + Real.exp (-level))
-        Filter.atTop (nhds (96 / 97 * Real.log 96 + 0)) :=
-      (Real.tendsto_exp_neg_atTop_nhds_zero).const_add _
-    rw [add_zero] at limit
-    exact ge_of_tendsto' limit fun level => (below ⟨_, lacksJointUse_levelScores level, rfl⟩).trans
-      (taskLoss_levelScores_le level)
+example : 96 / 97 * Real.log 96 < taskLoss guess := floor_lt_taskLoss lacksJointUse_guess
 
 end Transformer.TwoBases.Standstill

@@ -1,7 +1,7 @@
 module
 
 public import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
-public import Transformer.TwoBases.Standstill.Floor
+public import Transformer.TwoBases.Standstill.Near
 public import Transformer.TwoBases.Standstill.Network
 
 /-!
