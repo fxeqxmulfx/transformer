@@ -140,3 +140,9 @@ last units' input is a function of `(x, c)`, but only 48% is one of `x` plus one
     which gave the card's crossings 800, 1,200, never, never on renamed `c`, seed 0). The state at `c` before block 4, in the mean over `b`, is `m + f(x) + g(c) + i(x, c)`. *Additive*: `i(x, c)` taken away. *Dealt*, the
     control of the same size: `i` of a pair drawn at random for each triple in its place. As it is, no network passed 1.4% of the hidden pairs. Additive: at least half of the hidden pairs in at
     least 7 of 10. Dealt: in at least 5 of 10.
+
+Three additive networks of 25 were done when this was written: 94%, 74% and at least 80% of the hidden pairs, against 1% with the front as it is. So the other way round:
+
+26. **A table put into the finished front.** The six finals with a table stage (0, 3, 4, 6, 8, 9). To the state at `c` before block 4 of the finished network is added `i(x, c)` of the same run's
+    network at its table stage. Block 4 drawn anew, 5,000 updates, the task. With the table: at most 10% of the hidden pairs at the end, in at least 5 of 6. *Dealt* (another pair's `i` for each triple):
+    at least half of the hidden pairs in at least 4 of 6.
