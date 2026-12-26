@@ -101,3 +101,20 @@ fn a_run_says_where_it_starts() {
     assert_eq!(number_after("# batch-noise: seed 100, from update 35000, 2048 windows", "from update"), Some(35_000));
     assert_eq!(number_after("# Kernite BF16 fused trainer", "from update"), None);
 }
+
+/// The triples of `--only` are so many different ones of the training half, the same at every call, and a cycle of as many windows holds each
+/// once at every update: the gradient has no noise.
+#[test]
+fn a_whole_batch_of_some_triples_has_no_draw() {
+    let data = Divide::hiding(3, HIDDEN);
+    let some = some_of(&data.seen, 8192, 3);
+    let of = |rows: &[data::Row]| rows.iter().copied().collect::<HashSet<_>>();
+    assert_eq!((some.len(), of(&some).len()), (8192, 8192));
+    assert!(of(&some).is_subset(&of(&data.seen)));
+    assert_eq!(some, some_of(&data.seen, 8192, 3));
+    let whole = Order::new(Draws::Cycle, 1, 8192, some.len());
+    assert_eq!(whole.period(), 1);
+    let update = |step: usize| -> Vec<usize> { (0..8192).map(|window| whole.triple(step, window)).collect() };
+    assert_eq!(update(0).into_iter().collect::<HashSet<_>>().len(), 8192);
+    assert_eq!(update(0), update(77));
+}

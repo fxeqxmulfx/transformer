@@ -1,11 +1,12 @@
 //! The track `batch-noise` of `experiments/capri_milli_convergence`: does training need the noise of the batches?
 //!
 //! `why batch-noise train --out DIR [--seed S] [--from DIR:UPDATE] [--windows W] [--passes K] [--draws KIND] [--order N]
-//! [--faster F] [--hold R] [--decay D] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
+//! [--only N] [--faster F] [--hold R] [--decay D] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
 //! --trainer fused --layers 4 --rate 1e-2 --decay 1e-2 --hide-pairs 500` does, with `K` passes of `W` windows an update, whose
 //! mean gradient is that of all `K W` ([`Recipe::update_over`]), drawn by [`Draws`]. The schedule has 441,047 updates
 //! whatever the windows. `--faster F` takes the decay away and holds the steps at `F` times their size against the
-//! weights at the start, as `recipe --then-decay relative:F`. `--hold R` takes the decay away too and makes every update a
+//! weights at the start, as `recipe --then-decay relative:F`. `--only N` trains on `N` triples of the training half and no others ([`some_of`]), so that
+//! `--only N --windows N --draws cycle` has the whole gradient of its loss at every update and no noise. `--hold R` takes the decay away too and makes every update a
 //! move of the table and the matrices by `R` of their size, in the direction that AdamW gives it ([`hold::held`]), and its lines end with
 //! what fills AdamW's denominator squared at the report before, the draw and the gradient of the loss ([`hold::filling`]). The run ends at the first report above `--until`. Its lines
 //! are those of `recipe` with the root mean square of the table and the matrices, and how far the last update and the
@@ -122,6 +123,7 @@ struct Plan {
     passes: usize,
     draws: Draws,
     order: Option<u64>,
+    only: Option<usize>,
     faster: Option<f64>,
     hold: Option<f64>,
     decay: f64,
@@ -148,6 +150,7 @@ impl Plan {
             passes: 1,
             draws: Draws::Fresh(1),
             order: None,
+            only: None,
             faster: None,
             hold: None,
             decay: DECAY,
@@ -167,6 +170,7 @@ impl Plan {
                 "--passes" => plan.passes = value.parse()?,
                 "--draws" => plan.draws = Draws::named(value)?,
                 "--order" => plan.order = Some(value.parse()?),
+                "--only" => plan.only = Some(value.parse()?),
                 "--faster" => plan.faster = Some(value.parse()?),
                 "--hold" => plan.hold = Some(value.parse()?),
                 "--decay" => plan.decay = value.parse()?,
@@ -227,6 +231,14 @@ fn windows_of(
     (tokens, targets)
 }
 
+/// `count` of `rows` drawn by `seed` without replacement, the same for every other setting of a run.
+fn some_of(rows: &[data::Row], count: usize, seed: u64) -> Vec<data::Row> {
+    let mut rows = rows.to_vec();
+    Random(seed ^ 0x6f6e6c79).shuffle(&mut rows);
+    rows.truncate(count);
+    rows
+}
+
 /// The root mean square of `after − before` over that of `after`, over the table and the matrices.
 fn moved(before: &[f32], after: &[f32]) -> f64 {
     let count = shape().gains();
@@ -250,7 +262,8 @@ fn train(args: &[String]) -> Result<()> {
     };
     let shape = shape();
     let data = Divide::hiding(plan.seed, HIDDEN);
-    let order = Order::new(plan.draws, plan.order.unwrap_or(plan.seed), plan.windows * plan.passes, data.seen.len());
+    let trained = plan.only.map_or(data.seen.clone(), |count| some_of(&data.seen, count, plan.seed));
+    let order = Order::new(plan.draws, plan.order.unwrap_or(plan.seed), plan.windows * plan.passes, trained.len());
     let cuda = Cuda::new()?;
     let (weights, from) = match &plan.from {
         Some((dir, update)) => (saved(dir, shape, *update)?, *update),
@@ -262,7 +275,7 @@ fn train(args: &[String]) -> Result<()> {
         Recipe::new(&cuda, shape, &weights, plan.windows, SCORE_WINDOWS, slots)?.with_trainer(Trainer::Fused);
     let mut total = Total::new(&cuda, &model)?;
     say(format!(
-        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, decay {}, faster {:?}, held at {:?}, the batches come \
+        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, decay {}, faster {:?}, held at {:?}, on {} triples, the batches come \
          again after {} updates if cycled",
         plan.seed,
         order.windows,
@@ -272,6 +285,7 @@ fn train(args: &[String]) -> Result<()> {
         plan.decay,
         plan.faster,
         plan.hold,
+        trained.len(),
         order.period()
     ))?;
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
@@ -279,7 +293,7 @@ fn train(args: &[String]) -> Result<()> {
     let last = plan.updates.min(plan.stop_at);
     while step < last {
         let updates = plan.every.min(last - step);
-        let (tokens, targets) = windows_of(&order, &data.seen, step, updates, plan.passes);
+        let (tokens, targets) = windows_of(&order, &trained, step, updates, plan.passes);
         let decay = if plan.faster.or(plan.hold).is_some() { 0.0 } else { plan.decay };
         let hyper = |by: f64| -> Vec<f32> {
             let one = |update: usize| {
