@@ -5,6 +5,8 @@ use crate::Result;
 use crate::data::{Divide, HALF, Random, Row};
 use crate::model::P;
 
+/// What the values of `c` are shuffled by, with the seed.
+const SHIFTS: u64 = 0x7368696674730001;
 /// The triples `(a, b)` of each quotient: `b` from 1 to 96.
 const OF_PAIR: usize = P - 1;
 
@@ -18,12 +20,15 @@ pub struct Choice {
     /// How many of the values of `c` occur, and how many of `x`.
     pub shifts: usize,
     pub quotients: usize,
+    /// This many values of `c`, those that `shifts` would leave, are drawn `times` as often as the others.
+    pub often: usize,
+    pub times: usize,
 }
 
 impl Choice {
     /// The plain recipe: half of the table, 500 pairs hidden.
     pub fn plain(seed: u64) -> Self {
-        Self { seed, triples: HALF, hide: 500, shifts: P, quotients: P }
+        Self { seed, triples: HALF, hide: 500, shifts: P, quotients: P, often: 0, times: 1 }
     }
 
     pub fn parse(seed: u64, options: &[String]) -> Result<Self> {
@@ -36,11 +41,16 @@ impl Choice {
                 "--hide" => choice.hide = value,
                 "--shifts" => choice.shifts = value,
                 "--quotients" => choice.quotients = value,
+                "--often" => choice.often = value,
+                "--times" => choice.times = value,
                 other => return Err(format!("data-size: unknown option {other}").into()),
             }
         }
         if !(1..=P).contains(&choice.shifts) || !(1..=P).contains(&choice.quotients) {
             return Err(format!("data-size: 1 to {P} values of c and of x").into());
+        }
+        if choice.often > P || choice.times == 0 {
+            return Err(format!("data-size: up to {P} values of c drawn at least once as often").into());
         }
         Ok(choice)
     }
@@ -68,8 +78,8 @@ impl Table {
     /// Of the plain recipe the sets of [`Divide::hiding`], in their order. The triples trained on of a smaller number
     /// are among those of a larger one, and so are the hidden pairs.
     pub fn new(choice: Choice) -> Result<Self> {
-        let Choice { seed, triples, hide, shifts, quotients } = choice;
-        let shift = occurring(seed ^ 0x7368696674730001, shifts);
+        let Choice { seed, triples, hide, shifts, quotients, .. } = choice;
+        let shift = occurring(seed ^ SHIFTS, shifts);
         let quotient = occurring(seed ^ 0x71756f7469656e74, quotients);
         let occurs = |&[x, c]: &[usize; 2]| quotient[x] && shift[c];
         // The order of `Divide::hiding`.
@@ -105,6 +115,13 @@ impl Table {
         absent.extend(more_absent);
         Random(seed ^ 0x616273656e740001).shuffle(&mut absent);
         Ok(Self { seen, others, hidden: away, absent })
+    }
+
+    /// What the windows are drawn from: the triples trained on, those of the values of `c` drawn more often `times` times.
+    pub fn drawn(&self, choice: Choice) -> Vec<Row> {
+        let often = occurring(choice.seed ^ SHIFTS, choice.often);
+        let copies = |row: &Row| if often[row[2] as usize] { choice.times } else { 1 };
+        self.seen.iter().flat_map(|row| std::iter::repeat_n(*row, copies(row))).collect()
     }
 
     /// How many triples, pairs and triples a pair the run sees.
@@ -175,6 +192,24 @@ mod tests {
         assert!(seen.is_disjoint(&hidden) && seen.is_disjoint(&absent) && hidden.is_disjoint(&absent));
         assert_eq!(seen.iter().map(|p| p[1]).collect::<HashSet<_>>().len(), 24);
         assert_eq!(seen.iter().map(|p| p[0]).collect::<HashSet<_>>().len(), 60);
+    }
+
+    #[test]
+    fn some_values_are_drawn_more_often() {
+        let choice = Choice { often: 24, times: 10, ..Choice::plain(5) };
+        let table = Table::new(choice).unwrap();
+        assert_eq!(table.drawn(Choice::plain(5)), table.seen);
+        let mut of_shift = [0usize; P];
+        table.drawn(choice).iter().for_each(|row| of_shift[row[2] as usize] += 1);
+        let mut seen = [0usize; P];
+        table.seen.iter().for_each(|row| seen[row[2] as usize] += 1);
+        // The values that `shifts` leaves.
+        let left = Table::new(Choice { shifts: 24, triples: 9_000, ..Choice::plain(5) }).unwrap();
+        let often: HashSet<u32> = left.seen.iter().map(|row| row[2]).collect();
+        assert_eq!(often.len(), 24);
+        for (value, (&drawn, &seen)) in of_shift.iter().zip(&seen).enumerate() {
+            assert_eq!(drawn, if often.contains(&(value as u32)) { 10 * seen } else { seen });
+        }
     }
 
     #[test]

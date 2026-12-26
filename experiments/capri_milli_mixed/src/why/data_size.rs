@@ -1,11 +1,12 @@
 //! The track `data-size` of `experiments/capri_milli_convergence`: how much of the table must be seen?
 //!
-//! `why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X]` trains the plain recipe
-//! (4 blocks of width 128, rate and decay 0.01, 2,048 windows an update, the schedule of 441,047 updates whatever
-//! the number of triples) on `N` triples, up to update `STOP`: of the values of `c` and of `x = a / b` only `C` and
-//! `X` occur, and of the pairs `(x, c)` of those `K` are hidden whole. Without options it is `recipe --hide-pairs 500
-//! --trainer fused` bit for bit. A run whose hidden pairs are 99% right in 8 reports in a row has its answer and
-//! stops; without hidden pairs, one whose clock's shape is half of its scores.
+//! `why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] [--often C --times W]`
+//! trains the plain recipe (4 blocks of width 128, rate and decay 0.01, 2,048 windows an update, the schedule of
+//! 441,047 updates whatever the number of triples) on `N` triples, up to update `STOP`: of the values of `c` and of
+//! `x = a / b` only `C` and `X` occur, and of the pairs `(x, c)` of those `K` are hidden whole. `--often` leaves
+//! nothing out: it draws the windows of `C` values of `c` `W` times as often as those of the others. Without options it
+//! is `recipe --hide-pairs 500 --trainer fused` bit for bit. A run whose hidden pairs are 99% right in 8 reports in a
+//! row has its answer and stops; without hidden pairs, one whose clock's shape is half of its scores.
 //!
 //! `why data-size shares DIR UPDATE...` gives the clock's shares of the saved models of `DIR`, to be held against
 //! `spectral`. `why data-size times LOG...` reads the times of the stages from the logs of either trainer.
@@ -42,7 +43,8 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [command, dir, updates @ ..] if command == "shares" => shares(Path::new(dir), updates),
         [command, logs @ ..] if command == "times" => times::times(logs),
-        _ => Err("usage: why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] | \
+        _ => Err("usage: why data-size train DIR SEED STOP [--triples N] [--hide K] [--shifts C] [--quotients X] \
+                  [--often C --times W] | \
                   shares DIR UPDATE... | times LOG..."
             .into()),
     }
@@ -80,6 +82,7 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
         from: 0,
         trainer: Trainer::Fused,
     };
+    let drawn = table.drawn(choice);
     let cuda = Cuda::new()?;
     let weights = data::initial(seed as u32, shape);
     let mut model = Recipe::new(&cuda, shape, &weights, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
@@ -88,7 +91,7 @@ fn train(dir: &Path, choice: Choice, stop: usize) -> Result<()> {
     saved(dir, shape, seed, choice.hide, 0, &model)?;
     while step < stop && held < HELD {
         let count = EVERY.min(stop - step);
-        let (tokens, targets, scalars) = run.windows(table.seen.len(), |i| asked(table.seen[i], false), step, count);
+        let (tokens, targets, scalars) = run.windows(drawn.len(), |i| asked(drawn[i], false), step, count);
         model.load(&tokens, &targets, &scalars)?;
         (0..count).try_for_each(|i| model.update(i))?;
         step += count;
