@@ -185,3 +185,26 @@ $P recipe --trainer fused --layers 4 --batch 2048 --epochs 2000 --rate 1e-2 --de
 ```
 
 `cargo test --release table_ripening`: 17 tests, each measuring program on a case with a known answer.
+
+## 6. After the review: older layers in seeds that stand still
+
+Eleven of the 32 cohort seeds keep a table to the end of their log at 160,000 and do not switch, and in these the table hardly gathers and the clock hardly grows (`course`). The seeds of part 3 were all
+taken because they switch. So "older" and "nearer to the switch" were one thing there. They come apart in the seeds that stand.
+
+**Design, written before the runs.** Of the twelve seeds without a switch in their log the ten that know 80% of the pairs trained on at 100,000: 102, 103, 105, 109, 110, 114, 116, 117, 121, 125 (103 switches at 160,250, by the review's
+run). `E` is 100,000 and gets the feed-forward layers 1 to 3 of `L`, 150,000: 50,000 updates older, where 20,000 brought the switch near in seven seeds of seven. Each is trained on for 10,000 updates on the run's own batches. The control
+is the cohort's own model of 110,000, which had the same batches and no graft. Read is the clock's share `s` as `ln (s / (1 − s))`: the *gain* is that of the grafted model less that of the control, and the clock's *own progress* the model of 160,000 less
+that of 110,000. The own progress is known: 0.18 (117), 0.31 (110), 0.38 (114), 0.40 (105), 0.66 (102), 0.84 (121), 0.90 (109), 0.94 (125), 1.04 (116), 1.99 (103). One order of the batches against another moves the reading by 0.02 to 0.07 (the
+review's siblings, 10,000 updates, four seeds).
+
+| | If the layers hold how far the clock has come | If they hold their age, or the shock acts |
+| --- | --- | --- |
+| slope of the gain on the own progress | 0.5 to 1, my guess 0.7 | near 0 |
+| gain in 117, 110, 114 and 105 | below 0.45 in each | as in the others, 0.6 or more |
+| rank correlation of the two, ten seeds (chance: 0.56 in one of twenty) | 0.7 or more | within chance |
+
+Seeds 117, 121 and 110 go on to 120,000. I expect no switch there, against 8,750 to 15,250 updates in the seven seeds before. This alone would decide little: the model of 150,000 has no switch in its next 10,000 either, and its wait is not known.
+
+**The control of the same length in more seeds.** The review has it in seeds 107 and 103: layers of a sibling, a run from 10,000 updates before `E` with batch order 2001, moved from `E` along the sibling's difference as far as `L` stands. They are as old as
+`E` and wait 1.00 and 1.01 times as long. Seeds 112 and 128 are those that a shock hastened (part 5), so the claim is weakest there. Foretold: 0.8 to 1.25 in both; below 0.65 in either would mean that much of the effect of the late layers there is shock. If the
+updates last, the same for the rest of the network in 112, and for the layers in 123, where `L` stands farthest off.
