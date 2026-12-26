@@ -1,13 +1,15 @@
 //! The time that one mode of the loss needs to grow out of the noise of the batches under AdamW, in the model of
 //! `src/Transformer/TwoBases/AdaptiveStandstill`.
 //!
-//!     adaptive-standstill CLEARNESS RATE DECAY BATCH WARMUP UPDATES [ORDER]
+//!     adaptive-standstill CLEARNESS RATE DECAY BATCH WARMUP UPDATES [ORDER [WALK]]
 //!
 //! `CLEARNESS` is the pull of the mode over the noise of one batch of 2,048 windows, for weights of the size 1. The mode is
 //! left when the weights along it reach half of the length of all `WEIGHTS` weights. An update multiplies the weights by
 //! `1 - rate * decay` and adds a step whose mean square for each weight is `rate²`; along the mode it is the pull and a
 //! normal draw, over their root mean square. `ORDER` is 2 for a pull in proportion to the mode, and 3 for one in proportion
 //! to its square. The schedule is that of the program: a linear warmup, and a cosine to 0 over the last tenth.
+//! `WALK` is the experiment `walk` of the track `standstill`: from update 7,500 on every weight also gets a random walk of `WALK`
+//! times the variance of independent steps of the rate, and the weights are scaled back to their size.
 //!
 //! With `scan` in the place of `CLEARNESS` it finds the clearness at which the mean time of the recipe is that of the ten
 //! recorded seeds.
@@ -43,6 +45,8 @@ const WEIGHTS: f64 = 16_384.0;
 /// The variance of a weight at the start.
 const START: f64 = 1.0 / 128.0;
 const RUNS: u64 = 1_000;
+/// The update from which the added walk runs.
+const WALK_FROM: usize = 7_500;
 
 #[derive(Clone, Copy)]
 struct Recipe {
@@ -53,6 +57,7 @@ struct Recipe {
     warmup: usize,
     updates: usize,
     order: i32,
+    walk: f64,
 }
 
 impl Recipe {
@@ -83,6 +88,10 @@ fn time_to_leave(recipe: &Recipe, seed: u64) -> Option<usize> {
         let root_mean_square = (1.0 + signal * signal / WEIGHTS).sqrt();
         mode = shrink * mode + rate * (signal + draws.normal()) / root_mean_square;
         size_squared = shrink * shrink * size_squared + rate * rate;
+        if recipe.walk > 0.0 && step > WALK_FROM {
+            let added = recipe.walk * rate * rate;
+            mode = (mode + added.sqrt() * draws.normal()) * (size_squared / (size_squared + added)).sqrt();
+        }
         if mode * mode >= WEIGHTS * size_squared / 4.0 {
             return Some(step);
         }
@@ -112,6 +121,7 @@ fn main() {
         warmup: number(4) as usize,
         updates: number(5) as usize,
         order,
+        walk: arguments.get(7).map_or(0.0, |walk| walk.parse().expect("a number")),
     };
     if arguments[0] == "scan" {
         // The mean of the ten first reports above 4% in `task.md`.
@@ -135,7 +145,8 @@ fn main() {
         let index = (share * RUNS as f64) as usize;
         times.get(index).map_or("-".into(), |time| time.to_string())
     };
-    let spread = (times.iter().map(|&time| (time as f64 - mean(&times)).powi(2)).sum::<f64>() / times.len() as f64).sqrt();
+    let spread =
+        (times.iter().map(|&time| (time as f64 - mean(&times)).powi(2)).sum::<f64>() / times.len() as f64).sqrt();
     let peak = recipe.updates - recipe.updates / 10;
     let before = times.iter().filter(|&&time| time <= peak).count();
     println!(
