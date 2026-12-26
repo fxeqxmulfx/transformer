@@ -23,8 +23,9 @@ itself, for the training of all units at once in `TrainingJoint`.
 have a largest bend for which a constant rate is stable up to about `1.7 * 10 ^ (-4)`, and their
 program, which looks for the rate at every step, takes `6 * 10 ^ (-5)` to `7 * 10 ^ (-4)`. So very
 near the floor `lateRate` is of the right size. But these runs did not come that near. The lowest
-loss of one of them has the excess `0.48`, and `lateRate` is there about `4 * 10 ^ (-9)`. At the
-excess `1.46`, where the next ones end, it is about `8 * 10 ^ (-11)`. These are measurements.
+loss of one of them has the excess `0.48`, and `lateRate` is there about `4 * 10 ^ (-9)`. The next
+ones end at excesses of `1.19` to `1.25`, where it is below `2 * 10 ^ (-10)`. These are
+measurements.
 -/
 
 @[expose] public section

@@ -13,17 +13,13 @@ itself, for the training of all units at once in `TrainingJoint`.
 `joint_descent_converges_at_rate` and `converges_right` are about one constant rate. A run that
 computes `seenRate` at every step changes its rate all the time.
 
-* `safe_run_converges`: a run converges to a critical point of the loss if its steps are safe with a
-  margin, in any directions, and not too short beside the gradient.
-* `seen_run_converges`: so a run converges if each of its rates is between two shares of `seenRate`
-  of the weights at its step, one above `0` and one below `1`. If it starts below `rightLevel`, all
-  answers of the limit are right.
+* `safe_run_converges`: a run converges to a critical point if its steps are safe with a margin, in
+  any directions, and not too short beside the gradient. This is `tendsto_of_perturbed_descent`.
+* `seen_run_converges`: so does a run whose rates are between two shares of `seenRate`, one above `0`
+  and one below `1`. If it starts below `rightLevel`, all answers of the limit are right.
 
-The convergence is that of `tendsto_of_perturbed_descent`, by the Łojasiewicz inequality of an
-analytic function.
-
-**What this does not say**: which critical point the limit is, how fast the run comes there, or that
-a run gets below `rightLevel`.
+**What this does not say**: which point the limit is, how fast the run comes there, or that a run
+gets below `rightLevel`.
 -/
 
 @[expose] public section

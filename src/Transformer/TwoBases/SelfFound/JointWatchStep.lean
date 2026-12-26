@@ -27,7 +27,7 @@ in its direction, beside how long it is and how much the loss can bend there.
 step that raises the loss on all questions never is, and with batches or momentum there can be such
 steps. And a safe step is short: its length times the bend is at most twice the size of the
 gradient. In the notes `experiments/capri_milli_convergence/tracks/joint-certificate.md` this is set
-beside the steps of AdamW, which are far longer at usual rates. Whoever checks a step needs the
+beside the first step of AdamW, which is far longer at usual rates. Whoever checks a step needs the
 gradient on all questions, not only that of a batch.
 -/
 

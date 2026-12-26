@@ -139,11 +139,11 @@ from `4 * largestRate` to `1 / (256 * decay)` (`largestRate_sharp`). That start 
 has five very large weights, and an error of about 1% of the loss. Whoever sees the weights knows
 more: `seenRate`, from the loss, the gradient and six numbers of the tables, is for one step at a
 time, and a run that takes a share of it at every step converges (`seen_run_converges`). In the runs
-of `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end a fifth to a
-seventh of the largest rate that is stable there, and far less before. A step need not go against
-the gradient: `IsSafeStep` is a condition on the change alone, under which it lowers the loss
-(`falls_at_safe_step`). It asks for short steps (`norm_le_of_isSafeStep`), far shorter than those of
-AdamW at usual rates.
+of `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end between a
+ninth and a quarter of the largest rate that is stable there, and far less before. A step need not
+go against the gradient: `IsSafeStep` is a condition on the change of the weights, under which the
+loss does not rise (`falls_at_safe_step`). It asks for short steps (`norm_le_of_isSafeStep`), at the
+random starts of these runs far shorter than the first one of AdamW at usual rates.
 
 When is a run safe? For a decay of at most `3 / 4` no network has a loss below `lossFloor decay`,
 about `1334.7 * decay` (`lossFloor_le`). For one of at most `2 / 3` all 903,264 answers are right

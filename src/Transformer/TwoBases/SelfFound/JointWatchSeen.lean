@@ -23,8 +23,9 @@ computes at every step, besides the loss, the size of the gradient and six numbe
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is about `10 ^ (-4)` at the
 start and `3 * 10 ^ (-5)` at the end. The formula `largestRate` in the loss alone is there below
 `10 ^ (-36)` and below `10 ^ (-13)`. The largest constant rate that is stable is about `0.3` at the
-start and `1.7 * 10 ^ (-4)` at the end. While the loss falls most, `seenRate` is about `10 ^ (-6)`
-to `10 ^ (-5)`, and a run that takes it alone is very slow there. These are measurements.
+start and `1.7 * 10 ^ (-4)` at the end. While the loss falls most, `seenRate` is between
+`10 ^ (-6)` and `4 * 10 ^ (-5)`, and a run that takes it alone is very slow there. These are
+measurements.
 
 **What this does not say.** Steps are taken with exact numbers here, and with the gradient of the
 loss on all questions. Nothing is said about rounding. `JointWatchStep` has a condition for steps in

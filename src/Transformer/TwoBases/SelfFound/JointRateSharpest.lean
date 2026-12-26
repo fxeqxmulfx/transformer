@@ -17,8 +17,8 @@ So a formula that knows the loss at the start and the weight decay only, and who
 for all starts, is below four times `largestRate` or above `1 / (256 * decay)`.
 
 The start is `loadedNetwork`. It answers all questions with `a ≠ 0` exactly, so its error is `4656`,
-and nearly all that is left of the loss is in five large weights. `JointRateSharp` has a weaker statement
-for narrower layers.
+and nearly all that is left of the loss is in five large weights. `JointRateSharp` has a weaker
+statement for narrower layers.
 
 **What this does not say**: that a random start is like this one. Random starts have the same loss,
 but almost all of it is error, and rates far above `largestRate` do not raise it there.
@@ -88,6 +88,14 @@ theorem norm_sq_loadedNetwork :
     zero_pow two_ne_zero, sum_const_zero]
   norm_num
   ring
+
+open Classical in
+/-- `IsLoaded.rises` at the smallest such network with the weights `10` in the units that wait: at
+the weight decay `1 / 100` the rate `1 / 10` raises its loss. -/
+example : jointLoss (1 / 100) (loadedNetwork (.refl _) (.refl _) 10) < jointLoss (1 / 100)
+    (gradientStep (jointLoss (1 / 100)) (1 / 10) (loadedNetwork (.refl _) (.refl _) 10)) :=
+  (isLoaded_loadedNetwork _ _ _).rises (by norm_num) (by norm_num) (by norm_num)
+    (by rw [norm_sq_loadedNetwork]; norm_num) (by norm_num) (by norm_num)
 
 end Weigh
 

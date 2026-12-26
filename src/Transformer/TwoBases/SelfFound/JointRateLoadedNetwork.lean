@@ -155,4 +155,13 @@ theorem isLoaded_loadedNetwork [DecidableEq k] :
     · have moved : c ≠ i + c := fun same => zero (by simpa using same)
       simp [zero, moved]
 
+open Classical in
+/-- The error and the slopes of the smallest such network, with the weights `10` in the units that
+wait. -/
+example : jointError (loadedNetwork (.refl _) (.refl _) 10) = 4656 ∧ ∀ decay,
+    gradient (jointLoss decay) (loadedNetwork (.refl _) (.refl _) 10) =
+      decay • loadedNetwork (.refl _) (.refl _) 10 +
+        EuclideanSpace.single (.inl (none, .inl 0)) (((-10 ^ 5 : ℝ)) : ℂ) :=
+  ⟨(isLoaded_loadedNetwork _ _ _).error_eq, (isLoaded_loadedNetwork _ _ _).gradient_eq⟩
+
 end Transformer.TwoBases.SelfFound

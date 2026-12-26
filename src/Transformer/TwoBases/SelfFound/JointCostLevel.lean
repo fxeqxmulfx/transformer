@@ -10,8 +10,7 @@ itself, for the training of all units at once in `TrainingJoint`.
 
 * `lossFloor_le`: for a weight decay of at most `3 / 4` no network has a loss below
   `lossFloor decay`, that is `decay * (291 * cheapestSquare - decay / 8)`, about `1334.7 * decay`.
-  This is a bound and not the least loss. From `97` units in each layer on some network is at most
-  `decay² / 8` above it.
+  It need not be reached. From `97` units in each layer on some network is `decay² / 8` above it.
 * `quarter_le_jointLoss`: from the weight decay `1 / 5300` on every loss is at least `1 / 4`. So
   `picksFirst_of_jointLoss_lt`, all answers right below the loss `1 / 4`, says nothing there.
 * `picksFirst_of_lt_rightLevel`: for a weight decay of at most `2 / 3` all `903264` answers are
