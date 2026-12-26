@@ -94,3 +94,13 @@ solution wins or loses.
 
 To stay in the budget, seeds 3, 9 and 100 leave out `K` = 3 and take 10,000 updates in place of 20,000 where seed 6 was done by then; the pure table at `K` = 24 gets its 80,000
 updates in seed 3 (prediction 12).
+
+**The order at 12 and at 24.** Written after the long runs of seed 6, before any run of seeds 3, 9 and 100. Prediction 14 failed: at `K` = 12 the table stays at 4% and the clock at 40%
+after 80,000 updates each. Their prices at rest, updates 40,000 to 80,000: 0.0034 to 0.0037 from the table and 0.0043 to 0.0047 from the clock. So in this seed the table is
+the cheaper at 12, by a fifth, and at 24 the network left it at a price of 0.0050 for one of 0.0043. The rest of the budget goes to whether that is so in other seeds:
+from the pure table and the pure clock of seeds 3, 9 and 100, 50,000 updates at `K` = 24 and at 12. This takes the place of their runs at
+`K` = 3 and 6, of the 80,000 updates of prediction 12, and of `V` at 24 and 3 in prediction 9; the runs from first weights are 120,000 updates at `K` = 24 and 60,000 at 6, of seed 100.
+
+15. By the mean loss of updates 30,000 to 50,000: at `K` = 12 the table start is cheaper than the clock start in at least 2 of the 3 seeds, by at least twice the standard error of the difference, and in
+    no seed does its hidden accuracy pass 10%.
+16. At `K` = 24 the table start passes 20% on the hidden pairs in at least 2 of 3 within 50,000 updates, and the clock start stays above 85% in 3 of 3.
