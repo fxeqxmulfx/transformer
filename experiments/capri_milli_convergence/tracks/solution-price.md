@@ -84,3 +84,13 @@ divide, 9,312 pairs `(a, b)`, whatever `K` is. With one value of `c` nothing is 
 
 13. From `V` at `K` = 1 the price at rest is 0.003 to 0.006 in 4 of 4 seeds, and that of the clock at 97 is at most 1.5 times as much. Then the clock costs
     next to nothing beyond the division, and it is the table alone whose price goes with `K`.
+
+**One rest or two?** Written after the 80,000 updates of seed 6 at `K` = 24. There the pure table went to the clock step by step, hidden pairs from 3% to 88%, and from
+update 28,000 on at a training loss that no longer fell; the pure clock had come down to 92 to 97%. At `K` = 12 the pure clock stood at 44 to 52% from update 4,000 to 20,000 and
+the table at 4%. If a `K` has one state of rest that is reached from both sides, the hidden pairs' accuracy at rest is a function of `K` alone, and neither
+solution wins or loses.
+
+14. At `K` = 12, seed 6, 80,000 updates from each start: the two come within 15 points of one another on the hidden pairs, by the mean of the last 10,000 updates.
+
+To stay in the budget, seeds 3, 9 and 100 leave out `K` = 3 and take 10,000 updates in place of 20,000 where seed 6 was done by then; the pure table at `K` = 24 gets its 80,000
+updates in seed 3 (prediction 12).
