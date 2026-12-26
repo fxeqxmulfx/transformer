@@ -1186,6 +1186,14 @@ The second puts the decay where the runs show it, in steps, each a file there:
 - `TakeoverPace.lean`: the clock and the table again, with the old model's `decay` read as the blur of the
   steps. The table now dies without weight decay too, as a power of the time and not exponentially.
 - `SelfFed.lean` and `SelfFedRun.lean`: the waits of the clock that grows by its own share, at any pace.
+- `SelfFedEven.lean` and `SelfFedEvenRun.lean`: many seen pairs under right labels, the clock and each entry of the
+  table a product of two factors, noisy steps of a fixed size. The loss cancels, and of two legs of one length the table falls
+  less in the one in which the clock grows more (`IsBlurred.no_speed_up`). `s4` breaks it from 100,000 to 120,000, where
+  both go faster, so this is not how the network switches.
+- `SelfFedWall.lean`, `SelfFedWallDrift.lean`, `SelfFedWallShare.lean`, `SelfFedWallRun.lean`: a loss that holds the margin
+  from both sides, and noisy steps that move the log of either part by a fixed amount. Then the balance goes by the
+  clock's share of the margin, at a gain in which neither the loss nor the noise is left, and faster than that as the share grows
+  (`wallDrift_fixedMobility`).
 
 The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is `s4`'s own time from the cut.
 
@@ -1211,7 +1219,14 @@ Where the second model fails or only assumes:
 - Of the clock and the table themselves it says little. The blur is one for both, and in the network it
   takes four to six times as much of the clock as of the table; and the clock gains on the table at one
   rate, where the measured one goes by its share. `Pace.lean` holds for any field, so for that one too.
-- That the clock grows by its share is read off the runs, to a factor of 2. Why it does is open.
+- That the clock grows by its share is read off the runs, to a factor of 2, and from a share of 5% on. Under that `s4` is
+  faster: from 0.9% at 50,000 to 7.4% at 100,000 the law with `g = 0.63` asks for 167,000 updates.
+- The law of the wall, with two numbers chosen after the fact, is within 26% of the eight drifts read between 5% and 67%, where one
+  `g` is off by up to 1.5 times. Under 5% it is as slow as the other, its wall falls twice as much as the loss does, what
+  holds the margins from above in the network is not known, and a share changed by hand goes back, which no law of the share alone
+  allows (`IsPaced.rises_where_other_rises`). So why the clock grows as it does stays open.
+- In a model of two sizes under right labels, a switch as slow as the measured one means that the loss and the blur nearly
+  cancel in both parts at every share read (`SelfFedTie.lean`). The model does not say why they should.
 
 [`hidden_pair_margin`](../hidden_pair_margin) looks at another side of it, whether a large margin prefers the
 clock, in a smaller network.
