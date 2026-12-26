@@ -211,30 +211,34 @@ pub fn train(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The updates of a log's reports, each with the shares right of the triples trained on, held out and of the hidden pairs.
-fn reports(log: &str) -> impl Iterator<Item = (usize, [f64; 3])> {
+/// The updates of a log's reports, each with the shares right of the triples trained on, held out and of the hidden pairs, and
+/// after them the mean training loss since the last one.
+fn reports(log: &str) -> impl Iterator<Item = (usize, [f64; 4])> {
     log.lines().filter_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
         let update = words.first()?.parse().ok()?;
         let after = |name: &str| words[words.iter().position(|&word| word == name)? + 3].parse().ok();
-        Some((update, [after("seen")?, after("held-out")?, after("pairs")?]))
+        Some((update, [after("seen")?, after("held-out")?, after("pairs")?, words[2].parse().ok()?]))
     })
 }
 
 /// `times RULE:SEED|LOG...`: the first reports above the accuracies named, and the last report.
 pub fn times(args: &[String]) -> Result<()> {
-    println!("run | other held-out triples 4%, 10%, 90% | hidden pairs 10%, 50%, 90% | last report: update, seen, held-out, hidden | highest hidden");
+    println!("run | training loss below 4.2 | other held-out triples 4%, 10%, 90% | hidden pairs 10%, 50%, 90% | last report: update, seen, held-out, hidden | highest hidden");
     for name in args {
         let path = if name.ends_with(".log") { PathBuf::from(name) } else { directory(named(name)?.0, named(name)?.1).join("train.log") };
         let log = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let all: Vec<(usize, [f64; 3])> = reports(&log).collect();
+        let all: Vec<(usize, [f64; 4])> = reports(&log).collect();
         let first = |set: usize, share: f64| {
             all.iter().find(|(_, right)| right[set] >= share).map_or("-".into(), |(update, _)| update.to_string())
         };
+        // Of the first updates the loss is that of the start, above 40, and not yet the 4.57 of a guess.
+        let falls = all.iter().find(|(update, right)| *update > 1000 && right[3] < 4.2);
+        let falls = falls.map_or("-".into(), |(update, _)| update.to_string());
         let (last, right) = all.last().ok_or("no report")?;
         let highest = all.iter().map(|(_, right)| right[2]).fold(0.0, f64::max);
         println!(
-            "{name} | {}, {}, {} | {}, {}, {} | {last}, {:.4}, {:.4}, {:.4} | {highest:.4}",
+            "{name} | {falls} | {}, {}, {} | {}, {}, {} | {last}, {:.4}, {:.4}, {:.4} | {highest:.4}",
             first(1, 0.04), first(1, 0.1), first(1, 0.9), first(2, 0.1), first(2, 0.5), first(2, 0.9), right[0], right[1], right[2],
         );
     }
@@ -260,7 +264,7 @@ mod tests {
             whole.go_on()?;
             let right = whole.report()?.map(|(_, right)| format!("{right:.4}"));
             let (update, shares) = recorded.next().ok_or("the log is short")?;
-            assert_eq!((update, shares.map(|share| format!("{share:.4}"))), (whole.update, right));
+            assert_eq!((update, [shares[0], shares[1], shares[2]].map(|share| format!("{share:.4}"))), (whole.update, right));
             if turn == 1 {
                 left = Some((whole.update, whole.state()?));
             }
