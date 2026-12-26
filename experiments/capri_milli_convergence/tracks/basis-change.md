@@ -184,3 +184,7 @@ Wave networks: 2, 5, 7, 115, 122.
 - **When the front's table goes** (a reading): the share of `i` in the variance of the state at `c` before block 4, every 250 updates in two runs with nothing changed, and at the saved updates of ten networks of the cohort.
 37. When half of the hidden pairs are right, `i` still has at least 60% of the share it began with, in 2 of 2: the front's table goes after the switch and not before it.
 38. Feed-forward 3 writes at least half of `i` at the table stage in 8 of 10.
+39. *Written after the first four runs of 35*, where network 0 passed half after 1,500 updates with its table taken out and after 1,000 with a dealt one: both arms take the
+    table away, so the dealt one is no control. The control of the same size is the table added once more, `+i` against `−i`: it disturbs block 4 as much and leaves it all of its table. For networks 106, 107 and 8 too, 10,000
+    updates: half of the hidden pairs in none of the six by the time the additive arm has it in all, and in none of these three by 10,000.
+40. The own table kept and that of a random pair added (networks 0, 100, 108, 10,000 updates): half of the hidden pairs later than in the additive arm and earlier than with nothing changed, in 3 of 3: noise on the table makes it worth less.
