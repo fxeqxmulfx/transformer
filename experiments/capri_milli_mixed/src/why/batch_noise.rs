@@ -1,21 +1,26 @@
 //! The track `batch-noise` of `experiments/capri_milli_convergence`: does training need the noise of the batches?
 //!
 //! `why batch-noise train --out DIR [--seed S] [--from DIR:UPDATE] [--windows W] [--passes K] [--draws KIND] [--order N]
-//! [--faster F] [--decay D] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
+//! [--faster F] [--hold R] [--decay D] [--updates N] [--stop-at N] [--until held:A|pairs:A] [--every E] [--save-at N,N...]` trains as `recipe
 //! --trainer fused --layers 4 --rate 1e-2 --decay 1e-2 --hide-pairs 500` does, with `K` passes of `W` windows an update, whose
 //! mean gradient is that of all `K W` ([`Recipe::update_over`]), drawn by [`Draws`]. The schedule has 441,047 updates
 //! whatever the windows. `--faster F` takes the decay away and holds the steps at `F` times their size against the
-//! weights at the start, as `recipe --then-decay relative:F`. The run ends at the first report above `--until`. Its lines
+//! weights at the start, as `recipe --then-decay relative:F`. `--hold R` takes the decay away too and makes every update a
+//! move of the table and the matrices by `R` of their size, in the direction that AdamW gives it ([`hold::held`]), and its lines end with
+//! what fills AdamW's denominator squared at the report before, the draw and the gradient of the loss ([`hold::filling`]). The run ends at the first report above `--until`. Its lines
 //! are those of `recipe` with the root mean square of the table and the matrices, and how far the last update and the
 //! last report's updates moved them against it. With `--draws fresh` and one pass of 2,048 windows it is `recipe`, bit for
 //! bit.
 //!
 //! `why batch-noise read LOG...` prints the first reports above the accuracies that end the stages. `why batch-noise compare
 //! held:A|pairs:A CONTROL KIND...`, each of the last a directory of runs `sSEED/train.log`, prints how many updates after its start
-//! each run has its first report at the accuracy, and that over the control's of the same seed.
+//! each run has its first report at the accuracy, that over the control's of the same seed from the same update on, the mean training loss, the
+//! root mean square of a report's last update against the weights, the updates times its square, which is the road that the README's
+//! model of a valley says a run has gone (an estimate from one update in each report), and the draw's share of what fills the denominator.
 //!
 //! `why batch-noise path ...` is in [`path`].
 
+mod hold;
 mod path;
 
 use crate::data::{self, Divide, Random};
@@ -118,6 +123,7 @@ struct Plan {
     draws: Draws,
     order: Option<u64>,
     faster: Option<f64>,
+    hold: Option<f64>,
     decay: f64,
     updates: usize,
     stop_at: usize,
@@ -143,6 +149,7 @@ impl Plan {
             draws: Draws::Fresh(1),
             order: None,
             faster: None,
+            hold: None,
             decay: DECAY,
             updates: UPDATES,
             stop_at: usize::MAX,
@@ -161,6 +168,7 @@ impl Plan {
                 "--draws" => plan.draws = Draws::named(value)?,
                 "--order" => plan.order = Some(value.parse()?),
                 "--faster" => plan.faster = Some(value.parse()?),
+                "--hold" => plan.hold = Some(value.parse()?),
                 "--decay" => plan.decay = value.parse()?,
                 "--updates" => plan.updates = value.parse()?,
                 "--stop-at" => plan.stop_at = value.parse()?,
@@ -178,6 +186,9 @@ impl Plan {
         }
         if plan.out.as_os_str().is_empty() || plan.windows * plan.passes * plan.every == 0 {
             return Err("batch-noise: --out, and windows, passes and updates a report above 0".into());
+        }
+        if plan.hold.is_some() && (plan.faster.is_some() || plan.every < 2) {
+            return Err("batch-noise: --hold is without --faster, and with 2 updates a report or more".into());
         }
         if plan.until.as_ref().is_some_and(|(name, _)| !["held", "pairs"].contains(&name.as_str())) {
             return Err("batch-noise: --until takes held:A or pairs:A".into());
@@ -251,7 +262,7 @@ fn train(args: &[String]) -> Result<()> {
         Recipe::new(&cuda, shape, &weights, plan.windows, SCORE_WINDOWS, slots)?.with_trainer(Trainer::Fused);
     let mut total = Total::new(&cuda, &model)?;
     say(format!(
-        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, decay {}, faster {:?}, the batches come \
+        "# batch-noise: seed {}, from update {from}, {} windows an update in {} passes, {:?} by {}, decay {}, faster {:?}, held at {:?}, the batches come \
          again after {} updates if cycled",
         plan.seed,
         order.windows,
@@ -260,6 +271,7 @@ fn train(args: &[String]) -> Result<()> {
         order.order,
         plan.decay,
         plan.faster,
+        plan.hold,
         order.period()
     ))?;
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
@@ -268,7 +280,7 @@ fn train(args: &[String]) -> Result<()> {
     while step < last {
         let updates = plan.every.min(last - step);
         let (tokens, targets) = windows_of(&order, &data.seen, step, updates, plan.passes);
-        let decay = if plan.faster.is_some() { 0.0 } else { plan.decay };
+        let decay = if plan.faster.or(plan.hold).is_some() { 0.0 } else { plan.decay };
         let hyper = |by: f64| -> Vec<f32> {
             let one = |update: usize| {
                 let [shrink, rate, root] = scalars(update - from, wsd(update, plan.updates), RATE, decay);
@@ -280,21 +292,40 @@ fn train(args: &[String]) -> Result<()> {
         if let Some(times) = plan.faster {
             model.load_hyper_of_weights(&hyper(times * size(&before[..shape.gains()]) / first))?;
         }
-        let mut last_but_one = Vec::new();
+        let filled = match plan.hold {
+            Some(_) if step > from && updates > 1 => {
+                Some(hold::filling_of(&mut model, plan.passes, step - from, &mut total)?)
+            }
+            _ => None,
+        };
+        let mut last_but_one = before.clone();
         for update in 0..updates {
-            if update + 1 == updates {
+            if update + 1 == updates && plan.hold.is_none() {
                 last_but_one = model.weights()?;
             }
             let slots = update * plan.passes..(update + 1) * plan.passes;
-            if plan.passes == 1 { model.update(update)? } else { model.update_over(slots, update, &mut total)? }
+            if plan.passes == 1 {
+                model.update(update)?
+            } else {
+                model.update_over(slots, update, &mut total)?
+            }
+            if let Some(share) = plan.hold {
+                let mut after = model.weights()?;
+                hold::held(&last_but_one, &mut after, share);
+                model.place(&after)?;
+                if update + 1 < updates {
+                    last_but_one = after;
+                }
+            }
         }
         step += updates;
         let after = model.weights()?;
         let loss = model.train_loss()? / (updates * order.windows) as f64;
         let (line, held) = phases.scores(&mut model, &data, SAMPLE, step)?;
         let (one, all) = (moved(&last_but_one, &after), moved(&before, &after));
+        let filled = filled.map_or(String::new(), |[draw, rest]| format!("  draw {draw:.4} rest {rest:.4}"));
         say(format!(
-            "{step:6}  train {loss:.4}  {line}  size {:.4} one {one:.3e} all {all:.3e}  {:6.1} s",
+            "{step:6}  train {loss:.4}  {line}  size {:.4} one {one:.3e} all {all:.3e}{filled}  {:6.1} s",
             size(&after[..shape.gains()]),
             start.elapsed().as_secs_f64()
         ))?;
@@ -323,6 +354,8 @@ struct Report {
     pairs: f64,
     /// How far the last update moved the weights against their size, 0 of a log of `recipe`.
     one: f64,
+    /// What filled the denominator, the draw and the gradient of the loss, 0 of a run that did not read it.
+    filled: [f64; 2],
 }
 
 impl Report {
@@ -338,6 +371,7 @@ impl Report {
             held: after("held-out", 3)?,
             pairs: after("pairs", 3).unwrap_or(0.0),
             one: after("one", 1).unwrap_or(0.0),
+            filled: ["draw", "rest"].map(|name| after(name, 1).unwrap_or(0.0)),
         })
     }
 }
@@ -375,13 +409,18 @@ fn read(logs: &[String]) -> Result<()> {
 /// A run as `compare` sees it.
 struct Outcome {
     seed: String,
-    /// The updates from its start to the end asked for, or none.
-    wait: Option<usize>,
-    /// The updates from its start to its last report.
-    length: usize,
-    /// The mean training loss and the mean size of an update's move against the weights.
+    /// The update it starts from.
+    from: usize,
+    /// The update of the end asked for, or none.
+    end: Option<usize>,
+    /// The update of its last report.
+    last: usize,
+    /// The mean training loss.
     loss: f64,
-    one: f64,
+    /// The mean square of an update's move against the weights, to the end asked for or the last report.
+    square: f64,
+    /// The draw's share of what filled AdamW's denominator squared, not a number if it was not read.
+    draw: f64,
 }
 
 /// The first number after `words` in `text`.
@@ -399,14 +438,19 @@ fn outcomes(directory: &Path, name: &str, share: f64) -> Result<Vec<Outcome>> {
         let from = text.lines().next().and_then(|line| number_after(line, "from update")).unwrap_or(0);
         let reports: Vec<Report> = text.lines().filter_map(Report::read).filter(|report| report.update > 0).collect();
         let Some(last) = reports.last() else { continue };
-        let above = |report: &&Report| (if name == "held" { report.held } else { report.pairs }) >= share;
-        let mean = |of: fn(&Report) -> f64| reports.iter().map(of).sum::<f64>() / reports.len() as f64;
+        let above = |report: &Report| (if name == "held" { report.held } else { report.pairs }) >= share;
+        let end = reports.iter().position(above);
+        let way = &reports[..end.map_or(reports.len(), |end| end + 1)];
+        let mean = |of: fn(&Report) -> f64| way.iter().map(of).sum::<f64>() / way.len() as f64;
+        let [draw, rest] = [mean(|report| report.filled[0]), mean(|report| report.filled[1])];
         all.push(Outcome {
             seed: entry.file_name().to_string_lossy().into_owned(),
-            wait: reports.iter().find(above).map(|report| report.update - from),
-            length: last.update - from,
+            from,
+            end: end.map(|end| reports[end].update),
+            last: last.update,
             loss: mean(|report| report.loss),
-            one: mean(|report| report.one),
+            square: mean(|report| report.one.powi(2)),
+            draw: draw / (draw + rest),
         });
     }
     all.sort_by(|one, other| one.seed.cmp(&other.seed));
@@ -427,11 +471,21 @@ fn compare(args: &[String]) -> Result<()> {
         for run in outcomes(Path::new(kind), name, share)? {
             let Some(control) = controls.iter().find(|control| control.seed == run.seed) else { continue };
             // A run that was given up counts as longer than it was, and is not in the mean.
-            let wait = run.wait.map_or(format!(">{}", run.length), |wait| wait.to_string());
-            let ratio = run.wait.zip(control.wait).map(|(one, other)| one as f64 / other as f64);
+            let length = run.end.unwrap_or(run.last) - run.from;
+            let wait = format!("{}{length}", if run.end.is_some() { "" } else { ">" });
+            // The control may start earlier: its wait counts from the update that the run starts from.
+            let control = control.end.and_then(|end| end.checked_sub(run.from)).filter(|wait| *wait > 0);
+            let ratio = run.end.and(control).map(|control| length as f64 / control as f64);
             logarithms.extend(ratio.map(f64::ln));
             let ratio = ratio.map_or("-".into(), |ratio| format!("{ratio:.2}"));
-            println!("  {:6} {wait:>7}  {ratio:>5}  loss {:.4}  one {:.2e}", run.seed, run.loss, run.one);
+            println!(
+                "  {:6} {wait:>7}  {ratio:>5}  loss {:.4}  one {:.2e}  road {:.4}  draw {:.2}",
+                run.seed,
+                run.loss,
+                run.square.sqrt(),
+                run.square * length as f64,
+                run.draw
+            );
         }
         let count = logarithms.len() as f64;
         let mean = logarithms.iter().sum::<f64>() / count;
@@ -458,7 +512,11 @@ pub fn run(args: &[String]) -> Result<()> {
         Some((mode, rest)) if mode == "read" => read(rest),
         Some((mode, rest)) if mode == "compare" => compare(rest),
         Some((mode, rest)) if mode == "path" => path::path(rest),
-        _ => Err("usage: why batch-noise train ... | read LOG... | compare END CONTROL KIND... | path ...".into()),
+        Some((mode, rest)) if mode == "shares" => path::shares(rest),
+        _ => Err(
+            "usage: why batch-noise train ... | read LOG... | compare END CONTROL KIND... | path ... | shares FILE..."
+                .into(),
+        ),
     }
 }
 

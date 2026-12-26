@@ -3,6 +3,7 @@
 
 use super::{Grid, Recipe};
 use crate::Result;
+use crate::tensor::pack;
 use kernite_cuda::{Buffer, Cuda};
 use std::ops::Range;
 
@@ -52,6 +53,13 @@ impl Recipe {
     pub fn update_over(&mut self, slots: Range<usize>, scalars: usize, total: &mut Total) -> Result<()> {
         self.backward_over(slots, total)?;
         self.step(scalars)
+    }
+
+    /// Other values for the table and the matrices, the masters and the BF16 copies that the passes read. The moments stay.
+    pub fn place(&mut self, weights: &[f32]) -> Result<()> {
+        let count = self.shape.gains();
+        self.p.part_mut(0..count)?.write(&weights[..count])?;
+        Ok(self.low.write(&pack(&weights[..count]))?)
     }
 
     /// The gradient that `update_over` steps along, in `Shape`'s order, the offsets' uncapped.

@@ -14,6 +14,8 @@
 //! - `lasting` is the mean of the products of `G`'s means over the two halves of the path, over `N²`: what of the
 //!   gradient stays, the slope of the road and not of its walls;
 //! - `steps` is the same mean of products of two updates' moves `k` apart, over their mean square.
+//! - `corrected` is `noise` and the first of `lags` without what the fixed triples' own draw adds to them, by [`corrected`]. The other `lags` hold at
+//!   most as much of it as the first.
 //! - `again`, of a cycle shorter than `LENGTH`, is the product of the draws `g − G` of one batch and of the same batch a pass later, over
 //!   the mean square of the draws: 1 if the batch pulls the same way again, 0 if the weights have moved so far that its pull is new.
 
@@ -82,6 +84,37 @@ fn read(batches: &[Vec<f32>], probes: &[Vec<f32>], moves: &[Vec<f32>], period: O
     })
 }
 
+/// The shares of the draw and of the gradient of the loss, out of `noise` and the first of `lags`, which are read against the gradient
+/// of `probe` triples and not of all: with `D` the draw's share for `windows` windows, theirs is `D · windows / probe`, and both hold it.
+pub fn corrected(noise: f64, first: f64, windows: f64, probe: f64) -> [f64; 2] {
+    let draw = noise / (1.0 + windows / probe);
+    [draw, first - draw * windows / probe]
+}
+
+/// `shares PATH.jsonl...`: the corrected shares of the lines that `path` wrote.
+pub fn shares(files: &[String]) -> Result<()> {
+    println!("{:32} {:>7}   draw  gradient  its products 1, 2, 4 updates apart    loss  one", "model", "windows");
+    for file in files {
+        for line in std::fs::read_to_string(file)?.lines() {
+            let line: Value = serde_json::from_str(line)?;
+            let number = |name: &str| line[name].as_f64().unwrap_or(f64::NAN);
+            let lag = |at: usize| line["lags"][at].as_f64().unwrap_or(f64::NAN);
+            let [draw, gradient] = corrected(number("noise"), lag(0), number("windows"), number("probe"));
+            println!(
+                "{:32} {:>7}  {draw:.3}     {gradient:.3}  {:.3} {:.3} {:.3}  {:.3}  {:.2e}",
+                line["model"].as_str().unwrap_or(""),
+                number("windows"),
+                lag(1),
+                lag(2),
+                lag(4),
+                number("loss"),
+                number("one")
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn path(args: &[String]) -> Result<()> {
     let [out, windows, passes, draws, settle, length, probe, models @ ..] = args else {
         return Err(
@@ -143,6 +176,8 @@ pub fn path(args: &[String]) -> Result<()> {
             "probe": windows * probe, "loss": loss, "size": size(&before[..count]),
             "one": far.sqrt() / size(&before[..count])});
         let readings = read(&batches, &probes, &moves, (draws == Draws::Cycle).then(|| order.period()));
+        let [noise, first] = [&readings["noise"], &readings["lags"][0]].map(|one| one.as_f64().unwrap_or(f64::NAN));
+        line["corrected"] = json!(corrected(noise, first, (windows * passes) as f64, (windows * probe) as f64));
         for (key, value) in readings.as_object().into_iter().flatten() {
             line[key] = value.clone();
         }
@@ -156,6 +191,22 @@ pub fn path(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::data::Random;
+
+    /// Batches of 4 and a probe of 8 draws of variance 4 about a gradient of 1: the shares of the draw and of the gradient are 1/2 each, and
+    /// the probe's own draw adds half as much as the batch's to both readings.
+    #[test]
+    fn the_draw_of_the_fixed_triples_is_taken_out() {
+        let mut random = Random(3);
+        let mut mean = |of: usize| -> f32 { 1.0 + 2.0 * random.normals(of, 1.0).iter().sum::<f32>() / of as f32 };
+        let count = 10_000;
+        let probe: Vec<f32> = (0..count).map(|_| mean(8)).collect();
+        let batches: Vec<Vec<f32>> = (0..400).map(|_| (0..count).map(|_| mean(4)).collect()).collect();
+        let readings = read(&batches, &vec![probe; 400], &batches, None);
+        let [noise, first] = [&readings["noise"], &readings["lags"][0]].map(|one| one.as_f64().unwrap());
+        assert!((noise - 0.75).abs() < 0.02 && (first - 0.75).abs() < 0.02, "{noise} {first}");
+        let [draw, gradient] = corrected(noise, first, 4.0, 8.0);
+        assert!((draw - 0.5).abs() < 0.02 && (gradient - 0.5).abs() < 0.02, "{draw} {gradient}");
+    }
 
     /// A wall `h y² / 2` alone, without a batch's draw: a gradient that changes its sign at every update is all swing, and
     /// a gradient that stays is all slope.
