@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.TablePrice.PairWeightsWinners
 public import Transformer.TwoBases.TablePrice.RealLeast
 public import Transformer.TwoBases.TablePrice.WrongWinner
 
@@ -15,16 +16,16 @@ the three sizes.
   `1.34`.
 * `strict_wrong_winner_price`: a wrong candidate that wins at each hidden pair, by little, for less
   than `1.17` clocks as well.
-* `recorded_wrong_winner`: so on a recorded split the least price of leading by `1` at the seen
-  pairs and being wrong at each hidden one lies between `0.994` and `1.17` clocks. On which side of
-  one clock it lies is open. With complex weights, against the complex clock, it is above it
-  (`RecordedLeast.lean`).
+* `recorded_wrong_winner`: on a recorded split some such layer costs less than `1.17` clocks and
+  each more than `0.994`. The second number is the bound for leading at the seen pairs and uses no
+  wrong winner. Whether one of them costs a clock or less is open. With complex weights, against the
+  complex clock, none does (`RecordedLeast.lean`).
 
 `RecordedReal.lean` puts a layer above the clock that does not lift the hidden answers on the mean.
-The layers here lift them, so it says nothing of them. Nor do other weights on the pairs alone help.
-They see the lifts only, and what they prove of a layer that lifts its answers as the clock does is
-less than one clock (`PairWeightsLimit.lean`). A bound above one clock has to use the wrong
-candidates.
+The layers here lift them, so it says nothing of them. Nor can other weights on the pairs alone put
+all layers with a wrong winner at every hidden pair above the clock: whatever the weights are, for
+some such layer they prove less than one clock (`pair_weights_miss_wrong_winners`). A bound above
+one clock has to use the wrong candidates.
 -/
 
 @[expose] public section

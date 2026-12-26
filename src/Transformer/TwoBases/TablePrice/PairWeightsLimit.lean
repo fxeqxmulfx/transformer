@@ -14,10 +14,12 @@ layer that lifts each answer by `1 - 1 / |G|`, as the clock does, then has at le
 * `pair_weights_below_clock`: with real weights, on a group of odd order, this number is less than
   the price of the clock, whatever the weights are, unless all pairs have the same one.
 
-So when a pair is hidden, and has the weight `0` while some pair has another, the method proves less
-than one clock for leading at the seen pairs. It does not follow that a layer costs less than one
-clock: it is a limit of the method. Weights on the leads over single wrong candidates are not
-covered.
+That it is no more than the price of the clock is clear, for the clock has these lifts. The theorem
+says that the two are equal only for even weights, and not by how much others fall short: it may be
+by little. So when a pair is hidden, and has the weight `0` while some pair has another, the method
+proves less than one clock for leading at the seen pairs. It does not follow that a layer costs less
+than one clock. For layers with a wrong winner at every hidden pair `PairWeightsWinners.lean` says
+the same. Weights on the leads over single wrong candidates are not covered.
 
 The proof looks at the units of one character. For a fixed `x` such a unit sees the weights of the
 row through the double of the character. If no unit exceeds the bound of the even weights, all those
@@ -39,8 +41,10 @@ weight. Then the price that the weights prove for a layer that lifts each answer
 which is `(1 - 1 / |G|) · (their sum) / bound`, is less than that of the clock, unless all pairs
 have the same weight. The weights may have any sign.
 
-It is a limit of this method. It says of no layer that it is cheaper than the clock, and weights on
-the leads over single wrong candidates may prove more. -/
+With `≤` in place of `<` it is clear, for the clock has such lifts itself. The content is that the
+two are equal for even weights only. By how much others fall short is not said. It is a limit
+of this method: no layer is said to be cheaper than the clock, and weights on the leads over single
+wrong candidates may prove more. -/
 theorem pair_weights_below_clock [Nontrivial G] (odd : Odd (Fintype.card G))
     (units : ∀ left right out : G → ℂ, (∀ x, (left x).im = 0) → (∀ x, (right x).im = 0) →
       (∀ x, (out x).im = 0) → (weighedPairing weight left right (centered out)).re ≤
@@ -106,7 +110,8 @@ theorem pair_weights_below_clock [Nontrivial G] (odd : Odd (Fintype.card G))
   exact uneven (by rw [even first.1 first.2, even second.1 second.2, even_rows, even_rows])
 
 /-- The witness: modulo 5 with one hidden pair, which has the weight `0` and all others `1`. No unit
-gets more than `√5` times its sizes out of them. -/
+gets more than `√5` times its sizes out of them. This is not the best bound for real units, so the
+two sides, `19.2` and `28.3`, are far apart. -/
 example : (1 - 1 / 5) * 24 < √5 * (realClockLayer (ZMod 5)).price := by
   have : Nontrivial (ZMod 5) := ⟨0, 1, by decide⟩
   have h := pair_weights_below_clock (G := ZMod 5) (by rw [ZMod.card]; decide)
