@@ -21,7 +21,10 @@ around `0` ends in the network without weights (`joint_descent_empties` in `Trai
 Nor does every other limit that is not a strict saddle have the two bases, or answer every question:
 from open sets of starts the run ends in local minima with a single wave, some with all answers
 right and a table in place of the characters, some with a part of the denominators only
-(`joint_descent_finds_right_answers` and `joint_descent_stops_at_a_part` in `JointMain`).
+(`joint_descent_finds_right_answers` and `joint_descent_stops_at_a_part` in `JointMain`). Nor does a
+loss far below that of a single wave ask for the characters: some runs end with half of the waves,
+half of the loss, all answers right and no character (`joint_descent_ends_at_half_the_loss` in
+`EndsMain`).
 
 **What is known of the two bases.** With small weight decay an open set of starts ends in a global
 minimum close to them (`joint_descent_can_end_in_two_bases` in `JointTwoBases`), and every run that
@@ -29,8 +32,8 @@ comes close enough to the least loss stays there (`joint_descent_keeps_two_bases
 widths, labels reproduced exactly force the characters (`two_bases_forced` in `ForcedBases`).
 
 **What is open.** All these starts lie near the ends. How many of the usual random starts find the
-two bases, and what a run ends with that is below the loss of a single wave
-(`joint_descent_keeps_many_units` in `JointLevel`) and not close to the least loss.
+two bases, and what a run ends with that is below `228144`, the level of the runs with half of the
+waves, and not close to the least loss.
 -/
 
 @[expose] public section

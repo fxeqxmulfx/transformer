@@ -44,7 +44,9 @@ have weights.
 Every step of a run is the start of the rest of it, so the same holds for the loss at any later
 moment.
 
-**What it does not say**: what the units hold, and how a run gets below such a level. -/
+**What it does not say**: what the units hold, and how a run gets below such a level. They need not
+hold Dirichlet characters at any level above `228144` (`joint_descent_ends_at_half_the_loss` in
+`EndsMain`). -/
 theorem joint_descent_keeps_many_units {decay : ℝ} (decay_pos : 0 < decay) (level : ℝ) :
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest →
       ∀ start : AllWeights k l, jointLoss decay start ≤ level →
