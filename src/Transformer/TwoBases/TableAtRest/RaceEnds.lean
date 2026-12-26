@@ -13,8 +13,10 @@ Source: `experiments/capri_milli_convergence/task.md`, *What is known*, 2 and 3,
   `tableGain² / (clockGain² + tableGain²)`.
 * `IsRace.table_tendsto_zero`, `IsRace.clock_tendsto_zero`: with any decay the table dies if the
   share starts above that value, and the clock dies if it starts below. The loss does not matter.
-* `IsRace.hasDerivAt_log_ratio`, `IsRace.ahead_iff`: the share moves away from that value at every
-  time, and never changes its direction.
+* `IsRace.ahead_iff`: the share never crosses that value.
+* `IsRace.hasDerivAt_log_ratio`: how fast. While the loss falls with the lead, as the cross-entropy
+  does at every lead, the share moves away from that value (`RaceFlow.lean`). Where the loss rises
+  with the lead, as a squared error does past the label, it moves back towards it.
 
 With two factors a unit in place of three there is no such value: the block of the larger gain wins
 from every start (`IsTakeover.table_tendsto_zero`).
@@ -79,8 +81,9 @@ theorem ahead_iff (race : IsRace pull clockGain tableGain decay clock table)
   · exact fun h => mul_neg_of_neg_of_pos h grows
 
 /-- **How fast the balance of the two leads moves**: the log of the clock's lead over the table's
-grows at the rate `9 · pull · (clockGain · clock - tableGain · table)`. The decay falls out. The
-rate has the sign of the difference, so it is negative below the least share. -/
+grows at the rate `9 · pull · (clockGain · clock - tableGain · table)`. The decay falls
+out. Where the pull is positive the rate has the sign of the difference, so it is negative below the
+least share. Where the loss rises with the lead the pull is negative, and the signs are exchanged. -/
 theorem hasDerivAt_log_ratio (race : IsRace pull clockGain tableGain decay clock table)
     (clock_gain : 0 < clockGain) (table_gain : 0 < tableGain) {t : ℝ} (after : 0 ≤ t)
     (clock_now : 0 < clock t) (table_now : 0 < table t) :
@@ -161,5 +164,8 @@ example : leastShare 2 1 = 1 / 5 := by norm_num [leastShare]
 
 example : leastShare 2 1 < leadShare 2 1 3 4 :=
   (leastShare_lt_iff two_pos one_pos three_pos four_pos).mpr (by norm_num)
+
+example : leadShare 2 1 1 3 < leastShare 2 1 :=
+  (leadShare_lt_iff two_pos one_pos one_pos three_pos).mpr (by norm_num)
 
 end Transformer.TwoBases.TableAtRest

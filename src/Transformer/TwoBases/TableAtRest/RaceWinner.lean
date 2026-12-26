@@ -13,7 +13,13 @@ They do not if loss plus decay is lower at the start than it is with no weights.
 * `IsRace.clock_takes_over`: from a share of the lead above `leastShare` the share goes to one and
   the clock keeps a lead.
 * `IsRace.table_stays`: from a share below `leastShare` the share goes to nothing, and the table
-  keeps a lead. So in this model the table is at rest there, and it is the decay that makes it so.
+  keeps a lead.
+
+The last two ask for a start that is better than no weights (`low`). Under the cross-entropy that is
+possible only at small decays (`none_lowest`). The clock of eight waves alone is better than no
+weights only below the decay `0.00234`, and the cheapest table of units that read one pair each alone
+only below `0.00011` (`decays_that_hold`). At the recorded coefficient `0.01` no start satisfies `low`
+for these two. Races that do satisfy it are in `RaceFlow.lean`.
 -/
 
 @[expose] public section
@@ -80,7 +86,8 @@ loss without weights. Then the table dies, the clock's share of the lead goes to
 time on the clock's lead stays above a positive number.
 
 It is gradient flow of two numbers, each block with its shape held, and any loss of the lead with a
-continuous slope. Where the clock's length settles is not said. -/
+continuous slope. Where the clock's length settles is not said. With much decay no start has `low`
+(`none_lowest`), and then the clock may die as well (`IsRace.both_die`). -/
 theorem clock_takes_over (slope : ∀ lead, HasDerivAt loss (-pull lead) lead)
     (race : IsRace (fun t => pull (commonLead clockGain tableGain (clock t) (table t))) clockGain
       tableGain decay clock table) (continuous : Continuous pull) (clock_gain : 0 < clockGain)
@@ -131,8 +138,8 @@ theorem clock_takes_over (slope : ∀ lead, HasDerivAt loss (-pull lead) lead)
 
 /-- **From a share below the least share the table stays.** The clock starts behind, and loss plus
 decay starts below the loss without weights. Then the clock dies, its share of the lead goes to
-nothing, and from some time on the table's lead stays above a positive number. No length of the
-training changes that in the model. -/
+nothing, and from some time on the table's lead stays above a positive number. Where the table's
+length settles is not said, and `low` asks for a small decay (`none_lowest`). -/
 theorem table_stays (slope : ∀ lead, HasDerivAt loss (-pull lead) lead)
     (race : IsRace (fun t => pull (commonLead clockGain tableGain (clock t) (table t))) clockGain
       tableGain decay clock table) (continuous : Continuous pull) (clock_gain : 0 < clockGain)

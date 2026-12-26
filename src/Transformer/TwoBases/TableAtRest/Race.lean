@@ -131,6 +131,10 @@ lemma isRace_no_pull : IsRace (fun _ => 0) 2 1 1 (fun t => 3 * Real.exp (-t))
   clock t _ := (((hasDerivAt_neg t).exp).const_mul 3).congr_deriv (by ring)
   table t _ := ((hasDerivAt_neg t).exp).congr_deriv (by ring)
 
+/-- The slopes of the objective for the loss `-lead`, whose pull is one everywhere. -/
+example := hasDerivAt_sharedObjective (loss := fun lead => -lead) (pull := fun _ => 1)
+  (fun lead => hasDerivAt_neg lead) 2 1 1 3 4
+
 example (t : ℝ) (after : 0 ≤ t) :=
   isRace_no_pull.gap_law continuousOn_const two_pos one_pos (by simp) (by simp) after
 
