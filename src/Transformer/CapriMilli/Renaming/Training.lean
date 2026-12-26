@@ -2,23 +2,30 @@ module
 
 public import Mathlib.Data.List.GetD
 public import Transformer.CapriMilli.Renaming.Data
+public import Transformer.CapriMilli.V3.StaysSchedule
 
 /-!
 # Capri-Milli v3: two tasks that are one under other names
 
 Source: `experiments/capri_milli_mixed/src/data.rs`, `Divide::hiding` and `drawn`, for the data;
-`experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`, for the training. The theorems
-are not in the source.
+`experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`, for the training;
+`experiments/capri_milli_convergence/task.md` for the recorded runs. The theorems are not in the
+source.
+
+A `Recipe` is what a run fixes before anything is drawn, and `recordedRecipe` that of the ten seeds
+with SiLU. `trainedPath` are the weights after each update for a draw and a start, and
+`trainedChance` is the chance that the weights after an update have a property, over the start and
+the shuffles.
 
 The rearrangement that hides the pairs moves with the names (`seenHalf_movedDraw`): move the
 triples in the shuffle and the pairs in their order, and the seen half is the old one, moved. The
 places of the windows stay. So `chance_weightPath_renamed` applies to the program's data.
 
-`chance_training_renamed`: when a permutation of the triples carries the lessons of one task to
-those of a second under new names, and carries pairs to pairs, the two trainings have one law up to
-these names, with hidden pairs or without. When the two tasks are the same, this is a symmetry of
-one training. `Tasks` says for which tasks that is so: not for `a / b + c` with the program's one
-table.
+`chance_training_renamed`, `trainedChance_renamed`: when a permutation of the triples carries the
+lessons of one task to those of a second under new names, and carries pairs to pairs, the two
+trainings have one law up to these names, with hidden pairs or without. When the two tasks are the
+same, this is a symmetry of one training. `Tasks` says for which tasks that is so: not for
+`a / b + c` with the program's one table.
 -/
 
 @[expose] public section
@@ -30,8 +37,43 @@ namespace Transformer.CapriMilli.Renaming
 open Capri (Token)
 open Grokking.FlatSpectrum.DivisionSum (Question)
 open Grokking.Protocol (Hyper)
+open Landscape.Neural (silu)
 
 variable {shape : Shape} {length : ℕ} {position item : Type*} [Fintype position]
+
+/-- What a run fixes before anything is drawn. The rate and the warmup in `hyper` are not used:
+`rates` has the rate of every update. -/
+structure Recipe (position : Type*) where
+  /-- The activation of the feed-forward network. -/
+  activation : ℝ → ℝ
+  /-- The rate of each update, counted from `1`. -/
+  rates : ℕ → ℝ
+  /-- The constants of AdamW. -/
+  hyper : Hyper
+  /-- How many pairs `(a / b, c)` are hidden whole. -/
+  hiddenPairs : ℕ
+  /-- The place in the seen half of each window of each update. -/
+  places : ℕ → position → ℕ
+
+/-- **The recipe of the ten recorded seeds**: SiLU, `441047` updates of the program's schedule at
+the peak rate `0.01`, `β₁ = 0.9`, `β₂ = 0.98`, `ε = 10⁻⁸`, decay `0.01`, `500` hidden pairs, and
+`2048` windows an update at the given places. The full batch would have a window for each place. -/
+noncomputable def recordedRecipe (places : ℕ → Fin 2048 → ℕ) : Recipe (Fin 2048) :=
+  ⟨silu, scheduleRate (1 / 100) (programWarmup 441047) (programCooldown 441047) 441047,
+    trainedHyper (1 / 100), 500, places⟩
+
+/-- The weights after each update of the training on a task, for a draw and a start. -/
+noncomputable def trainedPath (recipe : Recipe position) (lesson : Question → Lesson shape length)
+    (draw : Shuffle × PairShuffle) (start : Weights shape) : ℕ → Weights shape :=
+  weightPath recipe.activation recipe.rates recipe.hyper
+    (trainingBatches lesson recipe.hiddenPairs recipe.places draw) start
+
+/-- The chance that the weights after the update `step` have a property: the start is the
+program's, and all orders of the triples and of the pairs are as likely. -/
+noncomputable def trainedChance (recipe : Recipe position) (lesson : Question → Lesson shape length)
+    (step : ℕ) (property : Weights shape → Prop) : ENNReal :=
+  evenChance (programStart shape) fun draw start =>
+    property (trainedPath recipe lesson draw start step)
 
 /-- The rearrangement moves with a bijection that keeps what is chosen. -/
 theorem keptHalf_map {other : Type*} (move : item → other) {first : item → Bool}
@@ -64,24 +106,44 @@ theorem seenHalf_movedDraw {move : Equiv.Perm Question}
 
 /-- **Two tasks that are one under other names have the same training.** Let a permutation of the
 triples carry the lesson of each triple in the first task to a lesson of the second with all tokens
-renamed, and carry pairs `(a / b, c)` to pairs. Then, from the program's start, with even shuffles
-and `count` hidden pairs, the weights of the second training have the law of the renamed weights of
-the first: every event about the shuffles and the weights after all updates has the same chance.
-The places of the windows in the seen half are the same in both and may be any. -/
+renamed, and carry pairs `(a / b, c)` to pairs. Then, from the program's start and with even
+shuffles, the weights of the second training have the law of the renamed weights of the first: every
+event about the shuffles and the weights after all updates has the same chance. The recipe is the
+same in both and may be any. -/
 theorem chance_training_renamed (names : Equiv.Perm (Token shape.toShape))
     {move : Equiv.Perm Question} {pairMove : Equiv.Perm (ZMod 97 × ZMod 97)}
     (pairs : ∀ question, pairOf (move question) = pairMove (pairOf question))
     {first second : Question → Lesson shape length}
     (lessons : ∀ question, second (move question) = (first question).renamed names)
-    (activation : ℝ → ℝ) (rates : ℕ → ℝ) (hyper : Hyper) (count : ℕ) (places : ℕ → position → ℕ)
-    (event : Shuffle × PairShuffle → (ℕ → Weights shape) → Prop) :
-    evenChance (programStart shape) (fun draw start => event draw
-        (weightPath activation rates hyper (trainingBatches second count places draw) start)) =
+    (recipe : Recipe position) (event : Shuffle × PairShuffle → (ℕ → Weights shape) → Prop) :
+    evenChance (programStart shape) (fun draw start =>
+        event draw (trainedPath recipe second draw start)) =
       evenChance (programStart shape) fun draw start =>
-        event (movedDraw move pairMove draw) fun step => renamed names
-          (weightPath activation rates hyper (trainingBatches first count places draw) start step) :=
+        event (movedDraw move pairMove draw) fun step =>
+          renamed names (trainedPath recipe first draw start step) :=
   chance_weightPath_renamed names (movedDraw move pairMove) (fun draw step place => by
     rw [trainingBatches, seenHalf_movedDraw pairs]
-    exact (congrArg second (List.getD_map _ (draw.1 0) move)).trans (lessons _)) activation rates hyper event
+    exact (congrArg second (List.getD_map _ (draw.1 0) move)).trans (lessons _)) recipe.activation
+      recipe.rates recipe.hyper event
+
+/-- The same for a property of the weights after one update. -/
+theorem trainedChance_renamed (names : Equiv.Perm (Token shape.toShape))
+    {move : Equiv.Perm Question} {pairMove : Equiv.Perm (ZMod 97 × ZMod 97)}
+    (pairs : ∀ question, pairOf (move question) = pairMove (pairOf question))
+    {first second : Question → Lesson shape length}
+    (lessons : ∀ question, second (move question) = (first question).renamed names)
+    (recipe : Recipe position) (step : ℕ) (property : Weights shape → Prop) :
+    trainedChance recipe second step property =
+      trainedChance recipe first step fun weights => property (renamed names weights) :=
+  chance_training_renamed names pairs lessons recipe fun _ path => property (path step)
+
+/-! The witness: the names that stay the same, for any lessons. `Multiplied` and `Kept` have the
+others. -/
+
+example (lesson : Question → Lesson trainedShape 2) (places : ℕ → Fin 2048 → ℕ) (step : ℕ)
+    (property : Weights trainedShape → Prop) :=
+  trainedChance_renamed (Equiv.refl _) (move := Equiv.refl _) (pairMove := Equiv.refl _)
+    (fun _ => rfl) (first := lesson) (second := lesson) (fun _ => rfl) (recordedRecipe places) step
+    property
 
 end Transformer.CapriMilli.Renaming

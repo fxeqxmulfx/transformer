@@ -19,8 +19,8 @@ its place `b`.
   elements, and that has none. `move_eq_id_of_renames` says it for the map of the triples, so for
   the one above and for `(a, b, c, q) → (m a, m b, c, q)` too.
 * What multiplication by `m` does: it carries `n (a / b) + c` to `m n (a / b) + c`
-  (`questionLesson_scaled`). So these `96` tasks are one task for the program, up to the names of the
-  rows. `Multiplied` has the law of their training.
+  (`questionLesson_scaled`). So these `96` tasks are one task for the program, up to the names of
+  the rows. `Multiplied` has the law of their training.
 
 So the symmetry of the program compares different tasks. It says nothing of two waves in one run on
 `a / b + c`. `Waves` has what it does say, `Kept` tasks and tables for which the conclusion of the
@@ -83,6 +83,14 @@ theorem quotientOf_scaled (multiplier : (ZMod 97)ˣ) (question : Question) :
     quotientOf (scaledQuestion multiplier question) = quotientOf question :=
   mul_div_mul_left _ _ multiplier.ne_zero
 
+/-- Multiplication by `m` multiplies the answer and turns the task `n (a / b) + c` into
+`m n (a / b) + c`. -/
+theorem multipliedAnswer_scaled (multiplier factor : (ZMod 97)ˣ) (question : Question) :
+    multipliedAnswer (multiplier * factor) (scaledQuestion multiplier question) =
+      multiplier * multipliedAnswer factor question := by
+  rw [multipliedAnswer, quotientOf_scaled, multipliedAnswer, Units.val_mul, mul_add, mul_assoc]
+  rfl
+
 /-- **Multiplication by `m` carries the task `n (a / b) + c` to `m n (a / b) + c`.** -/
 theorem questionLesson_scaled (multiplier factor : (ZMod 97)ˣ) (question : Question) :
     questionLesson (shape := shape) (multipliedAnswer (multiplier * factor))
@@ -92,11 +100,7 @@ theorem questionLesson_scaled (multiplier factor : (ZMod 97)ˣ) (question : Ques
       scaledNames multiplier ∘ questionTokens question := by
     funext place
     fin_cases place <;> exact (scaledNames_token multiplier _).symm
-  have right : multipliedAnswer (multiplier * factor) (scaledQuestion multiplier question) =
-      multiplier * multipliedAnswer factor question := by
-    rw [multipliedAnswer, quotientOf_scaled, multipliedAnswer, Units.val_mul, mul_add, mul_assoc]
-    rfl
-  rw [questionLesson, tokens, right, ← scaledNames_token]
+  rw [questionLesson, tokens, multipliedAnswer_scaled, ← scaledNames_token]
   rfl
 
 attribute [local instance] fact97 in

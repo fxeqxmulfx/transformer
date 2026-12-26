@@ -18,10 +18,11 @@ order (`length_seenHalf`), and `trainingBatches` picks the triple of each window
 its place in that order. With no hidden pair the seen triples are the first half of the shuffle
 (`seenHalf_zero`).
 
-What is random here: the two shuffles, all orders as likely, and the start (`Law`). The generator
-of the program is replaced by even draws. The places of the windows (`places`) may be any, so the
-program's own sequence is covered, and by an average over it any random one that does not depend on
-the start and the shuffles. The full batch is the sequence with each place once in every update.
+What is random here: the two shuffles, all orders as likely, and the start (`Law`), independent of
+each other. The program makes them from one seed with a generator, which this replaces by even
+draws. The places of the windows (`places`) may be any fixed ones, so the program's own sequence for
+a seed is covered, and by an average any random one that is independent of the start and the
+shuffles. The full batch is the sequence with each place once in every update.
 
 `Training` has what a renaming does to these data.
 -/

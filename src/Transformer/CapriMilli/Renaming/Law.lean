@@ -186,4 +186,7 @@ example (event : Unit → (ℕ → Weights trainedShape) → Prop) :=
     (second := fun _ _ _ => lesson.renamed names) (fun _ _ _ => rfl) silu (fun _ => 1 / 100)
     (trainedHyper (1 / 100)) event
 
+example (event : Bool → Weights trainedShape → Prop) := evenChance_moved
+  (measurePreserving_renamed (shape := trainedShape) (Equiv.swap 0 1)) (Equiv.swap true false) event
+
 end Transformer.CapriMilli.Renaming

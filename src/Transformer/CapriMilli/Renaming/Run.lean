@@ -10,19 +10,17 @@ Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `finish_backward` and `a
 `experiments/capri_milli_v3` reuses and `experiments/capri_milli_mixed/src/engine.rs` repeats. The
 theorems are not in the source.
 
-One update of the program takes the gradient of the batch's loss, caps the part of the offsets, moves
-both moments, decays the table and the matrices, and divides by the root of the second moment plus
-`ε`. After the gradient everything is done number by number, but for the cap, which reads the offsets
-alone.
-So an update commutes with a permutation of the numbers that keeps the decayed ones decayed and the
-offsets in place (`scheduledAdamRun_moved`, `batchField_renamed`), and a renaming of the tokens is
-one, as it moves whole rows of the table. The run from the renamed checkpoint on the renamed batches
-is the renamed run, after every update, for any rates, constants and batches
-(`lessonRun_renamed`).
+One update of the program takes the gradient of the batch's loss, caps the part of the offsets,
+moves both moments, decays the table and the matrices, and divides by the root of the second moment
+plus `ε`. After the gradient everything is done number by number, but for the cap, which reads the
+offsets alone. So an update commutes with a permutation of the numbers that keeps the decayed ones
+decayed and the offsets in place, if the gradient does (`scheduledAdamRun_moved`). A renaming of the
+tokens is one, as it moves whole rows of the table (`batchField_renamed`). The run from the renamed
+checkpoint on the renamed batches is the renamed run, after every update, for any rates, constants
+and batches (`lessonRun_renamed`).
 
-Other rotations of the numbers do not commute with AdamW. It divides each number of the gradient by
-the size of that number, and this depends on the axes: the first step at a slope turned by 45° is
-not the turned first step (`first_step_not_turned`).
+A rotation of the numbers that is no such permutation does not commute with AdamW in general:
+`Rotation` has a turn by 45° that does not.
 -/
 
 @[expose] public section
@@ -139,8 +137,8 @@ theorem params_lessonRun_renamed (activation : ℝ → ℝ) (rates : ℕ → ℝ
       renamed names (lessonRun activation rates hyper batches start step).params :=
   congrArg AdamState.params (lessonRun_renamed names activation rates hyper batches start step)
 
-/-- On the full batch of a set of triples `lessonRun` sees the field of the other files of this
-folder. -/
+/-- On the batch with each triple of a set once, an update sees the field `programFieldWith` of
+`V3.ActivationTraining`. -/
 theorem batchField_questions (activation : ℝ → ℝ)
     (seen : Finset Grokking.FlatSpectrum.DivisionSum.Question) :
     batchField (shape := divisionShape shape) activation (fun question : seen =>
@@ -150,36 +148,11 @@ theorem batchField_questions (activation : ℝ → ℝ)
   unfold batchField programFieldWith
   rw [losses]
 
-/-- The direction of the first update of AdamW, with both corrections done: the gradient over its
-absolute value plus `ε`, in each coordinate. -/
-noncomputable def firstStep (eps : ℝ) (slope : Fin 2 → ℝ) : Fin 2 → ℝ :=
-  fun place => slope place / (|slope place| + eps)
-
-/-- **AdamW does not commute with rotations.** The turn by 45° takes the slope `(√2, 0)` to `(1, 1)`,
-and for no `ε ≥ 0` is the first step at `(1, 1)` the turned first step at `(√2, 0)`. -/
-theorem first_step_not_turned {eps : ℝ} (eps_nonneg : 0 ≤ eps) :
-    let turned (vector : Fin 2 → ℝ) : Fin 2 → ℝ :=
-      ![(vector 0 - vector 1) / √2, (vector 0 + vector 1) / √2]
-    turned ![√2, 0] = ![1, 1] ∧ firstStep eps ![1, 1] ≠ turned (firstStep eps ![√2, 0]) := by
-  have root_pos : 0 < √(2 : ℝ) := by positivity
-  have root_sq : √(2 : ℝ) * √2 = 2 := Real.mul_self_sqrt (by norm_num)
-  have root_gt : 1 < √(2 : ℝ) := by
-    rw [Real.lt_sqrt (by norm_num)]
-    norm_num
-  refine ⟨by simp [root_pos.ne'], fun same => ?_⟩
-  have first := congrFun same 0
-  simp only [firstStep, Matrix.cons_val_zero, Matrix.cons_val_one, abs_one, abs_zero, zero_div,
-    sub_zero, abs_of_pos root_pos] at first
-  rw [div_div, div_eq_div_iff (by positivity) (by positivity)] at first
-  nlinarith
-
-/-! The witness for the first theorem: two numbers exchanged that have one decay, and a slope that is
-the point. For the others the renamed batches are given. -/
+/-! The witness for the first theorem: two numbers exchanged that have one decay, and a slope that
+is the point. The others hold for any batches. -/
 
 example (start : Fin 2 → ℝ) (step : ℕ) := scheduledAdamRun_moved (Equiv.swap 0 1) (fun _ => 1 / 100)
   (decay := fun _ => 1 / 100) (fun _ => rfl) (9 / 10) (49 / 50) (1 / 10 ^ 8)
   (first := fun _ slope => slope) (second := fun _ slope => slope) (fun _ _ => rfl) start step
-
-example := first_step_not_turned (eps := 1 / 10 ^ 8) (by positivity)
 
 end Transformer.CapriMilli.Renaming
