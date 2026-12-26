@@ -11,7 +11,9 @@ satisfies `decay · point i = -g i / (|g i| + ε)`, which makes it a critical po
 `loss + ε Σ h` for the penalty `h` of item WD17. The second derivative of that function along a
 direction `d` is `⟨Dg(point) d, d⟩ + ε Σ h''(point i) d i²`, and at a limit
 `ε h''(point i) = ε decay / (1 - decay |point i|)² = decay (|g i| + ε)² / ε`
-(`decay_mul_sq_div_eq`). `penalizedCurvature` is this form, written with the field `g` alone.
+(`decay_mul_sq_div_eq`). `penalizedCurvature` is this form, written with the field `g` alone. That
+it is the second derivative at such a point is proved in `AnswersSecondDerivative`
+(`hasDerivAt_deriv_penalizedLoss`); at a point without the identity it need not be.
 
 For the factors `(U, V)` of a matrix and the field `pairField G` of item WD20, take a direction
 `(A, B)` with `A Vᴴ = 0` and `U Bᴴ = 0`. The product along it is `U Vᴴ + t² A Bᴴ`, so the first
@@ -29,7 +31,9 @@ open Transformer.Grokking.FlatSpectrum Transformer.Grokking.FlatSpectrum.Trainin
 
 /-- **The second-order form of `loss + ε Σ h`** at a limit `point` of AdamW along `direction`, for
 the gradient field `field` (`review/flat_spectrum.md`, item WD17): `⟨Dg d, d⟩` plus
-`decay (|g i| + ε)² / ε · d i²` summed over the coordinates. -/
+`decay (|g i| + ε)² / ε · d i²` summed over the coordinates. Where
+`decay · point i = -g i / (|g i| + ε)` it is the second derivative of `loss + ε Σ h` along
+`direction` (`hasDerivAt_deriv_penalizedLoss`); elsewhere it need not be. -/
 noncomputable def penalizedCurvature {ι : Type*} [Fintype ι] (field : (ι → ℝ) → ι → ℝ)
     (eps decay : ℝ) (point direction : ι → ℝ) : ℝ :=
   ∑ coordinate, fderiv ℝ field point direction coordinate * direction coordinate +

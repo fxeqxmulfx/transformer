@@ -15,11 +15,22 @@ starts inside the open box `decay · |x i| < 1`, below one bound on the learning
 
 * every run converges, to a point with `decay · x i = -g i / (|g i| + ε)`
   (`adamW_converges_uniformly`), which is a critical point of `loss + ε Σ h`;
-* for almost every start the second derivative of `loss + ε Σ h` at the limit is at least
-  `-margin · |d|²` along every direction `d` (`exists_rateBound_ae_curvature`).
+* for almost every start the second-order form of `loss + ε Σ h` at the limit is at least
+  `-margin · |d|²` along every direction `d` (`exists_rateBound_ae_curvature`); at a limit this form
+  is the second derivative (`AnswersSecondDerivative`).
 
 `adamW_converges_to_second_order` joins the two. The margin is any positive number chosen before the
 rate. Nothing here says that such a point is a minimum: that is a property of the loss.
+
+What the hypotheses mean for the programs. The bound on the rate depends on the loss, the box, the
+margin, `β₁`, `β₂`, `ε`, the decay and the warmup, is not computed, and so says nothing about a
+recorded rate. The null set of the starts depends on the rate. "Almost every" is for the Lebesgue
+measure on all coordinates: starts of which some coordinates are fixed, such as the gains `1` and
+the biases `0` of LayerNorm, are a null set, and nothing is said about them. Every coordinate is
+decayed, which is so in openai/grok (`configure_optimizers` has one group of all parameters) and not
+in Capri-Milli. The loss is analytic, which that of a network with ReLU, the default of openai/grok,
+is not. Every update sees one loss; openai/grok draws `min(512, half)` questions unless `batchsize`
+is `-1`.
 -/
 
 @[expose] public section
@@ -70,9 +81,10 @@ theorem lossField_symmetric (analytic : ∀ point, AnalyticAt ℝ loss point)
 /-- **Full-batch AdamW converges to second-order points of its penalized loss** (openai/grok,
 `CustomAdamW.step`; `review/flat_spectrum.md`, items WD13 and WD17; arXiv:1710.07406, §4). The loss
 is analytic, `0 ≤ β₁, β₂ < 1`, `ε > 0`, the weight decay is positive, `decay · size < 1`, and
-`margin > 0`. Below one bound on the learning rate, almost every start with `|x i| ≤ size` has a run
-that converges to a point where `decay · x i = -g i / (|g i| + ε)` and where the second-order form of
-`loss + ε Σ h` is at least `-margin · |d|²`. -/
+`margin > 0`. Below one bound on the learning rate, which depends on all of these and on the warmup,
+almost every start with `|x i| ≤ size` has a run that converges to a point where
+`decay · x i = -g i / (|g i| + ε)` and where the second-order form of `loss + ε Σ h` is at least
+`-margin · |d|²`. `adamW_converges_to_second_derivative` has the second derivative itself. -/
 theorem adamW_converges_to_second_order (analytic : ∀ point, AnalyticAt ℝ loss point)
     {beta1 beta2 eps decay size margin : ℝ} (warmup : ℕ)
     (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2)
