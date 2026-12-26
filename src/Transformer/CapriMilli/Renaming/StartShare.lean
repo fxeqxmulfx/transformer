@@ -26,9 +26,7 @@ open MeasureTheory Transformer.CapriMilli.V3
 namespace Transformer.CapriMilli.Renaming
 
 open Grokking.FlatSpectrum.DivisionSum (Question answer card_pair card_question fact97)
-open Grokking.Protocol.AdamConvergence (isProbabilityMeasure_initialLaw undecayedStart)
 open Landscape.Neural (analyticAt_silu)
-open Wide (programVariance)
 
 variable {shape : Shape} {activation : ℝ → ℝ}
 
@@ -82,8 +80,6 @@ the chance that a random start answers a triple right that is drawn evenly from 
 theorem programStart_share_le (smooth : ∀ value, AnalyticAt ℝ activation value) :
     evenChance (programStart (divisionShape shape)) (fun question weights =>
       RightOn activation weights (questionLesson answer question)) ≤ 3 / 97 + 1 / 94 := by
-  have law : IsProbabilityMeasure (programStart (divisionShape shape)) :=
-    isProbabilityMeasure_initialLaw decays (programVariance _) (undecayedStart _)
   have each (question : Question) : programStart (divisionShape shape)
       {weights | RightOn activation weights (questionLesson answer question)} ≤
         (if AnswerInWindow question then 1 else 0) + 1 / 94 := by

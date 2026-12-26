@@ -127,4 +127,7 @@ example := mean_getD (items := [(2 : ℕ), 3, 5]) (by decide) (size := 3) rfl 0
 
 example := sum_getD [2, 3, 5] (size := 3) rfl 0 fun number : ℕ => (number : ℝ)
 
+example (draw : Shuffle × PairShuffle) := batchLoss_fullBatch (shape := trainedShape) (count := 500)
+  (by norm_num) silu draw 1
+
 end Transformer.CapriMilli.Renaming

@@ -5,9 +5,9 @@ public import Transformer.CapriMilli.Renaming.WavesTasks
 /-!
 # Capri-Milli v3: when the names keep the task, all waves are as likely
 
-Source: `experiments/capri_milli_convergence/tracks/clock-waves.md`, "each of the 48 frequencies
-wins with one probability"; `experiments/capri_milli_mixed/src/data.rs` for the training. The
-theorems are not in the source.
+Source: `experiments/capri_milli_convergence/tracks/clock-waves.md` (commit `53e4a9965`, branch
+`why-clock-waves`), "each of the 48 frequencies wins with one probability";
+`experiments/capri_milli_mixed/src/data.rs` for the training. The theorems are not in the source.
 
 Here is the condition under which that sentence is true. For every multiplier `m` there have to be
 new names of the tokens that carry the lessons of the task to lessons of the same task, and pairs to
@@ -77,13 +77,6 @@ theorem chance_right_of_kept
   rw [trainedChance_renamed (names multiplier) (pairs multiplier) (lessons multiplier)]
   simp only [lessons, rightOn_renamed]
 
-/-! The witnesses of the first theorem are in `Clear` and `Apart`. For the second, names that stay
-the same for every multiplier satisfy the hypotheses. -/
-
-example (lesson : Question → Lesson trainedShape 2) (places : ℕ → Fin 2048 → ℕ) (step : ℕ)
-    (multiplier : (ZMod 97)ˣ) (question : Question) :=
-  chance_right_of_kept (names := fun _ => Equiv.refl _) (move := fun _ => Equiv.refl _)
-    (pairMove := fun _ => Equiv.refl _) (fun _ _ => rfl) (lesson := lesson) (fun _ _ => rfl)
-    (recordedRecipe places) step multiplier question
+/-! The witnesses of both theorems are in `Clear` and `Apart`, with names that move the tokens. -/
 
 end Transformer.CapriMilli.Renaming

@@ -5,11 +5,11 @@ public import Transformer.CapriMilli.Renaming.Clear
 /-!
 # Capri-Milli v3: with rows of its own for `b` all waves of `a / b + c` are as likely
 
-Source: `experiments/capri_milli_convergence/tracks/clock-waves.md`: "For `m ≠ 0`,
-`(a, b, c, q) → (m a, b, m c, m q)` maps the table on itself and the wave `k` on `k / m` […] So the
-law of the whole run is the same after the map, and each of the 48 frequencies wins with one
-probability." This is no program of the repository, but the least change of the recorded one for
-which the quoted sentence is true.
+Source: `experiments/capri_milli_convergence/tracks/clock-waves.md` (commit `53e4a9965`, branch
+`why-clock-waves`): "For `m ≠ 0`, `(a, b, c, q) → (m a, b, m c, m q)` maps the table on itself and
+the wave `k` on `k / m` […] So the law of the whole run is the same after the map, and each of the
+48 frequencies wins with one probability." This is no program of the repository. It is the recorded
+one with the smallest change that we know of for which the quoted sentence is true.
 
 The denominators get rows of their own: the table has `194` rows, `a`, `c` and the answer `q` are
 the tokens `0` to `96`, and `b` is the token `97 + b` (`apartLesson`). Everything else, the network,

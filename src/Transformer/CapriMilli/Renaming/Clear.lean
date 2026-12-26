@@ -6,7 +6,8 @@ public import Transformer.CapriMilli.Renaming.Kept
 # Capri-Milli v3: with the quotient in the clear all waves are as likely
 
 Source: the arms `clear-first` and `clear-second` of
-`experiments/capri_milli_convergence/tracks/division-first.md`: the windows `x, b, c` and `a, x, c`
+`experiments/capri_milli_convergence/tracks/division-first.md` (commit `4184e7cee`, branch
+`why-division-first`): the windows `x, b, c` and `a, x, c`
 with `x = a / b`, asked `q = x + c`, with the network, the halves and the hidden pairs of the plain
 runs. The theorems are not in the source.
 
@@ -169,5 +170,26 @@ example (places : ℕ → Fin 2048 → ℕ) := chance_wave_clearSecond (shape :=
     (clockReading silu clearSecondLesson residueToken answer weights))
   (mem_clearSecondClock_scaled silu (1 / 40)) (recordedRecipe places) 441047 (first := 1)
   (second := 5) (by decide) (by decide)
+
+/-! The witness for `chance_wave_eq_of_kept`: the first example, by the general theorem. -/
+
+example (places : ℕ → Fin 2048 → ℕ) := chance_wave_eq_of_kept
+  (fun multiplier => pairOf_moved multiplier multiplier)
+  (clearFirstLesson_moved (shape := trainedShape)) (rule := fun weights => leadingWaves (1 / 40)
+    (clockReading silu clearFirstLesson residueToken answer weights))
+  (mem_clearFirstClock_scaled silu (1 / 40)) (recordedRecipe places) 441047 (first := 1)
+  (second := 5) (by decide) (by decide)
+
+/-! The witness for `chance_right_of_kept`: with the quotient in the place of `a` a triple and the
+triple with the quotient, `b` and `c` negated are answered right with the same chance. -/
+
+example (places : ℕ → Fin 2048 → ℕ) (question : Question) :
+    trainedChance (recordedRecipe places) (clearFirstLesson (shape := trainedShape)) 441047
+        (fun weights => RightOn silu weights
+          (clearFirstLesson (movedQuestion (-1 * -1) (-1) (-1) question))) =
+      trainedChance (recordedRecipe places) (clearFirstLesson (shape := trainedShape)) 441047
+        fun weights => RightOn silu weights (clearFirstLesson question) :=
+  chance_right_of_kept (fun multiplier => pairOf_moved multiplier multiplier)
+    clearFirstLesson_moved (recordedRecipe places) 441047 (-1) question
 
 end Transformer.CapriMilli.Renaming

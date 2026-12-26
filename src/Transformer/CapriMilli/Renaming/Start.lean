@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.Renaming.Answered
+public import Transformer.CapriMilli.Renaming.Multiplied
 
 /-!
 # Capri-Milli v3: the score before the first update
@@ -30,9 +30,7 @@ namespace Transformer.CapriMilli.Renaming
 
 open Capri (Token)
 open Grokking.FlatSpectrum.DivisionSum (Question answer fact97)
-open Grokking.Protocol.AdamConvergence (isProbabilityMeasure_initialLaw undecayedStart)
 open Landscape.Neural (analyticAt_parameter analyticAt_silu silu)
-open Wide (programVariance)
 
 variable {shape : Shape} {length : ℕ} {activation : ℝ → ℝ}
 
@@ -58,8 +56,6 @@ theorem programStart_right_le (smooth : ∀ value, AnalyticAt ℝ activation val
     {lesson : Lesson shape length} (absent : lesson.right ∈ absentTokens lesson) :
     programStart shape {weights | RightOn activation weights lesson} ≤
       1 / (absentTokens lesson).card := by
-  have law : IsProbabilityMeasure (programStart shape) :=
-    isProbabilityMeasure_initialLaw decays (programVariance shape) (undecayedStart shape)
   let event (token : Token shape.toShape) : Set (Weights shape) :=
     {weights | RightOn activation weights ⟨lesson.tokens, token⟩}
   have equal (token : Token shape.toShape) (outside : token ∈ absentTokens lesson) :
@@ -81,11 +77,10 @@ theorem programStart_right_le (smooth : ∀ value, AnalyticAt ℝ activation val
   have total : ∑ token ∈ absentTokens lesson, programStart shape (event token) ≤ 1 :=
     (measure_biUnion_finset (fun one _ other _ => disjoint one other) fun token _ =>
       (isOpen_rightOn smooth ⟨lesson.tokens, token⟩).measurableSet).symm.trans_le
-        (law.measure_univ ▸ measure_mono (Set.subset_univ _))
+        (measure_univ (μ := programStart shape) ▸ measure_mono (Set.subset_univ _))
   rw [Finset.sum_congr rfl equal, Finset.sum_const, nsmul_eq_mul, mul_comm] at total
   exact (ENNReal.le_div_iff_mul_le (.inl (Nat.cast_ne_zero.2
     (Finset.card_ne_zero_of_mem absent))) (.inl (ENNReal.natCast_ne_top _))).2 total
-
 
 /-- A window of three tokens leaves at least `94` of the `97` out. -/
 theorem card_absentTokens_ge (lesson : Lesson (divisionShape shape) 2) :
@@ -124,7 +119,14 @@ theorem programStart_question_le (smooth : ∀ value, AnalyticAt ℝ activation 
 
 instance : DecidablePred AnswerInWindow := fun _ => inferInstanceAs (Decidable (_ ∨ _ ∨ _))
 
-/-! The witness: SiLU at the recorded shape, and the triple `(1, 1, 1)` with the answer `2`. -/
+/-! The witnesses: SiLU at the recorded shape, the window `0, 1, 2` asked for `3`, and the triple
+`(1, 1, 1)` with the answer `2`. -/
+
+example := isOpen_rightOn (shape := trainedShape) analyticAt_silu ⟨![0, 1, 2], 3⟩
+
+example := programStart_right_le (shape := trainedShape) analyticAt_silu
+  (lesson := (⟨![0, 1, 2], 3⟩ : Lesson trainedShape 2))
+  (Finset.mem_filter.2 ⟨Finset.mem_univ _, by decide⟩)
 
 attribute [local instance] fact97 in
 example := programStart_question_le (shape := trainedShape) analyticAt_silu
