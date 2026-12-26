@@ -13,7 +13,8 @@
 //! `why standstill exits OUT.jsonl UNTIL EVERY AFTER SETTINGS DIR:UPDATE:ORDER,ORDER...`...: trains on from each model, on
 //! the batches of each order, `own` for those of the recorded run, until `AFTER` updates past the first report whose held-out loss is
 //! under 4.3, or to `UNTIL`, and reads the lift every `EVERY` updates, a multiple of 250, or never if 0; see `training.rs`. It trains
-//! as the recorded run did, or as `SETTINGS` say, see [`Settings`]. `sizes OUT.jsonl DIR:UPDATE,...` reads the size of every matrix.
+//! as the recorded run did, or as `SETTINGS` say, see [`Settings`]; `change DIR:UPDATE OUT SETTINGS` writes what it starts from. `sizes OUT.jsonl DIR:UPDATE,...` reads the size of every matrix, and `looks` where
+//! the attention looks.
 //!
 //! `why standstill push OUT.jsonl DIR:UPDATE,UPDATE...`...: how fast the loss makes the lift grow; see `pushing.rs`.
 //!
@@ -21,6 +22,7 @@
 //! walks `UPDATES` independent steps of the rate, read over so many shifts on the processor.
 
 mod editing;
+mod looking;
 mod pushing;
 mod reading;
 mod training;
@@ -72,6 +74,7 @@ fn appended(out: &str) -> Result<std::fs::File> {
 enum Read {
     Lift,
     Sizes,
+    Looks,
     /// The state at `b`, or at `c` of one shift.
     State(Option<u32>),
     /// The lift over so many shifts `c`, on the processor.
@@ -90,6 +93,7 @@ fn read(out: &str, models: &[String], what: Read) -> Result<()> {
             let weights = saved(dir, shape, update)?;
             let mut line = match (&cuda, what) {
                 (Some(cuda), _) => Bench { cuda, shape, kinds: kinds.clone() }.survey(&weights)?.value(),
+                (None, Read::Looks) => looking::looking(&weights, shape),
                 (None, Read::Sizes) => sizes(shape, &weights),
                 (None, Read::State(shift)) => reading::state(&weights, shape, shift, threads()),
                 (None, Read::Slowly(count)) => {
@@ -145,13 +149,17 @@ fn edit(model: &str, out: &str, what: &str, factors: &[String]) -> Result<()> {
 
 /// How runs differ from the recorded one: `half` for none of it, or by commas `whole` for training on every triple of the pairs that
 /// are not hidden, `first:COUNT` for the first of the half alone, `rate:FACTOR` for that many times the rate, and `scale:FACTOR` for
-/// starting from that many times each matrix whose scale the scores do not see, all but Up: the same scores, under smaller steps.
+/// starting from that many times each matrix whose scale the scores do not see, all but Up: the same scores, under smaller steps;
+/// `open:BLOCK` for starting with the queries and keys that the block had before any update, at the size they have now, and its gains
+/// 1, so that its heads look at every position again; and `hold:BLOCK` for holding the block's queries and keys as they start.
 #[derive(Default)]
 struct Settings {
     whole: bool,
     first: Option<usize>,
     rate: Option<f64>,
     scale: Option<f32>,
+    open: Option<usize>,
+    hold: Option<usize>,
 }
 
 impl Settings {
@@ -164,6 +172,8 @@ impl Settings {
                 Some(("first", count)) => out.first = Some(count.parse()?),
                 Some(("rate", factor)) => out.rate = Some(factor.parse()?),
                 Some(("scale", factor)) => out.scale = Some(factor.parse()?),
+                Some(("open", block)) => out.open = Some(block.parse()?),
+                Some(("hold", block)) => out.hold = Some(block.parse()?),
                 _ => return Err(format!("why standstill: no setting {one}").into()),
             }
         }
@@ -179,13 +189,32 @@ impl Settings {
         Divide { seen, held, pairs, hidden }
     }
 
-    fn weights(&self, shape: Shape, mut weights: Vec<f32>) -> Vec<f32> {
+    /// The weights that a run starts from, `first` those before any update.
+    fn weights(&self, shape: Shape, mut weights: Vec<f32>, first: &[f32]) -> Vec<f32> {
+        if let Some(block) = self.open {
+            for range in [shape.q(block)..shape.k(block), shape.k(block)..shape.v(block)] {
+                let size = |weights: &[f32]| weights.iter().map(|weight| weight * weight).sum::<f32>().sqrt();
+                let times = size(&weights[range.clone()]) / size(&first[range.clone()]);
+                range.for_each(|at| weights[at] = times * first[at]);
+            }
+            let gains = shape.gains() + block * shape.heads;
+            weights[gains..gains + shape.heads].fill(1.0);
+        }
         let scale = self.scale.unwrap_or(1.0);
         let up = |at: usize| (0..shape.layers).any(|l| (shape.up(l)..shape.down(l)).contains(&at));
         let seen_scale = |at: &usize| *at < shape.gains() && !up(*at);
         (0..weights.len()).filter(seen_scale).for_each(|at| weights[at] *= scale);
         weights
     }
+}
+
+/// `change`: the weights that a run by `settings` starts from, as `recipe --save` writes them.
+fn change(model: &str, out: &str, settings: &str) -> Result<()> {
+    let (dir, update) = parted(model)?;
+    let update = update.parse()?;
+    let shape = shape_of(dir)?.0;
+    let weights = Settings::named(settings)?.weights(shape, saved(dir, shape, update)?, &saved(dir, shape, 0)?);
+    written(dir, Path::new(out), update, &weights)
 }
 
 fn exits(out: &str, [until, every, after]: [usize; 3], settings: &str, models: &[String]) -> Result<()> {
@@ -198,11 +227,21 @@ fn exits(out: &str, [until, every, after]: [usize; 3], settings: &str, models: &
         let (dir, update) = parted(&one)?;
         let (shape, seed) = shape_of(dir)?;
         let from: usize = update.parse()?;
-        let weights = with.weights(shape, saved(dir, shape, from)?);
+        let first = if with.open.is_some() { saved(dir, shape, 0)? } else { Vec::new() };
+        let weights = with.weights(shape, saved(dir, shape, from)?, &first);
+        let held = with.hold.map(|block| shape.q(block)..shape.v(block));
         let data = with.triples(Divide::hiding(seed, hidden_of(dir)?));
         for order in orders.split(',') {
             let order = if order == "own" { seed } else { order.parse()? };
-            let course = training::Course { from, order, until, every, after, rate: 1e-2 * with.rate.unwrap_or(1.0) };
+            let course = training::Course {
+                from,
+                order,
+                until,
+                every,
+                after,
+                rate: 1e-2 * with.rate.unwrap_or(1.0),
+                held: held.clone(),
+            };
             let mut line: Value = training::train(&cuda, shape, &weights, &data, &course)?;
             (line["dir"], line["seed"], line["from"], line["order"], line["settings"]) =
                 (dir.to_string_lossy().into(), seed.into(), from.into(), order.into(), settings.into());
@@ -278,9 +317,11 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["read", out, _, ..] => read(out, &args[2..], Read::Lift),
         ["read-slowly", count, out, _, ..] => read(out, &args[3..], Read::Slowly(count.parse()?)),
+        ["looks", out, _, ..] => read(out, &args[2..], Read::Looks),
         ["sizes", out, _, ..] => read(out, &args[2..], Read::Sizes),
         ["at-b", out, _, ..] => read(out, &args[2..], Read::State(None)),
         ["at-c", shift, out, _, ..] => read(out, &args[3..], Read::State(Some(shift.parse()?))),
+        ["change", model, out, settings] => change(model, out, settings),
         ["edit", model, out, what, _, ..] => edit(model, out, what, &args[4..]),
         ["exits", out, until, every, after, which, _, ..] => {
             exits(out, [until.parse()?, every.parse()?, after.parse()?], which, &args[6..])
@@ -290,7 +331,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["push", out, _, ..] => push(out, &args[2..]),
         _ => Err(
-            "usage: why standstill read|at-b|sizes|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
+            "usage: why standstill read|at-b|sizes|looks|push OUT.jsonl DIR:UPDATE,... | at-c SHIFT OUT.jsonl DIR:UPDATE,... | \
                   edit DIR:UPDATE OUT lift|character:INDEX|joint FACTOR... | \
                   exits OUT.jsonl UNTIL EVERY AFTER SETTINGS DIR:UPDATE:ORDER,..."
                 .into(),

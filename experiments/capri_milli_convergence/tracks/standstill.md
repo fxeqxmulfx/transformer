@@ -23,6 +23,11 @@ predictions lean on was seen here first.
   20,000, evenly over all 48 characters, and the held-out lift stays within twice the spread of chance.
 - The held-out lift of one character leaves the level of chance only 2,500 to 7,500 updates before the exit, and then grows
   by 20 to more than 3,000 times in 2,500 updates (seeds 100, 101, 104, 107).
+- The heads close. At the start each head gives its own position half of its weight at `b` and a third at `c`. At update 500 all 16 heads, in
+  all four seeds read there (100, 101, 104, 107), look at their own position alone, but for windows of `a = 0`: 1 to 2% of the weight at `b` goes to `a`, and `x` cannot be
+  computed from what `b` holds. They stay so until 7,500 to 10,000, but for a head or two that look at `a` from both places whatever
+  `b` is. Then the heads of the first block open again, one after another, to 20 to 50%, and after the exit two to four of them look at `a` alone
+  from `b` (nine of the eleven seeds 100 to 110; in seeds 100 and 106 a head of the second block does part of it).
 - The matrices grow from 0.089 to 0.70 root mean square, as a walk of independent steps of the rate against the decay does:
   `√(rate / (2 · decay)) = 0.707`. So the drift that the loss gives a weight is small against the noise of the batches.
 
@@ -51,6 +56,8 @@ comparison of one change.
 | E2, steps | from 7,500, recorded order: `rate:0.5`; `scale:2` and `scale:0.5`, which multiply every matrix but Up, whose scales the scores do not see: the same scores under half or twice the relative step |
 | E3, implants | from 7,500: the lift of the quadratic character set to 0.001, 0.01 and 0.1 by the least change of the weights; the sham moves every matrix as far for the lift of a scrambled answer, at 0.1 |
 | E4, memory | from 7,500: `whole`, training on every triple of the pairs that are not hidden, so that there is nothing to remember that is not the rule |
+| E5, doors opened | from 7,500: `open:0`, the queries and keys of the first block as they were before any update, at the size they have now, with gains of 1; `open:3`, the same of the last block, is the sham |
+| E6, doors held | from update 0: `hold:0`, the queries and keys of the first block held as they start; `hold:3`, those of the last block, is the sham |
 
 ## Predictions
 
@@ -64,3 +71,7 @@ comparison of one change.
 4. E3: the implants of 0.001 and 0.01 shrink over the first 1,000 updates in at least 4 of 6 seeds and leave the exit within the spread of
    E1; the implant of 0.1 grows and leaves within 2,500 updates in at least 4 of 6; the sham does nothing.
 5. E4: `whole` leaves later than the control in at least 4 of 6 seeds: memory is what opens the path from `a` and `b` again.
+5. E4: `whole` leaves later than the control in at least 4 of 6 seeds: memory is what opens the path from `a` and `b` again.
+6. E5 (written after the readings of the heads, before any run of the track had come back): `open:0` leaves sooner than the control in at least 5 of 6
+   seeds, by 3,000 updates in the median; `open:3` leaves within the spread of E1.
+7. E6: `hold:0` leaves before update 10,000 in at least 4 of 6 seeds; `hold:3` as the recorded runs do.

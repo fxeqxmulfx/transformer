@@ -28,6 +28,8 @@ pub struct Course {
     pub after: usize,
     /// The rate at its peak.
     pub rate: f64,
+    /// The weights that it holds as they are, if any.
+    pub held: Option<std::ops::Range<usize>>,
 }
 
 /// Trains `weights` by `course` on the halves of `data`, and gives the update of the first report under [`LEFT`], the
@@ -50,6 +52,9 @@ pub fn train(cuda: &Cuda, shape: Shape, weights: &[f32], data: &Divide, course: 
     };
     let mut model = Recipe::new(cuda, shape, weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
     let bench = Bench { cuda, shape, kinds: kinds(data) };
+    if let Some(held) = &course.held {
+        model.freeze(held.clone());
+    }
     let (mut losses, mut lifts, mut left) = (Vec::new(), Vec::new(), None::<usize>);
     let mut step = course.from;
     while step < course.until && left.is_none_or(|left| step < left + course.after) {
