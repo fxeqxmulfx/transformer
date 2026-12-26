@@ -144,3 +144,19 @@ The limits of `t5`, `t12` and `h7057-t12` are lowered from 80,000 to 50,000 to p
 If a run on fewer values of `c` begins its clock as the function `1_S(q − x)`, then the waves of the clock are those of the set `S`: wave `k` pays in proportion to
 `|p̂(k)|²`, `p` the share of the windows with each `c`. `why data-size waves` compares the clock's power by wave with that. 14. In the runs on `c24`, `c72` and `c88` that
 have a clock, the four largest waves of it at its first saved model have a mean rank below 16 among the 48 of `|p̂(k)|²`, where chance gives 24.5 ± 6.7.
+
+## Fourth stage, written after `t5`, `t12`, `t25` and `h7057-t12` of seed 100
+
+All four go by rote and stay there, `t25` too, against prediction 1. So the number of triples matters up to more than a quarter of the table.
+But `h7057-t12` and `c24` have the same number of triples, of pairs and of triples a pair, and the one learns nothing but its triples while the other has a clock at
+2,750. If that holds on more seeds, there is no threshold in any of the three numbers alone.
+
+| Cell | Limit | Seeds |
+| --- | ---: | --- |
+| `h7057-t12` again | 20,000 | 101, 102 |
+| `t25` again | 45,000 | 101, 102 |
+| `t37`: 338,724 triples (37.5%), 500 hidden pairs | 40,000 | 101, 102 |
+
+15. `h7057-t12`: less than 10% of the held-out triples on both, at least 60% of the seen ones.
+16. `t25`: neither leaves; the seen triples end at 15 to 30%.
+17. `t37`: both leave. I am not sure of this one.
