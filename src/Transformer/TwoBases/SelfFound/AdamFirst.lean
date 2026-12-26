@@ -11,9 +11,9 @@ itself, for the training of all units at once in `TrainingJoint`;
 
 `first_update_safe`: from the start of `AdamStale` the first update has fresh moments. So it meets
 all hypotheses of `adam_run_stays_right` when its rate is small, and it does not raise the loss. The
-proof takes a rate that is `10 ^ (-8)` over a bound of the bend, or less: it uses of the roots of the
-second moment only that `eps` is added to them. The rate `1 / 100` lowers the loss too
-(`second_update_raises`), but not by this theorem.
+proof takes a rate that is `10 ^ (-8)` over a bound of the bend, or less: all it uses of
+the roots of the second moment is that `eps` is added to them. The rate `1 / 100` lowers the loss
+too (`second_update_raises`), but not by this theorem.
 -/
 
 @[expose] public section
