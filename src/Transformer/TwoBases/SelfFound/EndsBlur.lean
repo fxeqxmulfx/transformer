@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.SelfFound.EndsAgreeOn
 
 /-!
-# How badly a set of waves tells the characters apart
+# How far a set of waves takes two characters that it tells apart for one
 
 Source: the question which characters a unit of the first layer can hold beside a given set of
 additive waves (`EndsServed`).
@@ -11,8 +11,12 @@ additive waves (`EndsServed`).
 * `blur`: the largest mean over the waves of a character that is not the same at all of them. It is
   below `1` (`blur_lt_one`), and `0` for all waves and for the waves of the squares (`blur_univ`,
   `blur_squares`).
-* `norm_sum_mul_conj_le`: so characters that do not agree at the ratios are orthogonal on the waves up
-  to the blur, which can be near `1`.
+* `norm_sum_mul_conj_le`: so characters that do not agree at the ratios are orthogonal on the waves
+  up to the blur, which can be near `1`.
+
+The blur says nothing of the characters that agree at all ratios. For one wave it is `0`, and that
+wave tells no two characters apart (`blur_singleton`, `agreeOn_singleton`). Which characters are
+told apart is said by `AgreeOn`.
 -/
 
 
@@ -28,8 +32,9 @@ attribute [local instance] fact97
 
 variable {waves : Finset (ZMod 97)ˣ} {character another : MulChar (ZMod 97) ℂ}
 
-/-- **How badly a set of waves tells characters apart**: the largest modulus of the mean over the
-waves of a character that is not the same at all of them, `0` if there is none. -/
+/-- **How near a set of waves comes to taking two characters that it tells apart for one**: the
+largest modulus of the mean over the waves of a character that is not the same at all of them, `0`
+if there is none. A small blur does not say that many characters are told apart. -/
 noncomputable def blur (waves : Finset (ZMod 97)ˣ) : ℝ :=
   ⨆ character : {character : MulChar (ZMod 97) ℂ // ∃ r ∈ waves, ∃ s ∈ waves,
       character (r : ZMod 97) ≠ character (s : ZMod 97)},
@@ -49,7 +54,8 @@ lemma norm_sum_character_le {r s : (ZMod 97)ˣ} (hr : r ∈ waves) (hs : s ∈ w
     ‖∑ r ∈ waves, character.1 (r : ZMod 97)‖ / waves.card) (Set.finite_range _).bddAbove
       ⟨character, r, hr, s, hs, differs⟩
 
-/-- **No set of waves is blind to all differences.** -/
+/-- **A character that is not the same at all waves has a mean over them below `1` in modulus**, and
+so has the largest of these means. -/
 theorem blur_lt_one : blur waves < 1 := by
   rw [blur]
   rcases isEmpty_or_nonempty {character : MulChar (ZMod 97) ℂ // ∃ r ∈ waves, ∃ s ∈ waves,
@@ -81,7 +87,7 @@ theorem blur_lt_one : blur waves < 1 := by
   rw [← add_sum_erase _ _ hr, ← add_sum_erase _ _ hs', ← add_assoc, count]
   exact (norm_add_le _ _).trans_lt (add_lt_add_of_lt_of_le both rest)
 
-/-- **Characters that do not agree at the ratios are nearly orthogonal on the waves.** -/
+/-- **Characters that do not agree at the ratios are orthogonal on the waves up to the blur.** -/
 lemma norm_sum_mul_conj_le (differ : ¬AgreeOn waves character another) :
     ‖∑ r ∈ waves, character (r : ZMod 97) * conj (another (r : ZMod 97))‖ ≤
       blur waves * waves.card := by
@@ -97,6 +103,17 @@ lemma norm_sum_mul_conj_le_card : ‖∑ r ∈ waves, character (r : ZMod 97) *
     conj (another (r : ZMod 97))‖ ≤ waves.card := by
   refine (norm_sum_le _ _).trans_eq ?_
   simp only [norm_mul, RCLike.norm_conj, norm_character, mul_one, sum_const, nsmul_eq_mul]
+
+/-- One wave tells no two characters apart. -/
+lemma agreeOn_singleton (r : (ZMod 97)ˣ) (character another : MulChar (ZMod 97) ℂ) :
+    AgreeOn {r} character another := fun t ht s hs => by
+  rw [mem_singleton.mp ht, mem_singleton.mp hs, div_self', Units.val_one, map_one, map_one]
+
+/-- Its blur is `0` all the same. -/
+lemma blur_singleton (r : (ZMod 97)ˣ) : blur {r} = 0 := by
+  refine le_antisymm (Real.iSup_le ?_ le_rfl) blur_nonneg
+  rintro ⟨character, t, ht, s, hs, differs⟩
+  exact absurd (by rw [mem_singleton.mp ht, mem_singleton.mp hs]) differs
 
 /-- All waves together do not blur the characters. -/
 lemma blur_univ : blur univ = 0 := by

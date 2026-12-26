@@ -11,6 +11,9 @@ Source: the question what the waves of an end say of the characters in its first
 * `characters_of_near_service`: a unit that serves the waves of a set with at least
   `1 - error` in the mean holds characters that agree at all ratios of the waves, up to the share
   `2 * error / (1 - blur)` of the square of its denominators.
+* `characterShare`: the share that some characters have in the square of a function of the
+  denominator. For the characters that agree with one at all ratios, `agreeing`, this gives the same
+  statement without the sizes (`le_characterShare_of_service`).
 * `exists_full_service_iff`: with no error this is all there is to say. A function of the
   denominator has numerators that serve all waves of the set with `1` if and only if its characters
   agree at all ratios.
@@ -43,8 +46,9 @@ ratios of the waves hold all of the square of its denominators but the share
 `2 * error / (1 - blur)`.
 
 **What it does not say.** The error has to be below `(1 - blur) / 2`, or nothing is said. That a
-unit of a trained network serves its waves so well is a hypothesis, and a unit with real weights
-cannot if the waves tell its characters from their conjugates (`EndsServedReal`). -/
+unit of a trained network serves its waves so well is a hypothesis. For real weights it fails if the
+waves tell all characters of the unit from their conjugates: the service is at most
+`(1 + blur) / 2` there, and `pair_of_near_service` in `EndsServedMost` takes the place of this. -/
 theorem characters_of_near_service (nonempty : waves.Nonempty) {error : ℝ}
     (mean : 1 - error ≤ meanService waves numerator denominator) :
     ∃ character, (1 - 2 * error / (1 - blur waves)) * size denominator ^ 2 ≤
@@ -69,6 +73,37 @@ theorem characters_of_near_service (nonempty : waves.Nonempty) {error : ℝ}
   refine le_trans ?_ (pow_le_pow_left₀ (by linarith) low 2)
   have : 2 * error / (1 - blur waves) = 2 * (error / (1 - blur waves)) := mul_div_assoc _ _ _
   nlinarith [sq_nonneg (error / (1 - blur waves))]
+
+open scoped Classical in
+/-- The characters that agree with one character at all ratios of the waves. -/
+noncomputable def agreeing (waves : Finset (ZMod 97)ˣ) (character : MulChar (ZMod 97) ℂ) :
+    Finset (MulChar (ZMod 97) ℂ) := {another | AgreeOn waves character another}
+
+/-- The share that some characters have in the square of a function of the denominator. -/
+noncomputable def characterShare (denominator : (ZMod 97)ˣ → ℂ)
+    (characters : Finset (MulChar (ZMod 97) ℂ)) : ℝ :=
+  (∑ another ∈ characters, ‖characterPart denominator another‖ ^ 2) / size denominator ^ 2
+
+lemma characterShare_nonneg (characters : Finset (MulChar (ZMod 97) ℂ)) :
+    0 ≤ characterShare denominator characters :=
+  div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg _)
+
+lemma characterShare_le_one (characters : Finset (MulChar (ZMod 97) ℂ)) :
+    characterShare denominator characters ≤ 1 :=
+  div_le_one_of_le₀ ((sum_le_univ_sum_of_nonneg fun another =>
+    sq_nonneg ‖characterPart denominator another‖).trans_eq (sum_characterPart_sq denominator))
+      (sq_nonneg _)
+
+/-- What the characters outside of the best class have, by what the mean service lacks. -/
+lemma le_characterShare_of_service (nonempty : waves.Nonempty) (nonzero : denominator ≠ 0) :
+    ∃ character, 1 - 2 * (1 - meanService waves numerator denominator) / (1 - blur waves) ≤
+      characterShare denominator (agreeing waves character) := by
+  classical
+  obtain ⟨character, share⟩ := characters_of_near_service (waves := waves)
+    (numerator := numerator) (denominator := denominator) nonempty (sub_sub_cancel _ _).le
+  have size_pos := (zero_le_size denominator).lt_of_ne' (size_ne_zero.mpr nonzero)
+  refine ⟨character, (le_div_iff₀ (pow_pos size_pos 2)).mpr (share.trans_eq ?_)⟩
+  exact sum_congr (by ext another; simp [agreeing]) fun _ _ => rfl
 
 /-- **Full service leaves only characters that agree at the ratios.** -/
 theorem agree_of_full_service (nonempty : waves.Nonempty)

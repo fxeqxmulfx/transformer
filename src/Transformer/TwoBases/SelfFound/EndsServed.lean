@@ -162,10 +162,11 @@ character such that those that agree with it at all ratios of the waves hold at 
 `((service - blur) / (1 - blur)) ^ 2` of the square of `g`, and the same share of the square of
 `f`, for `f` in the best numerators of these characters.
 
-**What it does not say.** It says nothing for a service below the blur, and the blur of a few waves can
-be near `1`. For real weights a unit with characters that the waves tell from their conjugates has
-at most half of the service (`EndsServedReal`). That a trained unit serves its waves well is a
-hypothesis here. -/
+**What it does not say.** It says nothing for a service below the blur, and the blur of a few waves
+can be near `1`. It does not say which characters agree: for one wave all do. For real weights a
+unit whose characters the waves all tell from their conjugates has a service of at most
+`(1 + blur) / 2` (`meanService_le_of_told` in `EndsServedMost`). That a trained unit serves its
+waves well is a hypothesis here. -/
 theorem exists_class_of_service (nonempty : waves.Nonempty)
     (served : blur waves ≤ meanService waves numerator denominator) :
     ∃ character,

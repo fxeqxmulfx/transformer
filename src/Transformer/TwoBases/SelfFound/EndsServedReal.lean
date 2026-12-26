@@ -9,7 +9,9 @@ Source: the question what the waves of an end say of the characters in its first
 (`EndsServed`), for the real weights of a trained network.
 
 A real function of the denominator has a Dirichlet character and its conjugate with the same
-modulus. Where the waves tell these two apart, a unit cannot serve all of them well.
+modulus. Where the waves tell the two apart, a unit cannot serve all of the waves with `1`: its mean
+service is at most `(1 + blur) / 2` (`meanService_le_of_told` in `EndsServedMost`). With few waves
+that can be near `1` too.
 
 * `real_unit_of_service`: for real weights the characters of `exists_class_of_service` agree with
   their own conjugates at the ratios of the waves, or half of the unit is the most that one class of
@@ -31,6 +33,37 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum
 attribute [local instance] fact97 fintypeCharacter
 
 variable {waves : Finset (ZMod 97)ˣ} {numerator : ZMod 97 → ℂ} {denominator : (ZMod 97)ˣ → ℂ}
+
+open scoped Classical in
+/-- The class of `exists_class_holding` for real values: it is its own conjugate, or the conjugate
+class holds as much. -/
+lemma exists_real_class_holding (first : ∀ a, conj (numerator a) = numerator a)
+    (second : ∀ b, conj (denominator b) = denominator b) (nonempty : waves.Nonempty) :
+    ∃ character, (AgreeOn waves character character⁻¹ ∧
+      meanService waves numerator denominator - blur waves ≤ (1 - blur waves) *
+        ∑ another with AgreeOn waves character another, ‖holding numerator denominator another‖) ∨
+      (¬AgreeOn waves character character⁻¹ ∧
+      2 * (meanService waves numerator denominator - blur waves) ≤ (1 - blur waves) *
+        ∑ another with AgreeOn waves character another ∨ AgreeOn waves character⁻¹ another,
+          ‖holding numerator denominator another‖) := by
+  obtain ⟨character, reach⟩ := exists_class_holding (numerator := numerator)
+    (denominator := denominator) nonempty
+  refine ⟨character, ?_⟩
+  by_cases own : AgreeOn waves character character⁻¹
+  · exact Or.inl ⟨own, reach⟩
+  have mirrored : ∑ another with AgreeOn waves character⁻¹ another,
+      ‖holding numerator denominator another‖ = ∑ another with AgreeOn waves character another,
+        ‖holding numerator denominator another‖ := by
+    refine sum_equiv (Equiv.inv _) (fun another => ?_) fun another _ =>
+      (norm_holding_inv first second another).symm
+    rw [mem_filter_univ, mem_filter_univ, Equiv.inv_apply, ← agreeOn_inv, inv_inv]
+  have apart : Disjoint (univ.filter fun another => AgreeOn waves character another)
+      (univ.filter fun another => AgreeOn waves character⁻¹ another) :=
+    disjoint_left.mpr fun another left right => own fun r hr s hs =>
+      ((mem_filter.mp left).2 r hr s hs).trans ((mem_filter.mp right).2 r hr s hs).symm
+  refine Or.inr ⟨own, ?_⟩
+  rw [filter_or, sum_union apart, mirrored]
+  linarith
 
 open scoped Classical in
 /-- **What the waves say of a unit with real weights.** Take a nonempty set of waves and a unit
@@ -56,37 +89,19 @@ theorem real_unit_of_service (first : ∀ a, conj (numerator a) = numerator a)
       (2 * ((meanService waves numerator denominator - blur waves) / (1 - blur waves))) ^ 2 *
         size denominator ^ 2 ≤ ∑ another with AgreeOn waves character another ∨
           AgreeOn waves character⁻¹ another, ‖characterPart denominator another‖ ^ 2) := by
-  obtain ⟨character, reach⟩ := exists_class_holding (numerator := numerator)
-    (denominator := denominator) nonempty
   have room : 0 < 1 - blur waves := sub_pos.mpr blur_lt_one
   set share := (meanService waves numerator denominator - blur waves) / (1 - blur waves) with hshare
   have share_nonneg : 0 ≤ share := div_nonneg (sub_nonneg.mpr served) room.le
-  have share_le : share ≤ ∑ another with AgreeOn waves character another,
-      ‖holding numerator denominator another‖ := (div_le_iff₀' room).mpr reach
-  refine ⟨character, ?_⟩
-  by_cases own : AgreeOn waves character character⁻¹
-  · exact Or.inl ⟨own, (sq_mul_le_of_holding share_nonneg share_le).1⟩
-  have mirrored : ∑ another with AgreeOn waves character⁻¹ another,
-      ‖holding numerator denominator another‖ = ∑ another with AgreeOn waves character another,
-        ‖holding numerator denominator another‖ := by
-    refine sum_equiv (Equiv.inv _) (fun another => ?_) fun another _ =>
-      (norm_holding_inv first second another).symm
-    rw [mem_filter_univ, mem_filter_univ, Equiv.inv_apply, ← agreeOn_inv, inv_inv]
-  have apart : Disjoint (univ.filter fun another => AgreeOn waves character another)
-      (univ.filter fun another => AgreeOn waves character⁻¹ another) :=
-    disjoint_left.mpr fun another left right => own fun r hr s hs =>
-      ((mem_filter.mp left).2 r hr s hs).trans ((mem_filter.mp right).2 r hr s hs).symm
-  have double : 2 * share ≤ ∑ another with AgreeOn waves character another ∨
-      AgreeOn waves character⁻¹ another, ‖holding numerator denominator another‖ := by
-    rw [filter_or, sum_union apart, mirrored]
-    linarith
-  have whole := (sum_le_univ_sum_of_nonneg
-    (s := univ.filter fun another => AgreeOn waves character another ∨
-      AgreeOn waves character⁻¹ another)
-    fun another => norm_nonneg (holding numerator denominator another)).trans
-      (sum_norm_holding_le numerator denominator)
-  exact Or.inr ⟨own, by linarith [double.trans whole],
-    (sq_mul_le_of_holding (by linarith) double).1⟩
+  obtain ⟨character, ⟨own, reach⟩ | ⟨apart, reach⟩⟩ := exists_real_class_holding
+    (waves := waves) first second nonempty
+  · exact ⟨character, Or.inl ⟨own,
+      (sq_mul_le_of_holding share_nonneg ((div_le_iff₀' room).mpr reach)).1⟩⟩
+  have double := (div_le_iff₀' room).mpr reach
+  rw [mul_div_assoc, ← hshare] at double
+  have whole := double.trans ((sum_le_univ_sum_of_nonneg fun another =>
+    norm_nonneg (holding numerator denominator another)).trans
+      (sum_norm_holding_le numerator denominator))
+  exact ⟨character, Or.inr ⟨apart, by linarith, (sq_mul_le_of_holding (by linarith) double).1⟩⟩
 
 /-- A character that is its own conjugate is the trivial one or the Legendre symbol. -/
 lemma eq_one_or_legendre {character : MulChar (ZMod 97) ℂ} (own : character⁻¹ = character) :
