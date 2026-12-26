@@ -46,14 +46,17 @@ What the programs do and this file does not, the largest difference first.
 * For a model wider than `9409` the second condition is not needed (`AdamWideSeen`,
   `AdamWideHidden`). At the complex width `128` and the recorded `ε`, with the mean and the decay
   `0.01` or `10⁻⁴`, the seen questions are answered (`AdamRecorded`), and nothing is known about the
-  others. The programs have the width `128` in real numbers.
+  others. The programs have the width `128` in real numbers; `RealFactors` has two real matrices of
+  that width at the decay `10⁻⁴`.
 * The loss is half the sum of the squared errors over `Ω`, where the programs take a mean. For AdamW
   with `ε > 0` that is another run and not only another rate; `AdamMeanLoss` has the theorem for the
   mean, with `count · ε` in the place of `ε` in both conditions.
 * Every number is decayed, as in openai/grok and not as in Capri-Milli.
 
 Nothing is proved here for widths below `98`, for minibatches, for a rate that is not small, for the
-cross-entropy of the programs, or for a model that is not a product of two factors.
+cross-entropy of the programs, or for a model that is not a product of two factors. `FreeLogits` has
+the cross-entropy over `97` free logits, for two factors at a very small decay, and for three factors,
+where the second-order points do not all answer the seen questions.
 -/
 
 @[expose] public section
