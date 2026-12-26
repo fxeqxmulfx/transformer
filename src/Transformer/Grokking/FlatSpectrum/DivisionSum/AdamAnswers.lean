@@ -30,16 +30,25 @@ objective, and `decay < threshold · ε`, which keeps the limits away from the w
 the penalty. The threshold depends on `Ω` alone. It exists by compactness, and its value is not
 computed.
 
-The recorded constants, `ε = 10⁻⁸` with a decay of `1`, `0.01` or `10⁻⁴`, do not meet the second
-condition: every threshold with the property is below `31`, so at this `ε` the decay has to be below
-`3.1 · 10⁻⁷` (`AdamConstants`). The threshold that the proof takes is far smaller, at most
-`1 / (320 · 903264) < 3.5 · 10⁻⁹`, and the two conditions together force `decay < threshold`
-whatever `ε` is.
+What the programs do and this file does not, the largest difference first.
 
-The loss here is half the sum of the squared errors over `Ω`, where the programs take a mean. For
-AdamW with `ε > 0` that is another run and not only another rate; `AdamMeanLoss` has the theorem for
-the mean, with `count · ε` in the place of `ε` in both conditions. Every number is decayed, as in
-openai/grok and not as in Capri-Milli.
+* The target is the wave `ψ(a / b + c)` at one fixed frequency: one complex number for a question,
+  with the squared distance as its error, and the answer is read off that wave as the nearest of its
+  `97` values. The programs have the cross-entropy over `97` free logits. So the theorem shows
+  completion of a given wave from the seen questions, not that training chooses waves.
+* The recorded constants, `ε = 10⁻⁸` with a decay of `1`, `0.01` or `10⁻⁴`, do not meet the second
+  condition with this loss, half a sum. For the second-order theorem every threshold with the
+  property is below `31` (`AdamConstants`), so at this `ε` the decay has to be below `3.1 · 10⁻⁷`.
+  For the theorem about runs the proved bound is `952` (`AdamLargeDecay`), so the decay has to be
+  below `9.52 · 10⁻⁶`. The threshold that the proof takes is far smaller, at most
+  `1 / (320 · 903264) < 3.5 · 10⁻⁹`; that is read off the proof and is not a theorem. The two
+  conditions together force `decay < threshold` whatever `ε` is.
+* For a model wider than `9409` the second condition is not needed (`AdamWideSeen`,
+  `AdamWideHidden`). At the widths of the programs nothing is known at the recorded constants.
+* The loss is half the sum of the squared errors over `Ω`, where the programs take a mean. For AdamW
+  with `ε > 0` that is another run and not only another rate; `AdamMeanLoss` has the theorem for the
+  mean, with `count · ε` in the place of `ε` in both conditions.
+* Every number is decayed, as in openai/grok and not as in Capri-Milli.
 
 Nothing is proved here for widths below `98`, for minibatches, for a rate that is not small, for the
 cross-entropy of the programs, or for a model that is not a product of two factors.
@@ -61,8 +70,8 @@ universe u
 there is a `threshold > 0` with the following property. Let `ε decay < threshold` and
 `decay < threshold · ε`, let the width be at least `98`, and let `(U, V)` satisfy the identity
 `decay · θ = -g / (|g| + ε)` of a limit of AdamW on the squared loss over `Ω`. If the second-order
-form of `loss + ε Σ h` at `(U, V)` is at least `-(ε decay threshold) · |d|²`, then `U Vᴴ` answers all
-questions, seen or not. -/
+form of `loss + ε Σ h` at `(U, V)` is at least `-(ε decay threshold) · |d|²`, then `U Vᴴ` answers
+all questions, seen or not. -/
 theorem Learnable.exists_second_order_answers {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ eps decay : ℝ, 0 < eps → 0 < decay → eps * decay < threshold →
       decay < threshold * eps → ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
@@ -127,10 +136,13 @@ all of these, such that for every constant rate below it (after the warmup), alm
 the box has a run of AdamW on half the sum of the squared errors over `Ω` that converges, and its
 limit answers all `903264` questions, those outside `Ω` included. From some step on the model
 answers them all. "Almost every" refers to the Lebesgue measure on the real and imaginary parts of
-the entries of both factors.
+the entries of both factors. The target is the wave `ψ(a / b + c)` at one fixed frequency, and the
+answer is read off that wave.
 
-Not promised: a value of `threshold` or `rateBound`, or a number of steps; anything at the recorded
-constants, which fail `decay < threshold · ε` (`AdamConstants`, `AdamLargeDecay`). -/
+Not promised: that training chooses the wave, which is given with the loss: the theorem is about its
+completion from the seen questions; a value of `threshold` or `rateBound`, or a number of steps;
+anything at the recorded constants, which fail `decay < threshold · ε` (`AdamConstants`,
+`AdamLargeDecay`). -/
 theorem Learnable.exists_adamW_answers {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ eps decay : ℝ, 0 < eps → 0 < decay → eps * decay < threshold →
       decay < threshold * eps → ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
@@ -166,10 +178,11 @@ theorem Learnable.exists_adamW_answers {Ω : Set Question} (seen : Learnable Ω)
   rw [coordsU_pairCoords, coordsV_pairCoords] at products
   exact products.eventually (isOpen_setOf_answers.mem_nhds correct)
 
-/-- **The same for a given `ε`**: for every `ε > 0` there is a `decayBound > 0`, which depends on `Ω`
-and `ε`, such that for every smaller decay, every width from `98` on, all `0 ≤ β₁, β₂ < 1`, every
-warmup and every box of starts inside `decay · |x i| < 1`, AdamW with a small rate converges from
-almost every start of the box to a model that answers every question. -/
+/-- **The same for a given `ε`**: for every `ε > 0` there is a `decayBound > 0`, which depends on
+`Ω` and `ε`, such that for every smaller decay, every width from `98` on, all `0 ≤ β₁, β₂ < 1`,
+every warmup and every box of starts inside `decay · |x i| < 1`, AdamW with a small rate converges
+from almost every start of the box to a model that answers every question. As there, the wave
+`ψ(a / b + c)` is given with the loss, and `decayBound` is not computed. -/
 theorem Learnable.exists_decayBound_adamW_answers {Ω : Set Question} (seen : Learnable Ω)
     {eps : ℝ} (eps_pos : 0 < eps) :
     ∃ decayBound > 0, ∀ decay, 0 < decay → decay < decayBound →

@@ -17,11 +17,19 @@ AdamW it is a factor of `ε` (`adamRun_div_params`), and `ε` stands in both con
 So the statement for the mean is another one, and it is proved here
 (`Learnable.exists_adamW_answers_mean`): the conditions are `count · ε · decay < threshold` and
 `decay < threshold · (count · ε)`. For more questions the first is harder to meet and the second
-easier. Neither unit of the loss brings the recorded decays inside: the two conditions together
-force `decay < threshold` (`decay_lt_threshold` in `AdamConstants`).
+easier. Whether the recorded decays meet the two conditions is not known. The threshold inside the
+proof, at most about `3.5 · 10⁻⁹` by a reading that is not a Lean theorem, excludes them, since the
+two conditions together force `decay < threshold` (`decay_lt_threshold` in `AdamConstants`). The
+proved bounds on every threshold, `31` for the second-order theorem and `952` for the theorem about
+runs, do not exclude `0.01` or `10⁻⁴` for a mean over `451632` questions; `952` does not exclude `1`
+either. For models wider than `9409` the second condition is not needed at all (`AdamWideSeen`,
+`AdamWideHidden`).
 
-The loss is still the squared error and not the cross-entropy of the programs, and the model still a
-product of two matrices.
+The target is the wave `ψ(a / b + c)` at one fixed frequency, one complex number for a question with
+the squared distance as its error, and the answer is read off that wave as the nearest of its `97`
+values. The programs have the cross-entropy over `97` free logits. So the theorem shows completion
+of a given wave from the seen questions, not that training chooses waves. The model is a product of
+two matrices.
 -/
 
 @[expose] public section
@@ -58,8 +66,10 @@ theorem lossField_coordsLoss_fitLoss_div (Ω : Set Question) (count : ℝ) {k : 
 
 /-- **Full-batch AdamW on the mean of the squared errors learns to answer every question of
 `a / b + c` modulo 97** (openai/grok, `_step` and `CustomAdamW.step`). The loss is the sum of the
-squared errors over `Ω`, divided by `2 · count`; `count` is any positive number, in the programs the
-number of questions of the update.
+squared errors over `Ω`, divided by `2 · count`; `count` is any positive number: the number of
+questions of the update in Capri-Milli, twice that number in openai/grok, whose mean is also over
+the two tokens right of `=`. The target is the wave `ψ(a / b + c)` at one fixed frequency, and the
+answer is read off that wave.
 
 Promised: for a learnable `Ω` there is a `threshold > 0`, which depends on `Ω` alone, with the
 following property. Let `count · ε · decay < threshold` and `decay < threshold · (count · ε)`, let
@@ -68,9 +78,9 @@ the width be at least `98`, `0 ≤ β₁, β₂ < 1`, any warmup, and any box `|
 (after the warmup) almost every start in the box has a run that converges to factors that answer all
 `903264` questions, and from some step on the model answers them all.
 
-Not promised: a value of `threshold` or of `rateBound`; anything at the recorded constants, which do
-not meet the two conditions (`AdamConstants`); minibatches; the cross-entropy; a model that is not a
-product of two matrices. -/
+Not promised: that training chooses the wave, which is given with the loss; a value of `threshold`
+or of `rateBound`; that the recorded constants meet the two conditions, which is not known
+(`AdamConstants`); minibatches; the cross-entropy; a model that is not a product of two matrices. -/
 theorem Learnable.exists_adamW_answers_mean {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ count eps decay : ℝ, 0 < count → 0 < eps → 0 < decay →
       count * eps * decay < threshold → decay < threshold * (count * eps) →

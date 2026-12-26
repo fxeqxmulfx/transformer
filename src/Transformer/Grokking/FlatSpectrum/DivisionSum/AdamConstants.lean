@@ -26,9 +26,16 @@ of `experiments/capri_milli_v3` (decay `0.01`); the task `(a / b + c) mod 97`.
   the bound `80 ‖K‖_S1² · threshold ≤ slack² ≤ 1 / 4` in it with `‖K‖_S1² = 903264`. This is read
   off the proof and is not a theorem. By the first point it excludes all three recorded decays for
   every `ε` and every unit of the loss.
+* `Learnable.exists_adamW_answers`, about runs, has its own threshold, for which only the bound
+  `952` is proved (`threshold_lt_of_run_answers`). For a mean over `451632` questions or more it
+  excludes none of the recorded decays.
 
-What this says is that the hypotheses of the theorem fail at the recorded constants. It does not say
-that the trained model then answers wrongly: at `ε = 10⁻⁸` nothing is known here either way.
+What this says is that the hypotheses of the second-order theorem fail with the summed loss at the
+recorded constants, and with a mean at the decay `1`. It does not say that the trained model then
+answers wrongly. In a model wider than `9409` the condition `decay < threshold · ε` is not needed,
+and at the recorded `ε` and decays the seen questions are answered from an explicit width on
+(`AdamWideSeen`), the unseen ones with the answer `0` from some width on (`AdamWideZero`). At the
+widths of the programs nothing is known here either way.
 -/
 
 @[expose] public section
