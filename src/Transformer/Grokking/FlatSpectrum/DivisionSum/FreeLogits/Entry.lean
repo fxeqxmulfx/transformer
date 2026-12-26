@@ -14,8 +14,9 @@ The code of one pair moves by `pairStep · z`, and the row of one candidate for 
 loss pays the residual of that logit. The other changes are small: the moved code meets what the rows
 of the readout send to `z`, which is at most `energy / ε` at a limit.
 
-`residual_sq_le` is the result for the best two steps: at a second-order limit of AdamW the square of
-each residual is at most `(summands · (energy / ε)² + cost) · cost` with
+`residual_sq_le` is the result for the best two steps. The loss there is the sum over the seen
+questions. At a second-order limit of AdamW the square of each residual is at most
+`(summands · (energy / ε)² + cost) · cost` with
 `cost = 4 ε decay (1 + decay energy / ε)² + margin`. For a fixed `ε` this goes to `0` with the decay.
 -/
 
@@ -93,7 +94,13 @@ lemma firstChange_entryDirection {vector : width → ℝ}
 
 /-- **At a second-order limit every residual is small.** Let the codes send a unit vector to zero,
 and let `energy` be at least `log |candidates|` times the number of the pairs and times that of the
-summands. -/
+summands. Then the square of each residual of a seen question is at most the product on the right.
+
+The loss is the sum over the seen questions: for the mean over `count` of them, `eps` is `count` times the
+`ε` of AdamW.
+
+Not promised: that the bound says something. A residual is never above `1` in size, and the bound is below
+`1` only for a decay that is very small against `eps`. In the example of `Examples` it is about `1.27`. -/
 theorem residual_sq_le (eps_pos : 0 < eps) (decay_pos : 0 < decay) (margin_nonneg : 0 ≤ margin)
     (limit : ∀ place, decay * weights place = -(lossField (bilinearLoss seen label) weights place /
       (|lossField (bilinearLoss seen label) weights place| + eps)))

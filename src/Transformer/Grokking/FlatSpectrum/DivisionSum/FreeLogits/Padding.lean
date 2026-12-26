@@ -4,7 +4,7 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.FreeLogits.EmptyNetw
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.FreeLogits.LineForm
 
 /-!
-# With a shared readout no width removes the second-order limits of a narrower network
+# In sums of three-fold products no width removes the second-order limits of a narrower network
 
 Source: as in `SharedReadout`. The statements are not there.
 
@@ -127,7 +127,7 @@ theorem lossField_padded (weights : SharedPlace pair summand candidate width →
 /-- **A second-order limit stays one when units without weights are added.** Let `weights` satisfy the
 identity of a limit of AdamW on the mean cross-entropy, with a second-order form of at least
 `-margin |d|²`, `margin ≥ 0`. Then so does the padded network. By `sharedLogit_padded` it gives the
-same answers. -/
+same answers. `OneUnitLimit` has an example whose weights are not `0`, and the use of it. -/
 theorem padded_second_order {weights : SharedPlace pair summand candidate width → ℝ}
     {eps decay margin : ℝ} (eps_pos : 0 < eps) (decay_pos : 0 < decay) (margin_nonneg : 0 ≤ margin)
     (limit : ∀ place, decay * weights place = -(lossField (sharedLoss seen label) weights place /
@@ -166,14 +166,5 @@ theorem padded_second_order {weights : SharedPlace pair summand candidate width 
     have cost : 0 ≤ decay * (eps ^ 2 / eps * ∑ place : SharedPlace pair summand candidate extra,
         direction (place.1, .inr place.2) ^ 2) := by positivity
     nlinarith [mul_nonneg margin_nonneg new]
-
-/-- The empty network with one unit and two new ones, on two pairs and two summands. -/
-example := padded_second_order (extra := Fin 2) (eps := 1) (decay := 1) (margin := 0) one_pos one_pos
-  le_rfl (empty_network_is_second_order (width := Fin 1) (Finset.univ : Finset (Fin 2 × Fin 2))
-    (fun question => question.1 + question.2) one_pos).1 fun direction => by
-      rw [(empty_network_is_second_order (width := Fin 1) (Finset.univ : Finset (Fin 2 × Fin 2))
-        (fun question => question.1 + question.2) one_pos).2]
-      simp only [neg_zero, zero_mul, one_mul]
-      positivity
 
 end Transformer.Grokking.FlatSpectrum.DivisionSum.FreeLogits

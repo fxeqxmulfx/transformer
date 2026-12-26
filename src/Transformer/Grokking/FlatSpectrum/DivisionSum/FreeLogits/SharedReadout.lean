@@ -5,7 +5,7 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.FreeLogits.Flat
 public import Transformer.Grokking.FlatSpectrum.Training.Logits
 
 /-!
-# With a readout that all summands share, the empty network is a trap at every width
+# In a sum of three-fold products the empty network is a trap at every width
 
 Source: the cross-entropy over the `97` residues that the programs of `experiments/capri_milli_v3`
 are trained with, and their one readout for all questions; openai/grok at 3d64b1d8,
@@ -27,10 +27,16 @@ So the second-order points of this model do not all answer the seen questions, a
 `adamW_converges_to_second_order` alone cannot show that training ends at right answers. What would
 have to be shown is that the starts of the programs are not in such a basin.
 
-What this does not say. How large the ball is: the proof gives a very small one. In a small search at
-the modulus `7`, by L-BFGS on the penalized loss, no random start ended at the empty network or at
-wrong answers from the width `4` on, so such points are not what a random start meets there. That the
-programs have this trap: their networks are not three-fold products.
+What this does not say.
+
+* How large the ball is: the proof gives a very small one. The curvature of the trap is `ε decay`, `10⁻¹⁰` at
+  the recorded `ε` and the decay `0.01`, and comes from the decay alone. In a numerical search at the
+  modulus `7` and the widths `4`, `5`, `6` and `8`, by L-BFGS on the penalized loss and not by AdamW, all
+  starts of the size `10⁻⁶` ended at the empty network and none from `10⁻⁵` on. Of these, two of `256` at
+  the width `4` ended at other points with a wrong answer, and none of `768` at the larger widths
+  (`experiments/capri_milli_convergence/tracks/real-factors.md`).
+* That the programs have this trap: their networks are not sums of three-fold products. Nor is it a
+  statement about shared readouts in general: this model also has a third factor.
 -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ module
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.FreeLogits.SharedReadout
 
 /-!
-# The empty network of a shared readout is a second-order limit, and runs end at it
+# In a sum of three-fold products the empty network is a second-order limit, and runs end at it
 
 Source: as in `SharedReadout`. The statements are not there.
 
@@ -12,11 +12,14 @@ Source: as in `SharedReadout`. The statements are not there.
   form of the mean cross-entropy and the penalty is `ε decay |d|²` there.
 * `exists_ball_run_to_empty_network`: a ball of starts around them runs into them, at every rate up to
   `1 / decay`; in the limit no question has a right answer.
-* `exists_ball_division`: the task `(a / b + c) mod 97`, any seen set.
+* `exists_ball_division`: both on the task `(a / b + c) mod 97`, for any seen set.
+
+The trap is weak. The form at the zero weights comes from the decay alone; at `ε = 10⁻⁸` and the decay
+`0.01` it is `10⁻¹⁰ |d|²`, and the ball of the proof is small.
 
 For a product of two factors the zero weights are no second-order limit once the decay is small: there
-`residual_sq_le` holds, and the residual of a label at equal logits is `1 / 97 - 1`. So the third
-factor makes the difference, and not the free logits.
+`residual_sq_le` holds, and the residual of a label at equal logits is `1 / 97 - 1`. The
+third factor makes the difference, and not the free logits.
 -/
 
 @[expose] public section
@@ -63,33 +66,40 @@ theorem exists_ball_run_to_empty_network {beta1 beta2 eps decay : ℝ} (beta1_no
     (analyticAt_sharedLoss weights).contDiffAt) sharedLoss_isLittleO beta1_nonneg beta1_lt eps_pos
       decay_pos warmup
 
-/-- **On `a / b + c` modulo `97` the second-order points do not decide the answers**, for free logits
-with a shared readout. At every width, for every set of seen questions, `ε = 10⁻⁸` and every
-`decay > 0`, a ball of starts runs to weights that satisfy everything that
-`adamW_converges_to_second_order` promises of a limit, with the form `ε decay |d|²`, and at which no
-question has a candidate with the largest logit. -/
-theorem exists_ball_division (seen : Finset Question) (width : Type*) [Fintype width] {decay : ℝ}
+/-- **On `a / b + c` modulo `97` a ball of starts runs into the empty network**, for logits that are sums
+of products of a number for the pair, one for the summand and one for the residue. The width, the set of
+the seen questions, `ε, decay > 0`, `0 ≤ β₁ < 1`, `β₂` and the warmup are any. The zero weights satisfy
+the identity of a limit of AdamW, the second-order form there is `ε decay |d|²`, and all logits are `0`,
+so no question has a residue with the strictly largest logit. From every start of the ball the run
+converges to them, at every rate up to `1 / decay`.
+
+So this model has second-order limits, reached from starts of positive measure, that answer nothing.
+
+Not promised: the size of the ball. The form comes from the decay alone and is weak: at `ε = 10⁻⁸` and the
+decay `0.01` it is `10⁻¹⁰ |d|²`. -/
+theorem exists_ball_division (seen : Finset Question) (width : Type*) [Fintype width]
+    {beta1 beta2 eps decay : ℝ} (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (eps_pos : 0 < eps)
     (decay_pos : 0 < decay) (warmup : ℕ) :
+    (∀ place, decay * (0 : SharedPlace Pair (ZMod 97) (ZMod 97) width → ℝ) place =
+      -(lossField (sharedLoss seen answer) 0 place /
+        (|lossField (sharedLoss seen answer) 0 place| + eps))) ∧
+    (∀ direction : SharedPlace Pair (ZMod 97) (ZMod 97) width → ℝ,
+      penalizedCurvature (lossField (sharedLoss seen answer)) eps decay 0 direction =
+        eps * decay * ∑ place, direction place ^ 2) ∧
+    (∀ question option,
+      sharedLogit (0 : SharedPlace Pair (ZMod 97) (ZMod 97) width → ℝ) question option = 0) ∧
     ∃ radius > 0, ∀ rate, 0 < rate → rate * decay ≤ 1 →
       ∀ start : SharedPlace Pair (ZMod 97) (ZMod 97) width → ℝ,
         (WithLp.toLp 2 start : EuclideanSpace ℝ _) ∈ Metric.ball 0 radius →
-          ∃ limit : SharedPlace Pair (ZMod 97) (ZMod 97) width → ℝ,
-            Tendsto (fun step => (adamRun ⟨rate, warmup, 9 / 10, 49 / 50, 1 / 10 ^ 8, decay⟩
-              (fun _ => lossField (sharedLoss seen answer)) start step).params) atTop (𝓝 limit) ∧
-            (∀ direction, penalizedCurvature (lossField (sharedLoss seen answer)) (1 / 10 ^ 8) decay
-              limit direction = 1 / 10 ^ 8 * decay * ∑ place, direction place ^ 2) ∧
-            ∀ question, ∃ option ≠ answer question,
-              sharedLogit limit question (answer question) ≤ sharedLogit limit question option := by
-  obtain ⟨radius, radius_pos, runs⟩ := exists_ball_run_to_empty_network (width := width) seen answer
-    (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1 / 10 ^ 8) (by norm_num) (by norm_num)
-      (by norm_num) decay_pos warmup
-  refine ⟨radius, radius_pos, fun rate rate_pos small start member => ⟨0, runs rate rate_pos small
-    start member, (empty_network_is_second_order seen answer (by norm_num)).2, fun question =>
-      ⟨answer question + 1, by simp [show (1 : ZMod 97) ≠ 0 by decide], ?_⟩⟩⟩
-  rw [sharedLogit_zero, sharedLogit_zero]
+          Tendsto (fun step => (adamRun ⟨rate, warmup, beta1, beta2, eps, decay⟩
+            (fun _ => lossField (sharedLoss seen answer)) start step).params) atTop (𝓝 0) :=
+  ⟨(empty_network_is_second_order seen answer eps_pos).1,
+    (empty_network_is_second_order seen answer eps_pos).2, sharedLogit_zero,
+      exists_ball_run_to_empty_network seen answer beta1_nonneg beta1_lt eps_pos decay_pos warmup⟩
 
-/-- All questions, the width `128`, the decay `0.01` and the warmup `10`. -/
-example := exists_ball_division Finset.univ (Fin 128) (decay := 1 / 100) (by norm_num) 10
+/-- All questions, the width `128`, `ε = 10⁻⁸`, the decay `0.01` and the warmup `10`. -/
+example := exists_ball_division Finset.univ (Fin 128) (beta1 := 9 / 10) (beta2 := 49 / 50)
+  (eps := 1 / 10 ^ 8) (decay := 1 / 100) (by norm_num) (by norm_num) (by norm_num) (by norm_num) 10
 
 /-- Two pairs, two summands, two candidates and three units. -/
 example := empty_network_is_second_order (width := Fin 3) (Finset.univ : Finset (Fin 2 × Fin 2))

@@ -25,15 +25,14 @@ What this leaves open, the largest first.
 * The recorded constants. At `ε = 10⁻⁸` and all triples the first condition asks for a decay of at
   most `9 · 10⁻¹⁶`, where the runs have `0.01` or `10⁻⁴`. The proof uses one free vector and one
   entry of the table and bounds every row by the loss at equal logits, which is far from what a
-  trained model has. In a small search for bad points, by L-BFGS on the penalized loss with steps down
-  the directions of negative curvature, three points at the width `128`, `ε = 10⁻⁸` and `95%` of the
-  pairs `(a / b, c)` seen, two at the decay `0.01` and one at `10⁻⁴`, had every seen pair right. That
-  is no proof.
-* The readout. Here every summand has its own row for a residue, so nothing that is learned at one
-  summand helps at another, and the hidden questions stay wrong: `339` of `429`, `341` of `443` and
-  `355` of `451` hidden pairs at the three points. In the programs all questions share one readout.
-  For the simplest model with a shared readout the second-order points do not all answer the seen
-  questions (`SharedReadout`).
+  trained model has. A numerical search at the modulus `7` with a comparable
+  `count · ε` ended at `32` points of the widths `8` and `12`, at the decays `0.01` and `10⁻⁴`, all with
+  every seen question right (`experiments/capri_milli_convergence/tracks/real-factors.md`). That is no
+  proof, and at the modulus `97` no point was certified.
+* The readout. Here every summand has its own row for a residue, and at `31` of those `32` points some
+  hidden pair was wrong. In the programs all questions share one readout. For the simplest model with a
+  shared one, sums of three-fold products, the second-order points do not all answer the seen questions
+  (`SharedReadout`).
 * The bound on the rate is not computed, and the batch is the full one.
 -/
 

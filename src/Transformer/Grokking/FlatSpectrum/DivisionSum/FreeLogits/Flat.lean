@@ -15,7 +15,7 @@ Let a loss be a number and `o(|θ|²)` near `θ = 0`. Then
 
 * the zero weights satisfy the identity of a limit of AdamW, and the second-order form there is
   `ε decay |d|²`, positive in every direction (`second_order_of_flat`);
-* for all `0 ≤ β₁ < 1`, `0 ≤ β₂ ≤ 1`, every warmup and all `ε, decay > 0` there is a ball of starts
+* for all `0 ≤ β₁ < 1`, any `β₂`, every warmup and all `ε, decay > 0` there is a ball of starts
   from which AdamW converges to `0`, at every rate up to `1 / decay` (`exists_ball_run_to_zero`).
 -/
 

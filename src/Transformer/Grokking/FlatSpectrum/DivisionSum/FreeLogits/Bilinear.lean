@@ -121,8 +121,7 @@ theorem analyticAt_bilinearLoss (seen : Finset (pair × summand)) (label : pair 
 
 variable [DecidableEq candidate]
 
-/-- **The gradient against a direction** is the sum of the residuals against the first change of the
-logits. -/
+/-- **The gradient against a direction**: the residuals against the first change of the logits. -/
 theorem sum_lossField_bilinearLoss_mul (seen : Finset (pair × summand))
     (label : pair × summand → candidate)
     (weights direction : RowPlace pair summand candidate width → ℝ) :
