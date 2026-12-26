@@ -6,6 +6,7 @@ public import Transformer.CapriMilli.V3.Convergence
 public import Transformer.CapriMilli.V3.ConvergenceDecayed
 public import Transformer.CapriMilli.V3.ExistsWitness
 public import Transformer.CapriMilli.V3.RightAnswers
+public import Transformer.CapriMilli.V3.RightProgram
 public import Transformer.CapriMilli.V3.Spread
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
@@ -31,7 +32,9 @@ is in real arithmetic.
 * `V3.StaysWitness`, `V3.StaysRight`: once the energy is below `log 2 / N`, all `N` seen triples
   stay right while the offsets and the gains are at most a bound.
 * `V3.StaysRuns`, `V3.StaysSchedule`, `V3.StaysLimit`: the same for the run of T7, for the program's
-  warmup and its whole schedule, and at the limit.
+  warmup and its whole schedule with any number of updates, and at the limit.
+* `V3.StaysRegion`, `V3.StaysEscape`: a region with a wall of the energy keeps a run, for any
+  schedule of small rates.
 * `V3.ConvergenceGradient`, `V3.ConvergenceSchedule`: AdamW with a changing rate converges, or an
   undecayed number reaches a bound, while the rate stays away from `0`.
 * `V3.Convergence`: this for the network, for the run of T7 and for the program's warmup, and what
@@ -46,6 +49,7 @@ is in real arithmetic.
   shape, and starts with right answers that have positive probability.
 * `V3.RightConditions`, `V3.RightClock`, `V3.RightRegion`, `V3.RightTable`, `V3.RightAnswers`: when
   training ends at right answers, what is known of the conditions and what is not.
+  `V3.RightSchedule`, `V3.RightProgram`: the same for any schedule and for the program's.
 * `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
   turning one band of LeRoPE less adds to the loss.
 -/

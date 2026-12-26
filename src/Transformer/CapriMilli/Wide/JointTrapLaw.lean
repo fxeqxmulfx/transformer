@@ -17,9 +17,8 @@ So at no width does this training end at right answers with probability `1`. The
 trap is not computed: nothing here says that it does not become small as the width grows, or that it
 is the reason of any failed run.
 
-For the program's AdamW at the trained shape `CapriMilli.V3.ExistsTraining` proves that a run that
-ends at right answers, or lets an offset or a gain pass a bound, has positive probability too
-(`JointTrapProgram.lean`).
+For the program's AdamW at the trained shape a run that ends at right answers, or lets an offset or
+a gain pass a bound, has positive probability too (`JointTrapStart.lean`).
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, which
 `experiments/capri_milli_v3` shares, for the law of the start; plain gradient descent with decay on

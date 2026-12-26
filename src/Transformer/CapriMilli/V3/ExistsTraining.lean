@@ -24,11 +24,12 @@ all `903264`.
 
 What this does not say. The starts already answer right, so this is no account of how a run finds
 the answers. The probability and the bounds of the decay, of `ε` and of the rate are positive and
-not computed; nothing places the recorded constants `0.01`, `10⁻⁸` and `0.003` below them. That an
-offset or a gain escapes is not excluded and its probability is not bounded. A triple outside
-`seen` is right at the start, but nothing here says that it stays right. The recorded
+not computed; nothing places the recorded decay `0.01`, `ε = 10⁻⁸` and rates `0.003` and `0.01`
+below them. That an offset or a gain escapes is not excluded and its probability is not bounded. A
+triple outside `seen` is right at the start, but nothing here says that it stays right. The recorded
 updates draw `2048` triples, not all, and the warmup of `partialAdamRun` has the rates
-`(t - 1) / warmup` of openai/grok where the program has `t / warmup`.
+`(t - 1) / warmup` of openai/grok where the program has `t / warmup`. For the program's warmup the
+condition gives the same (`exists_rateBound_program_endsRightOrEscapes` in `RightProgram`).
 -/
 
 @[expose] public section

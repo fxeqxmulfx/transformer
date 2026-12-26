@@ -9,7 +9,7 @@ public import Transformer.CapriMilli.Wide.JointPaceWitness
 public import Transformer.CapriMilli.Wide.JointRateOne
 public import Transformer.CapriMilli.Wide.JointRateWitness
 public import Transformer.CapriMilli.Wide.JointSilent
-public import Transformer.CapriMilli.Wide.JointTrapProgram
+public import Transformer.CapriMilli.Wide.JointTrapStart
 
 /-!
 # A much wider Capri-Milli with all weights trained together
@@ -48,7 +48,8 @@ that one write can make (`joint_right_of_margin`, `JointEnough.lean`), and enoug
 answer from an open set of starts of positive probability
 (`joint_training_fails_with_positive_probability`, `JointTrapLaw.lean`), and so does the program's
 AdamW on the full table (`JointTrapProgram.lean`). So at no width do they end at right answers with
-probability `1`.
+probability `1`. At the trained shape a run that ends there, or lets an offset or a gain pass a
+bound, has positive probability as well (`JointTrapStart.lean`).
 
 **What is not proved.** That training of all weights at one rate from the recorded start succeeds,
 at any width; that AdamW does; whether a point where the loss of all weights rests can have
