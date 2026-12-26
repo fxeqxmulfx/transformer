@@ -64,3 +64,8 @@ the hidden pairs came at 62,250, 89,500, 135,750 and 73,500. Each goes on for 35
 10. `few` ends with fewer winners than `many`, by 1 or more on average.
 11. The three waves of `alone` win at least twice as often as those of `company`.
 12. Of `none`'s winners at least 80% are the seed's own of the cohort at the same update, so that the choice is made at this point whatever the rounding does.
+
+**C. Other batches from the exit on.** Written while A and B waited for the card, before any of their runs. Seeds 100, 113, 115 and 118, which switch soonest of 100 to 118, go on from the first
+saved update after 10% of the held-out triples (35,000, 40,000, 30,000 and 27,500), with the batches of order 1001 in place of their own, until some 15,000 updates after their own switch.
+
+13. `order`: 0.40 ± 0.15 of the winners are the seed's own at the same update, against 0.16 by chance: at the exit the choice is begun, not made.
