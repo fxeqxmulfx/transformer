@@ -221,6 +221,8 @@ pub enum Shown {
     /// The network's clock, and beside it these numbers on shuffled candidates: a change of a size that does not hang on
     /// the network.
     Beside(Profile),
+    /// The same as [`Shown::Beside`] for the clock's own push too: a burden that all of the network sees alike.
+    Burden(Profile),
     /// The clock as it is, which a spring of this strength pulls to this clock.
     Held(Profile, f64),
     /// The clock as it is and the answer's score higher by this number: less work and no clock.
@@ -288,7 +290,7 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
         Shown::Clock(to) => vec![narrow(&change(to))],
         Shown::Lead(lead) => vec![std::array::from_fn(|at| if at == 0 { *lead as f32 } else { 0.0 })],
         Shown::Shuffled(to) => on_shuffled(change(to)),
-        Shown::Beside(numbers) => on_shuffled(*numbers),
+        Shown::Beside(numbers) | Shown::Burden(numbers) => on_shuffled(*numbers),
     };
     let residuals = in_halves(windows, |half| {
         let rows = &turned[usize::from(half.start > 0)].0;
@@ -305,6 +307,7 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
     });
     let push = match shown {
         Shown::Held(to, strength) => change(to).map(|value| -strength * value),
+        Shown::Burden(_) => [0.0; P],
         _ => waves.projected(&joined(windows, [&residuals[0].2, &residuals[1].2])),
     };
     let push = narrow(&push);
@@ -459,6 +462,23 @@ mod tests {
             (0..P).for_each(|at| mean[at] += clock[order[at]] / P as f64);
         }
         assert!(size(&mean) < 0.2 * size(&clock), "{} {}", size(&mean), size(&clock));
+    }
+
+    /// A burden is the plain gradient of the scores with the numbers added.
+    #[test]
+    fn a_burden_is_seen_by_all() {
+        let (waves, clock) = known();
+        let (scores, answers) = scores(512, &clock, 3.0, 2.0);
+        let orders = shuffles(4);
+        let burden = cut(&waves, &Shown::Burden(clock), &orders, &scores, &answers);
+        let mut with = scores.clone();
+        for (row, &answer) in with.chunks_mut(P).zip(&answers) {
+            let order = &orders[answer as usize * P..][..P];
+            (0..P).for_each(|at| row[(at + answer as usize) % P] += clock[order[at]] as f32);
+        }
+        let plain = cut(&waves, &Shown::Own, &[], &with, &answers);
+        assert!((plain.losses[0] - burden.losses[1]).abs() < 1e-5);
+        assert!(plain.cotangents.iter().zip(&burden.cotangents).all(|(a, b)| (a - b).abs() < 1e-8));
     }
 
     /// The spring's gradient is zero where the clock is the one held to, and points from it elsewhere.

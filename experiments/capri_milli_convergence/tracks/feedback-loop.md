@@ -68,3 +68,7 @@ Its natural wait is 19,878 and 19,638. After 12,000 updates of `clock:0`, `clock
 
 **The rule for the rate within the cut**, on the mean over the models, for `clock:0` between 4,000 and 12,000 and between 12,000 and 24,000: below 0.25, G holds; above 0.5 the table ripens without the clock and G is
 refuted as it is written. In between, the loop does a part. After seed 106 I expect 0.6 and that G fails.
+
+**A second change of the control**, after seed 106 alone had run `beside:1` (the hidden pairs passed 10% at 11,410, 590 before its end: `ρ` = 1.70). The numbers beside the clock are a burden that only the table
+is asked to undo, so the clock's own push sees the table's answer to them as an error, and grows: 1.1 after 2,000 updates, natural 0.6. That is arm 2 again and no control. `burden:1` adds the same numbers
+for the clock's push too. Then the whole network sees one loss, whose scores are off by a change of the clock's size in a random direction. I expect `ρ` = 1, from 0.8 to 1.2. `beside:1` stays for three models.
