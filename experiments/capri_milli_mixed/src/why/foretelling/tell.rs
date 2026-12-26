@@ -1,7 +1,7 @@
 //! `why foretelling fit`: the fitted foretellers of the design, fitted to one list of seeds and scored on another.
 
 use super::features::{OF_LOG, OF_WEIGHTS, of_log, of_weights};
-use super::fits::{Ridge, Worth, best_single, chosen, left_out, mean, ridge, worth};
+use super::fits::{Ridge, Worth, best_single, chosen, correlation, left_out, mean, rank_correlation, ridge, worth};
 use super::record::{OUT, Report, SWITCHED, first, reports};
 use super::{lines, name_of};
 use crate::Result;
@@ -158,5 +158,38 @@ pub fn fit(readings: &Path, runs: &Path, event: Awaited, fitting: &str, testing:
         let largest: String = order[..4].iter().map(|&at| format!(" {} {:+.2}", names[at], model.slopes[at])).collect();
         show("ridge, log and weights", &model, &both(&known), &both(&asked), format!("penalty {};{largest}", model.penalty));
     }
+    Ok(())
+}
+
+/// One reading named beforehand, or the gain of block 0 of `flows`: the line fitted to it on the fitting seeds, what it tells of the testing seeds, and the
+/// correlations in both. A reading of the log needs no weights read.
+pub fn single(readings: &Path, runs: &Path, event: Awaited, update: usize, name: &str, lists: [&str; 2]) -> Result<()> {
+    let value = |seed: &Seed| -> Option<f64> {
+        if let Some(at) = OF_LOG.iter().position(|one| *one == name) {
+            return of_log(&seed.reports, update).map(|all| all[at]);
+        }
+        let reading = seed.reading(update)?;
+        match OF_WEIGHTS.iter().position(|one| *one == name) {
+            Some(at) => Some(of_weights(reading)[at]),
+            // The gains of `flows`, those of the first block first; a head has 32 channels.
+            None => reading["gains"].as_array().map(|all| mean(&all[..4].iter().filter_map(Value::as_f64).collect::<Vec<_>>()).ln()),
+        }
+    };
+    let columns = |list: &str| -> Result<(Vec<Vec<f64>>, Vec<f64>)> {
+        let of = |seed: &Seed| {
+            let time = event.time(&seed.reports);
+            (time > update).then(|| Some((vec![value(seed)?], (time as f64).ln()))).flatten()
+        };
+        Ok(seeds(readings, runs, list)?.iter().filter_map(of).unzip())
+    };
+    let ((known, targets), (asked, truth)) = (columns(lists[0])?, columns(lists[1])?);
+    let model = Ridge::new(&known, &targets, 1e-9);
+    let foretold: Vec<f64> = asked.iter().map(|row| model.foretold(row)).collect();
+    println!("{event:?} told at {update} by {name}: {} fitting and {} testing seeds at risk", known.len(), asked.len());
+    for (list, rows, times) in [("fitting", &known, &targets), ("testing", &asked, &truth)] {
+        let values = rows.concat();
+        println!("    {list}: correlation {:5.2}, ranks {:5.2}", correlation(&values, times), rank_correlation(&values, times));
+    }
+    line(name, &worth(&foretold, &truth, mean(&targets)), "");
     Ok(())
 }

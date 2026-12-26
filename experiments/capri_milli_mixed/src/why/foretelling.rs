@@ -16,6 +16,8 @@
 //! `why foretelling fit OUT RUNS exit|character|switch FROM-TO FROM-TO`: the fitted foretellers of `tell.rs`, fitted to the first
 //! seeds and scored on the second, from what `read` wrote to `OUT` and the logs of the runs `RUNS/sSEED`.
 //!
+//! `why foretelling single OUT RUNS exit|character|switch UPDATE FEATURE FROM-TO FROM-TO`: the same of one feature that was named beforehand.
+//!
 //! `why foretelling decided RUNS exit|character|switch REPEATS.jsonl...`: the share of the variance of `ln` of the time that lies between
 //! the seeds and not between the repeats of one, of what `repeat` wrote.
 //!
@@ -185,6 +187,7 @@ fn precursors(dir: &str, updates: &[String]) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | flows OUT DIR UPDATE... | first-block OUT DIR UPDATE... | show OUT DIR... | \
                  fit OUT RUNS exit|character|switch FROM-TO FROM-TO | \
+                 single OUT RUNS exit|character|switch UPDATE FEATURE FROM-TO FROM-TO | \
                  decided RUNS exit|character|switch REPEATS.jsonl... | \
                  imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL] | \
                  repeat OUT.jsonl exit|switch LAST [gear BLOCK FACTOR] ORDER... -- DIR:UPDATE...";
@@ -209,6 +212,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ("part", [runs, event, length, fitting, testing]) => {
             growth::part(Path::new(runs), Awaited::named(event)?, length.parse()?, Path::new(fitting), Path::new(testing))
         }
+        ("single", [readings, runs, event, update, name, fitting, testing]) => tell::single(
+            Path::new(readings), Path::new(runs), Awaited::named(event)?, update.parse()?, name, [fitting, testing]
+        ),
         ("show", [readings, dirs @ ..]) => dirs.iter().try_for_each(|dir| show(readings, dir)),
         ("times", dirs) => times(dirs),
         ("read", [out, dir, updates @ ..]) => read(out, dir, updates, reading::read),
