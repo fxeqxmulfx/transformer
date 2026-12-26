@@ -36,8 +36,10 @@ fn quotient(states: &[Vec<f64>], groups: &[usize], half: &[bool]) -> (f64, f64) 
     if total < 1e-9 * count {
         return (0.0, 0.0);
     }
-    let known: Vec<Vec<f64>> =
-        sums(&|at| half[at]).into_iter().map(|(sum, n)| sum.iter().map(|value| value / f64::max(n, 1.0)).collect()).collect();
+    let known: Vec<Vec<f64>> = sums(&|at| half[at])
+        .into_iter()
+        .map(|(sum, n)| sum.iter().map(|value| value / f64::max(n, 1.0)).collect())
+        .collect();
     let distance = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>();
     let asked = || (0..states.len()).filter(|&at| !half[at]);
     let right = asked().filter(|&at| {
@@ -71,10 +73,12 @@ pub fn probe(args: &[String]) -> Result<()> {
     let (shape, _) = crate::analysis::shape_of(&dir)?;
     let weights: Vec<f64> = crate::drift::saved(&dir, shape, update.parse()?)?.into_iter().map(f64::from).collect();
     let (at_quotient, at_shifts) = std::thread::scope(|scope| {
-        let shifts = SHIFTS.map(|shift| scope.spawn({
-            let weights = &weights;
-            move || readings(weights, shape, Some(shift))
-        }));
+        let shifts = SHIFTS.map(|shift| {
+            scope.spawn({
+                let weights = &weights;
+                move || readings(weights, shape, Some(shift))
+            })
+        });
         (readings(&weights, shape, None), shifts.map(|shift| shift.join().expect("a reading failed")))
     });
     println!("{} at {update}, {shape:?}: share and read of x", dir.display());
@@ -84,7 +88,8 @@ pub fn probe(args: &[String]) -> Result<()> {
             write if write % 2 == 1 => format!("attention {}", write / 2 + 1),
             write => format!("feed-forward {}", write / 2),
         };
-        let mean = |of: fn(&(f64, f64)) -> f64| at_shifts.iter().map(|at| of(&at[write])).sum::<f64>() / SHIFTS.len() as f64;
+        let mean =
+            |of: fn(&(f64, f64)) -> f64| at_shifts.iter().map(|at| of(&at[write])).sum::<f64>() / SHIFTS.len() as f64;
         let at_b = at_quotient[write];
         println!("{name:>15}  at b {:.3} {:.3}  at c {:.3} {:.3}", at_b.0, at_b.1, mean(|at| at.0), mean(|at| at.1));
     }

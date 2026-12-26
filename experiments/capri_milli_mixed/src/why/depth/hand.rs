@@ -125,9 +125,19 @@ impl Hand {
 
     /// Units from `first` on that write to `to` the function `values` of `t`, the whole number that `inputs` add up to: of
     /// `t ≤ from` the value at `from`, then that of each whole number up to `from + values.len() − 1`. Gives the next free unit.
-    fn function(&mut self, l: usize, first: usize, inputs: &[(usize, f64)], from: i64, values: &[Vec<f64>], to: &Channels) -> usize {
+    fn function(
+        &mut self,
+        l: usize,
+        first: usize,
+        inputs: &[(usize, f64)],
+        from: i64,
+        values: &[Vec<f64>],
+        to: &Channels,
+    ) -> usize {
         let one = 1.0 / self.state(2 * l + 1, 1)[0];
-        let outputs = |of: &dyn Fn(usize) -> f64| -> Vec<(usize, f64)> { to.clone().enumerate().map(|(i, channel)| (channel, of(i))).collect() };
+        let outputs = |of: &dyn Fn(usize) -> f64| -> Vec<(usize, f64)> {
+            to.clone().enumerate().map(|(i, channel)| (channel, of(i))).collect()
+        };
         let constant = usize::from(values[0].iter().any(|&value| value != 0.0));
         if constant == 1 {
             self.unit(l, first, &[(0, one)], &outputs(&|i| values[0][i]));
@@ -152,8 +162,18 @@ impl Hand {
                 let angle = TAU * phase as f64 / PHASES as f64;
                 let (one, other) = (one.start + 2 * k, other.start + 2 * k);
                 let (cos, sin) = (angle.cos(), angle.sin());
-                let reads = [(one, of_one * cos), (one + 1, of_one * sin), (other, of_other * cos), (other + 1, of_other * sin)];
-                self.unit(l, PHASES * k + phase, &reads, &[(other, (2.0 * angle).cos()), (other + 1, (2.0 * angle).sin())]);
+                let reads = [
+                    (one, of_one * cos),
+                    (one + 1, of_one * sin),
+                    (other, of_other * cos),
+                    (other + 1, of_other * sin),
+                ];
+                self.unit(
+                    l,
+                    PHASES * k + phase,
+                    &reads,
+                    &[(other, (2.0 * angle).cos()), (other + 1, (2.0 * angle).sin())],
+                );
             }
         }
     }
@@ -187,7 +207,10 @@ fn two() -> Hand {
     // What one step of the logarithm is, on the channels of `a` brought to `b` and of `b`.
     let step = |channel: usize, v: u32| state[channel] / logs[v as usize] as f64;
     let reads = [(before.start, 1.0 / step(before.start, SAMPLE[0])), (own.start, -1.0 / step(own.start, SAMPLE[1]))];
-    let quotients: Vec<Vec<f64>> = std::iter::once(0).chain((-95i64..=95).map(|t| powers[t.rem_euclid(96) as usize])).map(|x| hand.waves(x)).collect();
+    let quotients: Vec<Vec<f64>> = std::iter::once(0)
+        .chain((-95i64..=95).map(|t| powers[t.rem_euclid(96) as usize]))
+        .map(|x| hand.waves(x))
+        .collect();
     hand.function(0, 0, &reads, -96, &quotients, &quotient);
     hand.attention(1, &quotient, &brought, &table, away);
     hand.addition(1, &brought, &table);
@@ -217,9 +240,11 @@ fn three() -> Hand {
     for (at, (modulus, most)) in parts.into_iter().enumerate() {
         // The channels are as long as `scale √2` in the table, for a digit of 1 a `scale`.
         let reads = [(before.start + at, most * SQRT_2 / scale_before), (own.start + at, -most * SQRT_2 / scale_own)];
-        let place = if at == 0 { remainders.start..remainders.start + 3 } else { remainders.start + 3..remainders.start + 35 };
+        let place =
+            if at == 0 { remainders.start..remainders.start + 3 } else { remainders.start + 3..remainders.start + 35 };
         // From `−modulus` on, where nothing is on; the remainder of `t` is on at each `t` above.
-        let on = |t: i64| (0..modulus).map(|r| if t > -modulus && t.rem_euclid(modulus) == r { 1.0 } else { 0.0 }).collect();
+        let on =
+            |t: i64| (0..modulus).map(|r| if t > -modulus && t.rem_euclid(modulus) == r { 1.0 } else { 0.0 }).collect();
         let values: Vec<Vec<f64>> = (-modulus..modulus).map(on).collect();
         unit = hand.function(0, unit, &reads, -modulus, &values, &place);
         if at == 0 {
@@ -283,7 +308,9 @@ pub fn hand(args: &[String]) -> Result<()> {
     };
     let (weights, shape) = (&hand.weights, hand.shape);
     let used = |l: usize| {
-        let unit = |unit: usize| weights[shape.up(l) + unit * shape.width..][..shape.width].iter().any(|&weight| weight != 0.0);
+        let unit = |unit: usize| {
+            weights[shape.up(l) + unit * shape.width..][..shape.width].iter().any(|&weight| weight != 0.0)
+        };
         (0..shape.ffn).filter(|&at| unit(at)).count()
     };
     println!("{shape:?}, units used {:?}", (0..shape.layers).map(used).collect::<Vec<_>>());

@@ -101,7 +101,11 @@ pub fn stages(args: &[String]) -> Result<()> {
         let Some(last) = last else { continue };
         println!(
             "{log}: {} | at {}: seen {:.4} held {:.4} pairs {:.4}",
-            stages.line(), last.update, last.seen.1, last.held.1, last.pairs.1
+            stages.line(),
+            last.update,
+            last.seen.1,
+            last.held.1,
+            last.pairs.1
         );
         every.push(stages.all());
     }

@@ -79,7 +79,18 @@ impl Options {
         if updates.iter().any(|update| update % EVERY != 0) {
             return Err(format!("why depth train: updates are multiples of {EVERY}").into());
         }
-        Ok(Options { label: label.clone(), seed, shape, without, from, stop_at, right_pairs, standstill, save_every, heat })
+        Ok(Options {
+            label: label.clone(),
+            seed,
+            shape,
+            without,
+            from,
+            stop_at,
+            right_pairs,
+            standstill,
+            save_every,
+            heat,
+        })
     }
 
     fn dir(&self) -> PathBuf {
@@ -119,7 +130,10 @@ fn one(cuda: &Cuda, args: &[String]) -> Result<()> {
     let options = Options::new(args)?;
     let dir = options.dir();
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("command.txt"), format!("target/release/capri-milli-mixed why depth train {}\n", args.join(" ")))?;
+    std::fs::write(
+        dir.join("command.txt"),
+        format!("target/release/capri-milli-mixed why depth train {}\n", args.join(" ")),
+    )?;
     let commit = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output()?.stdout;
     std::fs::write(dir.join("commit.txt"), commit)?;
     let mut log = std::fs::File::create(dir.join("train.log"))?;
@@ -141,7 +155,13 @@ fn one(cuda: &Cuda, args: &[String]) -> Result<()> {
                     then: options.heat.map_or(Then::Nothing, |heat| Then::Relative(heat.1)), fewer: None, order: options.seed, from,
                     trainer: Trainer::Fused };
     let mut model = Recipe::new(cuda, shape, &weights, WINDOWS, SCORE_WINDOWS, EVERY)?.with_trainer(run.trainer);
-    writeln!(log, "# {shape:?}, {} weights, seed {}, without {:?}, from {from}", shape.parameters(), run.seed, options.without)?;
+    writeln!(
+        log,
+        "# {shape:?}, {} weights, seed {}, without {:?}, from {from}",
+        shape.parameters(),
+        run.seed,
+        options.without
+    )?;
     let others = data.held.len() - data.hidden.len();
     let report = |model: &mut Recipe, update: usize, count: usize| -> Result<Report> {
         let seen = answered(model, &data.seen[..count], false)?;

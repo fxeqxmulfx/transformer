@@ -23,7 +23,8 @@ pub enum Part {
 /// The parts that `text` names, with commas between them.
 pub fn named(text: &str) -> Result<Vec<Part>> {
     let part = |word: &str| -> Result<Part> {
-        let (name, number) = word.split_once(':').ok_or(format!("{word} is no part: attention:K, feed-forward:K, ..."))?;
+        let (name, number) =
+            word.split_once(':').ok_or(format!("{word} is no part: attention:K, feed-forward:K, ..."))?;
         let number = number.parse()?;
         match name {
             "attention" => Ok(Part::Attention(number)),
@@ -50,7 +51,11 @@ pub fn empty(shape: Shape, parts: &[Part]) -> Result<Vec<bool>> {
     };
     for &part in parts {
         let block = |number: usize| -> Result<usize> {
-            if (1..=layers).contains(&number) { Ok(number - 1) } else { Err(format!("no block {number} of {layers}").into()) }
+            if (1..=layers).contains(&number) {
+                Ok(number - 1)
+            } else {
+                Err(format!("no block {number} of {layers}").into())
+            }
         };
         match part {
             Part::Attention(number) => {
