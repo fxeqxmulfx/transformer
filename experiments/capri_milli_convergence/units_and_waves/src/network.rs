@@ -1,0 +1,197 @@
+//! What is read of one network of `capri_milli_mixed`: its clock, and the functions of its feed-forward units at `b`.
+
+use crate::{
+    model::{Earlier, Model, Program, UNITS, WIDTH, matrices_at, product},
+    spectrum::{FREQUENCIES, ORDER, logarithms},
+    split::{DENOMINATORS, MODULUS, TRIPLES},
+};
+use std::{f64::consts::TAU, path::Path, sync::Mutex, thread};
+
+/// The blocks whose feed-forward at `b` is read by a later one.
+pub const BLOCKS: usize = 3;
+
+/// A unit of a feed-forward at `b`.
+pub struct Unit {
+    /// Its part of the variance of the stream at `b`, by the function of the quotient that it writes.
+    pub size: f64,
+    /// The shares of the characters `1` to `48`, each with its conjugate, in its function of the quotient.
+    pub shares: Vec<f64>,
+    /// How well it serves each of the 48 waves, `1` for the most that a product `f(a) g(b)` can.
+    pub service: Vec<f64>,
+}
+
+pub struct Reading {
+    /// The share of all triples that are answered right.
+    pub right: f64,
+    /// The shares of the 48 waves in the clock.
+    pub waves: Vec<f64>,
+    pub units: Vec<Unit>,
+}
+
+/// The mean score at each distance from the answer, and the number of right answers.
+struct Clock {
+    means: Vec<f64>,
+    right: usize,
+}
+
+pub fn read(path: &Path, threads: usize) -> std::io::Result<Reading> {
+    let bytes = std::fs::read(path)?;
+    let numbers = bytes.chunks_exact(4).map(|part| f32::from_le_bytes([part[0], part[1], part[2], part[3]]));
+    let parameters: Vec<f32> = numbers.collect();
+    let model = Model::new(&parameters, Program::Mixed);
+    let clock = read_clock(&model, threads);
+    Ok(Reading {
+        right: clock.right as f64 / TRIPLES as f64,
+        waves: wave_shares(&clock.means),
+        units: read_units(&model, &parameters),
+    })
+}
+
+fn read_clock(model: &Model, threads: usize) -> Clock {
+    let mut numerators = model.look_up(0..MODULUS);
+    let first = model.advance(&mut numerators, &[], |_, _| ());
+    let total = Mutex::new(Clock { means: vec![0.0; MODULUS], right: 0 });
+    let next = Mutex::new(1..MODULUS);
+    let work = || {
+        let mut own = Clock { means: vec![0.0; MODULUS], right: 0 };
+        while let Some(denominator) = { next.lock().unwrap().next() } {
+            for quotient in 0..MODULUS {
+                let numerator = Earlier { memory: &first, row: quotient * denominator % MODULUS };
+                add_pair(model, numerator, denominator, quotient, &mut own);
+            }
+        }
+        let mut total = total.lock().unwrap();
+        total.means.iter_mut().zip(&own.means).for_each(|(sum, value)| *sum += value / TRIPLES as f64);
+        total.right += own.right;
+    };
+    thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(work);
+        }
+    });
+    total.into_inner().unwrap()
+}
+
+fn add_pair(model: &Model, numerator: Earlier, denominator: usize, quotient: usize, clock: &mut Clock) {
+    let mut row = model.look_up([denominator].into_iter());
+    let earlier = [numerator];
+    let second = model.advance(&mut row, &earlier, |_, _| ());
+    let [numerator] = earlier;
+    let mut rows = model.look_up(0..MODULUS);
+    model.advance(&mut rows, &[numerator, Earlier { memory: &second, row: 0 }], |_, _| ());
+    for (summand, row) in rows.chunks_exact(WIDTH).enumerate() {
+        let scores: Vec<f64> = model.table.chunks_exact(WIDTH).map(|class| f64::from(product(row, class))).collect();
+        let mean = scores.iter().sum::<f64>() / MODULUS as f64;
+        let answer = (quotient + summand) % MODULUS;
+        for (class, score) in scores.iter().enumerate() {
+            clock.means[(class + MODULUS - answer) % MODULUS] += score - mean;
+        }
+        let wrong = scores.iter().enumerate().any(|(class, &score)| class != answer && score >= scores[answer]);
+        clock.right += usize::from(!wrong);
+    }
+}
+
+/// The shares of the 48 waves in the clock: its value at distance 0 set to the mean over the others, as in the track
+/// `clock-waves`.
+fn wave_shares(means: &[f64]) -> Vec<f64> {
+    let level = means[1..].iter().sum::<f64>() / DENOMINATORS as f64;
+    let shape: Vec<f64> =
+        means.iter().enumerate().map(|(place, mean)| if place == 0 { 0.0 } else { mean - level }).collect();
+    let powers: Vec<f64> = (1..=FREQUENCIES).map(|wave| power(&shape, |place| wave * place, MODULUS)).collect();
+    let total: f64 = powers.iter().sum();
+    powers.iter().map(|power| power / total).collect()
+}
+
+/// The squared modulus of the sum of the values, each turned by `turns` steps of a full circle of `period` steps.
+fn power(values: &[f64], turns: impl Fn(usize) -> usize, period: usize) -> f64 {
+    let (mut cosine, mut sine) = (0.0, 0.0);
+    for (place, value) in values.iter().enumerate() {
+        let angle = TAU * (turns(place) % period) as f64 / period as f64;
+        cosine += value * angle.cos();
+        sine += value * angle.sin();
+    }
+    cosine * cosine + sine * sine
+}
+
+fn read_units(model: &Model, parameters: &[f32]) -> Vec<Unit> {
+    let mut numerators = model.look_up(0..MODULUS);
+    let first = model.advance(&mut numerators, &[], |_, _| ());
+    // The stream at `b` after the attention of each block, by numerator and denominator.
+    let mut streams = vec![Vec::with_capacity(MODULUS * DENOMINATORS * WIDTH); BLOCKS];
+    for numerator in 0..MODULUS {
+        let mut rows = model.look_up(1..MODULUS);
+        model.advance(&mut rows, &[Earlier { memory: &first, row: numerator }], |state, rows| {
+            if state % 2 == 1 && state / 2 < BLOCKS {
+                streams[state / 2].extend_from_slice(rows);
+            }
+        });
+    }
+    streams.iter().enumerate().flat_map(|(block, stream)| units_of_block(parameters, block, stream)).collect()
+}
+
+fn units_of_block(parameters: &[f32], block: usize, stream: &[f32]) -> Vec<Unit> {
+    let [_, _, up, down] = matrices_at(block);
+    let weights = |unit: usize| &parameters[up + unit * WIDTH..up + (unit + 1) * WIDTH];
+    let column = |unit: usize| (0..WIDTH).map(move |channel| f64::from(parameters[down + channel * UNITS + unit]));
+    let tables: Vec<Vec<f64>> = (0..UNITS)
+        .map(|unit| {
+            let inputs = stream.chunks_exact(WIDTH).map(|row| f64::from(product(row, weights(unit))));
+            inputs.map(|input| input / (1.0 + (-input).exp())).collect()
+        })
+        .collect();
+    // The mean square of what the block writes before it is normalized, per channel.
+    let square: f64 = (0..WIDTH)
+        .map(|channel| {
+            let row = &parameters[down + channel * UNITS..down + (channel + 1) * UNITS];
+            let write = |place: usize| -> f64 {
+                tables.iter().zip(row).map(|(table, &weight)| table[place] * f64::from(weight)).sum()
+            };
+            (0..tables[0].len()).map(|place| write(place).powi(2)).sum::<f64>()
+        })
+        .sum::<f64>()
+        / (WIDTH * tables[0].len()) as f64;
+    tables
+        .iter()
+        .enumerate()
+        .map(|(unit, table)| {
+            let length: f64 = column(unit).map(|weight| weight * weight).sum();
+            unit_of_table(table, length / (WIDTH as f64 * square))
+        })
+        .collect()
+}
+
+/// A unit by its values at all pairs, by numerator and denominator from 1 on, and the square of what it writes with
+/// the value 1.
+pub fn unit_of_table(table: &[f64], written: f64) -> Unit {
+    let quotient = quotients();
+    let mut means = [0.0; MODULUS];
+    table.iter().zip(&quotient).for_each(|(value, &quotient)| means[quotient] += value / DENOMINATORS as f64);
+    let others = &means[1..];
+    let level = others.iter().sum::<f64>() / ORDER as f64;
+    let function: Vec<f64> = others.iter().map(|value| value - level).collect();
+    let square: f64 = function.iter().map(|value| value * value).sum();
+    let logarithms = logarithms();
+    let share = |character: usize| {
+        let mirrors = if 2 * character == ORDER { 1.0 } else { 2.0 };
+        mirrors * power(&function, |place| character * logarithms[place + 1], ORDER) / (ORDER as f64 * square)
+    };
+    let shares = if square > 0.0 { (1..=FREQUENCIES).map(share).collect() } else { vec![0.0; FREQUENCIES] };
+    let mean = table.iter().sum::<f64>() / table.len() as f64;
+    let whole: f64 = table.iter().map(|value| (value - mean).powi(2)).sum();
+    // The sum over the pairs of one quotient is all that a wave of the quotient sees.
+    let sums: Vec<f64> = means.iter().map(|value| (value - mean) * DENOMINATORS as f64).collect();
+    let serve = |wave: usize| power(&sums, |place| wave * place, MODULUS) / (MODULUS as f64 * whole);
+    let service = if whole > 0.0 { (1..=FREQUENCIES).map(serve).collect() } else { vec![0.0; FREQUENCIES] };
+    Unit { size: square / ORDER as f64 * written, shares, service }
+}
+
+/// The quotient of each pair, in the order of the tables.
+pub fn quotients() -> Vec<usize> {
+    let mut quotients = vec![0; MODULUS * DENOMINATORS];
+    for quotient in 0..MODULUS {
+        for denominator in 1..MODULUS {
+            quotients[quotient * denominator % MODULUS * DENOMINATORS + denominator - 1] = quotient;
+        }
+    }
+    quotients
+}
