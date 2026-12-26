@@ -8,17 +8,18 @@ public import Transformer.TwoBases.TablePrice.SplitFaint
 public import Transformer.TwoBases.TablePrice.Splits.Weights
 
 /-!
-# The recorded splits with real weights: knowing the seen pairs only is the dearer solution
+# With real weights too a layer that is silent at the hidden pairs is dearer than the clock
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E: "The clock wins because it is
 cheaper: at the same size of the weights it gives every pair a larger margin than a table of 9,409
-entries can." The networks of the experiment have real weights. `Recorded.lean` orders the two for
-complex weights, with the weight `1` at a seen pair and `-1` at a hidden one. Its bound for a unit
-is the one for complex weights, while the clock costs `√2` times as much with real ones, so it does
-not order the two there. Here a hidden pair has the weight `-9 / 20`, and the seen pairs have
-weights near `1` such that all lines sum to the same (`SplitWeights.lean`). A real unit gets at
-most `6.539` times its sizes out of them (`RealBound.lean`, `RealRoom.lean`), and anything below
-`6.594` puts a silent layer above the clock.
+entries can." The networks of the experiment have real weights. `Recorded.lean` orders the clock and
+the layers that do not lift the hidden answers for complex weights, with the weight `1` at a seen
+pair and `-1` at a hidden one. Its bound for a unit is the one for complex weights, while the clock
+costs `√2` times as much with real ones, so it does not order them there. Here a hidden pair has the
+weight `-9 / 20`. The seen pairs have weights between `0.8` and `1.4` such that all lines sum to
+the same (`SplitWeights.lean`). A real unit gets at most `6.539` times its sizes out of them
+(`RealBound.lean`, `RealRoom.lean`), and anything below `6.594` puts a silent layer above the clock.
+That `6.539` is the best factor is not said, so `1.008` need not be the best bound.
 
 * `recorded_real_card_le`: a layer with real weights that leads by `1` at the seen pairs has
   `96 / 97 · 8909 ≤ 6.54 · price + 9 / 20 · (the sum of the lifts of the 500 hidden answers)`.
@@ -27,6 +28,10 @@ most `6.539` times its sizes out of them (`RealBound.lean`, `RealRoom.lean`), an
 * `recorded_real_hidden_lift`: and if it is no dearer than that clock, it lifts the hidden answers
   by more than `0.32` on the mean. The clock lifts each by `96 / 97`.
 * `recorded_real_least`: whatever it does at the hidden pairs, it costs more than `0.988` clocks.
+
+This is the order by the product of the three sizes and against layers that do not lift the hidden
+answers on the mean. By the plain weight decay the order is open, and so it is against layers with a
+wrong winner at each hidden pair (`WrongWinnerPrice.lean`).
 -/
 
 @[expose] public section
@@ -82,8 +87,8 @@ lemma Certified.card_le {rows share : ℕ} {lists : Lists} (certified : Certifie
   linarith
 
 /-- **What a layer with real weights pays on a recorded split for the hidden answers that it does
-not lift.** The layer leads every wrong candidate by `1` at the seen pairs, and nothing is asked of
-its units or of its scores at the hidden pairs. -/
+not lift.** The layer leads every wrong candidate by `1` at the seen pairs. Of its units only real
+weights are asked, and of its scores at the hidden pairs nothing. -/
 theorem recorded_real_card_le (leads : layer.Leads (recordedSeen seed)) (real : layer.IsReal) :
     96 / 97 * 8909 ≤
       654 / 100 * layer.price + 9 / 20 * ∑ pair ∈ (recordedSeen seed)ᶜ, layer.lift pair := by
@@ -96,14 +101,14 @@ lemma price_realClock_lt : (realClockLayer (ZMod 97)).price < 133713 / 100 := by
   rw [price_realClockLayer odd_card, cast_card_97]
   linarith
 
-/-- **On every recorded split a layer with real weights that knows the seen pairs only is dearer
-than the clock with real weights**, by more than 0.8 percent. It leads by `1` at the seen pairs, and
-the lifts of the 500 hidden answers sum to nothing or less: it is silent at the hidden pairs, or its
-hidden answers score below the mean candidate, as those of the tables of the experiment do.
+/-- **On every recorded split a layer with real weights that does not lift the hidden answers is
+dearer than the clock with real weights**, by more than 0.8 percent. It leads by `1` at the seen
+pairs, and the lifts of the 500 hidden answers sum to nothing or less, as those of a layer that is
+silent at the hidden pairs do.
 
 It is about the product of the three sizes (`Layer.price`), not about the plain weight decay, and it
 says nothing of where training ends. A layer may have a wrong winner at each hidden pair and still
-lift its answers, and of such a layer it says nothing (`WrongWinner.lean`). -/
+lift its answers, and of such a layer it says nothing (`WrongWinnerPrice.lean`). -/
 theorem recorded_real_dearer (leads : layer.Leads (recordedSeen seed)) (real : layer.IsReal)
     (sunk : ∑ pair ∈ (recordedSeen seed)ᶜ, layer.lift pair ≤ 0) :
     1008 / 1000 * (realClockLayer (ZMod 97)).price < layer.price := by

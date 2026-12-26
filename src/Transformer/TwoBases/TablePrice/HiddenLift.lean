@@ -10,8 +10,8 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, and the que
 why training ends at right answers on pairs that it never saw. The *lift* of an answer is its score
 less the mean score of the candidates, the measure of the experiment
 (`experiments/capri_milli_mixed/README.md`). A clock that leads by `1` lifts every answer by
-`1 - 1 / |G|` at least. A table of the seen pairs is silent at the hidden ones and lifts their
-answers by `0`, and the tables of the experiment sink them.
+`1 - 1 / |G|` at least. A layer that is silent at the hidden pairs lifts their
+answers by `0`, and the tables of the experiment sink them on the mean.
 
 * `seen_lift_le`: if the hidden pairs are spread out (`IsSpread`), what a layer lifts the answers of
   the seen pairs by, less what it lifts those of the hidden pairs by, is at most `√(1 + limit)`

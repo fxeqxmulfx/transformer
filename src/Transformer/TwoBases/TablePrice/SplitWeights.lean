@@ -7,11 +7,13 @@ public import Transformer.TwoBases.TablePrice.PackedWaves
 # Weights for a recorded split, in natural numbers
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E; a tool of `RecordedReal.lean`.
-On a recorded split a seen pair gets a weight near `1` and a hidden one the weight `-9 / 20`, such
-that the weights of each line, the pairs with one `x`, with one `c` or with one answer, sum to the
-same. The weight of a seen pair is a sum of a number for its `x`, one for its `c` and one for its
-answer, and six lists of 97 numbers hold them (`Lists`). `scripts/real_price_weights.rs` prints
-them.
+On a recorded split a hidden pair gets the weight `-9 / 20`, and the seen pairs get weights such
+that those of each line, the pairs with one `x`, with one `c` or with one answer, sum to the same.
+The weight of a seen pair is a sum of a number for its `x`, one for its `c` and one for its answer,
+and six lists of 97 numbers hold them (`Lists`). `scripts/real_price_weights.rs` prints them. On the
+ten splits the weights of the seen pairs run from `0.807` to `1.357`, and the kernel checks of them
+only what the proofs need, that they are not negative and that none is further than `1.3731` from
+the mean.
 
 * `entry rows lists x c`: the weight of a pair and one more, in units of `1 / unit`.
 * `Certified rows lists share`: what the kernel checks of the entries. The lines sum to the same,

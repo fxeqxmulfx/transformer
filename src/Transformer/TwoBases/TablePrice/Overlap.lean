@@ -6,13 +6,14 @@ public import Transformer.TwoBases.TablePrice.Shifts
 /-!
 # What two functions get out of weights that rows hardly share
 
-Source: `experiments/capri_milli_convergence/task.md`, hypothesis E; a tool of `RecordedReal.lean`
-and `PureTable.lean`. The weights of the pairs with one `x` make a row, sorted by the answer, and so
-do those with one `c`. Two rows *share* the sum of the products of their absolute values.
+Source: `experiments/capri_milli_convergence/task.md`, hypothesis E; a tool of `SplitFaint.lean`, on
+the way to `RecordedReal.lean`, and of `SunkAnswers.lean`. The weights of the pairs with one `x`
+make a row, sorted by the answer, and so do those with one `c`. Two rows *share* the sum of the
+products of their absolute values.
 
-* `size_meeting_sq_le_unit`, `size_meeting_sq_le`: if no two different rows of `x` share more than
-  `rows`, no two of `c` more than `columns`, and no weight has a square above `top`, two functions
-  give the answers at most the root of `(rows + columns) / 2 + top` times their sizes.
+* `size_meeting_sq_le_unit`, `size_meeting_le_of_overlap`: if no two different rows of `x` share
+  more than `rows`, no two of `c` more than `columns`, and no weight has a square above `top`, two
+  functions give the answers at most the root of `(rows + columns) / 2 + top` times their sizes.
 -/
 
 @[expose] public section

@@ -135,9 +135,10 @@ theorem norm_shifted_pairing_le_share (balanced : IsBalanced extra)
   refine (faint.pairs _ _).trans (mul_le_mul_of_nonneg_left ?_ norm_nonneg)
   have first := sizes left left_one
   have second := sizes right right_one
-  set a := size (centered fun x => left x * character x)
-  set b := size (centered fun x => right x * character x)
-  have mean : a * b ≤ (a ^ 2 + b ^ 2) / 2 := by linarith [two_mul_le_add_sq a b]
+  set left_rest := size (centered fun x => left x * character x)
+  set right_rest := size (centered fun x => right x * character x)
+  have mean : left_rest * right_rest ≤ (left_rest ^ 2 + right_rest ^ 2) / 2 := by
+    linarith [two_mul_le_add_sq left_rest right_rest]
   have shares : ‖transform left character‖ * ‖transform right character‖ / Fintype.card G ≤
       (‖transform left character‖ ^ 2 / Fintype.card G +
         ‖transform right character‖ ^ 2 / Fintype.card G) / 2 := by

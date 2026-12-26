@@ -2,11 +2,11 @@
 //!
 //! `rustc -O scripts/real_price_weights.rs && ./real_price_weights 4` prints
 //! `src/Transformer/TwoBases/TablePrice/Splits/Weights4.lean`: six lists of 97 numbers that give
-//! each seen pair a weight near `1` and each hidden one `-9 / 20`, such that the weights of every
-//! line, the pairs with one `x`, with one `c` or with one answer, sum to the same. The kernel
-//! checks all that is said of them (`Certified` in `SplitWeights.lean`). The hidden pairs are those
-//! of `Divide::hiding(seed, 500)` in `experiments/capri_milli_mixed/src/data.rs`, as in
-//! `scripts/table_price_hidden_masks.rs`.
+//! each hidden pair the weight `-9 / 20` and each seen one a weight between `0.807` and `1.357`,
+//! such that the weights of every line, the pairs with one `x`, with one `c` or with one answer,
+//! sum to the same. The kernel checks what the proofs need of them (`Certified` in
+//! `SplitWeights.lean`). The hidden pairs are those of `Divide::hiding(seed, 500)` in
+//! `experiments/capri_milli_mixed/src/data.rs`, as in `scripts/table_price_hidden_masks.rs`.
 
 const PRIME: usize = 97;
 const HIDDEN: usize = 500;

@@ -26,7 +26,7 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] {extra : G × G → ℝ}
   {mean norm wave overlap bound : ℝ} {left right : G → ℂ}
 
 open Classical in
-/-- **What two real functions of size one give the answers.** -/
+/-- **What two real functions of size one give the answers**, by their largest character. -/
 theorem size_centered_meeting_le [Nontrivial G] (odd : Odd (Fintype.card G))
     (balanced : IsBalanced extra) (faint : IsFaint extra norm wave overlap)
     (mean_nonneg : 0 ≤ mean) (norm_nonneg : 0 ≤ norm) (wave_nonneg : 0 ≤ wave)
@@ -121,7 +121,6 @@ theorem size_centered_meeting_le [Nontrivial G] (odd : Odd (Fintype.card G))
     rw [square]
     ring
   have value : share left right most = first * second / 2 := by linarith
-  -- the character and its opposite give the same, and the others little
   have collected : size (centered (meeting (fun pair => mean - extra pair) left right)) ^ 2 ≤
       mean ^ 2 * Fintype.card G / 2 * (first * second) ^ 2 +
         2 * mean * (first * second * extraPairing extra left right most) +

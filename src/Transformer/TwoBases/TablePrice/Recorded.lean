@@ -6,7 +6,7 @@ public import Transformer.TwoBases.TablePrice.SameScoresNumbers
 public import Transformer.TwoBases.TablePrice.Splits
 
 /-!
-# The recorded splits: knowing the seen pairs only is the dearer solution
+# The recorded splits: a layer that is silent at the hidden pairs is dearer than the clock
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E and *What is known*: ten runs,
 the seeds 0 to 9, each with 500 of the 9,409 pairs `(x, c)` hidden whole. `recordedSeen seed` are
@@ -14,9 +14,9 @@ the other 8,909. The lift of an answer is its score less the mean score of the 9
 
 * `recorded_card_le`: a layer of product units that leads by `1` at the seen pairs has
   `96 / 97 · 8909 ≤ 9 · price + (the sum of the lifts of the 500 hidden answers)`.
-* `recorded_silent_price`: so one that lifts the hidden answers by nothing on the mean, as a table
-  of the seen pairs does and as the tables of the experiment do not even, costs more than `1.036`
-  clocks. `recorded_same_scores` has such a layer for less than `1.53`.
+* `recorded_silent_price`: so one that lifts the hidden answers by nothing on the mean, a silent
+  one for example, costs more than `1.036` clocks. `recorded_same_scores` has such a layer for less
+  than `1.53`.
 * `recorded_hidden_lift`: and one that is no dearer than the clock lifts the hidden answers by more
   than `3 / 5` on the mean. The clock lifts each by `96 / 97`.
 * `recorded_real_silent_price`: with real weights a layer that is silent at 500 hidden pairs costs
@@ -68,10 +68,11 @@ theorem recorded_card_le (leads : layer.Leads (recordedSeen seed)) :
   norm_num at h ⊢
   linarith
 
-/-- **On every recorded split a layer that knows the seen pairs only is dearer than the clock**, by
-more than 3.6 percent. It leads by `1` at the seen pairs, and the lifts of the 500 hidden answers
-sum to nothing or less. This holds of a layer that is silent at the hidden pairs, whatever its
-units.
+/-- **On every recorded split a layer that does not lift the hidden answers is dearer than the
+clock**, by more than 3.6 percent. It leads by `1` at the seen pairs, and the lifts of the 500
+hidden answers sum to nothing or less, as those of a layer that is silent at the hidden pairs do,
+whatever its units. Of a layer that lifts the hidden answers and has them lose to a wrong candidate
+it says nothing (`WrongWinnerPrice.lean`).
 
 It is about the product of the three sizes, with complex weights, and it says nothing of where
 training ends. With real weights the clock costs `√2` times as much, and there
