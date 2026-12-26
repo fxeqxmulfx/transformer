@@ -26,7 +26,8 @@ so what comes out is known: `|G|` times the identity. A unit reads there at most
 of its sizes, as in `Least`, and `DecayVolume` bounds the volume of such a table by the weight decay.
 
 **What it does not say.** That training finds such a layer. It is about exact fits of the labels and about
-units that multiply three complex functions, of `a / b`, of `c` and of the candidate.
+units that multiply three complex functions, of `a / b`, of `c` and of the candidate. With real weights the
+bound holds, but no layer attains it when `|G|` is odd (`DecayReal`).
 -/
 
 @[expose] public section
