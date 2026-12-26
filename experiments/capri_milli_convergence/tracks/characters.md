@@ -66,3 +66,19 @@ the divisor are the same. There the winners come as a family: one character and 
 - **R7**, runs 107 to 131. At the first reading with 0.2 or more of the seen triples answered, `x` has 0.5 or more of the variance at `c` and 0.02 or less at `b`, in at least 80% of the runs.
 - **R8**, the same runs. 5,000 updates after a character first leads at `c`, or at the next save, the second strongest there is twice or three times the first (folded into 1 to 48), or the first is twice or three
   times the second, in at least 50% of the runs. Even chance is 4 of 47 at most, 0.09.
+
+Two faults of the marks, found on the readings of runs 100 to 110 and mended before any other: at `c` a character can lead a function of `x` that is nothing, as 48 does in run 100 at update 2,000, so there the
+function must have 0.02 of the variance, twice what chance gives. And character 48 is real, so that it has half the power of the others by chance: it is
+counted twice where places in a table are compared, and left out of the correlations of tables.
+
+## Added after the first arm of C4 and cohort runs 100 to 110 were read, before the runs that it speaks of
+
+C4's first arm came first, and against the forecast: planted at 0.14 to 0.17 of the first table's power, the character leads in 5 of 5 by update 5,000 and has 0.36 to 0.42 of the seen triples answered then. There is no standstill.
+In 7 of the 11 cohort runs 48 leads first, the one real character, and the next ones come in pairs with sum 48: 17 and 31, 19 and 29, 20 and 28.
+
+- **C5, how much is enough?** The same characters and seeds as in C4, times 1.5 and times 2 at update 0 (a share of about 0.045 and 0.077), to update 12,500, 5 runs each. *Foretold:* times 2
+  leads first in at least 4 of 5 by 12,500, times 1.5 in at most 2 of 5.
+- **C6, races.** Two characters in one first table, each brought to a share of 0.10: the divisor-1 character of the seed (seeds 100 to 105) against 48, against 32 (order 3) and against 24 (order 4), to update 10,000, 6 runs each.
+  Counted is who has the larger share at `c` in the first reading with a leader, and at 10,000. The loss is linear in no character more than in another at first: `χ(q − c)`, what the score of `q` has to be, is of one size for every `k`, as all Gauss sums
+  are of one size. What differs is that 48 is real, one product `χ(a) χ(b)` in place of four of cosines and sines. *Foretold:* 48 beats the other in at least 5 of 6; 32 and 24 win 2 to 4 of 6, so the order is
+  not what counts, only being real.

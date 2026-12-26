@@ -2,8 +2,8 @@
 //!
 //! Every command takes a position, `b` or `c`: the state at `b` before the last of four blocks, which the last attention at `c`
 //! can read, or the state at `c` after the second block. A reading of a run *has characters* there if one of them holds
-//! [`LEADS`] of the power of the function of the quotient or more, where an even spread gives each 1/48 = 0.021; that one
-//! *leads*, and those with [`WINS`] or more are its *winners*. `divisor` is the greatest number that divides 96 and all of the
+//! [`LEADS`] of the power of the function of the quotient or more, where an even spread gives each 1/48 = 0.021, and if
+//! that function is not nothing: at `c` it has [`THERE`] of the variance or more, twice what chance gives. That one *leads*, and those with [`WINS`] or more are its *winners*. `divisor` is the greatest number that divides 96 and all of the
 //! winners: `x` and `x · 5^(96 / divisor)` then look the same through them, so that they tell the quotient up to `divisor` numbers.
 //!
 //! `why characters story b|c READINGS.jsonl...` prints of each run every reading, with the share answered of the triples
@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 
 const LEADS: f64 = 0.20;
 const WINS: f64 = 0.05;
+const THERE: f64 = 0.02;
+/// The character of order 2 is real, so that by chance it has half the power of another.
+const REAL: usize = 48;
 /// The states of a line of `read` that belong to a position, and the place of the one that is looked at.
 fn place_of(position: &str) -> Result<(&'static str, usize)> {
     match position {
@@ -39,6 +42,8 @@ pub(super) struct Reading {
     pub(super) loss: f64,
     pub(super) seen: f64,
     pub(super) quotient: f64,
+    /// The share of the variance that a function of the quotient must have for the reading to count.
+    pub(super) least: f64,
     pub(super) characters: Vec<f64>,
     pub(super) waves: Vec<f64>,
     pub(super) table: Vec<f64>,
@@ -60,6 +65,7 @@ pub(super) fn readings(file: &Path, position: &str) -> Result<Vec<Reading>> {
             loss: line["log"]["train"].as_f64().unwrap_or(f64::NAN),
             seen: line["log"]["seen"].as_f64().unwrap_or(f64::NAN),
             quotient: state["quotient"].as_f64().unwrap_or(0.0),
+            least: if position == "c" { THERE } else { 0.0 },
             characters: numbers(&state["characters"]),
             waves: numbers(&state["waves"]),
             table: numbers(&line["table"]["characters"]),
@@ -80,7 +86,7 @@ impl Reading {
     /// The character that leads, if the reading has characters.
     pub(super) fn leader(&self) -> Option<usize> {
         let first = ranked(&self.characters)[0];
-        (self.characters[first - 1] >= LEADS).then_some(first)
+        (self.characters[first - 1] >= LEADS && self.quotient >= self.least).then_some(first)
     }
 
     /// The winners, the strongest first; none if no character leads.
@@ -163,8 +169,12 @@ fn runs(folder: &str, arm: &str) -> Result<Vec<(u64, PathBuf)>> {
     Ok(runs)
 }
 
-/// The share of the other characters that a character is stronger than.
-fn standing(values: &[f64], character: usize) -> f64 {
+/// The share of the other characters that a character is stronger than in a table, the real one counted twice.
+fn standing(shares: &[f64], character: usize) -> f64 {
+    let mut values = shares.to_vec();
+    if let Some(real) = values.get_mut(REAL - 1) {
+        *real *= 2.0;
+    }
     let below = values.iter().filter(|&&value| value < values[character - 1]).count();
     below as f64 / (values.len() - 1) as f64
 }
@@ -197,7 +207,7 @@ pub(super) fn census(args: &[String]) -> Result<()> {
         let readings = readings(&file, position)?;
         let first_table = &readings[0].table;
         for (kept, update) in kept.iter_mut().zip(updates_of_table) {
-            kept.extend(readings.iter().find(|reading| reading.update == update).and_then(|reading| correlation(first_table, &reading.table)));
+            kept.extend(readings.iter().find(|reading| reading.update == update).and_then(|reading| correlation(&first_table[..REAL - 1], &reading.table[..REAL - 1])));
         }
         let Some(led) = readings.iter().position(|reading| reading.leader().is_some()) else {
             println!("  {arm}-s{seed}: none leads");
@@ -272,7 +282,7 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
     let measures: [(&str, fn(&Outcome, &Outcome) -> Option<f64>); 4] = [
         ("winning", |one, other| correlation(&one.winning, &other.winning)),
         ("shares", |one, other| correlation(&one.shares, &other.shares)),
-        ("shares of the table", |one, other| correlation(&one.table, &other.table)),
+        ("shares of the table", |one, other| correlation(&one.table[..REAL - 1], &other.table[..REAL - 1])),
         ("the same first leader", |one, other| Some(f64::from(u8::from(one.first? == other.first?)))),
     ];
     println!("{} pairs of runs of one seed, {one} and {other}, at {position}, update {update}", pairs.len());
@@ -322,10 +332,12 @@ mod tests {
         (characters[27], characters[39], characters[11], characters[4]) = (0.7, 0.16, 0.06, 0.04);
         let empty = Vec::new;
         let mut reading =
-            Reading { update: 0, loss: 0.0, seen: 0.0, quotient: 0.0, characters, waves: empty(), table: empty() };
+            Reading { update: 0, loss: 0.0, seen: 0.0, quotient: 0.0, least: 0.0, characters, waves: empty(), table: empty() };
         assert_eq!((reading.leader(), reading.winners()), (Some(28), vec![28, 40, 12]));
         assert_eq!((divisor(&[28, 40, 12]), divisor(&[39, 48]), divisor(&[48]), divisor(&[28, 23])), (4, 3, 48, 1));
-        reading.characters[27] = 0.19;
+        reading.least = THERE;
+        assert!(reading.leader().is_none());
+        (reading.least, reading.characters[27]) = (0.0, 0.19);
         assert!(reading.leader().is_none() && reading.winners().is_empty());
         assert!((correlation(&[1.0, 2.0, 3.0], &[3.0, 5.0, 7.0]).unwrap() - 1.0).abs() < 1e-12);
     }
