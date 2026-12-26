@@ -23,8 +23,9 @@ the height `96 / 97`.
 * `exists_height`: with real weights some layer of any height up to `96 / 97` costs less than one
   clock and `7.08` more for each unit that the height lacks.
 * `Layer.Leads.hidden_lift_le`: such a layer has a height below `0.937` only by hidden answers under
-  the mean candidate. The recorded networks have theirs near it, and their heights are `0.93` to
-  `0.95` of the mean lift of the seen answers or so. Of all heights only those are like them.
+  the mean candidate. The recorded networks with most hidden pairs wrong have theirs near it. When
+  their mean lift of the seen answers is brought to `96 / 97`, their heights are `0.93` to `0.95`,
+  and lower ones are not like them.
 
 So the bounds from below and the price of this construction fall as the clock grows. That the prices
 themselves fall is in `HeightFalls.lean`, and nothing is said of training. The numbers are for a
