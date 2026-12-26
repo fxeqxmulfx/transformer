@@ -130,6 +130,38 @@ the blur of the clocks, 0.52 to 0.98 in the 19 seeds and 0.63 to 0.89 in the ten
 There the pair with the Legendre symbol holds 0.356 of a unit, above each of the 1,000 random pairings of the same parity, whose mean is 0.321. No other of the ten seeds has that. Among the 19 seeds, 113
 has it too, with a clock that generates everything. So this is one example that fits, looked for afterwards, and no test.
 
+## The third reading, designed before it was made
+
+A second reader of this track found two gaps. The theorems are about the network that multiplies its inputs, and neither a service nor an excess had been computed for a
+trained network of that kind. And the units of the recorded networks were called no products without a measurement.
+
+**Networks that the theorems are about.** [`joint_layers`](../joint_layers) trains them from random starts. Of these runs I know the errors and the numbers of units near one character of the seeds 0 to 23 ([`joint-layers`](joint-layers.md)),
+and no service. New: the seeds 30 to 33, weight decay 0.01, starts of size 0.8, 6,000 steps, 97 units in the first layer and 97, 20 or 8 in the second.
+
+```sh
+cd experiments/capri_milli_convergence/joint_layers
+cargo run --release -- served 97 97 SECOND_WIDTH 0.01 0.8 6000 30 31 32 33
+```
+
+The waves are those of the second layer. By `characters_of_layer` the *rest*, the mean share of a unit's denominators outside of its best class of characters, each unit with its path size, is at most
+`4 excess / (paths (1 - blur))`.
+
+9. *97 units in the second layer.* This bound is below 0.2 in 4 of 4, and the rest that is there below 0.05.
+10. *20 units.* The blur is between 0.35 and 0.6. The bound is below 0.2 in at least 3 of 4, the rest below 0.05 in 4 of 4.
+11. *8 units.* The ratios of the waves generate all residues in at least 3 of 4, and the blur is above 0.6. The bound says something, so is below 1, in at least 3 of 4.
+
+**How near are the units at `b` to products?** For each unit of the 29 networks of the first two readings the share of the square of its table over `(a, b)`, less its mean, that the best product `f(a) g(b)` has: the largest singular value.
+The same after the best sum of a function of `a` and one of `b` is taken away, which no wave sees. A unit counts as before. For a function of `a / b` alone the best product has half of the share of its largest character with its
+conjugate, or all of that of the Legendre symbol. The mean of that share in a unit is 0.10 to 0.92 in the 19 seeds, so that I expect less than a half.
+
+```sh
+cd experiments/capri_milli_convergence/units_and_waves
+cargo run --release -- products RUN/weights-160000.f32 ...
+```
+
+12. The mean share of the best product is at most 0.5 in 29 of 29 networks, and after the sums are taken away in at least 26.
+13. Units of which one product has 90% or more have less than 5% of the weight in at least 25 of 29.
+
 ## What is proved
 
 All in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound), for one unit `f(a) g(b)` with complex values and any nonempty set `W` of nonzero waves modulo 97. `blur W` is the largest `|mean_W(χ)|` of

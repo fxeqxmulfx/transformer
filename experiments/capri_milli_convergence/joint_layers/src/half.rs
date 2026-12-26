@@ -23,8 +23,9 @@ fn fill(matrix: &mut Matrix, row: usize, size: f64, columns: std::ops::Range<usi
     }
 }
 
-/// The network with the best sizes for a small weight decay.
-fn network(residues: &Residues, constant: bool) -> Weights {
+/// The cheapest network with these waves, as in `sharedNetwork` of `EndsNetwork.lean`: all functions of a unit have one
+/// size, and the first layer writes into one channel for each wave.
+pub fn network(residues: &Residues, constant: bool) -> Weights {
     let prime = residues.prime;
     let (lines, squares, more) = (prime - 1, (prime - 1) / 2, usize::from(constant));
     let columns = [prime, lines, prime, prime, prime, prime];
@@ -32,8 +33,9 @@ fn network(residues: &Residues, constant: bool) -> Weights {
         std::array::from_fn(|part| Matrix::zero(if part < 3 { lines } else { squares } + more, columns[part]));
     let [numerators, denominators, writes, reads, summands, outs] = &mut weights;
     let product = ((prime * lines) as f64).sqrt();
-    let second = (product * 2f64.powf(1.5)).powf(1.0 / 6.0);
-    let first = second / 2f64.sqrt();
+    // The two sizes have the product `(prime * squares)^(1/6)`, and the squares of both layers have one sum.
+    let first = ((prime * squares) as f64).powf(1.0 / 12.0) / 2f64.powf(0.25);
+    let second = first * 2f64.sqrt();
     let wave = |value: usize| 2.0 * PI * (value % prime) as f64 / prime as f64;
     let character = |line: usize, place: usize| 2.0 * PI * (line * place % lines) as f64 / lines as f64;
     for line in 0..lines {
@@ -47,11 +49,11 @@ fn network(residues: &Residues, constant: bool) -> Weights {
         fill(numerators, line, rest, 1..prime, |place| gauss + character(line, place - 1));
         numerators.real[line * prime] = zero;
         fill(denominators, line, first, 0..lines, |place| -character(line, place));
-        writes.real[line * prime + line] = first;
+        fill(writes, line, first, 0..squares, |unit| character(line, 2 * unit));
     }
     for unit in 0..squares {
         let ratio = residues.power[2 * unit];
-        fill(reads, unit, second, 0..lines, |line| character(line, 2 * unit));
+        reads.real[unit * prime + unit] = second;
         fill(summands, unit, second, 0..prime, |value| wave(ratio * value));
         fill(outs, unit, second, 0..prime, |value| -wave(ratio * value));
     }
@@ -120,14 +122,38 @@ fn descend(residues: &Residues, mut weights: Weights, decay: f64) -> (Weights, f
     (weights, value)
 }
 
+/// The least and the largest square of a function in some units of a layer.
+fn squares(functions: &[Matrix], units: std::ops::Range<usize>) -> String {
+    let squares = functions.iter().flat_map(|part| units.clone().map(|unit| part.row_square(unit)));
+    let (least, most) = squares.fold((f64::MAX, 0.0f64), |(least, most), square| (least.min(square), most.max(square)));
+    format!("{least:.4} to {most:.4}")
+}
+
 pub fn run(constant: bool, prime: usize, decay: f64, turns: usize, seeds: u64) {
     let residues = Residues::new(prime);
     let right = |weights: &Weights| if prime < 40 { count_right(&residues, weights).to_string() } else { "?".into() };
     let start = network(&residues, constant);
-    println!("without weight decay: loss {:.6}", loss(&residues, &start, 0.0).0);
+    println!(
+        "without weight decay: loss {:.6}, squares of all weights {:.4}",
+        loss(&residues, &start, 0.0).0,
+        square(&start)
+    );
     let (point, least) = descend(&residues, start, decay);
     let slope = square(&loss(&residues, &point, decay).2).sqrt();
     println!("critical point: loss {least:.6}, slope {slope:.1e}, right {}", right(&point));
+    let (lines, waves) = (prime - 1, (prime - 1) / 2);
+    println!(
+        "squares of the functions: first layer {}, second {}",
+        squares(&point[..3], 0..lines),
+        squares(&point[3..], 0..waves)
+    );
+    if constant {
+        println!(
+            "of the constant units: {} and {}",
+            squares(&point[..3], lines..lines + 1),
+            squares(&point[3..], waves..waves + 1)
+        );
+    }
     let bent = |along: &Weights| {
         let slope = |step: f64| loss(&residues, &moved(&point, step, along), decay).2;
         let mut change = moved(&slope(1e-4), -1.0, &slope(-1e-4));

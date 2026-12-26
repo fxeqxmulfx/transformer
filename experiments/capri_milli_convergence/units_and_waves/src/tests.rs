@@ -2,6 +2,7 @@
 
 use crate::{
     network::{Unit, quotients, unit_of_table},
+    products::of_table,
     spectrum::{ORDER, Random, logarithms},
     split::{DENOMINATORS, MODULUS},
     statistics::*,
@@ -103,4 +104,25 @@ fn the_rank_of_the_own_clock() {
     assert_eq!(mean_rank(&[vec![2.0, 1.0], vec![1.0, 2.0]], &mut Random(1))[0], 1.0);
     let [mean, chance] = mean_rank(&[vec![1.0, 2.0], vec![1.0, 2.0]], &mut Random(1));
     assert_eq!((mean, chance), (0.5, 1.0));
+}
+
+/// One product has all of a product and half of `cos(x - y) = cos x cos y + sin x sin y`. A sum of a function of `a` and
+/// one of `b` is taken away first in the last reading.
+#[test]
+fn the_share_of_the_best_product() {
+    let logarithms = logarithms();
+    let angle = |number: usize| TAU * (5 * logarithms[number] % ORDER) as f64 / ORDER as f64;
+    let shares = |value: &dyn Fn(usize, usize) -> f64| {
+        let table: Vec<f64> = (0..MODULUS)
+            .flat_map(|numerator| (1..MODULUS).map(move |denominator| value(numerator, denominator)))
+            .collect();
+        of_table(&table, 1.0)
+    };
+    let product = shares(&|a, b| if a == 0 { 0.0 } else { angle(a).cos() * angle(b).cos() });
+    assert!((product.product - 1.0).abs() < 1e-9 && (product.quotient - 0.5).abs() < 1e-9);
+    let quotient = |a: usize, b: usize| if a == 0 { 0.0 } else { (angle(a) - angle(b)).cos() };
+    let found = shares(&quotient);
+    assert!((found.product - 0.5).abs() < 1e-6 && (found.quotient - 1.0).abs() < 1e-9);
+    let more = shares(&|a, b| quotient(a, b) + 3.0 * angle(b).sin());
+    assert!(more.product > 0.8 && (more.beside_sums - 0.5).abs() < 1e-6);
 }

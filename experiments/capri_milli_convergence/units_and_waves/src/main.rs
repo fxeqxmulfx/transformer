@@ -3,18 +3,21 @@
 //!     units-and-waves read THREADS FOLDER WEIGHT_FILE...
 //!     units-and-waves report READING...
 //!     units-and-waves link READING... -- CLOCK...
+//!     units-and-waves products WEIGHT_FILE...
 //!
-//! `read` takes weight     let readings = load(files)?;s of `capri_milli_mixed` with four blocks, width 128, 4 heads and 128 units and leaves the
+//! `read` takes weights of `capri_milli_mixed` with four blocks, width 128, 4 heads and 128 units and leaves the
 //! clock and the functions of the units of each in a file of the folder, named after the run. `report` prints for such
 //! files the waves of the clock with the group that their ratios generate, and the readings of
 //! `../tracks/units-and-waves.md`. The ranks of the clocks are among the files of the call. `link` prints these ranks for
 //! the units of the first files and the clocks of the others. The first clock is the own one of the first network, and so
-//! on; there may be more clocks than networks.
+//! on; there may be more clocks than networks. `products` prints how much of a unit is a function of `a / b`, and how much
+//! the best product `f(a) g(b)` has of it, see `products.rs`.
 
 #[allow(dead_code)]
 #[path = "../../../capri_milli_bases/src/model.rs"]
 mod model;
 mod network;
+mod products;
 #[allow(dead_code)]
 #[path = "../../../capri_milli_bases/src/spectrum.rs"]
 mod spectrum;
@@ -41,7 +44,11 @@ fn main() -> Outcome {
             let middle = files.iter().position(|file| *file == "--").ok_or("no -- before the clocks")?;
             link(&files[..middle], &files[middle + 1..])
         }
-        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK...".into()),
+        ["products", files @ ..] if !files.is_empty() => {
+            println!("run | by what a unit writes: function of a / b, best product, the same beside sums, on products | all alike");
+            files.iter().try_for_each(|file| Ok(products::report(file)?))
+        }
+        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | products WEIGHT_FILE...".into()),
     }
 }
 

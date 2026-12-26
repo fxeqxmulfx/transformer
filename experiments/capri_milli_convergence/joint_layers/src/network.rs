@@ -85,6 +85,12 @@ fn total(functions: &Matrix) -> Matrix {
     })
 }
 
+/// What each unit of the first layer has of the quotient: its values added over all `a` and `b` with this quotient.
+pub fn made(numerators: &Matrix, denominators: &Matrix) -> Matrix {
+    let (zero, rest) = split(numerators);
+    joined(&zero.entrywise(&total(denominators)), &correlation(denominators, &rest))
+}
+
 /// The loss, the error in it, and the gradient.
 pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, Weights) {
     let [numerators, denominators, writes, reads, summands, outs] = weights;
@@ -103,7 +109,7 @@ pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, We
     let asked = Matrix::from(additive.rows, prime, |row, place| additive.at(row, residues.residue(place)));
     // What the first layer has of the quotient.
     let (numerator_zero, numerator_rest) = split(numerators);
-    let made = joined(&numerator_zero.entrywise(&total(denominators)), &correlation(denominators, &numerator_rest));
+    let made = made(numerators, denominators);
     let asked_first = bond.turned(false).times(&asked);
     let made_second = bond.times(&made);
     let shared = pairing((&made.real, &made.imaginary), (&asked_first.real, &asked_first.imaginary)).0;

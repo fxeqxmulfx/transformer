@@ -12,11 +12,14 @@
 //! `rates.rs`.
 //!
 //! `joint-layers half` asks whether a network with half of the waves is a local minimum, see `half.rs`.
+//!
+//! `joint-layers served` prints for trained networks what the theorems on the excess of a first layer say, see `served.rs`.
 
 mod half;
 mod matrix;
 mod network;
 mod rates;
+mod served;
 
 use matrix::Matrix;
 use network::{Residues, Weights, count_right, loss, square};
@@ -156,7 +159,15 @@ fn described(mut shares: Vec<(f64, usize)>) -> String {
     )
 }
 
-fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps: usize, table: bool, seed: u64) {
+fn run(
+    residues: &Residues,
+    widths: (usize, usize),
+    decay: f64,
+    size: f64,
+    steps: usize,
+    table: bool,
+    seed: u64,
+) -> Weights {
     let prime = residues.prime;
     let mut weights = start(prime, widths.0, widths.1, size, seed);
     if table {
@@ -206,6 +217,7 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
     if prime < 40 && !mixed.is_empty() {
         println!("seed {seed} mixed units of the first layer:{mixed}");
     }
+    weights
 }
 
 fn main() {
@@ -217,13 +229,14 @@ fn main() {
         let decay = decay.parse().expect("a number");
         return half::run(*kind == "constant", whole(prime), decay, whole(turns), whole(seeds) as u64);
     }
-    if arguments.first().is_some_and(|first| first == "rates" || first == "allowed") {
+    if arguments.first().is_some_and(|first| ["rates", "allowed", "served"].contains(&first.as_str())) {
         let first = arguments.remove(0);
         arguments.insert(arguments.len().min(6), first);
     }
-    if arguments.len() < 8 || !["random", "table", "rates", "allowed"].contains(&arguments[6].as_str()) {
+    if arguments.len() < 8 || !["random", "table", "rates", "allowed", "served"].contains(&arguments[6].as_str()) {
         eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
         eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers served PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
         eprintln!("joint-layers half squares|constant PRIME DECAY TURNS SEEDS");
         std::process::exit(2);
     }
@@ -240,7 +253,16 @@ fn main() {
                 word @ ("rates" | "allowed") => {
                     rates::run(residues, widths, number(3), number(4), whole(5), seed, word == "allowed")
                 }
-                start => run(residues, widths, number(3), number(4), whole(5), start == "table", seed),
+                "served" => {
+                    let weights = run(residues, widths, number(3), number(4), whole(5), false, seed);
+                    match served::read(residues, &weights) {
+                        Some(reading) => println!("seed {seed} served: {}", reading.describe()),
+                        None => println!("seed {seed} served: no unit of the second layer has one wave"),
+                    }
+                }
+                start => {
+                    run(residues, widths, number(3), number(4), whole(5), start == "table", seed);
+                }
             });
         }
     });

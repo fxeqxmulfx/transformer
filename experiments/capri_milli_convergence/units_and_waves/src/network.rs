@@ -66,16 +66,26 @@ impl Reading {
 }
 
 pub fn read(path: &Path, threads: usize) -> std::io::Result<Reading> {
-    let bytes = std::fs::read(path)?;
-    let numbers = bytes.chunks_exact(4).map(|part| f32::from_le_bytes([part[0], part[1], part[2], part[3]]));
-    let parameters: Vec<f32> = numbers.collect();
+    let parameters = parameters(path)?;
     let model = Model::new(&parameters, Program::Mixed);
     let clock = read_clock(&model, threads);
     Ok(Reading {
         right: clock.right as f64 / TRIPLES as f64,
         waves: wave_shares(&clock.means),
-        units: read_units(&model, &parameters),
+        units: read_units(&model, &parameters, unit_of_table),
     })
+}
+
+/// What `reading` makes of each unit of a weight file. It gets the values of the unit at all pairs and the square of what
+/// the unit writes with the value 1, as a part of the variance of the stream.
+pub fn of_units<T>(path: &Path, reading: impl Fn(&[f64], f64) -> T) -> std::io::Result<Vec<T>> {
+    let parameters = parameters(path)?;
+    Ok(read_units(&Model::new(&parameters, Program::Mixed), &parameters, reading))
+}
+
+fn parameters(path: &Path) -> std::io::Result<Vec<f32>> {
+    let bytes = std::fs::read(path)?;
+    Ok(bytes.chunks_exact(4).map(|part| f32::from_le_bytes([part[0], part[1], part[2], part[3]])).collect())
 }
 
 fn read_clock(model: &Model, threads: usize) -> Clock {
@@ -144,7 +154,7 @@ fn power(values: &[f64], turns: impl Fn(usize) -> usize, period: usize) -> f64 {
     cosine * cosine + sine * sine
 }
 
-fn read_units(model: &Model, parameters: &[f32]) -> Vec<Unit> {
+fn read_units<T>(model: &Model, parameters: &[f32], reading: impl Fn(&[f64], f64) -> T) -> Vec<T> {
     let mut numerators = model.look_up(0..MODULUS);
     let first = model.advance(&mut numerators, &[], |_, _| ());
     // The stream at `b` after the attention of each block, by numerator and denominator.
@@ -157,10 +167,11 @@ fn read_units(model: &Model, parameters: &[f32]) -> Vec<Unit> {
             }
         });
     }
-    streams.iter().enumerate().flat_map(|(block, stream)| units_of_block(parameters, block, stream)).collect()
+    let reading = &reading;
+    streams.iter().enumerate().flat_map(|(block, stream)| units_of_block(parameters, block, stream, reading)).collect()
 }
 
-fn units_of_block(parameters: &[f32], block: usize, stream: &[f32]) -> Vec<Unit> {
+fn units_of_block<T>(parameters: &[f32], block: usize, stream: &[f32], reading: impl Fn(&[f64], f64) -> T) -> Vec<T> {
     let [_, _, up, down] = matrices_at(block);
     let weights = |unit: usize| &parameters[up + unit * WIDTH..up + (unit + 1) * WIDTH];
     let column = |unit: usize| (0..WIDTH).map(move |channel| f64::from(parameters[down + channel * UNITS + unit]));
@@ -186,7 +197,7 @@ fn units_of_block(parameters: &[f32], block: usize, stream: &[f32]) -> Vec<Unit>
         .enumerate()
         .map(|(unit, table)| {
             let length: f64 = column(unit).map(|weight| weight * weight).sum();
-            unit_of_table(table, length / (WIDTH as f64 * square))
+            reading(table, length / (WIDTH as f64 * square))
         })
         .collect()
 }
