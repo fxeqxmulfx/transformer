@@ -138,3 +138,9 @@ The limits of `t5`, `t12` and `h7057-t12` are lowered from 80,000 to 50,000 to p
 12. `often24` leaves before 10,000 updates, with half of its scores in the clock's shape within 2,000 more, and answers more than half of the hidden pairs at
     30,000, on all three seeds. The cohort's `s101` to `s103` leave at 27,750, 16,750 and 13,500 and answer less than 10% of them at 160,000.
 13. `c94` takes the road of the cohort: less than half of its scores in the shape at 40,000.
+
+### A reading of the weights, foretold before it was made
+
+If a run on fewer values of `c` begins its clock as the function `1_S(q − x)`, then the waves of the clock are those of the set `S`: wave `k` pays in proportion to
+`|p̂(k)|²`, `p` the share of the windows with each `c`. `why data-size waves` compares the clock's power by wave with that. 14. In the runs on `c24`, `c72` and `c88` that
+have a clock, the four largest waves of it at its first saved model have a mean rank below 16 among the 48 of `|p̂(k)|²`, where chance gives 24.5 ± 6.7.
