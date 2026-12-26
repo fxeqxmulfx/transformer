@@ -10,9 +10,10 @@ public import Transformer.TwoBases.SelfFound.SizeThree
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, for the training of all units at once in `TrainingJoint`. This file is about matrices.
 
-`le_volume_of_near`: `target` has orthogonal columns of one length, and `frame` differs from it by
-at most the share `gap < 1` of this length, all columns taken together. Then with `|ι|` columns the
-volume of `frame` is at least that of `target` over `(1 + gap / ((1 - gap) * √|ι|)) ^ (2 * |ι|)`.
+`le_volume_of_near_orthogonal`: `target` has orthogonal columns of one length, and `frame` differs
+from it by at most the share `gap < 1` of this length, all columns taken together. Then with `|ι|`
+columns the volume of `frame` is at least that of `target` over
+`(1 + gap / ((1 - gap) * √|ι|)) ^ (2 * |ι|)`.
 -/
 
 @[expose] public section
@@ -120,7 +121,7 @@ lemma exists_inverse_of_near {change : Matrix ι ι ℂ} {gap : ℝ} (gap_nonneg
 /-- **A frame close to an orthogonal one has almost its volume.** The columns of `target` are
 orthogonal and have the squared length `scale`, and the squared size of the difference is at most
 `gap² * scale`. -/
-theorem le_volume_of_near [Nonempty ι] {frame target : Matrix a ι ℂ} {scale gap : ℝ}
+theorem le_volume_of_near_orthogonal [Nonempty ι] {frame target : Matrix a ι ℂ} {scale gap : ℝ}
     (scale_pos : 0 < scale) (gram : targetᴴ * target = (scale : ℂ) • 1) (gap_nonneg : 0 ≤ gap)
     (gap_lt : gap < 1) (near : frobeniusSq (frame - target) ≤ gap ^ 2 * scale) :
     Function.Injective frame.mulVec ∧ scale ^ Fintype.card ι ≤ volume frame *
@@ -190,7 +191,7 @@ theorem le_volume_of_near [Nonempty ι] {frame target : Matrix a ι ℂ} {scale 
     _ ≤ _ := by gcongr
 
 /-- The identity of two columns, with one entry off by a half. -/
-example := le_volume_of_near (frame := !![1, 1 / 2; 0, 1])
+example := le_volume_of_near_orthogonal (frame := !![1, 1 / 2; 0, 1])
   (target := (1 : Matrix (Fin 2) (Fin 2) ℂ))
   (scale := 1) (gap := 1 / 2) one_pos (by simp) (by norm_num) (by norm_num)
   (by norm_num [frobeniusSq, Fin.sum_univ_two])

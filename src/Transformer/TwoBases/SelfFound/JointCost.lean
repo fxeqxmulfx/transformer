@@ -64,7 +64,7 @@ lemma volume_scores_ge {weights : AllWeights k l} {gap : ℝ} (gap_nonneg : 0 �
         ((√97 + gap * (1 - gap)⁻¹) ^ 2 / 97) ^ 97 := by
   have gram := gram_quotients
   rw [← labelTable_mul_shiftFrame] at gram
-  have h := le_volume_of_near (gap := gap) (by norm_num) gram gap_nonneg gap_lt
+  have h := le_volume_of_near_orthogonal (gap := gap) (by norm_num) gram gap_nonneg gap_lt
     ((frobeniusSq_scores_sub_labels_le weights).trans (by linarith))
   rwa [ZMod.card, Nat.cast_ofNat] at h
 
