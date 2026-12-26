@@ -5,7 +5,7 @@ public import Transformer.TwoBases.Standstill.Size
 public import Transformer.TwoBases.TwoRoads.Meeting
 
 /-!
-# The two halves of `(a / b) + c` are of one size
+# One bound for the two halves of `(a / b) + c`
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`; the task has 9,312 divisions and
 9,409 sums. A function of `(a, b)` times a function of `c` and the candidate holds at most
@@ -13,8 +13,12 @@ Source: `experiments/capri_milli_convergence/tracks/roads.md`; the task has 9,31
 guess of the standstill misses of them (`norm_sum_missed_mul_le`).
 
 Each quotient has 96 divisions and each difference of the candidate and `c` has 97 pairs, and what
-counts is the root of the product of these two numbers. So a table of all divisions and a table of
-all sums are worth the same to the network, though the second has 97 entries more.
+counts is the root of the product of these two numbers.
+
+This is one upper bound for units of both roads, whichever half has the table. It does not say that
+the two tables are worth the same. For the whole task and complex weights that is `other_price` with
+`common_price`: each road alone reaches the least price, though the table of the sums has 97 entries
+more.
 -/
 
 @[expose] public section

@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.TwoRoads.CosineCharacter
 public import Transformer.TwoBases.TwoRoads.Costs
 public import Transformer.TwoBases.TwoRoads.DivisionMemory
 public import Transformer.TwoBases.TwoRoads.OtherWay
@@ -20,8 +21,12 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
 * `Meeting`, `MeetingBound`: the two halves meet in the quotient, and are of one size.
 * `Price`, `PriceCommon`, `PriceReal`: with complex weights the whole task costs exactly the same
   on both roads, and with real ones no less.
-* `Slopes`, `Legendre`, `Sine`: with real weights the common road is `√2` steeper at the
-  standstill, by the one real character. A wave needs two rows, a cosine and a sine.
+* `Slopes`, `Legendre`, `Sine`: with real weights the steepest unit of the common road is `√2` times
+  as steep at the standstill as that of the other. It reads the Legendre symbol, the one real
+  character that is not constant, and does not divide.
+* `CharacterShares`, `RealRows`, `WithoutLegendre`, `RealCharacter`, `CosineCharacter`: without the
+  symbol the common road is no steeper than the other, and each of the 94 characters that are not
+  real is exactly as steep as a wave.
 * `Apart`: the steepest unit of one road does not feel that of the other.
 * `Lines`, `Flow`, `Size`, `Fate`, `Race`, `RaceStarts`: from starts on these two lines gradient
   flow with a weight decay keeps to them, and each road grows or dies as if it were alone. From the

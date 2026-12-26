@@ -21,6 +21,11 @@ between them comes from the real weights. The rows of the other road have to hol
 odd, and so no wave but the constant one is real: it needs two rows, and one row has half of it. The
 rows of the common road have to hold a character, `96` is even, and one character that is not
 constant is real, the Legendre symbol.
+
+**The factor `√2` is that of the Legendre symbol alone, which does not divide.** Every other
+character is, with real weights, exactly as steep as a wave: `WithoutLegendre` has the bound `√4656`
+for a unit with a row that holds nothing of the symbol, and `CosineCharacter` a unit that reaches it
+for each of the 94 characters that are not real.
 -/
 
 @[expose] public section

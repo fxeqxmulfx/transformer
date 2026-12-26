@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.TwoRoads.CharacterShares
 public import Transformer.TwoBases.TwoRoads.Price
 
 /-!
@@ -24,17 +25,6 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum (Pair Question answer fact97)
 open Transformer.TwoBases.Standstill (card_units label partSize partSize_single sum_units)
 
 attribute [local instance] fact97
-
-/-- The characters part the numbers: they add up at `first = second` only. -/
-lemma sum_characters_apart (first : ZMod 97) {second : ZMod 97} (second_ne : second ≠ 0) :
-    ∑ character, chi character first * conj (chi character second) / 96 =
-      if first = second then 1 else 0 := by
-  by_cases zero : first = 0
-  · simp [zero, chi_zero, second_ne.symm]
-  · have written := eq_sum_chi (fun number => if number = second then 1 else 0) zero
-    simp only [ite_mul, one_mul, zero_mul, sum_ite_eq', mem_univ, ite_true] at written
-    rw [written]
-    exact sum_congr rfl fun character _ => by ring
 
 /-- The row of `a`. -/
 noncomputable def priceNumerator : Option (ZMod 96) → ZMod 97 → ℂ
