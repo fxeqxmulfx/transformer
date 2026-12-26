@@ -70,3 +70,41 @@ and 0.045, whichever of rate and decay sets it.** All with warmup 4,410, 500 hid
 
 If it is the violence of the start that keeps a run standing and not the balance, the first arm stands too: its rate climbs like that of a
 warmup of 1,470 at the rate 0.01.
+
+## What stage 1 gave so far, and the design of stage 2b, before its runs
+
+First 10% of the other held-out triples, thousands of updates; – is a run that stood at 60,000.
+
+| Arm | Warmup | Hidden pairs | Activation | Seed 100 | 101 | 102 | 103 | 104 |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| cohort | 4,410 | 500 | SiLU | 32.75 | 28.25 | 17 | 14 | 11.75 |
+| `short` | 1,000 | 500 | SiLU | 12.75 | 16 | 29.25 | 27.25 | 21.75 |
+| `v3-bounded` | 1,000 | 0 | bounded SiLU | – | – | – | 13.25 | not run |
+
+**Prediction 1 failed: hypothesis C is wrong.** Five seeds of five leave with the warmup of 1,000, where C allowed three of ten. The other five
+seeds of `short` were taken off the queue after seeing this. `v3-silu` and stage 2a have not run yet.
+
+What stands is there, in this program too, on three seeds of four of the v3 recipe with the bounded SiLU. The weights of the three
+(`why warmup state`) say how: the 97 normed rows of the table have grown alike. The part of their mean square that all rows share is 0.02 at the
+start, 0.94 to 0.96 at update 5,000 and 0.98 at 60,000, and of the stream after the last block at `c` only 0.0005 of the mean square of
+about 2 still tells one window from another. In the cohort the shared part passes 0.89 to 0.91 at 5,000 and falls again, to 0.88 at
+10,000 and 0.60 to 0.79 at 20,000.
+
+**The new guess: it is the hidden pairs.** A hidden pair `(x, c)` is a pair `(c, q)`, `q = x + c`, that never comes in training. So with 500 of
+them hidden the network can learn something from `c` alone: which 5% of the answers never follow it. The best guess from `c` falls from
+`ln 96 = 4.564` by about `−ln(1 − 500/9409) = 0.055`, with no `a` or `b`. That is a slope at the standstill, and it needs rows of the table that
+differ. Without hidden pairs nothing can be had from one input alone but `a = 0`, scores that are all alike are nearly the best ones, and as the rows
+are normed and score the answers too, the way to equal scores is equal rows. Then `a` and `b` can no longer be told apart either.
+The logs agree: at update 5,000 the training loss is 4.507–4.510 in `short`, 4.522–4.525 in the cohort, 4.531–4.534 in `v3-bounded`.
+
+| Arm | Warmup | Hidden pairs | Activation | Seeds | Stopped at | Predicted |
+| --- | ---: | ---: | --- | --- | ---: | --- |
+| `v3-silu` (queued) | 1,000 | 0 | SiLU | 100–103 | 60,000 | at most 1 leaves |
+| `none-hidden` | 4,410 | 0 | SiLU | 100–103 | 60,000 | at most 1 leaves |
+| `bounded-hidden` | 1,000 | 500 | bounded SiLU | 100–103 | 60,000 | at least 3 leave |
+| `no-warmup` | 1 | 500 | SiLU | 100–103 | 60,000 | at least 3 leave |
+| `switched` | from `v3-bounded` at 60,000, 500 pairs hidden from then on | | | 100–102 | 100,000 | at least 2 leave |
+| `continued` | from the same weights, no pair hidden, the same new moments | | | 100–102 | 100,000 | at most 1 leaves |
+
+`switched` against `continued` is the intervention: the same standing weights, and only the training triples differ. If both stand, a collapsed
+table is a state that the signal cannot undo; if both leave, the restart does it.
