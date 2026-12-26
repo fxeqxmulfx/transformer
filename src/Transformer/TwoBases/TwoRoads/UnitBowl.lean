@@ -102,33 +102,6 @@ lemma unitSquare_smul_oneUnit [DecidableEq unit] (one_size : realSize one = 1)
     sq_realSize_smul two_size, sq_realSize_smul three_size]
   ring
 
-lemma continuous_weight {index : Type*} [Fintype index] (here : index) :
-    Continuous fun weights : EuclideanSpace ℝ index => weights here :=
-  (contDiff_euclidean.1 (contDiff_id (𝕜 := ℝ) (n := 0)) here).continuous
-
-lemma continuous_unitSquare (here : unit) :
-    Continuous fun weights : RoadWeights unit first second third => unitSquare weights here := by
-  have read (spot : unit × (first ⊕ second ⊕ third)) :
-      Continuous fun weights : RoadWeights unit first second third => weights spot ^ 2 :=
-    (continuous_weight spot).pow 2
-  simp only [unitSquare, sq_realSize]
-  have one : Continuous fun weights : RoadWeights unit first second third =>
-      ∑ spot, firstPart weights here spot ^ 2 := continuous_finsetSum _ fun _ _ => read _
-  have two : Continuous fun weights : RoadWeights unit first second third =>
-      ∑ spot, secondPart weights here spot ^ 2 := continuous_finsetSum _ fun _ _ => read _
-  have three : Continuous fun weights : RoadWeights unit first second third =>
-      ∑ spot, thirdPart weights here spot ^ 2 := continuous_finsetSum _ fun _ _ => read _
-  exact (one.fun_add two).fun_add three
-
-lemma continuous_unitScores (cut : place ≃ first × second × third) (here : unit) :
-    Continuous fun weights : RoadWeights unit first second third =>
-      unitScores cut weights here := by
-  have read (spot : unit × (first ⊕ second ⊕ third)) :
-      Continuous fun weights : RoadWeights unit first second third => weights spot :=
-    continuous_weight spot
-  exact (contDiff_euclidean.2 fun spot => contDiff_zero.2
-    (((read _).mul (read _)).mul (read _)) : ContDiff ℝ 0 _).continuous
-
 lemma continuous_besideSquare (here : unit) : Continuous
     fun place : RoadWeights unit first second third × Other =>
       besideSquare place.1 place.2 here := by

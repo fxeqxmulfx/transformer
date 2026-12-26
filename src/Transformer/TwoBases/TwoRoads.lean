@@ -37,7 +37,7 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
   both roads by one factor. One of whole divisions favours the unit of the other road, once it has
   more than half of them.
 
-**What is not here.** The share of 30 to 2 is not derived, and this network does not have it. How
-the triples known by rote help a wave is not explained: only that taking away an even share of what
-is left to learn does not.
+**What is not here.** The share of 30 to 2 is not derived: that takes random starts, and here every
+start is on a line. How the triples known by rote help a wave is not explained: only that taking
+away an even share of what is left to learn gives it no advantage.
 -/
