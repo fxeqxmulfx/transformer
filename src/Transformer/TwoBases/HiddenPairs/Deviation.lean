@@ -119,7 +119,7 @@ theorem waveSum_weightedMeeting_without (row_zero : ∀ x, ∑ y, deviation x y 
   rw [columns]
   simp only [← mul_sum, row_complex, mul_zero, sum_const_zero, sub_zero]
 
-/-! The witnesses, with no deviation. `FewHidden` and `HiddenRow` have deviations of hidden pairs. -/
+/-! The witnesses, with no deviation. `FewHidden` and `HiddenLine` have deviations of hidden pairs. -/
 
 example (left right : ZMod 5 → ℂ) := size_sq_weightedMeeting_le (deviation := fun _ _ => 0)
   (spread := 0) (by simp) (by simp) left right

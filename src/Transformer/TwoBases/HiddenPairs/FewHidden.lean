@@ -153,14 +153,20 @@ theorem fitsLabels_of_few_hidden
   let ⟨_, balanced, _, steady⟩ := exists_balanced_of_few_hidden few
   fitsLabels_of_least_cost balanced (by norm_num) (by norm_num) steady fits least
 
+/-- With at most nine hidden pairs modulo 97 there are at most nine on each line. -/
+lemma few_of_nine_hidden {seen : Finset (ZMod 97 × ZMod 97)} (nine : #seenᶜ ≤ 9)
+    (direction : Fin 3) (line : ZMod 97) :
+    10 * #(hiddenOn seen direction line) ≤ Fintype.card (ZMod 97) := by
+  rw [ZMod.card]
+  exact (Nat.mul_le_mul_left 10 ((card_hiddenOn_le seen direction line).trans nine)).trans
+    (by norm_num)
+
 /-- **Any nine of the 9409 pairs modulo 97 may be hidden.** -/
 theorem fitsLabels_of_nine_hidden {seen : Finset (ZMod 97 × ZMod 97)}
     {left right out : k → ZMod 97 → ℂ} (nine : #seenᶜ ≤ 9) (fits : FitsSeen seen left right out)
     (least : cost left right out ≤ (97 : ℝ) ^ (3 / 2 : ℝ)) : FitsLabels left right out := by
   have count : (97 : ℝ) = Fintype.card (ZMod 97) := by simp
-  refine fitsLabels_of_few_hidden (fun direction line => ?_) fits (count ▸ least)
-  rw [ZMod.card]
-  exact (Nat.mul_le_mul_left 10 ((card_hiddenOn_le seen direction line).trans nine)).trans (by norm_num)
+  exact fitsLabels_of_few_hidden (few_of_nine_hidden nine) fits (count ▸ least)
 
 /-! The witness of the first two theorems: one pair of eleven is hidden on some lines, none on the
 others. -/

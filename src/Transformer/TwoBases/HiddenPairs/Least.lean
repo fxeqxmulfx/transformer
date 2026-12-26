@@ -103,6 +103,17 @@ theorem exists_character_of_least_cost (balanced : Balanced seen weight)
     (size_ne_zero.mp (right_ne_zero_of_mul (left_ne_zero_of_mul nonzero)))
     (size_ne_zero.mp (right_ne_zero_of_mul nonzero)) attained.ge
 
+omit [AddCommGroup G] [DecidableEq G] in
+/-- A unit of which one function is zero gives nothing to any score. -/
+lemma product_eq_zero_of_size {first second third : G → ℂ}
+    (zero : size first * size second * size third = 0) (x y z : G) :
+    first x * second y * third z = 0 := by
+  have vanish {function : G → ℂ} (none : size function = 0) : function = 0 :=
+    not_ne_iff.mp (mt size_ne_zero.mpr (not_ne_iff.mpr none))
+  rcases mul_eq_zero.mp zero with both | none
+  · rcases mul_eq_zero.mp both with none | none <;> simp [vanish none]
+  · simp [vanish none]
+
 omit [Fintype G] [DecidableEq G] in
 /-- When every unit is zero somewhere or a single character, the scores see the distance of the
 candidate from the answer and nothing else. -/
@@ -144,12 +155,7 @@ theorem fitsLabels_of_least_cost (balanced : Balanced seen weight) (spread_nonne
       ∃ scale ≠ 0, ∀ x, out j x = scale * conj (character x) := by
     intro j
     by_cases nonzero : size (left j) * size (right j) * size (out j) = 0
-    · refine .inl fun x y z => ?_
-      rcases mul_eq_zero.mp nonzero with both | zero
-      · rcases mul_eq_zero.mp both with zero | zero
-        · rw [not_ne_iff.mp (mt size_ne_zero.mpr (not_ne_iff.mpr zero))]; simp
-        · rw [not_ne_iff.mp (mt size_ne_zero.mpr (not_ne_iff.mpr zero))]; simp
-      · rw [not_ne_iff.mp (mt size_ne_zero.mpr (not_ne_iff.mpr zero))]; simp
+    · exact .inl (product_eq_zero_of_size nonzero)
     · exact .inr (exists_character_of_least_cost balanced spread_nonneg small steady fits least j
         nonzero)
   rw [unitScores_of_characters single x y z 0 y', fits 0 y' mem]

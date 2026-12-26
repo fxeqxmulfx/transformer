@@ -12,7 +12,7 @@ of least cost among the layers that fit the seen pairs, whenever these carry bal
 weights, and `fitsLabels_of_least_cost` speaks of layers that exist (`isLeast_cost`).
 
 The examples are the witnesses of `Least`, with every pair of `ZMod 5` seen; `FewHidden` and
-`HiddenRow` have witnesses with hidden pairs.
+`HiddenLine` have witnesses with hidden pairs.
 -/
 
 @[expose] public section

@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.HiddenPairs.FewHidden
+public import Transformer.TwoBases.HiddenPairs.HiddenLine
 
 /-!
 # Why right answers on the seen pairs carry over to hidden ones

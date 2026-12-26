@@ -24,7 +24,7 @@ all. The layer is that of `SelfFound`: any number of units, each of which multip
 * `weightedPairing`: a unit paired with the table of the labels, each pair counted by its weight.
 
 `Balanced` and `Steady` are conditions on the set of hidden pairs alone. `FewHidden` and
-`HiddenRow` show sets that satisfy them.
+`HiddenLine` show sets that satisfy them.
 -/
 
 @[expose] public section
