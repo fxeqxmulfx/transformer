@@ -155,6 +155,10 @@ theorem bendsAtMost_jointLoss {decay level mean error : ℝ}
   exact (bend_le decay weights direction).trans (mul_le_mul_of_nonneg_right
     (bendOf_mono (meanStretch_nonneg _) means errors) (sq_nonneg _))
 
+/-- The network whose weights are all `1`, moved along itself. The six numbers are the stretches. -/
+example := bend_le_of_sizes (k := Fin 97) (l := Fin 97) (1 / 100) (WithLp.toLp 2 fun _ => 1)
+  (WithLp.toLp 2 fun _ => 1) (stretches_nonneg _) fun _ some => frobeniusSq_mixedScores_le _ _ some
+
 /-- All weights with a loss of at most `1` have an error of at most `1`, and at the weight decay `2`
 their squares add up to at most `1`. -/
 example : BendsAtMost (jointLoss 2 : AllWeights (Fin 97) (Fin 97) → ℝ) 1 (bendOf (1 / 6) 1 2) :=
