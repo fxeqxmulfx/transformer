@@ -20,5 +20,9 @@ get there, what sets the times, and when does it fail?
 
 The tracks are under way.
 
+- [`units-and-waves`](tracks/units-and-waves.md): in a network that multiplies its inputs, a first-layer unit that serves its waves well holds only
+  characters that agree at their ratios, with an explicit share. The units of the trained networks are no such products, and the
+  theorems do not speak of them. Still the characters at `b` go with the waves of the own clock a little more than with those of other
+  networks, in 19 seeds and again in ten others, and already before the hidden pairs are right.
 - [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
   ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.

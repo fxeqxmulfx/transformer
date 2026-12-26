@@ -124,6 +124,12 @@ fn print_links(networks: &[Units], clocks: &[Waves]) {
             |(place, row): (usize, &Vec<f64>)| row.iter().filter(|value| **value < row[place]).count().to_string();
         let own: Vec<String> = table.iter().enumerate().map(rank).collect();
         let [mean, chance] = mean_rank(&table, &mut Random(1));
-        println!("{reward:?}: ranks {} of {}, mean {mean:.3}, by chance {chance:.4}", own.join(" "), clocks.len() - 1);
+        let ratio = |(place, row): (usize, &Vec<f64>)| row[place] * row.len() as f64 / row.iter().sum::<f64>();
+        let ratio = table.iter().enumerate().map(ratio).sum::<f64>() / table.len() as f64;
+        println!(
+            "{reward:?}: ranks {} of {}, mean {mean:.3}, by chance {chance:.4}; own over the mean of all {ratio:.3}",
+            own.join(" "),
+            clocks.len() - 1
+        );
     }
 }
