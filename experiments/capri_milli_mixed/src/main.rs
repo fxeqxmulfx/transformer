@@ -500,7 +500,8 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// `--hide-pairs K` holds out every triple of `K` pairs `(x, c)` of quotient and shift, as
 /// [`Divide::hiding`] chooses them; the reports score those apart, as `pairs`, and their
 /// held-out accuracy is of the other held-out triples, and without `--hold` the run trains
-/// its whole schedule. `--hide-by numerator` or `numerator-answer` hides pairs `(a, c)` or `(a, q)` in their place.
+/// its whole schedule. `--hide-by numerator` or `numerator-answer` hides pairs `(a, c)` or `(a, q)` in their place;
+/// `shape.txt` does not say so, and the programs that split the scores by halves would read such a run wrongly.
 /// `--decay-until N` takes the decay away after update `N`. As a run is the same bit for bit every
 /// time, it is then the run without the option up to update `N`, and differs from it by the decay
 /// alone after it. With `--then-decay unseen` the decay stays on the weights whose scale the scores do
