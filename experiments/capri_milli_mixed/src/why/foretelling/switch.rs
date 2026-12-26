@@ -1,8 +1,8 @@
 //! The foretellers of the switch that are fitted to nothing or to one number: the crowded rows, the wave that grows in the rows, and the law
 //! of the clock's share.
 
-use super::features::{OF_WEIGHTS, largest, of_weights};
-use super::fits::{correlation, mean};
+use super::features::{OF_WEIGHTS, largest, of_log, of_weights};
+use super::fits::{correlation, explained, mean};
 use super::tell::{Awaited, LAST, Seed, seeds};
 use crate::Result;
 use std::path::Path;
@@ -64,6 +64,30 @@ fn by_law(balance: f64, update: usize) -> f64 {
     (update as f64 + ((of(end) - of(balance)) / PACE).max(0.0)).min(LAST as f64)
 }
 
+/// The switch told when a seed is just out: by the exit itself, by the loss on the hidden pairs in the 2,000 updates to 2,500 after it, and by the
+/// largest character of the rows at the first reading after that, of the seeds that have one.
+fn just_out(seeds: &[Seed]) {
+    println!("the switch told just out: run, exit, switch, the hidden pairs' loss, the largest character of the rows");
+    let (mut times, mut told) = (Vec::new(), [Vec::new(), Vec::new()]);
+    let (mut read_times, mut read) = (Vec::new(), Vec::new());
+    for seed in seeds {
+        let (exit, time) = (Awaited::Exit.time(&seed.reports), Awaited::Switch.time(&seed.reports));
+        let long = seed.reports.last().is_some_and(|report| report.update >= LAST);
+        let (true, Some(log)) = (long, of_log(&seed.reports, exit + 2500)) else { continue };
+        let largest = seed.just_out().and_then(|at| seed.reading(at)).map(|reading| largest(&reading["tableCharacters"]).0);
+        let shown = largest.map_or("-".to_string(), |share| format!("{share:.3}"));
+        println!("  {}  {:5.1}  {:5.1}  {:5.2}  {shown}", seed.name, exit as f64 / 1000.0, time as f64 / 1000.0, log[2]);
+        times.push(time as f64);
+        told.iter_mut().zip([-(exit as f64), log[2]]).for_each(|(all, one)| all.push(one));
+        if let Some(share) = largest {
+            read_times.push(time as f64);
+            read.push(share);
+        }
+    }
+    println!("  pairs in order: the later out the sooner {:.2}, the hidden pairs' loss {:.2}", in_order(&told[0], &times), in_order(&told[1], &times));
+    println!("  pairs in order: the largest character of the rows {:.2}, of {} seeds", in_order(&read, &read_times), read.len());
+}
+
 /// The switch of the seeds still at risk at each update, told by each foreteller.
 pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Result<()> {
     let seeds = seeds(readings, runs, list)?;
@@ -93,7 +117,22 @@ pub fn switch(readings: &Path, runs: &Path, list: &str, updates: &[usize]) -> Re
         for (name, told) in ["the largest character", "the wave carried on", "the law of the share"].iter().zip(&told) {
             println!("  {name:22} pairs in order {:.2}, correlation {:.2}", in_order(told, &times), correlation(told, &times));
         }
+        for (name, told) in ["the wave carried on", "the law of the share"].iter().zip(&told[1..]) {
+            let logs = |all: &[f64]| all.iter().map(|time| time.ln()).collect::<Vec<_>>();
+            let truth = logs(&times);
+            // Of the seeds whose switch came: how many times too long or too short the wait is told.
+            let came = times.iter().zip(told).filter(|(time, _)| **time < LAST as f64);
+            let mut factors: Vec<f64> =
+                came.map(|(time, told)| ((told - update as f64) / (time - update as f64)).ln().abs().exp()).collect();
+            factors.sort_by(f64::total_cmp);
+            let factor = factors.get(factors.len() / 2).copied().unwrap_or(f64::NAN);
+            println!(
+                "  {name:22} R² {:.2}; the wait off by a factor of {factor:.2} in the middle of the {} that switched",
+                explained(&logs(told), &truth, mean(&truth)), factors.len()
+            );
+        }
     }
+    just_out(&seeds);
     Ok(())
 }
 

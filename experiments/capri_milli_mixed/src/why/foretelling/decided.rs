@@ -1,6 +1,6 @@
 //! How much of a time a checkpoint has decided: the repeats from it, set against one another and against the run itself.
 
-use super::fits::{correlation, mean, rank_correlation};
+use super::fits::{Worth, correlation, mean, rank_correlation, worth};
 use super::lines;
 use super::record::Report;
 use super::tell::Awaited;
@@ -102,6 +102,13 @@ pub fn decided(runs: &Path, event: Awaited, file: &Path) -> Result<()> {
         show("the run and its own order again", with(&|one| one.own));
         show("the run and another order", with(&|one| one.others.first().copied()));
         show("two other orders", repeated.iter().filter(|one| one.others.len() > 1).map(|one| one.others.clone()).collect());
+        // The run foretold by its repeats on other batches, against the mean of the runs.
+        let (told, truth): (Vec<f64>, Vec<f64>) =
+            repeated.iter().filter(|one| !one.others.is_empty()).map(|one| (mean(&one.others), one.original)).unzip();
+        if truth.len() > 4 {
+            let Worth { explained, interval: [low, high], chance, .. } = worth(&told, &truth, mean(&truth));
+            println!("  the run told by its repeats on other batches: R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}");
+        }
         let every = |one: &Repeated| [&[one.original][..], &one.others, one.own.as_slice()].concat();
         show("all", repeated.iter().map(every).filter(|group| group.len() > 1).collect());
     }
