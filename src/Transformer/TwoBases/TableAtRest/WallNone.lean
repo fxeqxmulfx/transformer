@@ -47,8 +47,9 @@ lemma crossEntropy_raised_lt {ι : Type*} [Fintype ι] [DecidableEq ι] (scores 
 variable {k m G : Type*} [Fintype k] [Fintype m] [Fintype G] [AddCommGroup G]
   {seen : Finset (G × G)}
 
-/-- **Without decay silent units beside a layer are no local minimum**, whatever the layer: some new
-unit, as small as wanted, lowers the loss on the seen pairs. -/
+/-- **Without decay a layer with at least one silent unit is no local minimum**, whatever the other
+units are: the silent one can be moved by as little as wanted so that the loss on the seen pairs falls.
+There are at least two candidates and at least one seen pair. -/
 theorem silent_not_isLocalMin [Nonempty m] [Nontrivial G] (some : seen.Nonempty)
     (old : Weights k G) :
     ¬IsLocalMin (objective (seenLoss seen) 0) (beside old (0 : Weights m G)) := by

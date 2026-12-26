@@ -18,7 +18,9 @@ pairs, `N` in number, plus `decay / 2` times the squares of the weights.
 Without decay there is no such wall (`WallNone.lean`).
 
 The bounds take nothing from how well the seen pairs are answered. Where they are answered well the
-loss pulls less, and the wall is higher than is proved here.
+loss pulls less, and the wall is higher than is proved here. At the coefficient `0.01` and on the
+recorded splits no layer is better than no weights to begin with (`RecordedDecay.lean`), so the numbers
+for that decay below are about units beside a layer that does not pay.
 -/
 
 @[expose] public section

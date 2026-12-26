@@ -4,6 +4,7 @@ public import Transformer.TwoBases.TableAtRest.DescentExists
 public import Transformer.TwoBases.TableAtRest.EqualWitness
 public import Transformer.TwoBases.TableAtRest.PairWitness
 public import Transformer.TwoBases.TableAtRest.RaceDies
+public import Transformer.TwoBases.TableAtRest.RecordedDecay
 public import Transformer.TwoBases.TableAtRest.RestWitness
 public import Transformer.TwoBases.TableAtRest.SquaredTable
 public import Transformer.TwoBases.TableAtRest.WallNone
