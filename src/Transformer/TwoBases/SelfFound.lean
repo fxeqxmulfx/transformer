@@ -14,6 +14,11 @@ public import Transformer.TwoBases.SelfFound.JointTwoWaves
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
+public import Transformer.TwoBases.SelfFound.SpeedBlindNetwork
+public import Transformer.TwoBases.SelfFound.SpeedExamples
+public import Transformer.TwoBases.SelfFound.SpeedLargeNetwork
+public import Transformer.TwoBases.SelfFound.SpeedLateNetwork
+public import Transformer.TwoBases.SelfFound.SpeedSteps
 public import Transformer.TwoBases.SelfFound.TrainingJointEmpty
 
 /-!
@@ -76,8 +81,9 @@ from the operations:
   the quotients. Then it is frozen, and the second layer learns the sum.
 * **The units.** A unit multiplies one function of each input, and its weights are complex. With
   real weights no layer of 97 units fits the sums at all (`real_weights_never_fit`).
-* **The order.** The units are trained one after another, each with a constant rate of its own,
-  chosen after those of the units before it.
+* **The order.** The units are trained one after another, each with a constant rate. The rates may
+  be chosen when the starts are known, before any training, and one rate may do for all units. It is
+  enough that it is small against every start (`two_bases_at_every_rate`).
 * **No weight decay.** With it a run from a small start may lose all its weights, as
   `joint_descent_empties` proves for both layers trained at once.
 * **The widths and the data.** There are 97 units in each layer, and training sees every question,
@@ -137,9 +143,17 @@ from above.
   and a small weight decay, 16 of 16 random starts of one range of sizes came to all answers right
   with nearly all characters and waves. Smaller starts were not done in the time given, and larger
   weight decay emptied the network (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
-* **How fast.** Whether every small enough choice of the rates works for a layer, as every large
-  `count` does for one unit; whether one rate does for all units; how small the rates must be, and
-  how many steps are needed.
+* **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
+  of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the
+  functions is small, so no rates that are chosen before the starts do for almost every start
+  (`no_rates_for_almost_every_start`). What rates in between do is open. From the step at which a
+  unit has brought the error below that without the unit, by four fifths of the most it can win, an
+  explicit number of steps is enough (`right_after_enough_steps`). It is a worst case and no
+  estimate for a real run. Almost every run gets there, and from some number of steps on, the same
+  for all `194` units, every answer is right (`ae_right_from_some_step_on`). That number has to
+  depend on the start, at any rates that fit some start (`no_steps_for_almost_every_start`), and no
+  formula gives it that is continuous wherever the rates fit (`no_continuous_number_of_steps`).
+  Which share of the starts a given number does for is open.
 * **Hidden questions, real weights, and the trained architecture** with its attention and
   feed-forward blocks.
 
