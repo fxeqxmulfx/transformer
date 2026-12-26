@@ -1,16 +1,64 @@
 module
 
-public import Transformer.TwoBases.TableAtRest.Race
+public import Transformer.TwoBases.TableAtRest.EqualWitness
+public import Transformer.TwoBases.TableAtRest.RaceWitness
+public import Transformer.TwoBases.TableAtRest.SmallWitness
+public import Transformer.TwoBases.TableAtRest.SquaredTable
+public import Transformer.TwoBases.TableAtRest.WallNone
 
 /-!
-# Why some runs stay with the table
+# Is a table without a clock at rest?
 
 Source: `experiments/capri_milli_convergence/task.md`, *What is known*. Of the 32 seeds of the
 shared runs 11 learn the table of the pairs `(x, c)` and stay with it, some for 100,000 updates. The
 guess to decide: with weight decay the table alone is a local minimum, for a small new product unit
 is dear, and the clock has to pass a least share before loss plus decay falls all the way to it.
 
-* `Race`: two blocks of units of three factors, a clock and a table, under one loss.
+**In short.** For layers of product units with real weights and gradient flow, the first half is
+true of clocks that stand beside the table in units of their own, and false of the table as a whole.
+Silent units beside any layer are walled in by the decay. But a table of one unit for each seen pair
+is no local minimum, for its own units can turn into one another at no price. In the two numbers "a
+clock" and "a table", each of a fixed shape, there is a least share, it depends on the two weight
+decays alone, and it is `1.04 · 10⁻⁴` of the lead beside the plainest table modulo 97. In the
+recorded runs no least share is seen, so this does not explain the seeds that stay.
+
+## A clock beside a table
+
+* `Wall`: new units, of any kind, whose squares sum to less than `27 / 8 · decay² · N` raise the mean
+  cross-entropy on `N` seen pairs plus decay, beside any layer (`objective_lt_beside`). So a local
+  minimum of a layer stays one with silent units beside it (`isLocalMin_beside_zero`), and no
+  weights at all is one (`isLocalMin_zero`). `WallNone`: without decay there is no wall.
+* `SmallUnits`: along gradient flow of the whole layer a unit whose squares are once below
+  `3 / 2 · decay² · N` dies, whatever the others are and do (`IsDescent.small_unit_dies`).
+* `Pass`, `PassLayers`: two layers that lead by `1` at the seen pairs, side by side with that lead
+  held. Up to the share `C³ / (C³ + T³)` of the first the weight decay rises, and from there on it
+  falls all the way (`mix_pass`). `C` and `T` are the weight decays of the two.
+* `Race`, `RaceEnds`, `RaceWinner`: the same share decides gradient flow of the two lengths, for any
+  loss of the common lead and any positive decay. Above it the clock takes over
+  (`IsRace.clock_takes_over`), and below it the table stays and the clock dies
+  (`IsRace.table_stays`). Who is ahead stays ahead (`IsRace.ahead_iff`). In the model of two factors a
+  unit, `Takeover`, there is no such share.
+
+## The least share in numbers, modulo 97 with 500 hidden pairs
+
+| Beside a clock of eight waves | Least share of the lead |
+| --- | --- |
+| the cheapest table of one unit for each seen pair (`onePair_share`) | `1.04 · 10⁻⁴` |
+| the clock less one unit for each hidden pair (`silent_share`) | `2.7` percent |
+| at least 384 equal units whose lifts sum to nothing (`recorded_sunk_share`) | below `1.3` percent |
+
+Beside the clock of all waves the last number is `10.4` percent. The coefficient of the decay is in
+none of them.
+
+## The table's own units
+
+* `Turn`, `TurnTable`: two units that write the same can be mixed by a rotation without a change of
+  the scores or the squares, and on that way a slope opens. So a table with a unit for each seen
+  pair that reads `x` alone, `c` alone and writes a peak at the answer is no local minimum, for any
+  loss with a derivative and any decay but zero (`pairTable_not_isLocalMin`), and on none of the ten
+  recorded splits (`recorded_table_not_isLocalMin`, `SeenLoss`).
+* `Saddle`, `SquaredTable`: if such a layer is at rest, it is at a strict saddle (`falls_from_box`).
+  The plain table is at rest under the squared error, at the right height (`plainTable_falls`).
 
 ## What was expected before the runs were looked at
 
@@ -30,4 +78,35 @@ at a seen pair.
 4. Below the threshold the model's clock dies, by the factor `e` in `1 / (rate · decay) = 10,000`
    updates or faster. In the recorded seeds that stay the share is expected to rest and not to die,
    so this part of the model is expected to fail.
+
+## What the runs say
+
+The readings are those of the track `table-ripening`, every 10,000 updates up to 160,000. They give
+the clock's part of the squares of clock and table, not of the lead. If both had one shape, a part
+`s` of the squares would be the part `r / (1 + r)` of the lead with `r = √(s / (1 - s))`.
+
+* **No seed that stays falls to nothing.** From 100,000 to 160,000 updates the clock's part of the
+  squares rises in all eleven, from between `0.0022` and `0.046` to between `0.0047` and `0.084`. So
+  none of them behaves as the model does below its least share, and the fourth expectation, a share
+  at rest, was wrong too.
+* **No least share divides the seeds.** Seed 107 had `0.0087` at 50,000 updates, with 92 percent of
+  its seen pairs right, and switched. Seed 110, which stays, was never below `0.033`. The third
+  expectation fails with it: at 160,000 the seeds that stay have, read as above, between `6` and `23`
+  percent of the lead.
+* **The share turns.** In ten of the eleven it falls at some time before 60,000 updates, most often
+  while the table still grows, and rises later. In the model it never turns. A table that is still
+  being made is outside of the model, which holds its shape.
+* The second expectation holds, but says little: all shares are far above `1.04 · 10⁻⁴`, and beside
+  the plainest table the model lets all of these clocks win.
+
+The seeds that stay are so in no local minimum that these theorems describe, but on a slow way. That
+agrees with both tracks, by which the share grows at a rate that goes with the share itself. Why the
+rate differs between the seeds is open.
+
+## What is not said
+
+Nothing here is about attention, RMSNorm or AdamW, whose decay is not a term of the loss. It is open
+whether some layer that is no clock is a local minimum when all its weights may move, how far down
+the way of the table's own units leads when pairs are hidden, and how large the least share is for
+the cheapest table in the plain weight decay, as that table is not known.
 -/
