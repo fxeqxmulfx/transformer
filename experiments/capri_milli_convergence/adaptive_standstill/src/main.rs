@@ -1,0 +1,150 @@
+//! The time that one mode of the loss needs to grow out of the noise of the batches under AdamW, in the model of
+//! `src/Transformer/TwoBases/AdaptiveStandstill`.
+//!
+//!     adaptive-standstill CLEARNESS RATE DECAY BATCH WARMUP UPDATES [ORDER]
+//!
+//! `CLEARNESS` is the pull of the mode over the noise of one batch of 2,048 windows, for weights of the size 1. The mode is
+//! left when the weights along it reach half of the length of all `WEIGHTS` weights. An update multiplies the weights by
+//! `1 - rate * decay` and adds a step whose mean square for each weight is `rate²`; along the mode it is the pull and a
+//! normal draw, over their root mean square. `ORDER` is 2 for a pull in proportion to the mode, and 3 for one in proportion
+//! to its square. The schedule is that of the program: a linear warmup, and a cosine to 0 over the last tenth.
+//!
+//! With `scan` in the place of `CLEARNESS` it finds the clearness at which the mean time of the recipe is that of the ten
+//! recorded seeds.
+
+struct Draws {
+    state: u64,
+    kept: Option<f64>,
+}
+
+impl Draws {
+    fn uniform(&mut self) -> f64 {
+        self.state = self.state.wrapping_add(0x9E3779B97F4A7C15);
+        let mut value = self.state;
+        value = (value ^ (value >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94D049BB133111EB);
+        ((value ^ (value >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// A normal number of mean 0 and variance 1.
+    fn normal(&mut self) -> f64 {
+        if let Some(kept) = self.kept.take() {
+            return kept;
+        }
+        let radius = (-2.0 * (1.0 - self.uniform()).ln()).sqrt();
+        let angle = 2.0 * std::f64::consts::PI * self.uniform();
+        self.kept = Some(radius * angle.sin());
+        radius * angle.cos()
+    }
+}
+
+/// The weights of one matrix of the network, 128 by 128.
+const WEIGHTS: f64 = 16_384.0;
+/// The variance of a weight at the start.
+const START: f64 = 1.0 / 128.0;
+const RUNS: u64 = 1_000;
+
+#[derive(Clone, Copy)]
+struct Recipe {
+    clearness: f64,
+    rate: f64,
+    decay: f64,
+    batch: f64,
+    warmup: usize,
+    updates: usize,
+    order: i32,
+}
+
+impl Recipe {
+    fn rate_at(&self, step: usize) -> f64 {
+        let cooldown = self.updates / 10;
+        if step < self.warmup {
+            self.rate * step as f64 / self.warmup as f64
+        } else if step + cooldown > self.updates {
+            let part = (step + cooldown - self.updates) as f64 / cooldown as f64;
+            self.rate * 0.5 * (1.0 + (std::f64::consts::PI * part).cos())
+        } else {
+            self.rate
+        }
+    }
+}
+
+/// The update at which the mode is left, if it is before the end.
+fn time_to_leave(recipe: &Recipe, seed: u64) -> Option<usize> {
+    let mut draws = Draws { state: seed.wrapping_mul(0xD1342543DE82EF95), kept: None };
+    let pull = recipe.clearness * (recipe.batch / 2048.0).sqrt();
+    let mut size_squared = START;
+    let mut mode = START.sqrt() * draws.normal();
+    for step in 1..=recipe.updates {
+        let rate = recipe.rate_at(step);
+        let shrink = 1.0 - rate * recipe.decay;
+        let share = mode / (WEIGHTS * size_squared).sqrt();
+        let signal = pull * share * WEIGHTS.sqrt() * share.abs().powi(recipe.order - 2);
+        let root_mean_square = (1.0 + signal * signal / WEIGHTS).sqrt();
+        mode = shrink * mode + rate * (signal + draws.normal()) / root_mean_square;
+        size_squared = shrink * shrink * size_squared + rate * rate;
+        if mode * mode >= WEIGHTS * size_squared / 4.0 {
+            return Some(step);
+        }
+    }
+    None
+}
+
+fn times(recipe: &Recipe) -> Vec<usize> {
+    let mut times: Vec<usize> = (1..=RUNS).filter_map(|seed| time_to_leave(recipe, seed)).collect();
+    times.sort_unstable();
+    times
+}
+
+fn mean(times: &[usize]) -> f64 {
+    times.iter().sum::<usize>() as f64 / times.len() as f64
+}
+
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let number = |index: usize| arguments[index].parse::<f64>().expect("a number");
+    let order = arguments.get(6).map_or(2, |order| order.parse().expect("2 or 3"));
+    let mut recipe = Recipe {
+        clearness: 0.0,
+        rate: number(1),
+        decay: number(2),
+        batch: number(3),
+        warmup: number(4) as usize,
+        updates: number(5) as usize,
+        order,
+    };
+    if arguments[0] == "scan" {
+        // The mean of the ten first reports above 4% in `task.md`.
+        let recorded = 20_850.0;
+        let (mut low, mut high) = (0.005, 5.0);
+        for _ in 0..30 {
+            recipe.clearness = f64::sqrt(low * high);
+            let times = times(&recipe);
+            if (times.len() as u64) < RUNS || mean(&times) > recorded {
+                low = recipe.clearness;
+            } else {
+                high = recipe.clearness;
+            }
+        }
+        println!("clearness {:.5}", recipe.clearness);
+    } else {
+        recipe.clearness = number(0);
+    }
+    let times = times(&recipe);
+    let place = |share: f64| {
+        let index = (share * RUNS as f64) as usize;
+        times.get(index).map_or("-".into(), |time| time.to_string())
+    };
+    let spread = (times.iter().map(|&time| (time as f64 - mean(&times)).powi(2)).sum::<f64>() / times.len() as f64).sqrt();
+    let peak = recipe.updates - recipe.updates / 10;
+    let before = times.iter().filter(|&&time| time <= peak).count();
+    println!(
+        "left {} of {RUNS}, {before} of them before the cooldown; at 10% {}, 50% {}, 90% {}; mean {:.0}, spread {:.0}",
+        times.len(),
+        place(0.1),
+        place(0.5),
+        place(0.9),
+        mean(&times),
+        spread
+    );
+}
