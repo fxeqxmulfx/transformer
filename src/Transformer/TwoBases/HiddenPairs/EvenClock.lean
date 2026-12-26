@@ -109,6 +109,10 @@ theorem lead_eq_of_few_hidden
 
 end Few
 
+lemma root_mul_card : √(Fintype.card (ZMod 97)) * ((Fintype.card (ZMod 97) : ℝ) - 1) = √97 * 96 := by
+  rw [ZMod.card]
+  norm_num
+
 /-- **Any nine of the 9409 pairs modulo 97 may be hidden**: at the largest margin, positive, every
 question of every pair is answered right. -/
 theorem lead_pos_of_nine_hidden {k : Type*} [Fintype k] {seen : Finset (ZMod 97 × ZMod 97)}
@@ -116,11 +120,8 @@ theorem lead_pos_of_nine_hidden {k : Type*} [Fintype k] {seen : Finset (ZMod 97 
     (leads : ∀ x y, (x, y) ∈ seen → ∀ q, q ≠ x + y → margin ≤ lead left right out x y q)
     (largest : cost left right out ≤ margin * (√97 * 96)) (x y : ZMod 97) {q : ZMod 97}
     (wrong : q ≠ x + y) : 0 < lead left right out x y q := by
-  have count : √(Fintype.card (ZMod 97)) * ((Fintype.card (ZMod 97) : ℝ) - 1) = √97 * 96 := by
-    rw [ZMod.card]
-    norm_num
   exact positive.trans_eq (lead_eq_of_few_hidden (few_of_nine_hidden nine) leads
-    (largest.trans_eq (by rw [count])) x y wrong).symm
+    (largest.trans_eq (by rw [root_mul_card])) x y wrong).symm
 
 /-! The witnesses: the even clock, with one pair of eleven or nine pairs modulo 97 hidden. -/
 

@@ -1,7 +1,7 @@
 module
 
 public import Transformer.TwoBases.HiddenPairs.Clock
-public import Transformer.TwoBases.HiddenPairs.Solution
+public import Transformer.TwoBases.HiddenPairs.Corrected
 
 /-!
 # At most a tenth of each row, column and answer hidden
@@ -33,19 +33,10 @@ open Transformer.TwoBases.SelfFound
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {seen : Finset (G × G)}
 
-/-- What a seen pair gets for the hidden pairs on its lines. -/
-noncomputable def correction (potential : Fin 3 → G → ℝ) (pair : G × G) : ℝ :=
-  together potential pair + mean potential 0
-
-/-- The weight of a pair: `0` when it is hidden, and `1` with the correction when it is seen. -/
-noncomputable def correctedWeight (seen : Finset (G × G)) (potential : Fin 3 → G → ℝ)
-    (pair : G × G) : ℝ :=
-  if pair ∈ seen then 1 + correction potential pair else 0
-
 /-- The squared distances from `1` on a line, from the bounds on the numbers of the lines. -/
 lemma energy_bound {count hidden m : ℝ} (hidden_nonneg : 0 ≤ hidden)
     (few : 10 * hidden ≤ count) (m_le : m ≤ 1 / 7) :
-    hidden + ((3 / 7 - 4 * m) * hidden + 2 * m * (3 / 7 - 2 * m) * (count - hidden)) ≤
+    ((3 / 7 - 4 * m) * hidden + 2 * m * (3 / 7 - 2 * m) * (count - hidden)) + hidden ≤
       (2 / 5) ^ 2 * count := by
   have coefficient : 0 ≤ 10 / 7 - 34 / 7 * m + 4 * m ^ 2 := by nlinarith
   nlinarith [mul_nonneg coefficient (sub_nonneg.mpr few),
@@ -57,79 +48,55 @@ theorem exists_balanced_of_few_hidden
     (few : ∀ direction line, 10 * #(hiddenOn seen direction line) ≤ Fintype.card G) :
     ∃ weight : G → G → ℝ, Balanced seen weight ∧ (∀ x y, (x, y) ∈ seen → 0 < weight x y) ∧
       Steady (2 / 5) weight := by
-  obtain ⟨potential, solves⟩ := exists_solution few
   have card_pos : 0 < Fintype.card G := Fintype.card_pos
-  have card_real : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr card_pos
-  have parts (direction : Fin 3) (line : G) :
-      #{pair ∈ onLine direction line | pair ∈ seen} + #(hiddenOn seen direction line) =
-        Fintype.card G := by
-    rw [hiddenOn, card_filter_add_card_filter_not, card_onLine]
-  have nonempty : seen.Nonempty := by
-    have some_seen : 0 < #{pair ∈ onLine 0 (0 : G) | pair ∈ seen} := by
-      have := parts 0 0
-      have := few 0 0
-      lia
-    obtain ⟨pair, mem⟩ := Finset.card_pos.mp some_seen
-    exact ⟨pair, (mem_filter.mp mem).2⟩
-  have bounds := solution_bounds few solves
-  have means := fun direction => mean_eq nonempty solves direction 0
-  set m := mean potential 0 with m_eq
-  have m_nonneg : 0 ≤ m := div_nonneg (sum_nonneg fun l _ => (bounds 0 l).1) card_real.le
-  have m_le : m ≤ 1 / 7 := by
-    rw [m_eq, mean, div_le_iff₀ card_real]
-    simpa [mul_comm] using sum_le_card_nsmul univ _ (1 / 7 : ℝ) fun l _ => (bounds 0 l).2
-  have value (pair : G × G) : correction potential pair = potential 0 (place 0 pair) +
-      potential 1 (place 1 pair) + potential 2 (place 2 pair) - 2 * m := by
-    rw [correction, together, Fin.sum_univ_three, means 1, means 2, ← m_eq]
-    ring
-  have correction_ge (pair : G × G) : -(2 * m) ≤ correction potential pair := by
-    linarith [value pair, (bounds 0 (place 0 pair)).1, (bounds 1 (place 1 pair)).1,
-      (bounds 2 (place 2 pair)).1]
-  have correction_le (pair : G × G) : correction potential pair ≤ 3 / 7 - 2 * m := by
-    linarith [value pair, (bounds 0 (place 0 pair)).2, (bounds 1 (place 1 pair)).2,
-      (bounds 2 (place 2 pair)).2]
-  have on_seen (direction : Fin 3) (line : G) :
-      ∑ pair ∈ onLine direction line with pair ∈ seen, correction potential pair =
-        #(hiddenOn seen direction line) := by
-    rw [← solves, system]
-    refine sum_congr rfl fun pair mem => ?_
-    rw [correction, ← m_eq, ← means direction, ← potential_add_others,
-      mem_onLine.mp (mem_filter.mp mem).1]
-  have split (function : ℝ → ℝ) (direction : Fin 3) (line : G) :
-      ∑ pair ∈ onLine direction line, function (correctedWeight seen potential pair) =
-        ∑ pair ∈ onLine direction line with pair ∈ seen, function (1 + correction potential pair) +
-          #(hiddenOn seen direction line) * function 0 := by
-    rw [← sum_filter_add_sum_filter_not _ (· ∈ seen), hiddenOn, ← nsmul_eq_mul, ← sum_const]
-    congr 1 <;> refine sum_congr rfl fun pair mem => ?_
-    · rw [correctedWeight, ite_eq_left (mem_filter.mp mem).2]
-    · rw [correctedWeight, ite_eq_right (mem_filter.mp mem).2]
-  have balanced : Balanced seen fun x y => correctedWeight seen potential (x, y) := by
-    refine balanced_of_lines (fun pair outside => by rw [correctedWeight, ite_eq_right outside])
-      fun direction line => ?_
-    have total := split id direction line
-    simp only [id, mul_zero, add_zero, sum_add_distrib, on_seen, sum_const, nsmul_eq_mul,
-      mul_one] at total
-    rw [total]
-    exact_mod_cast parts direction line
-  refine ⟨_, balanced, fun x y mem => ?_, .inl fun z => ?_⟩
-  · rw [correctedWeight, ite_eq_left mem]
-    linarith [correction_ge (x, y)]
-  · rw [← sum_onLine_two (fun pair => (correctedWeight seen potential pair - 1) ^ 2),
-      split fun weight => (weight - 1) ^ 2]
-    have square (pair : G × G) : (1 + correction potential pair - 1) ^ 2 ≤
-        (3 / 7 - 4 * m) * correction potential pair + 2 * m * (3 / 7 - 2 * m) := by
-      nlinarith [mul_nonneg (sub_nonneg.mpr (correction_ge pair))
-        (sub_nonneg.mpr (correction_le pair))]
-    have count : (10 : ℝ) * #(hiddenOn seen 2 z) ≤ Fintype.card G := by exact_mod_cast few 2 z
-    have seen_count : (#{pair ∈ onLine 2 z | pair ∈ seen} : ℝ) =
-        Fintype.card G - #(hiddenOn seen 2 z) := by
-      rw [← parts 2 z]
-      push_cast
-      ring
-    refine le_trans ?_ (energy_bound (Nat.cast_nonneg _) count m_le)
-    have squares := sum_le_sum fun pair (_ : pair ∈ (onLine 2 z).filter (· ∈ seen)) => square pair
-    rw [sum_add_distrib, ← mul_sum, on_seen, sum_const, nsmul_eq_mul, seen_count] at squares
+  have most (direction : Fin 3) (line : G) :
+      #(hiddenOn seen direction line) ≤ Fintype.card G / 10 := by
+    have := few direction line
+    lia
+  have fifth (direction : Fin 3) (line : G) :
+      5 * #(hiddenOn seen direction line) < Fintype.card G := by
+    have := few direction line
+    lia
+  obtain ⟨potential, solves⟩ := exists_solution fifth
+  have nonempty := nonempty_of_few fifth
+  have bounds (direction : Fin 3) (line : G) :
+      0 ≤ potential direction line ∧ potential direction line ≤ 1 / 7 := by
+    obtain ⟨low, high⟩ := solution_bounds most (by lia) solves direction line
+    have tenth : (10 : ℝ) * (Fintype.card G / 10 : ℕ) ≤ Fintype.card G := by
+      exact_mod_cast Nat.mul_div_le _ _
+    have card_real : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr card_pos
+    refine ⟨low, ?_⟩
+    generalize ((Fintype.card G / 10 : ℕ) : ℝ) = tenth_part at high tenth
+    refine le_of_mul_le_mul_left (high.trans ?_) (show 0 < Fintype.card G - 3 * tenth_part by linarith)
     linarith
+  have m_le := (mean_bounds bounds 0).2
+  refine ⟨_, balanced_correctedWeight nonempty solves,
+    fun x y mem => correctedWeight_pos most (by lia) solves mem, .inl fun z => ?_⟩
+  rw [← sum_onLine_two (fun pair => (correctedWeight seen potential pair - 1) ^ 2),
+    sum_sq_correctedWeight]
+  set m := mean potential 0 with m_eq
+  have square (pair : G × G) : correction potential pair ^ 2 ≤
+      (3 / 7 - 4 * m) * correction potential pair + 2 * m * (3 / 7 - 2 * m) := by
+    have value := correction_eq_three nonempty solves pair
+    rw [← m_eq] at value
+    have above : 0 ≤ correction potential pair + 2 * m := by
+      linarith [(bounds 0 (place 0 pair)).1, (bounds 1 (place 1 pair)).1,
+        (bounds 2 (place 2 pair)).1]
+    have below : 0 ≤ 3 / 7 - 2 * m - correction potential pair := by
+      linarith [(bounds 0 (place 0 pair)).2, (bounds 1 (place 1 pair)).2,
+        (bounds 2 (place 2 pair)).2]
+    nlinarith [mul_nonneg above below]
+  have count : (10 : ℝ) * #(hiddenOn seen 2 z) ≤ Fintype.card G := by exact_mod_cast few 2 z
+  have seen_count : (#{pair ∈ onLine 2 z | pair ∈ seen} : ℝ) =
+      Fintype.card G - #(hiddenOn seen 2 z) := by
+    rw [← card_seen_add_card_hidden seen 2 z]
+    push_cast
+    ring
+  refine le_trans ?_ (energy_bound (Nat.cast_nonneg _) count m_le)
+  have squares := sum_le_sum fun pair (_ : pair ∈ (onLine 2 z).filter (· ∈ seen)) => square pair
+  rw [sum_add_distrib, ← mul_sum, sum_correction nonempty solves, sum_const, nsmul_eq_mul,
+    seen_count] at squares
+  linarith
 
 variable {k : Type*} [Fintype k] {left right out : k → G → ℂ}
 

@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.HiddenPairs.FiveHundred
 public import Transformer.TwoBases.HiddenPairs.HiddenLine
 
 /-!
