@@ -153,3 +153,30 @@ T=../capri_milli_convergence/tracks/clock-waves-plans
 $T/starts.sh $P first; xargs -L 1 -P 6 $T/run.sh $P < $T/runs.txt                    # the runs that go on need `starts.sh $P goes-on` in between
 $P why clock-waves outcome $W/starts READINGS.jsonl; $P why clock-waves forks $W/starts cohort READINGS.jsonl $W/readings/cohort.jsonl
 ```
+
+## After the review: design and predictions
+
+Written before the readings and runs they speak of. The review found a mistake in *The task's symmetry* and forks whose change did not last. Known when this was written: the review's numbers on the
+cohort (some waves lead in disjoint sets of seeds) and on its own runs; nothing of what is foretold below.
+
+**S. Which networks have the symmetry (derived).** One table names `a`, `b`, `c` and `q`. The rule `q = a / b + c` survives new names `(α a, β b, γ c, κ q)` only if `κ = γ = α / β`. One table asks `α = β = γ = κ`, so `κ = 1`: no symmetry. It is there as
+soon as `b` alone, or `a` alone, has rows of its own (`α = γ = κ = m`, `β = 1`; or `β = γ = κ = m`, `α = m²`), and also with one table if the quotient enters the sum under a random name drawn anew for each seed, or is a random function of `(a, b)`. There
+no frequency can be favoured; with the plain rule nothing forbids it.
+
+- **S1 (no card).** The track `symmetry` has left such runs, one table each: *renamed*, *latin-quotient* and *random-quotient*, 6 seeds each. Read are the rows of their last state (every run there has 50% of the held-out triples or more). Mean rank of each frequency over the 18 runs against the same of the 32 cohort runs at 40,000:
+  rank correlation within ±0.29 (two standard errors of chance), and their own unevenness with p > 0.05. The yardstick: 18 cohort runs drawn at random against the other 14, a mean correlation of at least +0.35.
+- **S2 (no card).** *What favours a frequency? A guess.* At `c` the network first gets `x` from a sum over `a` and `b`, in which the two stand alike. Such a sum gives `Re χ(a) χ̄(b)`, and not the imaginary part, so what it knows of `x` is the same for `x` and `1 / x`. The wave `k` of
+  `x`, cosine and sine together, has the share `(1 + S(k)) / 2` of its power in functions that are even under `x → 1 / x`, `S(k) = Σ_m cos(2π k (m − 1/m) / 97) / 96`. Foretold: rank correlation of `S(k)` with the clock's mean ranks in the cohort at 40,000 of +0.30 or more. I give it one chance in four.
+
+**H. The number of the waves, held changed up to the switch (card, at most 170,000 updates).** From the cohort's models before the switch (100 at 50,000, 106 at 80,000, 107 at 120,000, 108 at 60,000), moments at 0. The rows are changed at the start and again after every 250 updates, the moments kept. The waves are chosen
+once, by the clock at the start: *few* raises the 4 leading ones and lowers the next 12, by 1.5 at the start and 1.07 each time after (the review's readings say that such a change decays by a factor e in some 1,300 updates); *many* does the opposite. The control
+is the review's run from the same models without a change, which has 10% of the hidden pairs at 62,500, 89,500, 135,750 and 73,250. A run ends at 50% of the hidden pairs, or 8,000 updates after the control's 10%. Check of the program: without a change it repeats the review's model at 52,500 bit for bit.
+
+- **H1.** At 10,000 updates after the start the four waves of *few* have 1.8 times the power in the rows that they have in the cohort at that update, or more, and 1.2 times the amplitude in the clock, or more; in *many* 0.55 and 0.85, or less.
+- **H2.** *few* has 10% of the hidden pairs more than 1,500 updates before the control in at least 3 of 4 seeds, *many* more than 1,500 after it in at least 3 of 4. If all eight lie within ±1,500, the concentration of the waves does not set the time.
+
+**T. Few directions, or strong ones (card, at most 125,000 updates).** The 12 waves of `start-twelve` times 5 in place of 2.61: 89% of the rows' power in 24 directions. Seeds 102, 103, 104, 107, 109, 110, in this order, to the exit from the standstill. A run leaves by a rule if the hidden loss there is under 6.
+
+- **T1.** By a rule in at most 2 of 6, as with 2.61 (1 of 6). Then the gain over the other waves is not what does it. With 5 or 6 it is, and "few directions" falls.
+
+**No card:** every number of the review that the corrected page uses is counted again by this track's own program.
