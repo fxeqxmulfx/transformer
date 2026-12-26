@@ -218,7 +218,8 @@ it, so latin-quotient 100, the first seed and not one of the two with 90%, takes
 - "Never" for the Latin squares means 60,000 and 40,000 updates of 441,047. After `a / b` that alone is weak, as 30 of 42 plain runs have not begun by 60,000 either; the
   weight is on the random quotient, where every run with a group is through by 30,000. There the Latin runs know only half to 90% of their other held-out triples at the end.
 - That the training *ends* at right answers without the group of `a / b` rests on three runs, two with a random quotient and one with a Latin one, with a cooldown begun early and shorter than the recipe's. In the last the hidden pairs were at 87% before it.
-- Four of six latin-quotient runs had not reached 90% of the hidden pairs at 65,000.
+- Four of six latin-quotient runs had not reached 90% of the hidden pairs at 65,000. By the line drawn before those runs, at most 3 of 6 with 90%, they do not show that the group of `a / b` is unneeded. That claim rests on a weaker mark, 73% or more in 5 of 6 where
+  chance is 1%, and on the cooled run, both chosen after that prediction had failed.
 - Why a run without the group leaves the standstill at all, and why the row of 0 delays it, is open. So is what one token tells: that it gives the loss a slope without `a` and `b` together is the likely reason, not tested.
 - Of the renamed runs three have no hidden pairs at 60,000. That they get them later, as the plain ones do, was not run.
 - One group besides the sum was tried, behind a random quotient alone, and only to 90% of the hidden pairs.
