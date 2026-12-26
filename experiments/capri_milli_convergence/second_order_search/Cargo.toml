@@ -1,0 +1,12 @@
+[package]
+name = "second-order-search"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[profile.test]
+opt-level = 3

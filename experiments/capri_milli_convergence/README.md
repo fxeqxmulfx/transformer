@@ -22,3 +22,7 @@ The tracks are under way.
 
 - [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
   ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
+- [`real-factors`](tracks/real-factors.md): for a product of two real matrices that is given the wave of the answer, almost every
+  start with a small rate ends at right answers to the seen questions at the width 128 and the decay `10⁻⁴`, if whole pairs
+  `(a / b, c)` are seen or hidden. At the width 2, which holds the table, an open set of starts ends at wrong ones. In sums of
+  three-fold products wrong ends exist at every width. Nothing is proved at the decay 0.01 of the runs that hide pairs.
