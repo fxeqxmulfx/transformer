@@ -139,3 +139,15 @@ is that of the cohort, the runs go on from its saved weights with AdamW's moment
 19. `when`: from 10,000 at most 1 of 4 by a rule, from 20,000 at least 3 of 4.
 20. `parts`: the memory is in the FFNs. The late model with early FFNs has less than half of its memory in the first reports and leaves by rote, with early
     attentions or rows by a rule; the early model with late FFNs leaves by a rule, with late attentions or rows by rote.
+
+**Outcome of `fewer`: 16 failed.** None of the nine runs that fitted in the turn left at all by 30,000 (the tenth, seed 109, was left out). On a quarter of the table the memory runs away:
+0.3 at 10,000, 0.54 at 11,000, 0.8 at 12,000 and 2.3 to 2.4 at 30,000, where 19% of the triples are right by rote and no character has come. So the
+prediction was wrong about what so much memory does, but the ten seeds had all left by rote from the same weights on twice the triples, with their first character at 11,500 to 27,250.
+
+## Stage 3b, a memory lent early: design and prediction
+
+Written after `fewer` and the first eight runs of `erase` (from 27,500 and 25,000: four of four by a rule on the same triples, four of four by rote on others), before any other run of stage 3. `erase` takes a memory
+away late; this gives one early. The runs of `fewer` again, but from 12,000 on with all of their triples (`roads-plans/loan.txt`): the memory of 0.8 on one half of them is one of
+0.4 on the whole, as much as a run that leaves by a rule has at 27,000, on weights of 12,000 and at a time when most of the ten are about to leave by rote.
+
+21. At least 6 of the 10 leave by 32,000, and at least 7 in 10 of those by a rule. The control is the cohort's ten, 0 by a rule, and the 40 repeats, 1.
