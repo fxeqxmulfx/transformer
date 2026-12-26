@@ -18,7 +18,9 @@ at its end.
   weights in more than `n` units of each layer. For `n = 1`: a run that is below `446976`, against
   `451632` without weights, does not end with a single wave.
 * `ncard_wrong_le`: at most `4 * loss` questions are answered wrong. So below the loss `1 / 4` all
-  answers are right.
+  answers are right. With weight decay this last step says little: from the decay `1 / 5300` on no
+  network has such a loss (`quarter_le_jointLoss` in `JointCostLevel`). There
+  `picksFirst_of_lt_rightLevel` has a level that a network can reach.
 
 Between these levels the loss does not tell how many answers are right: one wave can answer all of
 them (`joint_descent_finds_right_answers` in `JointMain`).
@@ -106,7 +108,8 @@ theorem ncard_wrong_le {decay : ℝ} (decay_nonneg : 0 ≤ decay) (weights : All
   rw [nsmul_eq_mul] at error
   linarith [mul_nonneg (div_nonneg decay_nonneg zero_le_two) (sq_nonneg ‖weights‖)]
 
-/-- Below the loss `1 / 4` every question is answered right. -/
+/-- Below the loss `1 / 4` every question is answered right. From the weight decay `1 / 5300` on no
+network has such a loss (`quarter_le_jointLoss`), and `picksFirst_of_lt_rightLevel` replaces this. -/
 lemma picksFirst_of_jointLoss_lt {decay : ℝ} (decay_nonneg : 0 ≤ decay) {weights : AllWeights k l}
     (low : jointLoss decay weights < 1 / 4) (question : Question) :
     PicksFirst weights question (answer question) := by

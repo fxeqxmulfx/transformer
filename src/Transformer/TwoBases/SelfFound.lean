@@ -12,6 +12,8 @@ public import Transformer.TwoBases.SelfFound.JointRateSharp
 public import Transformer.TwoBases.SelfFound.JointSmallest
 public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
+public import Transformer.TwoBases.SelfFound.JointWatchRate
+public import Transformer.TwoBases.SelfFound.JointWatchSeen
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
@@ -127,6 +129,20 @@ loss is below `4656 * (97 - n)` at some step, it ends with weights in more than 
 layer (`joint_descent_keeps_many_units`). What these units then hold is not proved, up to the least
 loss.
 
+How large may the rate be, with weight decay? `loss_never_rises` has a formula in the loss at the start
+and the decay with which the loss never rises. At the loss of a random start it is below
+`10 ^ (-36)`, and no formula in these two numbers does better by more than `160` times at losses from
+`903264` on (`largestRate_nearly_sharp`). Whoever sees the weights knows more: `seenRate`, from the
+loss, the gradient and six numbers of the tables, allows one step at a time, and in the runs of
+`experiments/capri_milli_convergence/tracks/joint-certificate.md` it comes close to the rates in use
+at the end.
+
+When may one stop to watch? No network has a loss below `leastLoss decay`, about `1334.7 * decay`
+(`leastLoss_le`). Below `rightLevel decay`, about `1 / 4 + 1334 * decay`, all 903,264 answers are
+right (`picksFirst_of_lt_rightLevel`), and they stay right at every later step if the rates are
+allowed ones (`stays_right`, `seen_run_stays_right`). Both are for a weight decay of at most `3 / 4`.
+That a run gets below this level is not proved.
+
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,
 `jointLoss_basisNetwork`). More waves do. If the same numerators are the best ones for two waves
@@ -144,6 +160,8 @@ from above.
   and a small weight decay, 16 of 16 random starts of one range of sizes came to all answers right
   with nearly all characters and waves. Smaller starts were not done in the time given, and larger
   weight decay emptied the network (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
+* **From the start of a run to `rightLevel`.** What is proved for a run with both layers at once is what
+  follows once its loss is that low. That it gets there, and after how many steps, is open.
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
   of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the
   functions is small, so no rates that are chosen before the starts do for almost every start
