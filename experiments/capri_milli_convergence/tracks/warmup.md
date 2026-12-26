@@ -1,0 +1,40 @@
+# Track `warmup`: which warmups, rates, decays and lengths leave the standstill at all?
+
+## Design of stage 1, before any run
+
+Two recipes at rate 0.01 and decay 0.01 disagree. The *mixed* recipe (`capri_milli_mixed`: warmup 4,410, 500 hidden pairs, SiLU,
+441,047 updates) left the standstill on ten seeds of ten. The *v3* recipe (`capri_milli_v3`: warmup 1,000, no hidden pairs, mostly
+other activations, 100,000 updates) left it before the cooldown on one seed of 21.
+
+**The length needs no run.** The rate is the peak from the end of the warmup to the cooldown, whatever the length, and the batches
+hang on the update alone. So a run of 100,000 updates is, bit for bit, the first 90,000 updates of one of 441,047 with the same
+`--warmup`. The length can only act through the 1% that sets the warmup, and through the cooldown. A test of the schedule checks it.
+
+*Leaves* means: the first of two reports in a row (`--hold 0.1 1`) above 10% of the other held-out triples, where a guess gives 2.06%.
+*Stands* means: has not left when stopped at update 60,000. In the recorded runs of the mixed recipe the ten seeds pass 10% at 12,750 to
+33,250, so 60,000 is 1.8 times the latest. The report's sample is 16,384 triples; its spread at 2% is 0.11 points.
+
+| Arm | Warmup | Hidden pairs | Activation | Seeds |
+| --- | ---: | ---: | --- | --- |
+| mixed | 4,410 | 500 | SiLU | the cohort, 100–131, not run here |
+| `short` | 1,000 | 500 | SiLU | 100–109 |
+| `v3-silu` | 1,000 | 0 | SiLU | 100–103 |
+| `v3-bounded` | 1,000 | 0 | bounded SiLU | 100–103 |
+| `bounded` | 4,410 | 500 | bounded SiLU | 100–103, only if `v3-bounded` stands more often than `v3-silu` |
+| `none-hidden` | 4,410 | 0 | SiLU | 100–103, only if `v3-silu` stands more often than `short` |
+
+All with `--trainer fused --layers 4 --batch 2048 --epochs 2000 --rate 1e-2 --decay 1e-2`. A seed has the same first weights and batches in
+every arm; with and without hidden pairs the halves differ in the triples that the hiding moves.
+
+**Predictions.**
+
+1. Hypothesis C: at most 3 of the 10 seeds of `short` leave, and at least 9 of the cohort's same ten seeds do.
+2. `v3-silu` and `v3-bounded` leave on at most 2 seeds of 8 together.
+3. If 1 holds, the hidden pairs and the activation make no difference beyond one seed of four.
+
+If 1 fails, the warmup of 1,000 is not what kept the v3 runs standing, and the arms `v3-*` tell whether anything in this program does.
+
+**Then**, whatever comes: (a) shorter warmups (100, 1) and other rates and decays, to find an edge; (b) what differs in the weights at
+updates 250 to 20,000 between a run that stands and one of the same seed that leaves (size of the matrices, dead units, gains, the attention's
+weights, the spread of the table's rows); (c) one intervention on the best candidate, with a control that restarts from the same
+weights unchanged. The predictions of each are written here before its runs.
