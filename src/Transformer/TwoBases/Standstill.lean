@@ -2,10 +2,10 @@ module
 
 public import Transformer.TwoBases.Standstill.Count
 public import Transformer.TwoBases.Standstill.ReadingsLeave
-public import Transformer.TwoBases.Standstill.Leave
 public import Transformer.TwoBases.Standstill.OneWay
 public import Transformer.TwoBases.Standstill.Ranking
 public import Transformer.TwoBases.Standstill.Slope
+public import Transformer.TwoBases.Standstill.UnitSpeed
 
 /-!
 # Why training on a / b + c stands still at 2/97
@@ -40,13 +40,16 @@ right on 2/97 of the questions. In the order of the argument:
   `1 / (4 · √97 · start ^ 4)`.
 * `Readings`, `ReadingsLeave`: with only the two readings missing it is the second, and the time is
   `log (1 / start) / √97`.
+* `UnitSpeed`: a descent that divides the slope by its size leaves the same standstill in the time
+  `√6 · (finish - start)`, however small the start is.
 
 For Capri-Milli v3 itself `Transformer.CapriMilli.V3.BlindLoss` has the bound of the loss, of the
 count, and the first derivative, and `Transformer.CapriMilli.V3.BlindOrder` a direction in which the
 third derivative is the first that feels the quotient.
 
 **What this does not say.** The times are those of gradient flow on the squared error of all the
-questions. AdamW divides each step by the size of the slope, so a small slope alone does not hold it
-back, and the noise of a batch and of a random half of the questions gives slopes of its own. That a
-random start turns to a character is not shown either.
+questions. AdamW divides each step by a running size of the slope. The simplest rule of that kind
+does not wait at all (`UnitSpeed`), so a small slope alone does not explain the wait of the recorded
+runs. A slope that is small beside its own noise may, and that is not proved here. A random half of
+the questions gives slopes of its own. That a random start turns to a character is not shown either.
 -/
