@@ -70,8 +70,8 @@ pub struct Change {
     pub exchange: Vec<(usize, bool, [usize; 2], f32)>,
     /// The units' inputs of block `l` at `c`, by `x` and `c`.
     pub input: Vec<(usize, Vec<f32>)>,
-    /// What the units of block `l` at `c` give whatever they read; NaN leaves a unit alone.
-    pub fixed: Vec<(usize, Vec<f32>)>,
+    /// What the units of block `l`, at `c` or at `b`, give whatever they read; NaN leaves a unit alone.
+    pub fixed: Vec<(usize, bool, Vec<f32>)>,
 }
 
 /// What a pass leaves of one pair `(a, b)` and all 97 values of `c`.
@@ -174,6 +174,12 @@ fn of<T>(changes: &[(usize, T)], at: usize) -> Option<&T> {
 fn exchanged(changes: &[(usize, bool, [usize; 2], f32)], l: usize, at_c: bool, acts: &mut [f32]) {
     for (_, _, [first, second], factor) in changes.iter().filter(|change| (change.0, change.1) == (l, at_c)) {
         (acts[*first], acts[*second]) = (acts[*second] / factor, acts[*first] * factor);
+    }
+}
+
+fn fixed(changes: &[(usize, bool, Vec<f32>)], l: usize, at_c: bool, acts: &mut [f32]) {
+    for (_, _, fixed) in changes.iter().filter(|change| (change.0, change.1) == (l, at_c)) {
+        acts.iter_mut().zip(fixed).filter(|(_, fixed)| !fixed.is_nan()).for_each(|(act, fixed)| *act = *fixed);
     }
 }
 
@@ -354,6 +360,7 @@ impl Network {
                 let given = curve.map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
                 run.acts_b[l][u] = given + error.map_or(0.0, |error| error[u]);
             }
+            fixed(&change.fixed, l, false, &mut run.acts_b[l]);
             exchanged(&change.exchange, l, false, &mut run.acts_b[l]);
             self.write(&block.down, &run.acts_b[l], &mut state, None, &mut spare);
             shifted(2 * l + 2, &mut state);
@@ -397,7 +404,7 @@ impl Network {
             shifted_all(2 * l + 1, &mut states);
             run.states[2 * l + 1].copy_from_slice(&states);
             let (curve, errors) = (of(&change.curve_c, l), change.errors_c.iter().find(|change| change.0 == l));
-            let (table, fixed) = (of(&change.input, l), of(&change.fixed, l));
+            let table = of(&change.input, l);
             for c in 0..P {
                 let state = &mut states[c * width..(c + 1) * width];
                 let input = &mut run.inputs[l][c * ffn..(c + 1) * ffn];
@@ -409,9 +416,9 @@ impl Network {
                 let acts = &mut run.acts[l][c * ffn..(c + 1) * ffn];
                 for (u, (act, &n)) in acts.iter_mut().zip(&*input).enumerate() {
                     let given = curve.map_or_else(|| self.activation(n), |curve| curve[u][0] + n * (curve[u][1] + n * curve[u][2]));
-                    let given = given + error.map_or(0.0, |error| error[u]);
-                    *act = fixed.map(|fixed| fixed[u]).filter(|fixed| !fixed.is_nan()).unwrap_or(given);
+                    *act = given + error.map_or(0.0, |error| error[u]);
                 }
+                fixed(&change.fixed, l, true, acts);
                 exchanged(&change.exchange, l, true, acts);
                 run.sizes[2 * l + 1][c] = self.write(&block.down, acts, state, sizes[1], &mut spare);
             }
@@ -589,7 +596,7 @@ mod tests {
             shift_b: vec![(3, vec![0.0; P * shape.width])],
             shift_c: vec![(5, vec![0.0; P * P * shape.width])],
             input: vec![(2, inputs)],
-            fixed: vec![(1, vec![f32::NAN; shape.ffn])],
+            fixed: vec![(1, true, vec![f32::NAN; shape.ffn])],
             ..Change::default()
         };
         let far = |other: &[f32]| plain.iter().zip(other).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);

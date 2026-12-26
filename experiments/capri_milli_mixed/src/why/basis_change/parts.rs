@@ -326,26 +326,47 @@ impl<'a> Subject<'a> {
     pub fn coders(&self, readings: &mut Readings, l: usize, at_c: bool) -> Vec<Option<(usize, f64)>> {
         let (width, ffn) = (self.network.shape.width, self.network.shape.ffn);
         let name = format!("units {} at {}", l + 1, if at_c { "c" } else { "b" });
-        let table = if at_c { Additive::of(&self.means.fired[l]).of_quotient } else { centered(&self.means.acts_b[l]) };
+        let acts = &self.means.acts_b[l];
+        let (table, mean) = if at_c {
+            let parts = Additive::of(&self.means.fired[l]);
+            (parts.of_quotient, parts.mean)
+        } else {
+            (centered(acts), (0..ffn).map(|v| column(acts, ffn, v).iter().map(|&y| f64::from(y)).sum::<f64>() / P as f64).collect())
+        };
         let units: Vec<Vec<f32>> = (0..ffn).map(|v| column(&table, ffn, v)).collect();
         // Each unit by the power of what it writes about x.
         let weights: Vec<f64> = units.iter().enumerate().map(|(v, f)| power(f) * power(&self.network.down(l)[v * width..(v + 1) * width])).collect();
         let total: f64 = weights.iter().sum();
         let weigh = |of: &dyn Fn(&[f32]) -> f64| units.iter().zip(&weights).filter(|(_, w)| **w > 1e-9 * total).map(|(f, w)| w * of(f)).sum::<f64>() / total;
         readings.put(format!("{name}: values of x in use, of 97"), weigh(&|f| 97.0 * spread(f)));
+        let mut order: Vec<usize> = (0..ffn).collect();
+        order.sort_by(|&a, &b| weights[b].total_cmp(&weights[a]));
+        let sums = order.iter().scan(0.0, |sum, &v| {
+            *sum += weights[v];
+            Some(*sum)
+        });
+        readings.put(format!("{name}: how many write 90% of what they write about x"), (1 + sums.take_while(|sum| *sum < 0.9 * total).count()) as f64);
+        // A unit fires where SiLU's mean output is above 0.
+        let fires = |v: usize| (0..P).filter(|x| f64::from(units[v][*x]) + mean[v] > 0.0).count() as f64;
+        readings.put(format!("{name}: values of x at which they fire"), weights.iter().enumerate().map(|(v, w)| w * fires(v)).sum::<f64>() / total);
         readings.put(format!("{name}: characters for 90% of the x they give"), weigh(&|f| Spectrum::of(f, Basis::Characters).holding(0.9).len() as f64));
         readings.put(format!("{name}: best wave of the x they give"), weigh(&|f| 100.0 * Spectrum::of(f, Basis::Waves).largest().1));
         if l + 1 == self.last() {
-            readings.put(format!("{name}: the used waves given back"), 100.0 * self.given_back(l, &table, &self.used));
-            let mut random = Random(self.seed ^ 0x6261636b);
-            let others: Vec<f64> = (0..9)
-                .map(|_| {
-                    let mut all: Vec<usize> = (1..=FREQUENCIES).filter(|k| !self.used.contains(k)).collect();
-                    random.shuffle(&mut all);
-                    100.0 * self.given_back(l, &table, &all[..self.used.len()])
-                })
-                .collect();
-            readings.put(format!("{name}: as many other waves given back, the median of 9 draws"), median(&others));
+            // The strongest writers alone, the others at their mean output, as long as 90% of the waves come.
+            let moments = if at_c { &self.means.moments[l] } else { &self.means.moments_b[l] };
+            let alone = |count: usize| {
+                let fixed = (0..ffn).map(|v| if order[..count].contains(&v) { f32::NAN } else { moments[v].mean_output() as f32 }).collect();
+                self.run(&Change { fixed: vec![(l, at_c, fixed)], ..Change::default() })
+            };
+            let (mut low, mut high) = (0, ffn);
+            while high - low > 1 {
+                let middle = usize::midpoint(low, high);
+                if self.waves_read(&alone(middle).1) >= 0.9 { high = middle } else { low = middle }
+            }
+            readings.put(format!("{name}: the fewest strongest for 90% of the waves"), high as f64);
+            let (right, inputs) = alone(0);
+            readings.put(format!("right: {name} at their means"), 100.0 * right);
+            readings.put(format!("waves: {name} at their means"), 100.0 * self.waves_read(&inputs));
         }
         let mut own: Vec<Option<(usize, f64)>> = vec![None; P];
         let mut strongest = [0f64; P];
@@ -359,26 +380,6 @@ impl<'a> Subject<'a> {
         }
         readings.put(format!("{name}: values with a unit of their own"), own.iter().flatten().count() as f64);
         own
-    }
-
-    /// What a table that adds up, for each value, the waves of the values that its units answer to gives back: of the functions of
-    /// `frequencies`, the share of their power that stays in them, `G f` with `G(x, y) = Σ_v |Down_v|² f_v(x) f_v(y)`. 1 when each value has a unit
-    /// of its own, the share of the frequencies among 48 by chance.
-    fn given_back(&self, l: usize, units: &[f32], frequencies: &[usize]) -> f64 {
-        let (width, ffn) = (self.network.shape.width, self.network.shape.ffn);
-        let sizes: Vec<f32> = (0..ffn).map(|v| power(&self.network.down(l)[v * width..(v + 1) * width]) as f32).collect();
-        let functions = functions_of(Basis::Waves, frequencies);
-        let (mut stays, mut whole) = (0.0, 0.0);
-        for function in &functions {
-            let mut along = vec![0f32; ffn];
-            for (row, &value) in units.chunks_exact(ffn).zip(function) {
-                along.iter_mut().zip(row).for_each(|(sum, f)| *sum += value as f32 * f);
-            }
-            let back: Vec<f32> = units.chunks_exact(ffn).map(|row| row.iter().zip(&along).zip(&sizes).map(|((f, a), s)| f * a * s).sum()).collect();
-            whole += power(&back);
-            stays += power(&projected(&back, &functions));
-        }
-        stays / whole
     }
 
     /// The table edited: the units of two values write each other's columns of Down. How many of the answers of the two values go
@@ -461,7 +462,7 @@ impl<'a> Subject<'a> {
         order.sort_by(|&a, &b| useful[b].total_cmp(&useful[a]));
         let kept = |some: &[usize]| -> f64 {
             let fixed: Vec<f32> = (0..ffn).map(|u| if some.contains(&u) { f32::NAN } else { self.means.moments[last][u].mean_output() as f32 }).collect();
-            self.run(&Change { fixed: vec![(last, fixed)], ..Change::default() }).0
+            self.run(&Change { fixed: vec![(last, true, fixed)], ..Change::default() }).0
         };
         let (mut low, mut high) = (0, ffn);
         while high - low > 1 {
