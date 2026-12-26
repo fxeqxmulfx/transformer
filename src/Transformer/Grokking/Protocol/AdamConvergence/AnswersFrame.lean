@@ -8,10 +8,11 @@ public import Transformer.Grokking.Protocol.AdamConvergence.AnswersKernel
 Source: `review/flat_spectrum.md`, items WD10 and WD20, for the directions `(a zᴴ, b zᴴ)` with
 `V z = 0`. The statements are not there.
 
-When the width `k` exceeds the number `n` of rows of `V`, the kernel of `V` has `k - n` orthonormal
-vectors `z` (`exists_isKernelFrame`). A row `u` of the other factor need not be orthogonal to them,
-but every row of `G V` is. For such a row `g` the squares of the products `u · z` have a sum of at
-most the squared distance of `u` from the line of `g` (`IsKernelFrame.sum_norm_sq_mul_le`).
+The kernel of a factor `V` of the width `k` has `k - rank V` orthonormal vectors `z`
+(`exists_isKernelFrame_of_rank`), so at least `k - n` for `n` rows (`exists_isKernelFrame`). A row
+`u` of the other factor need not be orthogonal to them, but every row of `G V` is. For such a row
+`g` the squares of the products `u · z` have a sum of at most the squared distance of `u` from the
+line of `g` (`IsKernelFrame.sum_norm_sq_mul_le`).
 -/
 
 @[expose] public section
@@ -34,24 +35,26 @@ structure IsKernelFrame {index : Type*} [Fintype index] (V : Matrix n k ℂ)
   /-- The products of a row with the vectors are together at most as long as the row. -/
   bessel : ∀ row : k → ℂ, ∑ i, ‖∑ j, row j * frame i j‖ ^ 2 ≤ ∑ j, ‖row j‖ ^ 2
 
-/-- **A factor with `count` more columns than rows has a frame of `count` vectors.** -/
-theorem exists_isKernelFrame [Fintype n] {count : ℕ} (wide : Fintype.card n + count ≤ Fintype.card k)
-    (V : Matrix n k ℂ) : ∃ frame : Fin count → k → ℂ, IsKernelFrame V frame := by
+/-- **A factor whose rank is `count` below its width has a frame of `count` vectors**, however wide
+it is. -/
+theorem exists_isKernelFrame_of_rank {count : ℕ} (V : Matrix n k ℂ)
+    (room : V.rank + count ≤ Fintype.card k) :
+    ∃ frame : Fin count → k → ℂ, IsKernelFrame V frame := by
   classical
   let through : EuclideanSpace ℂ k →ₗ[ℂ] (n → ℂ) :=
     V.mulVecLin ∘ₗ (WithLp.linearEquiv 2 ℂ (k → ℂ)).toLinearMap
   have dimension := LinearMap.finrank_range_add_finrank_ker through
-  have image := Submodule.finrank_le (LinearMap.range through)
-  rw [finrank_euclideanSpace] at dimension
-  rw [Module.finrank_fintype_fun_eq_card] at image
-  have room : count ≤ Module.finrank ℂ (LinearMap.ker through) := by omega
+  have image : Module.finrank ℂ (LinearMap.range through) = V.rank := by
+    rw [LinearEquiv.range_comp, finrank_range_mulVecLin]
+  rw [finrank_euclideanSpace, image] at dimension
+  have enough : count ≤ Module.finrank ℂ (LinearMap.ker through) := by omega
   let basis := stdOrthonormalBasis ℂ (LinearMap.ker through)
   have orthonormal : Orthonormal ℂ fun index : Fin count =>
-      (basis (Fin.castLE room index) : EuclideanSpace ℂ k) :=
+      (basis (Fin.castLE enough index) : EuclideanSpace ℂ k) :=
     (basis.orthonormal.comp_linearIsometry (LinearMap.ker through).subtypeₗᵢ).comp _
-      (Fin.castLE_injective room)
-  refine ⟨fun index => WithLp.ofLp (basis (Fin.castLE room index) : EuclideanSpace ℂ k),
-    fun index => (basis (Fin.castLE room index)).2, fun index => ?_, fun row => ?_⟩
+      (Fin.castLE_injective enough)
+  refine ⟨fun index => WithLp.ofLp (basis (Fin.castLE enough index) : EuclideanSpace ℂ k),
+    fun index => (basis (Fin.castLE enough index)).2, fun index => ?_, fun row => ?_⟩
   · have unit := orthonormal.1 index
     rwa [EuclideanSpace.norm_eq, Real.sqrt_eq_one] at unit
   · have bounded := orthonormal.sum_inner_products_le (s := Finset.univ)
@@ -62,6 +65,11 @@ theorem exists_isKernelFrame [Fintype n] {count : ℕ} (wide : Fintype.card n + 
     rw [EuclideanSpace.inner_eq_star_dotProduct, ← norm_star]
     congr 2
     simp [dotProduct, star_sum]
+
+/-- A factor with `count` more columns than rows has a frame of `count` vectors. -/
+theorem exists_isKernelFrame [Fintype n] {count : ℕ} (wide : Fintype.card n + count ≤ Fintype.card k)
+    (V : Matrix n k ℂ) : ∃ frame : Fin count → k → ℂ, IsKernelFrame V frame :=
+  exists_isKernelFrame_of_rank V ((add_le_add_left V.rank_le_card_height count).trans wide)
 
 namespace IsKernelFrame
 
@@ -112,7 +120,16 @@ theorem sum_norm_sq_mul_le (isFrame : IsKernelFrame V frame) (row slope : k → 
 
 end IsKernelFrame
 
+/-- A square factor of the rank `1` or less. -/
+example := exists_isKernelFrame_of_rank (k := Fin 3) (count := 2)
+  (vecMulVec ![1, Complex.I, 2] ![1, 1, 0])
+  ((add_le_add_left (rank_vecMulVec_le _ _) 2).trans (by simp))
+
 example := exists_isKernelFrame (n := Fin 1) (k := Fin 3) (count := 2) (by simp) !![1, 1, 0]
+
+example := IsKernelFrame.sum_norm_sq_le_one (V := !![(1 : ℂ), 0]) (index := Fin 1)
+  (frame := fun _ => ![0, 1])
+  ⟨fun _ => by ext; simp [Matrix.mulVec, dotProduct], by simp, fun row => by simp⟩ 1
 
 /-- The kernel of `(1, 0)`, the row `(1 / 2, 1)` and the slope `(-1, 0)`. -/
 example := IsKernelFrame.sum_norm_sq_mul_le (V := !![(1 : ℂ), 0]) (index := Fin 1)

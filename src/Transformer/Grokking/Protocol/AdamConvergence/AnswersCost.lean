@@ -125,6 +125,9 @@ theorem frameCost_le {V : Matrix n k ℂ} {frame : index → k → ℂ} (isFrame
   refine (add_le_add_left slopes _).trans_eq ?_
   ring
 
+example := coordinateWeight_nonneg (eps := 1) (decay := 2) (margin := 3) one_pos two_pos
+  (by norm_num) (-4)
+
 example := rowCost_add_rowCost_turn (fun _ _ => 1) 2 ![1, Complex.I]
 
 example := rowCost_add_le (weight := fun _ _ => 1) (fun _ _ => zero_le_one) ![1, 2] ![3, 4]

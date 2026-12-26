@@ -13,8 +13,8 @@ Let `V z = 0` for a unit vector `z`, and let `G` be the gradient of the squared 
 `X = U Vᴴ`. Along `(a zᴴ, b zᴴ)` the loss gains `2 Re ⟨G b, a⟩` in the second order, and loses the
 square of the first-order change `(U z) bᴴ`, which is zero for weight decay and is not for AdamW.
 Here the direction also rescales the rows of `U`: the row `i` of the first factor is
-`a i zᴴ + scale i · (U z) i · U i`. This adds `scale i · (U z) i · X i` to the first-order change, so
-where the row `X i` of the product is near a multiple of `bᴴ` the change nearly cancels
+`a i zᴴ + scale i · (U z) i · U i`. This adds `scale i · (U z) i · X i` to the first-order change,
+so where the row `X i` of the product is near a multiple of `bᴴ` the change nearly cancels
 (`turn_nonneg`). Over the two turns `z` and `i z` the product of the rescaling with `b zᴴ` adds up
 to zero, because it is a multiple of `(U z) i ²`.
 

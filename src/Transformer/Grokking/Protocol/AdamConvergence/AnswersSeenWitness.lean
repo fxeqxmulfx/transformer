@@ -11,10 +11,10 @@ there.
 
 The table is `(1, i)`, one row and two columns, with all cells seen, `ε = 1` and decay `1 / 10`. The
 factors of width `4` come from a run of AdamW (`exists_limit_phase_table`), so they satisfy the
-identity of a limit and the bound on the second-order form, and `V` has a frame of two vectors in its
-kernel. They satisfy the hypotheses of the theorems, and the last of them bounds the errors of the
-product by `1 / 4` (`exists_near_phase_table`): the zero factors, which have the errors `1`, are no
-such limit.
+identity of a limit and the bound on the second-order form, and `V` has a frame of two vectors in
+its kernel. All factors with these two properties are within `1 / 4` of the table
+(`near_phase_table`). The zero factors satisfy the identity too, but have the errors `1`; so they
+fail the bound on the form.
 -/
 
 @[expose] public section
@@ -80,10 +80,21 @@ lemma rowsFit_phase_table : RowsFit 2 2 10 1 := by
   nlinarith [mul_le_mul_of_nonneg_left high_le escape_nonneg,
     mul_le_mul_of_nonneg_left high_le (sq_nonneg reading)]
 
-/-- **The trained factors are near the table**: every error is at most `1 / 4`. -/
-theorem exists_near_phase_table : ∃ (U : Matrix (Fin 1) (Fin 4) ℂ) (V : Matrix (Fin 2) (Fin 4) ℂ),
-    ∀ column, ‖(U * Vᴴ) 0 column - phasePair column‖ ≤ 1 / 4 := by
-  obtain ⟨U, V, limit, curved⟩ := exists_limit_phase_table
+/-- **Every second-order limit of AdamW is near the table `(1, i)`**, at the width `4`, `ε = 1` and
+decay `1 / 10`: factors that satisfy the identity of a limit and the bound on the second-order form
+have errors of at most `1 / 4`.
+
+Not promised: that a given run arrives at such factors, or anything about the division task. -/
+theorem near_phase_table {U : Matrix (Fin 1) (Fin 4) ℂ} {V : Matrix (Fin 2) (Fin 4) ℂ}
+    (limit : ∀ q, 1 / 10 * pairCoords U V q =
+      -(pairField (fun X => mask Set.univ (X - vecMulVec (fun _ => 1) phasePair))
+          (pairCoords U V) q /
+        (|pairField (fun X => mask Set.univ (X - vecMulVec (fun _ => 1) phasePair))
+          (pairCoords U V) q| + 1)))
+    (curved : ∀ direction, -(1 * (1 / 10) / 100) * ∑ q, direction q ^ 2 ≤ penalizedCurvature
+      (pairField fun X => mask Set.univ (X - vecMulVec (fun _ => 1) phasePair)) 1 (1 / 10)
+        (pairCoords U V) direction) (column : Fin 2) :
+    ‖(U * Vᴴ) 0 column - phasePair column‖ ≤ 1 / 4 := by
   obtain ⟨frame, isFrame⟩ := exists_isKernelFrame (count := 2) (by simp) V
   obtain ⟨largest, errors_le, closed⟩ := exists_errors_le (share := 1) (bound := 1 / 20)
     (level := 9) (gain := 1) isFrame (by simp) one_pos (by norm_num) one_pos one_pos (by simp)
@@ -92,11 +103,26 @@ theorem exists_near_phase_table : ∃ (U : Matrix (Fin 1) (Fin 4) ℂ) (V : Matr
       rw [ratio]
       exact_mod_cast rowsFit_phase_table)
     (by norm_num) (by norm_num) (by norm_num [costLevel])
-  refine ⟨U, V, fun column => ?_⟩
   have error := errors_le (0, column) trivial
   simp only [vecMulVec_apply, one_mul] at error
   norm_num at closed
   exact le_of_sq_le_sq (error.trans (by linarith)) (by norm_num)
+
+/-- Such factors exist: a run of AdamW ends at them. -/
+example : ∃ (U : Matrix (Fin 1) (Fin 4) ℂ) (V : Matrix (Fin 2) (Fin 4) ℂ),
+    ∀ column, ‖(U * Vᴴ) 0 column - phasePair column‖ ≤ 1 / 4 := by
+  obtain ⟨U, V, limit, curved⟩ := exists_limit_phase_table
+  exact ⟨U, V, near_phase_table limit curved⟩
+
+/-- The zero factors fail the bound on the second-order form. -/
+example : ¬ ∀ direction, -(1 * (1 / 10) / 100) * ∑ q, direction q ^ 2 ≤ penalizedCurvature
+    (pairField fun X => mask Set.univ (X - vecMulVec (fun _ => 1) phasePair)) 1 (1 / 10)
+      (pairCoords (0 : Matrix (Fin 1) (Fin 4) ℂ) (0 : Matrix (Fin 2) (Fin 4) ℂ)) direction := by
+  intro curved
+  have near := near_phase_table (fun q => by
+    rw [pairField_pairCoords, Matrix.mul_zero, Matrix.mul_zero]
+    rcases q with ⟨entry | entry, part⟩ <;> cases part <;> simp [pairCoords, reIm]) curved 0
+  norm_num [phasePair] at near
 
 /-- The form along one vector of the kernel, with the row rescaled by `-1`. -/
 example : ∃ (U : Matrix (Fin 1) (Fin 4) ℂ) (V : Matrix (Fin 2) (Fin 4) ℂ) (z : Fin 4 → ℂ),

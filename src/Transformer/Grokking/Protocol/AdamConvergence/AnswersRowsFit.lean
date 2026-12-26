@@ -147,6 +147,13 @@ lemma rescaled_row_le {count square escape sent cost level gain errors most weig
     div_nonpos_of_nonpos_of_nonneg (by linarith) (by positivity)
   linarith
 
+example := costLevel_pos (count := 1) (share := 2) (high := 3) one_pos two_pos (by norm_num)
+
+/-- The kernel of `(1, 0)` and the slope `(-1, 0)`. -/
+example := frameCost_le_costLevel (V := !![(1 : ℂ), 0]) (index := Fin 1) (frame := fun _ => ![0, 1])
+  ⟨fun _ => by ext; simp [Matrix.mulVec, dotProduct], by simp, fun row => by simp⟩ (eps := 1)
+  (decay := 1 / 2) (share := 1) one_pos (by norm_num) one_pos ![-1, 0]
+
 example := coordinateWeight_le (peak := 1 / 2) (slope := 1) one_pos one_pos (by norm_num)
   (by norm_num)
 

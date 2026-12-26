@@ -41,14 +41,15 @@ namespace IsKernelFrame
 
 variable {index : Type*} [Fintype index] {V : Matrix n k ℂ} {frame : index → k → ℂ}
 
-/-- **What a row of weights sends to the kernel at a limit of AdamW**
-(`review/flat_spectrum.md`, item WD20, for the energy). Let the real and imaginary parts of `row`
-satisfy `decay · θ = -g / (|g| + ε)` for those of `slope`, and let the frame not see `slope`. In the
-units of the penalty let `middle = decay / ε · (-∑ g θ)` be the energy of the row,
-`high = ∑ g² / ε²`, and `escape` be `decay²` times the squares of the products of the row with the
-frame. Then `escape · high` is at most `middle² · peak / 4` and at most `4 / 27 · middle³`, where
+/-- **What a row of weights sends to the kernel at a limit of AdamW** (`review/flat_spectrum.md`,
+item WD20, for the energy). Let the real and imaginary parts of `row` satisfy
+`decay · θ = -g / (|g| + ε)` for those of `slope`, and let the frame not see `slope`. In the units
+of the penalty let `middle = decay / ε · (-∑ g θ)` be the energy of the row, `high = ∑ g² / ε²`, and
+`escape` be `decay²` times the squares of the products of the row with the frame. Then
+`escape · high` is at most `middle² · peak / 4` and at most `4 / 27 · middle³`, where
 `peak ≤ middle` bounds every single gradient, `g² ≤ peak · ε (ε + |g|)`, and
-`middle + peak² ≤ high ≤ middle² + 2 middle`. The number of the columns does not enter. -/
+`middle + peak² ≤ high ≤ middle² + 2 middle`. Where the row has a coordinate, one of them attains
+the bound, so `peak` is the largest single energy. The number of the columns does not enter. -/
 theorem exists_peak_escape_le (isFrame : IsKernelFrame V frame) {row slope : k → ℂ}
     {eps decay middle : ℝ} (eps_pos : 0 < eps) (decay_pos : 0 < decay)
     (limit : ∀ place : k × Bool, decay * reIm (row place.1) place.2 =
@@ -58,6 +59,8 @@ theorem exists_peak_escape_le (isFrame : IsKernelFrame V frame) {row slope : k �
       decay * -∑ place : k × Bool, reIm (slope place.1) place.2 * reIm (row place.1) place.2) :
     ∃ peak : ℝ, 0 ≤ peak ∧
       (∀ place : k × Bool, reIm (slope place.1) place.2 ^ 2 ≤
+        peak * (eps * (eps + |reIm (slope place.1) place.2|))) ∧
+      (Nonempty k → ∃ place : k × Bool, reIm (slope place.1) place.2 ^ 2 =
         peak * (eps * (eps + |reIm (slope place.1) place.2|))) ∧
       peak ≤ middle ∧ middle + peak ^ 2 ≤ (∑ j, ‖slope j‖ ^ 2) / eps ^ 2 ∧
       (∑ j, ‖slope j‖ ^ 2) / eps ^ 2 ≤ middle ^ 2 + 2 * middle ∧
@@ -91,7 +94,7 @@ theorem exists_peak_escape_le (isFrame : IsKernelFrame V frame) {row slope : k �
   have high_eq : ∑ place, ratio place ^ 2 = (∑ j, ‖slope j‖ ^ 2) / eps ^ 2 := by
     rw [← sum_reIm_sq, Finset.sum_div]
     exact Finset.sum_congr rfl fun place _ => by rw [ratio_def, div_pow, sq_abs]
-  obtain ⟨peak, peak_nonneg, single, peak_le, above, quarter, cubic⟩ :=
+  obtain ⟨peak, peak_nonneg, single, attained, peak_le, above, quarter, cubic⟩ :=
     exists_peak_spread_le ratio_nonneg
   rw [middle_sum, high_eq, low_eq] at quarter cubic
   rw [middle_sum] at peak_le
@@ -113,13 +116,22 @@ theorem exists_peak_escape_le (isFrame : IsKernelFrame V frame) {row slope : k �
         decay ^ 2 * (∑ j, ‖row j‖ ^ 2) * ((∑ j, ‖slope j‖ ^ 2) / eps ^ 2) - middle ^ 2 := by
     have := mul_le_mul_of_nonneg_left escaped (by positivity : 0 ≤ decay ^ 2 / eps ^ 2)
     refine le_trans (le_of_eq ?_) (this.trans_eq ?_) <;> field_simp
-  refine ⟨peak, peak_nonneg, fun place => ?_, peak_le, above, ?_, ?_, scaled.trans quarter,
-    scaled.trans cubic⟩
+  refine ⟨peak, peak_nonneg, fun place => ?_, fun inhabited => ?_, peak_le, above, ?_, ?_,
+    scaled.trans quarter, scaled.trans cubic⟩
   · have bounded := mul_le_mul_of_nonneg_left (single place) (sq_nonneg eps)
     refine le_trans (le_of_eq ?_) (bounded.trans_eq ?_) <;> simp only [ratio_def]
     · rw [div_pow, sq_abs]
       field_simp
     · field_simp
+  · obtain ⟨place, highest⟩ := attained inferInstance
+    refine ⟨place, ?_⟩
+    have value : reIm (slope place.1) place.2 ^ 2 = eps ^ 2 * ratio place ^ 2 := by
+      simp only [ratio_def]
+      rw [div_pow, sq_abs]
+      field_simp
+    rw [value, highest]
+    simp only [ratio_def]
+    field_simp
   · rw [sum_reIm_sq] at below
     rw [div_le_iff₀ (by positivity)]
     refine below.trans_eq ?_

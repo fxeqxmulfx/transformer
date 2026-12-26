@@ -66,8 +66,8 @@ lemma spread_le_of_top {low middle high top peak : ℝ} (top_nonneg : 0 ≤ top)
       (by linarith : 0 ≤ middle + 3 * peak)]
 
 /-- **The energy of a row bounds its distance from the line of its gradient**: for ratios `r ≥ 0`
-with the largest `r² / (1 + r)` equal to `peak`, and `low`, `middle`, `high` the sums of
-`(r / (1 + r))²`, `r² / (1 + r)` and `r²`,
+with the largest `r² / (1 + r)` equal to `peak`, or `peak = 0` if there is no ratio, and `low`,
+`middle`, `high` the sums of `(r / (1 + r))²`, `r² / (1 + r)` and `r²`,
 
 `low · high - middle² ≤ middle² · peak / 4` and `low · high - middle² ≤ 4 / 27 · middle³`,
 
@@ -76,6 +76,7 @@ that of one large ratio among very many small ones that together have half its e
 theorem exists_peak_spread_le {index : Type*} [Fintype index] {ratio : index → ℝ}
     (ratio_nonneg : ∀ i, 0 ≤ ratio i) : ∃ peak : ℝ, 0 ≤ peak ∧
       (∀ i, ratio i ^ 2 ≤ peak * (1 + ratio i)) ∧
+      (Nonempty index → ∃ i, ratio i ^ 2 = peak * (1 + ratio i)) ∧
       peak ≤ ∑ i, ratio i ^ 2 / (1 + ratio i) ∧
       ∑ i, ratio i ^ 2 / (1 + ratio i) + peak ^ 2 ≤ ∑ i, ratio i ^ 2 ∧
       (∑ i, (ratio i / (1 + ratio i)) ^ 2) * ∑ i, ratio i ^ 2 -
@@ -85,7 +86,8 @@ theorem exists_peak_spread_le {index : Type*} [Fintype index] {ratio : index →
         (∑ i, ratio i ^ 2 / (1 + ratio i)) ^ 2 ≤
           4 / 27 * (∑ i, ratio i ^ 2 / (1 + ratio i)) ^ 3 := by
   rcases isEmpty_or_nonempty index with empty | inhabited
-  · exact ⟨0, le_rfl, fun i => (empty.false i).elim, by simp, by simp, by simp, by simp⟩
+  · exact ⟨0, le_rfl, fun i => (empty.false i).elim, fun ⟨i⟩ => (empty.false i).elim, by simp,
+      by simp, by simp, by simp⟩
   obtain ⟨highest, -, largest⟩ := Finset.exists_max_image Finset.univ ratio Finset.univ_nonempty
   have room (i : index) : 0 < 1 + ratio i := by linarith [ratio_nonneg i]
   have energy_nonneg (i : index) : 0 ≤ ratio i ^ 2 / (1 + ratio i) :=
@@ -145,9 +147,9 @@ theorem exists_peak_spread_le {index : Type*} [Fintype index] {ratio : index →
     have single := Finset.single_le_sum (f := fun i => (ratio i ^ 2 / (1 + ratio i)) ^ 2)
       (fun i _ => sq_nonneg _) (Finset.mem_univ highest)
     exact (add_le_add_right single _).trans total
-  refine ⟨peak, div_nonneg (sq_nonneg _) (room highest).le, fun i => ?_, peak_le, above,
-    spread_le_of_top (ratio_nonneg highest) peak_eq (Finset.sum_nonneg fun i _ => sq_nonneg _)
-      peak_le between first⟩
+  refine ⟨peak, div_nonneg (sq_nonneg _) (room highest).le, fun i => ?_,
+    fun _ => ⟨highest, peak_eq.symm⟩, peak_le, above, spread_le_of_top (ratio_nonneg highest)
+      peak_eq (Finset.sum_nonneg fun i _ => sq_nonneg _) peak_le between first⟩
   have below := largest i (Finset.mem_univ i)
   rw [peak_def, div_mul_eq_mul_div, le_div_iff₀ (room highest)]
   nlinarith [mul_nonneg (mul_nonneg (ratio_nonneg i) (ratio_nonneg highest)) (sub_nonneg.2 below),

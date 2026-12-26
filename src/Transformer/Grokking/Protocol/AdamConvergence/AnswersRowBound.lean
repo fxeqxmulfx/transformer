@@ -93,7 +93,7 @@ theorem exists_row_bound [Fintype m] {Ω : Set (m × n)} {left : m → ℂ} {rig
       -(reIm ((G * V) i place.1) place.2 / (|reIm ((G * V) i place.1) place.2| + eps)) := by
     have := limit (Sum.inl (i, place.1), place.2)
     rwa [pairField_pairCoords] at this
-  obtain ⟨peak, peak_nonneg, single, peak_le, above, below, weights_le, quarter, cubic⟩ :=
+  obtain ⟨peak, peak_nonneg, single, -, peak_le, above, below, weights_le, quarter, cubic⟩ :=
     isFrame.exists_peak_escape_le eps_pos decay_pos places (sum_mul_frame_eq_zero isFrame G i)
       middle_eq
   have middle_nonneg := peak_nonneg.trans peak_le
@@ -141,5 +141,10 @@ theorem exists_row_bound [Fintype m] {Ω : Set (m × n)} {left : m → ℂ} {rig
     unfold costLevel
     have : high ≤ bound ^ 2 + 2 * bound := by nlinarith
     gcongr
+
+/-- The kernel of `(1, 0)`, for one row of `G V`. -/
+example := sum_mul_frame_eq_zero (V := !![(1 : ℂ), 0]) (index := Fin 1) (frame := fun _ => ![0, 1])
+  ⟨fun _ => by ext; simp [Matrix.mulVec, dotProduct], by simp, fun row => by simp⟩
+  (!![2] : Matrix (Fin 1) (Fin 1) ℂ) 0 0
 
 end Transformer.Grokking.Protocol.AdamConvergence

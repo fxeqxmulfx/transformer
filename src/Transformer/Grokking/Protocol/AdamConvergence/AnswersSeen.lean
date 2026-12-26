@@ -10,9 +10,8 @@ Source: `review/flat_spectrum.md`, items WD10 and WD20; openai/grok at 3d64b1d8,
 
 `AnswersNarrow` has the width `n + 1` and asks for `80 ‖K‖_S1² decay ≤ slack² ε`; `AnswersWide` has
 no such condition and asks for the width `m + n`. For a table of phases, `K i c = left i · right c`,
-there is something in between. Let `V` have a frame of `count` vectors in its kernel, which the width
-`n + count` gives, and let the constants satisfy `RowsFit`, an inequality between real numbers. Then
-at a second-order limit
+there is something in between. Let `V` have a frame of `count` vectors in its kernel, and let the
+constants satisfy `RowsFit`, an inequality between real numbers. Then at a second-order limit
 
 * the readings of all rows are small: `gain ∑ |reading i|² ≤ ε decay · (costs of the rows of V)`
   (`reading_nonneg`), so the energies of all rows of `U` are;
@@ -20,6 +19,10 @@ at a second-order limit
   direction of a column of the table bounds the errors in this column (`column_nonneg`);
 * the costs of the rows of `V` depend on the same errors, with a factor of the order `decay⁴`, and
   the two bounds close (`exists_errors_le`).
+
+The frame is the only thing that is asked of the width. Every `V` has it when the width is at least
+`n + count`; at a smaller width a `V` has it when its rank is at most the width minus `count`
+(`exists_isKernelFrame_of_rank`).
 -/
 
 @[expose] public section
@@ -81,12 +84,13 @@ lemma second_frameCost_le (isFrame : IsKernelFrame V frame) (eps_pos : 0 < eps)
   unfold costLevel
   linarith
 
-/-- **At a second-order limit of AdamW for a table of phases the errors bound themselves.** The width
-is at least `n + count` through the frame, the form is at least `-ε decay / 100 · |d|²`, and the
-constants satisfy `RowsFit`. Then some number `largest` is at least the square of every seen error,
-and `4 count² · largest` is at most `level` times `8 n decay / (27 gain ε) + 1` times
-`4 m decay⁴ · largest + (2 + 4.02 count) (ε decay)²`. For constants for which the factor of `largest`
-on the right is below `4 count²` this bounds every seen error.
+/-- **At a second-order limit of AdamW for a table of phases the errors bound themselves.** `V`
+sends `count` orthonormal vectors to zero, which every `V` does when the width is at least
+`n + count`; the form is at least `-ε decay / 100 · |d|²`, and the constants satisfy `RowsFit`. Then
+some number `largest` is at least the square of every seen error, and `4 count² · largest` is at
+most `level` times `8 n decay / (27 gain ε) + 1` times
+`4 m decay⁴ · largest + (2 + 4.02 count) (ε decay)²`. For constants for which the factor of
+`largest` on the right is below `4 count²` this bounds every seen error.
 
 Not promised: anything about a cell outside `Ω`, or that a run arrives at such factors. -/
 theorem exists_errors_le {gain share bound level : ℝ} (isFrame : IsKernelFrame V frame)
@@ -162,5 +166,28 @@ theorem exists_errors_le {gain share bound level : ℝ} (isFrame : IsKernelFrame
   refine column.trans ((mul_le_mul_of_nonneg_left inner (mul_pos unit_pos level_pos).le).trans_eq ?_)
   simp only [paid]
   field_simp
+
+/-- The error of the factors `(1 / 2, 0)` and `(1 / 2, 0)` of the table `1`. -/
+lemma mask_half_product : mask Set.univ (!![(1 / 2 : ℂ), 0] * !![(1 / 2 : ℂ), 0]ᴴ -
+    vecMulVec (fun _ : Fin 1 => 1) (fun _ : Fin 1 => 1)) = !![((-3 / 4 : ℝ) : ℂ)] := by
+  ext row column
+  fin_cases row
+  fin_cases column
+  simp [mask, vecMulVec_apply, vecMul, dotProduct, map_ofNat]
+  norm_num
+
+/-- An explicit limit: these factors at `ε = 1` and decay `6 / 11`. The gradient is `-3 / 8` in the
+first column, and `6 / 11 · 1 / 2 = (3 / 8) / (3 / 8 + 1)`. -/
+example := second_frameCost_le (Ω := Set.univ) (left := fun _ : Fin 1 => 1)
+  (right := fun _ : Fin 1 => 1) (U := !![(1 / 2 : ℂ), 0]) (V := !![(1 / 2 : ℂ), 0])
+  (index := Fin 1) (frame := fun _ => ![0, 1]) (eps := 1) (decay := 6 / 11) (errors := 9 / 16)
+  ⟨fun _ => by ext; simp [Matrix.mulVec, dotProduct], by simp, fun row => by simp⟩ one_pos
+  (by norm_num) (by simp) (by simp) (fun q => by
+    rw [pairField_pairCoords, mask_half_product]
+    rcases q with ⟨⟨row, column⟩ | ⟨row, column⟩, part⟩ <;> fin_cases row <;> fin_cases column <;>
+      cases part <;> norm_num [pairCoords, reIm, Matrix.mul_apply, vecMul, dotProduct, map_ofNat,
+        abs_of_neg]) 0 (by
+    rw [mask_half_product]
+    norm_num)
 
 end Transformer.Grokking.Protocol.AdamConvergence
