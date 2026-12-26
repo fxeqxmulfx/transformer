@@ -81,7 +81,7 @@ pub fn race(args: &[String]) -> Result<()> {
     println!("{} runs: area before {}, of the model {}; hits before {}, of the model {}; {} waves, {} sums", by_size.len(), show(&by_size), show(&by_race), show(&size_hits), show(&hits), show(&counts), show(&sums));
     // The same amplitudes on frequencies drawn anew: what the model says of a run whose waves are any others.
     let mut random = Random(0x72616365);
-    let (mut counts, mut sums) = (Vec::new(), Vec::new());
+    let (mut counts, mut sums, mut doublings) = (Vec::new(), Vec::new(), Vec::new());
     for start in &starts {
         for _ in 0..4 {
             let mut start = start.clone();
@@ -89,10 +89,15 @@ pub fn race(args: &[String]) -> Result<()> {
             let left = left_of(&raced(&start, factors, decay));
             counts.push(left.len() as f64);
             sums.push(relations(&left, 1).0 as f64);
+            doublings.push(relations(&left, 2).1 as f64);
         }
     }
-    let expected = counts.iter().map(|count: &f64| count * (count - 1.0) * (count - 2.0) / 6.0 * relations(&(0..FREQUENCIES).collect::<Vec<_>>(), 1).0 as f64 / 17_296.0);
-    println!("{} starts with their frequencies drawn anew: {} waves, {} sums, by chance {:.2}", counts.len(), show(&counts), show(&sums), expected.sum::<f64>() / counts.len() as f64);
+    // Of 17,296 sets of three frequencies and 1,128 of two, those with a sum and with a doubling.
+    let every = relations(&(0..FREQUENCIES).collect::<Vec<_>>(), 2);
+    let triples = counts.iter().map(|count: &f64| count * (count - 1.0) * (count - 2.0) / 6.0 * every.0 as f64 / 17_296.0).collect::<Vec<_>>();
+    let twos = counts.iter().map(|count: &f64| count * (count - 1.0) / 2.0 * every.1 as f64 / 1_128.0).collect::<Vec<_>>();
+    println!("{} starts with their frequencies drawn anew: {} waves; {} sums, by chance {:.2}; {} doublings, by chance {:.2}", counts.len(), show(&counts), show(&sums), mean_error(&triples).0,
+        show(&doublings), mean_error(&twos).0);
     Ok(())
 }
 
