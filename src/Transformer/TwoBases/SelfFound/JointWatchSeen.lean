@@ -19,8 +19,12 @@ computes at every step, besides the loss, the size of the gradient and six numbe
   loss never rises from then on, and once it is below `rightLevel decay` all `903264` answers are
   right at every later step.
 
-**Beside the rates in use** this is a different order of magnitude than a formula in the loss. The
-measurements of `experiments/capri_milli_convergence/tracks/joint-certificate.md` have both.
+**How large it is.** In the runs of
+`experiments/capri_milli_convergence/tracks/joint-certificate.md` it is about `10 ^ (-4)` at the
+start and `3 * 10 ^ (-5)` at the end. The formula `largestRate` in the loss alone is there below
+`10 ^ (-36)` and below `10 ^ (-13)`. The largest constant rate that is stable is about `0.3` at the
+start and `1.7 * 10 ^ (-4)` at the end. So a run with `seenRate` is slow, but it can be done. These
+are measurements.
 
 **What this does not say.** Steps are taken with exact numbers here, and with the gradient of the
 loss on all questions. Nothing is said about rounding, about batches of questions or about another
@@ -37,14 +41,14 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum
 
 variable {k l : Type*} [Fintype k] [Fintype l] [DecidableEq k] [DecidableEq l]
 
-/-- How much the loss can bend on the way of one step that changes the weights by at most `1 / 20`. The
-number `1 / 20` is a choice: a larger one allows longer steps where the gradient is large, and smaller
-rates elsewhere. -/
+/-- How much the loss can bend on the way of one step that changes the weights by at most `1 / 20`.
+The number `1 / 20` is a choice: a larger one allows longer steps where the gradient is large, and
+smaller rates elsewhere. -/
 noncomputable def seenBend (decay : ℝ) (weights : AllWeights k l) : ℝ :=
   bendOf ((seenSize weights + 1 / 20) ^ 2 / 6) (jointLoss decay weights) decay
 
-/-- The largest rate for one step from weights that are seen. The first number keeps the step shorter
-than `1 / 20`. -/
+/-- The largest rate for one step from weights that are seen. The first number keeps the step
+shorter than `1 / 20`. -/
 noncomputable def seenRate (decay : ℝ) (weights : AllWeights k l) : ℝ :=
   min (1 / (1 + 20 * ‖gradient (jointLoss decay) weights‖)) (2 / seenBend decay weights)
 

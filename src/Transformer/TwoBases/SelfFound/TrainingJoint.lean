@@ -14,8 +14,8 @@ character, wave or power is given.
 
 * `joint_descent_converges`: below any level of the loss and for every small rate the run converges
   from every start to a critical point, and from almost every start to one that is not a strict
-  saddle. The widths are free. How small the rate has to be is not said here: `JointRate` has a formula
-  for the convergence, and `JointWatchSeen` one that is larger and asks for the weights.
+  saddle. The widths are free. How small the rate has to be is not said here. `JointRate` has a
+  formula, and `JointWatchSeen` a larger one that asks for the weights.
 
 **What is false.** With weight decay not almost every start finds the two bases: a ball of starts
 around `0` ends in the network without weights (`joint_descent_empties` in `TrainingJointEmpty`).

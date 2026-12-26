@@ -108,8 +108,8 @@ theorem ncard_wrong_le {decay : ℝ} (decay_nonneg : 0 ≤ decay) (weights : All
   rw [nsmul_eq_mul] at error
   linarith [mul_nonneg (div_nonneg decay_nonneg zero_le_two) (sq_nonneg ‖weights‖)]
 
-/-- Below the loss `1 / 4` every question is answered right. From the weight decay `1 / 5300` on no
-network has such a loss (`quarter_le_jointLoss`), and `picksFirst_of_lt_rightLevel` replaces this. -/
+/-- Below the loss `1 / 4` every question is answered right. From the weight decay `1 / 5300`
+on no network has such a loss (`quarter_le_jointLoss`), and `picksFirst_of_lt_rightLevel` helps. -/
 lemma picksFirst_of_jointLoss_lt {decay : ℝ} (decay_nonneg : 0 ≤ decay) {weights : AllWeights k l}
     (low : jointLoss decay weights < 1 / 4) (question : Question) :
     PicksFirst weights question (answer question) := by

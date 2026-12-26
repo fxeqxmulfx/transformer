@@ -16,11 +16,13 @@ itself, for the training of all units at once in `TrainingJoint`.
 * `converges_right`: with one rate below `lateRate` the run converges to a critical point, and all
   answers of the limit are right.
 
-**Beside the rates in use.** Near the end the runs of
+**Beside the rates in use.** At the end the runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md`, with the weight decay `1 / 100`,
 have a largest bend for which a constant rate is stable up to about `1.7 * 10 ^ (-4)`, and their
-program, which looks for the rate at every step, takes `6 * 10 ^ (-5)` to `7 * 10 ^ (-4)`. These are
-measurements, not theorems.
+program, which looks for the rate at every step, takes `6 * 10 ^ (-5)` to `7 * 10 ^ (-4)`. So near
+the least loss `lateRate` is of the right size. But these runs did not come that near: their losses
+are at least `1` above the least one, and there `lateRate` is below `10 ^ (-10)`. These are
+measurements.
 -/
 
 @[expose] public section
