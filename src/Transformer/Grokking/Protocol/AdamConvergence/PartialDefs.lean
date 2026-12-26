@@ -19,6 +19,13 @@ factor. As for `adamRun`, the update moves a coordinate by
 `-rate · (coordinateDecay i · x i + partialAdamDirection i)` (`partialAdamPath_succ_apply`), where
 `coordinateDecay` is the decay at the coordinates in `decays` and `0` at the others.
 
+One thing is not the program's: the warmup. `partialAdamStep` takes its rate from `Hyper.rateAt`, so
+update `t` has `(t - 1) / warmup` of the peak rate, as in openai/grok, where Capri-Milli's `wsd`
+gives `t / warmup`. From update `warmup + 1` on the two rates agree
+(`CapriMilli.V3.programRate_eq_rateAt`). The results of the files `Partial*`, `Region*` and `Rate*`
+are about this run. For the program's own warmup the convergence is proved apart, by
+`CapriMilli.V3.scheduledAdamW_converges` and `CapriMilli.V3.programRun_converges`.
+
 The path is studied in the box `coordinateBox (partialRadii decays radius bound)`: the points with
 `|x i| ≤ radius` at the decayed coordinates and `|x i| ≤ bound` at the others.
 -/
@@ -30,7 +37,8 @@ namespace Transformer.Grokking.Protocol.AdamConvergence
 variable {ι : Type*}
 
 /-- One AdamW update that decays only the coordinates in `decays`, as Capri-Milli's program does:
-the table and the matrices, not the LeRoPE offsets and the SSMax gains. -/
+the table and the matrices, not the LeRoPE offsets and the SSMax gains. During the warmup the rate
+is that of openai/grok, `(t - 1) / warmup`, and not the program's `t / warmup`. -/
 noncomputable def partialAdamStep (hyper : Hyper) (decays : ι → Bool) (step : ℕ) (slope : ι → ℝ)
     (state : AdamState ι) : AdamState ι where
   first := (adamStep hyper step slope state).first

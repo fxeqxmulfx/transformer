@@ -32,6 +32,11 @@ at every point (`exists_gradient_inequality_partialPenalizedLoss`). The memory s
 
 The first alternative cannot be left out for a general loss: `PartialEscape` has a loss on one
 undecayed coordinate for which the coordinate passes every bound.
+
+"Small" means below a bound that depends on the loss, the constants, the bound of the undecayed
+coordinates and the start; it is not computed. The warmup is that of openai/grok (`PartialDefs`),
+and `CapriMilli.V3.scheduledAdamW_converges` has the statement for the program's. The minibatches
+and the cooldown of the recorded runs are not covered.
 -/
 
 @[expose] public section
@@ -45,9 +50,10 @@ variable {ι : Type*} [Fintype ι]
 /-- **Convergence of the partially decayed AdamW, for any analytic loss.** Full-batch AdamW that
 decays only some coordinates, with the gradient of the others scaled by a positive Lipschitz factor
 (the cap of the offsets' gradient at norm one is such a factor, `locallyLipschitz_gradientCap`). For
-every bound on the undecayed coordinates and every small rate, either one of them reaches the bound
-or the run converges, and its limit is critical. The start may have any undecayed coordinates: one
-that is not below the bound reaches it at step `0`. -/
+every bound on the undecayed coordinates and every rate below a number that depends on the start and
+on this bound, either one of them reaches the bound or the run converges, and its limit is critical.
+The start may have any undecayed coordinates: one that is not below the bound reaches it at step
+`0`. The warmup is `(t - 1) / warmup`, as in openai/grok. -/
 theorem partialAdamW_converges {loss : EuclideanSpace ℝ ι → ℝ}
     (analytic : ∀ point, AnalyticAt ℝ loss point) (decays : ι → Bool)
     {damping : EuclideanSpace ℝ ι → ι → ℝ}
