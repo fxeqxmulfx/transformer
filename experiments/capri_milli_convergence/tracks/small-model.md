@@ -9,7 +9,7 @@ A product model with a table shows the standstill, the table stage and the switc
 
 - **AdamW's standstill is a trap with noise.** The draw of the batch shakes the weights, the decay forgets, and a product of three has to get over a rim before it can grow. The equation has only
   `rate · decay / batch` in it, so with `k` times the batch and `k` times the decay the wait must be `k` times shorter. It held in the small model at 10 of 12 settings (two primes) and **in the network with nothing
-  fitted**: median exit 9.5, 19.1, 46.75 thousand updates at (batch, decay) = (4,096, 0.02), (2,048, 0.01), (1,024, 0.005), 8 seeds each, foretold 9.6 and 38; a fourth pair, (8,192, 0.04), is waiting for the card. With
+  fitted**: median exit of 9.5, 19.1, 46.75 thousand updates at (batch, decay) = (4,096, 0.02), (2,048, 0.01), (1,024, 0.005), and 5.5 at (8,192, 0.04), 8 seeds each, foretold 9.6, 38 and 4.8. At batch 2,048 and decay 0.04 it is 43.9 (4 seeds). With
   batch 512 and the plain decay none of 6 seeds leaves in 60,000 updates, as foretold. My fit of the equation's two constants failed at both ends (decay 0.0025 and 0.04).
 - **Descent.** Without draws a product of three leaves after `−ln (1 − S) / (rate · decay)` updates or, for `S ≥ 1`, never. With nothing fitted this gives the exit to 1 to 8% on 96 runs of three primes and tells which
   units can grow under a finished table: 22 of 23 with `S` < 0.9 leave, 0 of 33 with `S` > 1.1. It does not give the *length* of the switch.
@@ -70,7 +70,7 @@ All were committed before the runs that test them, except where said. Seeds 100 
 | N3 batch 512, plain decay (runs of the track `batch-noise`; foretold before they were made) | at most 1 of 6 above 4% by 60,000 | 0 of 6; the cohort's same seeds all | held |
 | N8 batch 4,096, decay 0.02, 8 seeds, nothing fitted | 9.6 (6.4 to 14.3); 23.5 if the batch does not matter | 9.5 (8 to 18.5) | held |
 | N9 batch 1,024, decay 0.005, 8 seeds, nothing fitted | 38 (25.5 to 57); 23.75 if not | 46.75 (23.5 to 66) | held |
-| N10 batch 8,192, decay 0.04, 8 seeds, nothing fitted | 4.8 (3.2 to 7.2); 44 if not | pending | open |
+| N10 batch 8,192, decay 0.04, 8 seeds, nothing fitted | 4.8 (3.2 to 7.2); 44 if not | 5.5 (4.25 to 8) | held |
 | N4 batch 8,192, plain decay; N5 rate · decay = 3e-4 and 9e-4 by either | 7 to 12; 21 to 48, at most one in six | not there yet | open |
 | R4 the clock's shape `A`: `A^(−1/3)`; then `1 / A` on a line, seeds 111 to 131 | time to `A` = table to 1.5; to 2 and best of five laws | 2.2; 2.16 on the 14 seeds that switch, the share law with 0.63 has 1.66 | failed twice |
 
@@ -86,7 +86,7 @@ stop at the exit or at 60,000 (batch 1,024: 80,000).
 | 0.04 | 32, 45, 42.75, – | 43.9 |
 | batch 4,096, decay 0.02 | 8.75, 18.5, 9.25, 14.5, 9.75, 8, 9, 14 | 9.5 |
 | batch 1,024, decay 0.005 | 42, 30.25, 51.5, 30.25, 58.75, 53.5, 23.5, 66 | 46.75 |
-| batch 8,192, decay 0.04 | pending |   |
+| batch 8,192, decay 0.04 | 4.5, 5.25, 8, 6.5, 4.25, 5.5, 5.5, 6.75 | 5.5 |
 | first matrices 1/4; 4 times | 14.75, 22, 22.25, 19.75; –, 18.25, 30, 13.25 | 20.9; 24.1 |
 
 The exit hardly hangs on the decay over four times (0.005 to 0.02), as two things cancel: smaller steps wait longer in the hollow and meet a lower rim. If only the size of the steps counted, the medians
@@ -132,3 +132,5 @@ capri-milli-mixed why small-model laws 0.1 0.5 runs/why/foretelling/readings/s1{
 capri-milli-mixed recipe --trainer fused --layers 4 --epochs 2000 --rate 1e-2 --hide-pairs 500 --hold 0.1 1 --stop-at 40000 --batch 4096 --decay 0.02 --seed 100   # N8
 cargo test --release small_model
 ```
+
+The card did 1,305,000 updates for this track, 48 runs. No shared source file was changed.
