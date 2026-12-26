@@ -6,26 +6,26 @@ public import Transformer.TwoBases.SelfFound.AdamStep
 # When a step of AdamW does not raise the loss
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, for the training of all units at once in `TrainingJoint`;
-`experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`, for the update.
+itself, for the training of all units at once in `TrainingJoint`; `adamw` of
+`experiments/capri_milli_v2/capri_milli_v2.cu` for the update.
 
-An update of AdamW goes against `adamDirection`. This does not contain the rate of the update. So
-its moments and its weight decay choose where it goes, and the rate how far.
+An update of AdamW goes against `adamDirection`, which does not contain its rate. So its moments and
+its weight decay choose where it goes, and the rate how far.
 
 * `isSafeStep_of_speed`: a step against any direction is safe when the rate times a bound of the
   bend times the squared length of the direction is at most twice the speed at which the loss falls.
 * `HasFreshMoments`: the first moment, with the pull of the weight decay, is not further from the
   gradient of the loss on all questions than `0` is. Both are measured like AdamW does it, with the
-  squares divided by the roots of the second moment.
-* `isSafeStep_adam`: with fresh moments the step is safe when the rate times the bend is at most the
-  root of the second moment plus `eps`, for every number that moves.
+  squares divided by the roots of the second moment. `hasFreshMoments_iff`: this is the same as a
+  lower bound of the speed at which the loss falls.
+* `isSafeStep_adam`: with fresh moments the step is safe when the rate times the bend is at most a
+  mean of what AdamW divides by. `slow_of_each`: it is enough if every number that moves allows it.
 * `adam_run_stays_right`: the certificate of a run of AdamW, with any batches.
 
-**What this does not say.** That the moments of a run are fresh, or its rates small enough. The
-second is a strong demand: the bound of the bend is above `6 * mean ^ 5`, where `mean` is about the
-mean squared stretch of the tables, and the root of the second moment of a number whose gradient has
-faded is near `eps = 10 ^ (-8)`.
-`experiments/capri_milli_convergence/tracks/optimizer-steps.md` measures both.
+**What this does not say.** That the moments of a run are fresh, or its rates small enough: the
+theorems compare numbers of one step. The condition on the rate is a strong one, for the bound of
+the bend is above `6 * mean ^ 5`, where `mean` is about the mean squared stretch of the tables.
+`experiments/capri_milli_convergence/tracks/optimizer-steps.md` counts how often both hold in runs.
 -/
 
 @[expose] public section
@@ -98,15 +98,15 @@ lemma adamSpread_pos {beta2 eps : ℝ} (eps_pos : 0 < eps)
   unfold adamSpread
   positivity
 
-/-- With fresh moments the loss falls in the direction of the update, and how fast. -/
-lemma speed_of_fresh {decay wear beta1 beta2 eps : ℝ} (eps_pos : 0 < eps)
-    {fields : ℕ → (Part k l → ℝ) → Part k l → ℝ} {path : ℕ → Part k l → ℝ} {step : ℕ}
-    (fresh : HasFreshMoments decay wear beta1 beta2 eps fields path step) :
-    ∑ part, adamSpread beta2 eps fields path step part *
-        adamDirection wear beta1 beta2 eps fields path step part ^ 2 ≤
-      2 * ∑ part, wholeSlope decay (path step) part *
-        adamDirection wear beta1 beta2 eps fields path step part := by
-  have split (part : Part k l) := adamSpread_pos (beta2 := beta2) eps_pos fields path step part
+/-- **What fresh moments are worth**: the loss falls in the direction of the update to first order,
+and at least so fast. -/
+lemma hasFreshMoments_iff {decay wear beta1 beta2 eps : ℝ} (eps_pos : 0 < eps)
+    {fields : ℕ → (Part k l → ℝ) → Part k l → ℝ} {path : ℕ → Part k l → ℝ} {step : ℕ} :
+    HasFreshMoments decay wear beta1 beta2 eps fields path step ↔
+      ∑ part, adamSpread beta2 eps fields path step part *
+          adamDirection wear beta1 beta2 eps fields path step part ^ 2 ≤
+        2 * ∑ part, wholeSlope decay (path step) part *
+          adamDirection wear beta1 beta2 eps fields path step part := by
   have same : 2 * ∑ part, wholeSlope decay (path step) part *
         adamDirection wear beta1 beta2 eps fields path step part =
       ∑ part, adamSpread beta2 eps fields path step part *
@@ -118,19 +118,29 @@ lemma speed_of_fresh {decay wear beta1 beta2 eps : ℝ} (eps_pos : 0 < eps)
               adamSpread beta2 eps fields path step part) := by
     rw [← sum_sub_distrib, ← sum_add_distrib, mul_sum]
     refine sum_congr rfl fun part _ => ?_
-    have := (split part).ne'
+    have := (adamSpread_pos (beta2 := beta2) eps_pos fields path step part).ne'
     field_simp
     ring
-  unfold HasFreshMoments at fresh
-  linarith
+  unfold HasFreshMoments
+  constructor <;> intro fresh <;> linarith
+
+/-- A rate that is small enough for every number that moves is so in the mean. -/
+lemma slow_of_each {speed : ℝ} {spread direction : Part k l → ℝ}
+    (each : ∀ part, direction part ≠ 0 → speed ≤ spread part) :
+    speed * ∑ part, direction part ^ 2 ≤ ∑ part, spread part * direction part ^ 2 := by
+  rw [mul_sum]
+  refine sum_le_sum fun part _ => ?_
+  by_cases still : direction part = 0
+  · simp [still]
+  · exact mul_le_mul_of_nonneg_right (each part still) (sq_nonneg _)
 
 variable [DecidableEq k] [DecidableEq l]
 
-/-- **A step of AdamW with fresh moments is safe** when its rate is small: for every number that
-moves, the rate times the bend is at most the root of its second moment plus `eps`.
+/-- **A step of AdamW with fresh moments is safe** when its rate is small: the rate times the bend
+is at most the mean of `adamSpread`, where every number counts with the square of its direction.
 
-**What it does not say**: that the moments are fresh. They are of other batches and of earlier
-weights. -/
+**What it does not say**: that the moments are fresh. By `hasFreshMoments_iff` this is a lower bound
+of the speed, so all that is new beside `isSafeStep_of_speed` is that AdamW has these numbers. -/
 theorem isSafeStep_adam {decay wear beta1 beta2 eps length : ℝ}
     (eps_pos : 0 < eps) {rates : ℕ → ℝ} {fields : ℕ → (Part k l → ℝ) → Part k l → ℝ}
     {path : ℕ → Part k l → ℝ}
@@ -139,27 +149,23 @@ theorem isSafeStep_adam {decay wear beta1 beta2 eps length : ℝ}
     (fresh : HasFreshMoments decay wear beta1 beta2 eps fields path step)
     (short : rates (step + 1) *
       ‖fromParts (adamDirection wear beta1 beta2 eps fields path step)‖ ≤ length)
-    (slow : ∀ part, adamDirection wear beta1 beta2 eps fields path step part ≠ 0 →
-      rates (step + 1) * bendOf ((seenSize (fromParts (path step)) + length) ^ 2 / 6)
-        (jointLoss decay (fromParts (path step))) decay ≤
-          adamSpread beta2 eps fields path step part) :
+    (slow : rates (step + 1) * bendOf ((seenSize (fromParts (path step)) + length) ^ 2 / 6)
+      (jointLoss decay (fromParts (path step))) decay *
+        ∑ part, adamDirection wear beta1 beta2 eps fields path step part ^ 2 ≤
+          ∑ part, adamSpread beta2 eps fields path step part *
+            adamDirection wear beta1 beta2 eps fields path step part ^ 2) :
     IsSafeStep decay (fromParts (path step))
       (fromParts (path (step + 1)) - fromParts (path step)) := by
   rw [path_step updates]
-  refine isSafeStep_of_speed rate_nonneg short
-    (le_trans ?_ (speed_of_fresh eps_pos fresh))
-  rw [mul_sum]
-  refine sum_le_sum fun part _ => ?_
-  by_cases still : adamDirection wear beta1 beta2 eps fields path step part = 0
-  · simp [still]
-  · exact mul_le_mul_of_nonneg_right (slow part still) (sq_nonneg _)
+  exact isSafeStep_of_speed rate_nonneg short (slow.trans ((hasFreshMoments_iff eps_pos).mp fresh))
 
 /-- **The certificate of a run of AdamW**, with batches or without. From the step `moment` until
 `last` let the moments be fresh and the rates small, as in `isSafeStep_adam`. Then the loss does not
 rise above its value at `moment`. If that is below `rightLevel decay`, for a weight decay of the
 loss of at most `2 / 3`, all `903264` answers are right at all these steps.
 
-**What it does not say**: that a run of a usual rate meets this at a single step. -/
+**What it does not say**: that a run of a usual rate meets this. The cases that are given here are
+runs on all questions with small rates (`AdamLongRun`, `AdamFirst`), none with batches. -/
 theorem adam_run_stays_right {decay wear beta1 beta2 eps : ℝ} (decay_pos : 0 < decay)
     (eps_pos : 0 < eps) {rates : ℕ → ℝ} {fields : ℕ → (Part k l → ℝ) → Part k l → ℝ}
     {path : ℕ → Part k l → ℝ}
@@ -169,11 +175,12 @@ theorem adam_run_stays_right {decay wear beta1 beta2 eps : ℝ} (decay_pos : 0 <
       HasFreshMoments decay wear beta1 beta2 eps fields path step)
     (short : ∀ step, moment ≤ step → step < last → rates (step + 1) *
       ‖fromParts (adamDirection wear beta1 beta2 eps fields path step)‖ ≤ length step)
-    (slow : ∀ step, moment ≤ step → step < last → ∀ part,
-      adamDirection wear beta1 beta2 eps fields path step part ≠ 0 →
-        rates (step + 1) * bendOf ((seenSize (fromParts (path step)) + length step) ^ 2 / 6)
-          (jointLoss decay (fromParts (path step))) decay ≤
-            adamSpread beta2 eps fields path step part)
+    (slow : ∀ step, moment ≤ step → step < last → rates (step + 1) *
+      bendOf ((seenSize (fromParts (path step)) + length step) ^ 2 / 6)
+        (jointLoss decay (fromParts (path step))) decay *
+          ∑ part, adamDirection wear beta1 beta2 eps fields path step part ^ 2 ≤
+            ∑ part, adamSpread beta2 eps fields path step part *
+              adamDirection wear beta1 beta2 eps fields path step part ^ 2)
     {step : ℕ} (later : moment ≤ step) (early : step ≤ last) :
     jointLoss decay (fromParts (path step)) ≤ jointLoss decay (fromParts (path moment)) ∧
       (decay ≤ 2 / 3 → jointLoss decay (fromParts (path moment)) < rightLevel decay →
@@ -187,7 +194,7 @@ theorem adam_run_stays_right {decay wear beta1 beta2 eps : ℝ} (decay_pos : 0 <
         (rates_nonneg _) (fresh step later early) (short step later early) (slow step later early))
       rw [add_sub_cancel] at h
       exact h.trans (previous (Nat.le_of_succ_le early))
-  exact ⟨falls, fun decay_le low => picksFirst_of_lt_rightLevel decay_pos.le decay_le
-    (falls.trans_lt low)⟩
+  exact ⟨falls, fun decay_le low =>
+    picksFirst_of_lt_rightLevel decay_pos.le decay_le (falls.trans_lt low)⟩
 
 end Transformer.TwoBases.SelfFound

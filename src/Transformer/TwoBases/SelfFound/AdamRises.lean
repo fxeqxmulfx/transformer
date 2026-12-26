@@ -6,20 +6,20 @@ public import Transformer.TwoBases.SelfFound.AdamSafe
 # Up or down: what a small rate can and cannot do for AdamW
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, for the training of all units at once in `TrainingJoint`;
-`experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`, for the update.
+itself, for the training of all units at once in `TrainingJoint`; `adamw` of
+`experiments/capri_milli_v2/capri_milli_v2.cu` for the update.
 
 The moments and the weight decay of an update choose its direction before the rate comes in. So a
 small rate cannot repair a direction in which the loss rises.
 
 * `exists_rises`: if the loss rises to first order in a direction, it does so at every small enough
   rate.
+* `not_isSafeStep`: a change along which the loss does not fall to first order is not safe, also
+  where it stands still to first order. So no change is safe at a point without a slope.
 * `adam_step_falls`: if the loss falls to first order against `adamDirection`, the update is safe at
   every small enough rate.
 * `adam_step_rises`: if it rises, the update raises the loss at every small enough rate, and it is
   safe at none.
-* `hasFreshMoments_first`: the first update sees the gradient that it needs. Its moments are fresh
-  if the weight decay is small.
 
 `AdamStale` has a run whose second update raises the loss at every small rate.
 -/
@@ -57,6 +57,28 @@ lemma exists_rises (decay : ℝ) {weights direction : AllWeights k l}
     linarith, rate_pos.ne'⟩
   rw [zero_add, zero_smul, add_zero, smul_eq_mul] at h
   exact sub_pos.mp (pos_of_mul_pos_right h (inv_pos.mpr rate_pos).le)
+
+/-- **A change along which the loss does not fall to first order is not safe.** -/
+lemma not_isSafeStep [DecidableEq k] [DecidableEq l] {decay : ℝ} (decay_pos : 0 < decay)
+    {weights change : AllWeights k l} (moves : change ≠ 0)
+    (up : 0 ≤ inner ℝ (gradient (jointLoss decay) weights) change) :
+    ¬ IsSafeStep decay weights change := by
+  intro safe
+  have length_pos := norm_pos_iff.mpr moves
+  have bend_pos := changeBend_pos decay_pos weights change
+  have : 0 < changeBend decay weights change * ‖change‖ ^ 2 := by positivity
+  unfold IsSafeStep at safe
+  linarith
+
+/-- The network without weights has no slope, so to give one weight the value `1` is not safe. -/
+example : ¬ IsSafeStep (1 / 100) (probe (0 : Fin 97) (0 : Fin 97) 0 0)
+    (probe (0 : Fin 97) (0 : Fin 97) 1 0) := by
+  refine not_isSafeStep (by norm_num) (fun zero => ?_) ?_
+  · have := norm_sq_probe (0 : Fin 97) (0 : Fin 97) 1 0
+    rw [zero, norm_zero] at this
+    norm_num at this
+  · rw [gradient_probe, inner_probe]
+    norm_num
 
 section Path
 
@@ -99,37 +121,12 @@ theorem adam_step_rises [DecidableEq k] [DecidableEq l] (decay_pos : 0 < decay)
     exact ⟨largest, largest_pos, fun rate rate_pos rate_le => by
       simpa [sub_eq_add_neg] using rises rate rate_pos rate_le⟩
   · intro rate rate_pos safe
-    rw [IsSafeStep, inner_neg_right, real_inner_smul_right, inner_wholeSlope] at safe
-    have := mul_neg_of_pos_of_neg rate_pos up
-    have : 0 ≤ changeBend decay (fromParts (path step))
-        (-(rate • fromParts (adamDirection wear beta1 beta2 eps fields path step))) *
-          ‖-(rate • fromParts (adamDirection wear beta1 beta2 eps fields path step))‖ ^ 2 :=
-      mul_nonneg (changeBend_pos decay_pos _ _).le (sq_nonneg _)
-    linarith
-
-omit [Fintype k] [Fintype l] in
-/-- The first update divides by the size of the slope that it sees, and `eps`. -/
-lemma adamSpread_zero (beta2_ne : beta2 ≠ 1) (part : Part k l) :
-    adamSpread beta2 eps fields path 0 part = |fields 1 (path 0) part| + eps := by
-  have two : 1 - beta2 ≠ 0 := sub_ne_zero.mpr beta2_ne.symm
-  simp only [adamSpread, secondMomentAt, momentAt, seenGradient, zero_add, pow_one, mul_zero,
-    mul_div_cancel_left₀ _ two, Real.sqrt_sq_eq_abs]
-
-/-- **The moments of the first update are fresh** when it sees the gradient on all questions and the
-weight decay is small beside the gradient. -/
-lemma hasFreshMoments_first (beta1_ne : beta1 ≠ 1) (beta2_ne : beta2 ≠ 1) (eps_pos : 0 < eps)
-    (seen : fields 1 (path 0) = wholeSlope decay (path 0))
-    (small : wear ^ 2 * ∑ part, path 0 part ^ 2 * (|wholeSlope decay (path 0) part| + eps) ≤
-      ∑ part, wholeSlope decay (path 0) part ^ 2 / (|wholeSlope decay (path 0) part| + eps)) :
-    HasFreshMoments decay wear beta1 beta2 eps fields path 0 := by
-  unfold HasFreshMoments
-  simp only [adamSpread_zero beta2_ne, adamDirection_zero beta1_ne beta2_ne, seen]
-  refine le_trans (le_of_eq ?_) small
-  rw [mul_sum]
-  refine sum_congr rfl fun part _ => ?_
-  have : |wholeSlope decay (path 0) part| + eps ≠ 0 := by positivity
-  field_simp
-  ring
+    refine not_isSafeStep decay_pos (fun still => ?_) ?_ safe
+    · rw [neg_eq_zero, smul_eq_zero_iff_right rate_pos.ne'] at still
+      rw [← inner_wholeSlope, still, inner_zero_right] at up
+      exact up.false
+    · rw [inner_neg_right, real_inner_smul_right, inner_wholeSlope]
+      linarith [mul_neg_of_pos_of_neg rate_pos up]
 
 end Path
 

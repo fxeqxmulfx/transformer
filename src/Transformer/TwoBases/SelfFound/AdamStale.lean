@@ -1,29 +1,34 @@
 module
 
-public import Transformer.TwoBases.SelfFound.AdamLoneSlope
-public import Transformer.TwoBases.SelfFound.AdamRises
-public import Transformer.TwoBases.SelfFound.AdamStaleNumbers
+public import Mathlib.Analysis.SpecialFunctions.Pow.Real
+public import Transformer.TwoBases.SelfFound.AdamStaleRun
 
 /-!
 # A run of AdamW whose second update raises the loss at every small rate
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, for the training of all units at once in `TrainingJoint`;
-`experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`, for the update and its constants: the
-moments forget with `9 / 10` and `49 / 50`, `eps = 10 ^ (-8)`, the weight decay and the largest rate
-are `1 / 100`.
+itself, for the training of all units at once in `TrainingJoint`; `adamw` of
+`experiments/capri_milli_v2/capri_milli_v2.cu` for the update, whose moments forget with `9 / 10`
+and `49 / 50` and whose `eps` is `10 ^ (-8)`. The weight decay `1 / 100` is that of the recorded
+runs of `experiments/capri_milli_mixed`. Their rate climbs in equal steps over the first hundredth
+of the updates, so the second rate is twice the first one, and both may be far below the largest
+one, `1 / 100`.
 
 No batches are drawn here. Both updates see the gradient on all `903264` questions.
 
-* `staleStart`: the network `lone 0 (13 / 5)`. The weight that is `0` makes its one score `0`.
-* `first_update`: the first update moves this weight by nearly `1 / 100`, whatever its slope is. The
-  score becomes `1.165`: the update went too far, and the slope has the other sign now.
-* `second_direction`: the slope of the start was `6` times as large, so it still rules the first
-  moment.
-* `second_update_raises`: so the second update raises the loss at every small enough rate, and it is
-  safe at none (`second_update_never_safe`). The first one lowered it.
+* `staleStart`: the network `lone 0 height`. The weight that is `0` makes its one score `0`. The
+  first rate times `height ^ 5` is `6 / 5` below, so a small first rate asks for a large `height`.
+* `first_update`: the first update moves the weight that is `0` by nearly the rate, whatever its
+  slope is. The score becomes about `6 / 5`: the update went too far, and the slope has the other
+  sign now.
+* `second_direction`: the slope of the start was `5` to `6` times as large, so it still rules the
+  first moment.
+* `second_update_raises`: so the second update raises the loss at every rate of at most twice the
+  first one, and it is safe at no rate at all (`second_update_never_safe`). The first one lowered
+  it. For every first rate of at most `1 / 100` there is such a start.
 
-**What this does not say**: that this happens in a usual run, or that it lasts. In the runs of
+**What this does not say**: that this happens in a usual run, or that it lasts. The start is chosen
+for its first rate and is no random one. In the runs of
 `experiments/capri_milli_convergence/tracks/optimizer-steps.md` nearly all steps go down to first
 order.
 -/
@@ -37,155 +42,99 @@ open Transformer.Grokking.AdamW
 open Transformer.Grokking.Protocol.AdamConvergence
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
-variable {k l : Type*} [DecidableEq k] [DecidableEq l] (first : k) (second : l)
+variable {k l : Type*} [DecidableEq k] [DecidableEq l] [Fintype k] [Fintype l] (first : k)
+  (second : l) {height rate : ℝ} {rates : ℕ → ℝ}
 
-/-- Every real number of a lone network is `top`, or one of those that are `height`, or `0`. -/
-lemma lone_cases (part : Part k l) :
-    (∀ top height, toParts (lone first second top height) part = top) ∨
-      (∀ top height, toParts (lone first second top height) part = height) ∨
-        ∀ top height, toParts (lone first second top height) part = 0 := by
-  obtain ⟨place, part⟩ := part
-  fin_cases part
-  · rcases place with ⟨j, a | b | i⟩ | ⟨u, i | c | q⟩ <;>
-      simp only [toParts, lone, Sum.elim_inl, Sum.elim_inr] <;> split_ifs <;> simp
-  · refine .inr (.inr fun top height => ?_)
-    rcases place with ⟨j, a | b | i⟩ | ⟨u, i | c | q⟩ <;>
-      simp only [toParts, lone, Sum.elim_inl, Sum.elim_inr] <;> split_ifs <;> simp
-
-/-- The start: one weight is `0` and the five others that the answer needs are `13 / 5`. -/
-noncomputable def staleStart : Part k l → ℝ := toParts (lone first second 0 (13 / 5))
-
-/-- **The run**: AdamW with the constants of the recorded runs on all questions, and any rates. -/
-noncomputable def staleRun [Fintype k] [Fintype l] (rates : ℕ → ℝ) (step : ℕ) : Part k l → ℝ :=
-  (scheduledAdamRun rates (fun _ => 1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
-    (fun _ => wholeSlope (1 / 100)) (staleStart first second) step).params
-
-variable [Fintype k] [Fintype l] {rates : ℕ → ℝ}
-
-lemma wholeSlope_lone (top height : ℝ) :
-    wholeSlope (1 / 100) (toParts (lone first second top height)) =
-      toParts (lone first second ((top * height ^ 5 - 1) * height ^ 5 + 1 / 100 * top)
-        ((top * height ^ 5 - 1) * (top * height ^ 4) + 1 / 100 * height)) := by
-  rw [wholeSlope, fromParts_toParts, gradient_lone]
-
-/-- An update of the run in one number. -/
-lemma staleRun_succ (step : ℕ) (part : Part k l) : staleRun first second rates (step + 1) part =
-    staleRun first second rates step part - rates (step + 1) *
-      adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8) (fun _ => wholeSlope (1 / 100))
-        (staleRun first second rates) step part :=
-  isMinibatchPath_scheduledAdamRun rates (fun _ => 1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
-    (fun _ => wholeSlope (1 / 100)) (staleStart first second) step part
-
-/-- **The first update** with the rate `1 / 100`. -/
-lemma first_update (peak : rates 1 = 1 / 100) :
-    staleRun first second rates 1 = toParts (lone first second movedTop movedHeight) := by
-  funext part
-  have start : staleRun first second rates 0 = toParts (lone first second 0 (13 / 5)) := rfl
-  rw [staleRun_succ first second 0 part, zero_add, peak, adamDirection_zero (by norm_num)
-    (by norm_num), start, wholeSlope_lone]
-  rcases lone_cases first second part with top | height | none
-  · simp only [top, movedTop]
-    norm_num [abs_of_neg]
-  · simp only [height, movedHeight]
-    norm_num
-  · simp [none]
-
-/-- **Where the second update goes**: again only the six weights of the one answer move. -/
-lemma second_direction (peak : rates 1 = 1 / 100) :
-    adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8) (fun _ => wholeSlope (1 / 100))
-      (staleRun first second rates) 1 = toParts (lone first second
-        (secondDirection movedTop (-(13 / 5) ^ 5) movedSlopeTop)
-          (secondDirection movedHeight (13 / 500) movedSlopeHeight)) := by
-  funext part
-  have start : staleRun first second rates 0 = toParts (lone first second 0 (13 / 5)) := rfl
-  have before := congrFun (wholeSlope_lone first second 0 (13 / 5)) part
-  have now := congrFun (wholeSlope_lone first second movedTop movedHeight) part
-  have terms : adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
-      (fun _ => wholeSlope (1 / 100)) (staleRun first second rates) 1 part =
-        secondDirection (staleRun first second rates 1 part)
-          (wholeSlope (1 / 100) (staleRun first second rates 0) part)
-            (wholeSlope (1 / 100) (staleRun first second rates 1) part) := by
-    simp only [adamDirection, historyDirection, firstMomentAt, secondMomentAt, momentAt,
-      seenGradient, secondDirection]
-    norm_num
-  rw [terms, start, first_update first second peak, before, now]
-  rcases lone_cases first second part with top | height | none
-  · simp only [top]
-    congr 1
-    norm_num
-  · simp only [height]
-    congr 1
-    norm_num
-  · simp [none, secondDirection]
-
-/-- The loss rises to first order where the second update goes. -/
-lemma second_speed (peak : rates 1 = 1 / 100) :
-    ∑ part, wholeSlope (1 / 100) (staleRun first second rates 1) part *
-      adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8) (fun _ => wholeSlope (1 / 100))
-        (staleRun first second rates) 1 part < 0 := by
-  rw [← inner_wholeSlope, second_direction first second peak, first_update first second peak,
-    fromParts_toParts, fromParts_toParts, gradient_lone, inner_lone]
+/-- **No rate makes the second update safe** in the sense of `IsSafeStep`. -/
+theorem second_update_never_safe (fits : rates 1 * height ^ 5 = 6 / 5) (tall : 13 / 5 ≤ height)
+    {later : ℝ} (later_pos : 0 < later) :
+    ¬ IsSafeStep (1 / 100) (fromParts (staleRun first second height rates 1))
+      (-(later • fromParts (adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
+        (fun _ => wholeSlope (1 / 100)) (staleRun first second height rates) 1))) := by
+  have height_nonneg : 0 ≤ height := by linarith
+  refine (adam_step_rises (by norm_num) ?_).2 later later_pos
+  rw [← inner_wholeSlope, second_direction first second height_nonneg,
+    first_update first second height_nonneg, fromParts_toParts, fromParts_toParts, gradient_lone,
+    inner_lone]
   simp only [lone, Sum.elim_inl, Sum.elim_inr, ite_true, Complex.ofReal_re]
-  have := second_speed_neg
+  have := second_speed_neg fits tall
   unfold movedSlopeTop movedSlopeHeight movedMiss at this ⊢
   linarith
 
-/-- **No rate makes the second update safe** in the sense of `IsSafeStep`. -/
-theorem second_update_never_safe (peak : rates 1 = 1 / 100) {rate : ℝ} (rate_pos : 0 < rate) :
-    ¬ IsSafeStep (1 / 100) (fromParts (staleRun first second rates 1))
-      (-(rate • fromParts (adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
-        (fun _ => wholeSlope (1 / 100)) (staleRun first second rates) 1))) :=
-  (adam_step_rises (by norm_num) (second_speed first second peak)).2 rate rate_pos
+/-- **The second update of a run of AdamW can raise the loss, however small its rate is**, after a
+first one that lowered it. For every first rate of at most `1 / 100` there is a `height`, such that
+from the start `lone 0 height` every second rate of at most twice the first one does this. So it
+holds for the first two rates of a warmup too. The update, its moments, `eps` and the weight decay
+are those of the recorded runs, but both updates see the gradient on all questions. What is old is
+the first moment: the slope of the start is `5` to `6` times as large as the one of now, with the
+other sign, and it counts `9 / 10` as much.
 
-/-- **The second update of this run of AdamW raises the loss, however small its rate is.** The first
-one, with the largest rate `1 / 100` of the recorded runs, lowered it. All constants are those of
-the recorded runs, and both updates see the gradient on all questions. What is old is the first
-moment: the slope of the start is `6` times as large as the one of now, with the other sign, and it
-counts `9 / 10` as much.
-
-**What it does not say**: that a run from a random start does this, or how long the loss rises. -/
-theorem second_update_raises : ∃ largest > (0 : ℝ), ∀ rates : ℕ → ℝ, rates 1 = 1 / 100 →
-    0 < rates 2 → rates 2 ≤ largest →
-      jointLoss (1 / 100) (fromParts (staleRun first second rates 1)) <
-          jointLoss (1 / 100) (fromParts (staleRun first second rates 0)) ∧
-        jointLoss (1 / 100) (fromParts (staleRun first second rates 1)) <
-          jointLoss (1 / 100) (fromParts (staleRun first second rates 2)) := by
-  set aim := lone first second (secondDirection movedTop (-(13 / 5) ^ 5) movedSlopeTop)
-    (secondDirection movedHeight (13 / 500) movedSlopeHeight) with aim_eq
-  obtain ⟨largest, largest_pos, rises⟩ := exists_rises (1 / 100)
-    (weights := lone first second movedTop movedHeight) (direction := -aim) (by
-      rw [inner_neg_right, gradient_lone, inner_lone, aim_eq]
-      simp only [lone, Sum.elim_inl, Sum.elim_inr, ite_true, Complex.ofReal_re]
-      have := second_speed_neg
-      unfold movedSlopeTop movedSlopeHeight movedMiss at this ⊢
-      linarith)
-  refine ⟨largest, largest_pos, fun rates peak rate_pos rate_le => ⟨?_, ?_⟩⟩
-  · rw [first_update first second peak]
-    change _ < jointLoss _ (lone first second 0 (13 / 5))
-    rw [fromParts_toParts, jointLoss_lone, jointLoss_lone]
-    obtain ⟨top_ge, top_le⟩ := movedTop_mem
-    obtain ⟨height_ge, height_le⟩ := movedHeight_mem
-    obtain ⟨miss_ge, miss_le⟩ := movedMiss_mem
-    have one : (movedTop * movedHeight ^ 5 - 1) ^ 2 ≤ (17 / 100) ^ 2 :=
-      pow_le_pow_left₀ (le_trans (by norm_num) miss_ge) miss_le 2
-    have two : movedTop ^ 2 ≤ (1 / 100) ^ 2 :=
-      pow_le_pow_left₀ (le_trans (by norm_num) top_ge) top_le 2
-    have three : movedHeight ^ 2 ≤ (258975 / 10 ^ 5) ^ 2 :=
-      pow_le_pow_left₀ (le_trans (by norm_num) height_ge) height_le 2
+**What it does not say**: that a run from a random start does this, or how long the loss rises. The
+start depends on the first rate. -/
+theorem second_update_raises (rate_pos : 0 < rate) (rate_le : rate ≤ 1 / 100) :
+    ∃ height : ℝ, 13 / 5 ≤ height ∧ ∀ rates : ℕ → ℝ, rates 1 = rate → 0 < rates 2 →
+      rates 2 ≤ 2 * rate →
+        jointLoss (1 / 100) (fromParts (staleRun first second height rates 1)) <
+            jointLoss (1 / 100) (fromParts (staleRun first second height rates 0)) ∧
+          jointLoss (1 / 100) (fromParts (staleRun first second height rates 1)) <
+            jointLoss (1 / 100) (fromParts (staleRun first second height rates 2)) := by
+  set height := (6 / 5 / rate) ^ (((5 : ℕ) : ℝ)⁻¹) with height_eq
+  have fifth : height ^ 5 = 6 / 5 / rate :=
+    Real.rpow_inv_natCast_pow (by positivity) (by norm_num)
+  have fits : rate * height ^ 5 = 6 / 5 := by
+    rw [fifth]
+    field_simp
+  have tall : 13 / 5 ≤ height := by
+    by_contra! low
+    have small : height ^ 5 ≤ (13 / 5) ^ 5 := pow_le_pow_left₀ (by positivity) low.le 5
+    have : rate * height ^ 5 ≤ 1 / 100 * (13 / 5) ^ 5 := by gcongr
     linarith
-  · have next : fromParts (staleRun first second rates 2) =
-        lone first second movedTop movedHeight + rates 2 • -aim := by
-      have update := funext fun part => staleRun_succ first second (rates := rates) 1 part
-      rw [update, fromParts_sub, fromParts_smul, second_direction first second peak,
-        first_update first second peak, fromParts_toParts, fromParts_toParts, smul_neg,
-          ← sub_eq_add_neg]
-    rw [next, first_update first second peak, fromParts_toParts]
-    exact rises _ rate_pos rate_le
+  have height_nonneg : 0 ≤ height := by linarith
+  refine ⟨height, tall, fun rates start later_pos later_le => ?_⟩
+  subst start
+  rw [second_update first second height_nonneg, first_update first second height_nonneg]
+  change _ < jointLoss _ (lone first second 0 height) ∧ _
+  simp only [fromParts_toParts, jointLoss_lone]
+  constructor
+  · obtain ⟨top_ge, top_le⟩ := movedTop_mem fits tall
+    obtain ⟨height_ge, height_le⟩ := movedHeight_mem fits tall
+    obtain ⟨miss_ge, miss_le⟩ := movedMiss_mem fits tall
+    have one : (movedTop (rates 1) height * movedHeight (rates 1) height ^ 5 - 1) ^ 2 ≤
+        (1 / 5) ^ 2 := pow_le_pow_left₀ (le_trans (by norm_num) miss_ge) miss_le 2
+    have two : movedTop (rates 1) height ^ 2 ≤ (1 / 100) ^ 2 :=
+      pow_le_pow_left₀ (le_trans (by linarith) top_ge) (top_le.trans rate_le) 2
+    have three : movedHeight (rates 1) height ^ 2 ≤ height ^ 2 :=
+      pow_le_pow_left₀ (le_trans (by positivity) height_ge) height_le 2
+    linarith
+  · linarith [second_loss_lt fits tall later_pos later_le]
 
-/-- Two units in the two layers of width `97`. -/
-example := second_update_raises (0 : Fin 97) (0 : Fin 97)
+/-- The largest rate `1 / 100` of the recorded runs, for two units in the two layers of width
+`97`. -/
+example := second_update_raises (0 : Fin 97) (0 : Fin 97) (rate := 1 / 100) (by norm_num) le_rfl
 
-example := second_update_never_safe (0 : Fin 97) (0 : Fin 97) (rates := fun _ => 1 / 100) rfl
-  one_pos
+/-- The first rate of a recorded run of `441047` updates, whose rate climbs over the first `4410`:
+the second one is twice as large. -/
+example : ∃ height : ℝ, 13 / 5 ≤ height ∧
+    jointLoss (1 / 100) (fromParts (staleRun (0 : Fin 97) (0 : Fin 97) height
+        (fun step => step / 441000) 1)) <
+      jointLoss (1 / 100) (fromParts (staleRun (0 : Fin 97) (0 : Fin 97) height
+        (fun step => step / 441000) 2)) := by
+  obtain ⟨height, tall, raises⟩ := second_update_raises (0 : Fin 97) (0 : Fin 97)
+    (rate := 1 / 441000) (by norm_num) (by norm_num)
+  exact ⟨height, tall, (raises (fun step => step / 441000) (by norm_num) (by norm_num)
+    (by norm_num)).2⟩
+
+/-- No rate makes the second update safe when the first rate is `1 / 1000`. -/
+example : ∃ height : ℝ, ∀ later > (0 : ℝ), ¬ IsSafeStep (1 / 100)
+    (fromParts (staleRun (0 : Fin 97) (0 : Fin 97) height (fun _ => 1 / 1000) 1))
+      (-(later • fromParts (adamDirection (1 / 100) (9 / 10) (49 / 50) (1 / 10 ^ 8)
+        (fun _ => wholeSlope (1 / 100))
+          (staleRun (0 : Fin 97) (0 : Fin 97) height fun _ => 1 / 1000) 1))) := by
+  have fifth : ((1200 : ℝ) ^ (((5 : ℕ) : ℝ)⁻¹)) ^ 5 = 1200 :=
+    Real.rpow_inv_natCast_pow (by norm_num) (by norm_num)
+  refine ⟨1200 ^ (((5 : ℕ) : ℝ)⁻¹), fun later later_pos =>
+    second_update_never_safe _ _ (by rw [fifth]; norm_num) ?_ later_pos⟩
+  exact le_of_pow_le_pow_left₀ (by norm_num : 5 ≠ 0) (by positivity)
+    (by rw [fifth]; norm_num)
 
 end Transformer.TwoBases.SelfFound

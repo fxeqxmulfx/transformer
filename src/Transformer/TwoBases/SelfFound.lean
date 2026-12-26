@@ -2,8 +2,8 @@ module
 
 public import Transformer.TwoBases.SelfFound.AdamFirst
 public import Transformer.TwoBases.SelfFound.BatchReturns
-public import Transformer.TwoBases.SelfFound.BatchStaysAny
 public import Transformer.TwoBases.SelfFound.BatchStaysNumbers
+public import Transformer.TwoBases.SelfFound.BatchSurelyStart
 public import Transformer.TwoBases.SelfFound.DynamicsDirichletRace
 public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
@@ -177,26 +177,31 @@ a run gets below `rightLevel` is not proved.
 
 What do drawn batches change? With them a step can go where the loss rises. For gradient descent on
 batches of `n` questions, drawn from all with replacement, there is an explicit rate for the loss at
-the start, the weight decay, `n` and a number `rise`. With rates of at most this one the loss is at
-each of the first `4 * n ^ 2` steps at most `rise` above that of the start, with probability at
-least `1 - exp (-n / 2)` (`drawn_run_rises_little`). So all answers stay right for these steps when
-the loss starts far enough below `rightLevel` (`drawn_run_few_steps_right`), and for ever when the
-squared rates have a small sum (`stays_right_ever_with_batches_of_2048`). The rates are far below
-those of any training, `10 ^ (-21)` near the floor of the loss at the decay `1 / 100`. At a constant
-rate nothing like this holds for ever. Whatever this rate is, as long as its product with the decay
-is below `2`, almost every sequence of batches brings the loss back above every level below
-`903263 / 2` again and again (`ae_drawn_run_returns`), though not in the time of any training.
+the start, the weight decay, `n` and a number `rise`, and a time, by which the rates of all steps
+together are measured. With no rate above this one, and for this time, the loss is at every step at
+most `rise` above that of the start, with probability at least `1 - exp (-n / 2)`. These are
+`3613056 * n ^ 2` steps or more (`drawn_run_rises_little`). For the first `4516320` steps at this
+rate no luck is needed at a decay of at most `3 / 4`: the run cannot go far enough
+(`drawn_run_rises_little_surely`). All answers stay right for some time when the loss starts far
+enough below `rightLevel` (`drawn_run_right_for_a_time`), and for ever when the squared rates have a
+small sum (`stays_right_ever_with_batches_of_2048`). The rates are far below those of any training,
+`10 ^ (-21)` near the floor of the loss at the decay `1 / 100`. At a constant rate the answers
+cannot be kept right for ever in this way: if its product with the decay is below `2`, almost every
+sequence of batches brings the loss back above every level below `903263 / 2` again and again
+(`ae_drawn_run_returns`), though not in the time of any training.
 
 And AdamW? The moments and the weight decay choose where a step goes before its rate comes in. If
 the loss falls to first order there, the step is safe at every small enough rate
 (`adam_step_falls`). If it rises, every small enough rate raises the loss (`adam_step_rises`). It
 falls when the first moment, with the pull of the decay, is not further from the gradient on all
 questions than `0` is, in the measure of AdamW (`HasFreshMoments`), and then the step is safe if the
-rate times the bend is at most the roots of the second moment (`isSafeStep_adam`,
-`adam_run_stays_right`). Moments need not be fresh, even without batches: from one network with six
-weights the second update of AdamW, at the constants of the recorded runs, raises the loss at every
-small rate, after a first one that went too far (`second_update_raises`). Any step at all raises the
-loss by at most `stepCost`, a number computed from the weights, the gradient and the step
+rate times the bend is at most a mean of the roots of the second moment (`isSafeStep_adam`,
+`adam_run_stays_right`). On all questions, from a start where the loss has enough slope, this holds
+for as many updates as one likes, at a rate that depends on their number (`adam_run_falls`). Moments
+need not be fresh, even without batches: for every first rate up to `1 / 100` there is a network
+with six weights from which the first update of AdamW goes too far and the second raises the loss,
+at every rate up to twice the first one (`second_update_raises`). Any step at all raises the loss by
+at most `stepCost`, a number computed from the weights, the gradient and the step
 (`jointLoss_add_le`). How often these conditions hold in runs of this network under AdamW with
 batches is counted in `experiments/capri_milli_convergence/tracks/optimizer-steps.md`.
 
