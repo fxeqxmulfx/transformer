@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.HiddenPairs.DecayLeads
 public import Transformer.TwoBases.HiddenPairs.DecayNearWitness
 public import Transformer.TwoBases.HiddenPairs.DecaySilentLine
 public import Transformer.TwoBases.HiddenPairs.DecayWitness
@@ -70,6 +71,8 @@ clock has `3 |G| ^ (4/3)`.
   `1 / 700000`. This needs a `Trade` for each hidden pair, as with the cost, so `HiddenLine` is not covered.
 * `DecayClock`: as the coefficient goes to zero these minima come close to the clock in every weight. This
   needs no `Trade`, and has no number.
+* `DecayLeads`: the bound is for scores that are the labels. With as much weight decay a layer can lead by
+  `1` at the seen pairs and be wrong at `100` hidden ones, for a lead is cheaper than the labels.
 
 Older and weaker, by the cost and by the number of the hidden pairs alone:
 
