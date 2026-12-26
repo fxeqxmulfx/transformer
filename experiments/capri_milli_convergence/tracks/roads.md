@@ -201,3 +201,11 @@ Runs, at most 300,000 updates in all. A run ends at its exit, or where a rote ro
 31. `after`: all six go on by the rule: 4,000 updates later the hidden pairs' loss is lower than at the swap, and below 4.5.
 32. `rows`: 4 of 4 by a rule, 3 or more with the wave that the run has without the exchange (13, 18, 40, 7).
 33. `halves`: with early values and outputs at most 2 of 6 by a rule, with early queries and keys 4 of 6 or more. If both leave 3 or more, the attentions carried the road only by being twice as many weights.
+
+### The second turn
+
+Written after the 46 runs above (204,250 updates): 28, 30, 31, 32 and 33 held. **29 failed:** on 1.86 times as many triples none of the six runs with planted waves leaves by a rule (3 told by rote, 3 not out by 26,000), where the same
+six runs left alone have 5. So the waves alone do not do it either. Two things besides the memory differ between those arms, AdamW's moments and the number of triples. `planted-control` takes them out, at most 90,000 updates:
+
+34. `planted-half`, from the same weights of 10,000 with the moments at 0, on the half: 4 of 6 or more by a rule.
+35. From 15,000, where `s102`, `s104`, `s107` and `s110` still stand (`s103` has left): on the triples that they know 4 of 4 by a rule, on as many others at most 1 of 4.

@@ -1,0 +1,16 @@
+# The control of planted.txt: the same weights of 10,000, moments at 0 and draws, on the half.
+planted-half-102 start=runs/why/clock-waves/runs/start-strong-s102@10000 split=102 order=102 data=half stop=told limit=26000 save=end
+planted-half-103 start=runs/why/clock-waves/runs/start-strong-s103@10000 split=103 order=103 data=half stop=told limit=26000 save=end
+planted-half-104 start=runs/why/clock-waves/runs/start-strong-s104@10000 split=104 order=104 data=half stop=told limit=26000 save=end
+planted-half-107 start=runs/why/clock-waves/runs/start-strong-s107@10000 split=107 order=107 data=half stop=told limit=26000 save=end
+planted-half-109 start=runs/why/clock-waves/runs/start-strong-s109@10000 split=109 order=109 data=half stop=told limit=26000 save=end
+planted-half-110 start=runs/why/clock-waves/runs/start-strong-s110@10000 split=110 order=110 data=half stop=told limit=26000 save=end
+# erase.txt with waves planted: the runs still in the standstill at 15,000, on the triples that they know or on as many others.
+planted-known-102 start=runs/why/clock-waves/runs/start-strong-s102@15000 split=102 order=102 data=half stop=told limit=24000 save=end
+planted-others-102 start=runs/why/clock-waves/runs/start-strong-s102@15000 split=102 order=102 data=others stop=told limit=24000 save=end
+planted-known-104 start=runs/why/clock-waves/runs/start-strong-s104@15000 split=104 order=104 data=half stop=told limit=24000 save=end
+planted-others-104 start=runs/why/clock-waves/runs/start-strong-s104@15000 split=104 order=104 data=others stop=told limit=24000 save=end
+planted-known-107 start=runs/why/clock-waves/runs/start-strong-s107@15000 split=107 order=107 data=half stop=told limit=24000 save=end
+planted-others-107 start=runs/why/clock-waves/runs/start-strong-s107@15000 split=107 order=107 data=others stop=told limit=24000 save=end
+planted-known-110 start=runs/why/clock-waves/runs/start-strong-s110@15000 split=110 order=110 data=half stop=told limit=24000 save=end
+planted-others-110 start=runs/why/clock-waves/runs/start-strong-s110@15000 split=110 order=110 data=others stop=told limit=24000 save=end
