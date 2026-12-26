@@ -13,6 +13,7 @@ mod reduced;
 mod single;
 mod task;
 mod training;
+mod trap;
 
 use crate::Result;
 use network::{Loss, Shape, Start};
@@ -154,6 +155,7 @@ pub fn run(args: &[String]) -> Result<()> {
         [command, rest @ ..] if command == "symmetric" => foretell::symmetric(rest),
         [command, rest @ ..] if command == "scaled" => real::scaled(rest),
         [command, rest @ ..] if command == "laws" => real::laws(rest),
-        _ => Err("usage: why small-model train|foretell|symmetric|scaled|laws ...".into()),
+        [command, rest @ ..] if command == "trap" => trap::trap(rest),
+        _ => Err("usage: why small-model train|foretell|symmetric|scaled|laws|trap ...".into()),
     }
 }

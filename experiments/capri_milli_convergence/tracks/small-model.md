@@ -121,3 +121,30 @@ half of the triples at 0.98 to 0.99, and near the threshold the time at which th
 - **D10**, before its run: the three stages at `p` = 11 as in the exploration, all triples of the seen pairs, 5 pairs hidden, starts 0.05 and 0.2, rate 2, decay 2e-4, seeds 100 to 111, 40,000 updates.
   The exit at 0.93 to 1.0 of the foretold; all seen triples right before half of the hidden pairs in 12 of 12; all hidden pairs right at the end in at least 8. And with decay 0, otherwise
   the same: in at most 3.
+
+## The trap: AdamW's standstill as an equation of its own, before its tests
+
+Written when 8 runs of R2 and R3 were in (decay 0.005: 26.25, 21.25, 42, 20.25; decay 0.02: 43.25, 17.75, 27.5, 19.5 thousand updates to 10%, `s100` to `s103`) and none at 0.0025 and 0.04, with other
+first matrices or with other batches. `trap.rs`: one planted product, three vectors with a slope `x₀ y₀ z₀` under a draw that goes by the sizes of the other two vectors. Under AdamW
+`u = x₀ / |x|` and its like follow, in the time `t = rate · decay · updates`,
+
+`u' = G v w − u + √2 · white noise`,  `G = (√2 / noise) / √(rate · decay)`,   (3)
+
+`noise` being the draw over the slope for a wave of size 1. All constants are derived. (My first `G` had a factor `√(1/19)` for the momentum, which is wrong; the comparison with the trained
+product, 10 times too fast, showed it.) The three numbers sit in a hollow round 0 with a rim of height `1 / (2 G²)`, so the wait is `W(G, tries) / (rate · decay)` and
+has the form (2) at a high rim. Against the product trained by AdamW itself (60 draws each, rates 0.003 to 0.03, decays 0.01 and 0.1): the medians agree to 20% wherever both are finite, for `G` from
+0.7 to 8.6.
+
+For the network two numbers are unknown: `G` at the plain recipe and the number of products that try. The two *recorded* medians, 1.875 at 1e-4 and 9.93 at 3e-4 in units of
+`1 / (rate · decay)`, give `G` = 0.47 and 300 tries. It then says at 0.005 and 0.02 21.8 and 19.9 thousand (seen by then: 23.75 and 23.5). Foretold, not seen:
+
+| | (3), median | Failed if |
+| --- | --- | --- |
+| **N1** decay 0.0025 | 27 thousand (law (2) said 40) | the median of 4 is outside 18 to 41 |
+| **N2** decay 0.04 | rest 30 and more in units of 2,500: 75 thousand and more | more than 1 of 4 leaves by 60,000 |
+| **N3** batch 512 at the plain recipe, runs of the track `batch-noise` (4% of the held-out, limit 60,000): the draw is twice as large, `G` = 0.235 | hundreds of thousands: none leaves | more than 1 of 6 leaves |
+| **N4** batch 8,192, the same track: `G` = 0.94 | 7 thousand and the warmup, so 7 to 12 | the median of 4 is above 14 |
+| **N5** any run at `rate · decay` = 3e-4, whichever of the two is raised; at 9e-4 | 32 (18 to 97) thousand; none by 60,000 | medians outside 21 to 48; more than one in six |
+
+N3 is the test that parts (3) from everything that goes by the size of the steps alone, which says "as before" there. The spread between seeds is not foretold well: (3) gives 14 to 22 thousand for the
+middle 80% at the plain recipe, the 11 seeds have 11.75 to 37.75.

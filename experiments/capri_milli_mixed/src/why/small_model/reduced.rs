@@ -122,7 +122,7 @@ pub fn division_waits(shape: &Shape, weights: &[f64]) -> Vec<Vec<f64>> {
 }
 
 /// As [`division_waits`], with no wave put in and the triples trained on as they are: the wait of each unit of the division with its column of the table,
-/// which starts at 0, under the slope of the loss at scores of 0.
+/// under the slope of the loss at scores of 0. The table's column starts with what the units add to it, `Σ_j f_j(i) g_j(c) w_j(q)`, which hardly moves meanwhile.
 pub fn division_waits_of(shape: &Shape, task: &Task, weights: &[f64]) -> Vec<f64> {
     let Shape { prime, division, .. } = *shape;
     let cells = prime * prime;
@@ -140,7 +140,11 @@ pub fn division_waits_of(shape: &Shape, task: &Task, weights: &[f64]) -> Vec<f64
     let column = |group: usize, unit: usize| -> Vec<f64> {
         weights[ranges[group].clone()].iter().skip(unit).step_by(division).copied().collect()
     };
-    (0..division).map(|unit| single.wait([&vec![0.0; cells], &column(0, unit), &column(1, unit)])).collect()
+    let mut table = forward(shape, task, weights).clock;
+    if shape.table {
+        table.iter_mut().zip(&weights[ranges[2].clone()]).for_each(|(sum, cell)| *sum += cell);
+    }
+    (0..division).map(|unit| single.wait([&table[unit * cells..][..cells], &column(0, unit), &column(1, unit)])).collect()
 }
 
 /// What the switch hangs on in one model: the push on each wave of the sum and each unit's [`wait`] at it.

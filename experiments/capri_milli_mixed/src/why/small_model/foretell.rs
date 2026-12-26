@@ -57,7 +57,7 @@ pub fn foretell(args: &[String]) -> Result<()> {
         let task = Task::new(shape.prime, setting.zero, setting.hidden, setting.share, seed);
         let single = division_waits_of(&shape, &task, &run.kept[0].1).into_iter().fold(f64::INFINITY, f64::min);
         let mut line = json!({
-            "seed": seed, "exit": exit, "singleWait": single / setting.rate, "decay": setting.decay, "wait": least / setting.rate, "divisionForetold": waves,
+            "seed": seed, "exit": exit, "singleWait": single / setting.rate, "singleForetold": time_of(single, 1.0, setting.decay) / setting.rate, "decay": setting.decay, "wait": least / setting.rate, "divisionForetold": waves,
             "trained": run.summary["trained"], "held": run.summary["held"], "hidden": run.summary["hidden"],
             "table": last["table"], "clock": last["clock"],
         });
