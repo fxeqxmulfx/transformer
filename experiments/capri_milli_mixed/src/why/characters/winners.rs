@@ -17,7 +17,7 @@
 //! `RUNS/s*/train.log` whether it had a table stage: the held-out triples passed 90% before the hidden pairs passed 10%.
 //!
 //! `why characters compare b|c UPDATE FOLDER ARM ARM` pairs the runs of two arms that have one seed,
-//! and prints how far they have the same winners at the update: the correlation over the 48 characters
+//! and prints how far they have the same winners at the update, or at the last reading of each run with `last` in its place: the correlation over the 48 characters
 //! of winning (0 on the mean for sets drawn at random, 1 for equal ones), of the shares, and of the shares of the
 //! table's power; how often the same character led first; and the same of the pairs of runs of different seeds, which is what
 //! nothing shared gives. `chance` is how often seeds matched at random agree as well as the right ones, of 10,000 draws.
@@ -325,12 +325,13 @@ struct Outcome {
     first: Option<usize>,
 }
 
-fn outcomes(position: &str, folder: &str, arm: &str, update: usize) -> Result<Vec<Outcome>> {
+fn outcomes(position: &str, folder: &str, arm: &str, update: Option<usize>) -> Result<Vec<Outcome>> {
     let mut outcomes = Vec::new();
     for (seed, file) in runs(folder, arm)? {
         let readings = readings(&file, position)?;
-        let first = readings.iter().filter(|reading| reading.update <= update).find_map(Reading::leader);
-        let Some(reading) = readings.into_iter().find(|reading| reading.update == update) else { continue };
+        let Some(end) = update.or(readings.last().map(|reading| reading.update)) else { continue };
+        let first = readings.iter().filter(|reading| reading.update <= end).find_map(Reading::leader);
+        let Some(reading) = readings.into_iter().find(|reading| reading.update == end) else { continue };
         let winners = reading.winners();
         let winning = (1..=reading.characters.len()).map(|character| f64::from(u8::from(winners.contains(&character)))).collect();
         println!("  {arm}-s{seed}: first {first:?}, winners {winners:?}, divisor {}, seen {:.3}", divisor(&winners), reading.seen);
@@ -343,8 +344,8 @@ pub(super) fn compare(args: &[String]) -> Result<()> {
     let [position, update, folder, one, other] = args else {
         return Err("usage: why characters compare b|c UPDATE FOLDER ARM ARM".into());
     };
-    let update: usize = update.parse()?;
-    let (ones, others) = (outcomes(position, folder, one, update)?, outcomes(position, folder, other, update)?);
+    let at = if update == "last" { None } else { Some(update.parse()?) };
+    let (ones, others) = (outcomes(position, folder, one, at)?, outcomes(position, folder, other, at)?);
     let pairs: Vec<(&Outcome, &Outcome)> =
         ones.iter().filter_map(|one| Some((one, others.iter().find(|other| other.seed == one.seed)?))).collect();
     let measures: [(&str, fn(&Outcome, &Outcome) -> Option<f64>); 4] = [

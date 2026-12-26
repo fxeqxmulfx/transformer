@@ -89,3 +89,8 @@ In 100 to 116 character 48 leads first at `c` in 11 of 16 runs, and one run, 115
 
 - **R9.** 48 leads first in at least 8 of the 15. In at least 80% of the runs that it leads, the first reading at `c` with two other winners or more, or with 24 beside it, has two whose sum is 48 (24 counts as a pair with itself). For
   two others drawn evenly that happens in 1 of 46.
+
+## Added after C2 was read
+
+C2 has no two runs from `T − 10,000` that differ by the batches alone, as the others do with 0.97 at `T − 5,000`. So the arm with the run's own order goes from there too, 8 runs, 100,000 updates. *Foretold:* the two orders
+from `T − 10,000` agree by 0.3 or less. To pay for it C1 is cut to seeds 100 to 104 before its start.
