@@ -1,120 +1,125 @@
 # Track `feedback-loop`: is the ripening a loop between the table and the clock?
 
-Hypothesis G of [`../task.md`](../task.md). The loop has two arms. *Arm 1:* a larger clock leaves the table less to do, and the table
-ripens. *Arm 2:* a table that does less, or that is riper, leaves the clock more room. Arm 2 has been cut and driven before: a model of update 100,000
-given the table of 118,000 has the clock of 116,000 within 1,000 updates, and switches 16,500 updates earlier (`capri_milli_mixed/README.md`,
-*What ripens slowly*). Arm 1 has never been touched. This track cuts it.
+**TL;DR.** Yes, as far as six seeds of one setting say. Hold the clock out of the scores for good, at all frequencies, and the table stops ripening. Given back its clock, the network waits as long as if
+those updates had not been. Hold the clock at a fixed size and the table ripens on; at twice the size it ripens faster. So the table needs the clock's *presence*; that the clock *grows* is not needed.
 
-## Design, written before any run
+Hypothesis G of [`../task.md`](../task.md). The loop has two arms. *Arm 1:* a larger clock ripens the table. *Arm 2:* a riper table lets the clock grow. Arm 2 had been driven before: a model given the table of 18,000 updates later
+has the later clock within 1,000 updates (`capri_milli_mixed/README.md`, *What ripens slowly*). Arm 1 had not been touched.
 
-**The cut.** Read every row of scores by the distance `d = q − s` of the candidate from the answer. The clock is one function of `d`, the same for every
-row; it is read off each batch of 2,048 triples: the mean score at each `d`, of that the 8 strongest frequencies, less the
-background that all frequencies share (that is the spike at the answer, which a table makes too). The loss's gradient by the scores is taken
-twice, `own` from the scores as they are and `shown` from the scores with the network's clock replaced by a clock of my choice, and the network is given
+## The answer in numbers
 
-`shown + Π (own − shown)`, `Π` the projection of the batch on the clock's 8 waves, cosine and sine.
+*Ripening rate:* how much shorter the wait for the switch (10% of the hidden pairs right) gets with each update. Untouched training has 1 by definition, a table that stands still 0. Mean ± standard deviation over seeds.
 
-So the clock is pushed as ever, by the scores as they are, and arm 2 is whole. All the rest of the scores is pushed as if
-the clock were the one shown. The clock shown is `κ` times the clock that the model had when the cut began, held there, while the network's own clock
-does what it likes.
+| What was changed, everything else held | Rate | Seeds | Kind |
+| --- | ---: | ---: | --- |
+| no clock at any frequency, from 4,000 to 12,000 updates of it | **0.08 ± 0.21** | 5 | cause |
+| the same wait, of the run's own models 10,000 updates apart, that aged with their clock | 1.09 ± 0.12 | 5 | its unit |
+| the table alone, moved into the early model: aged 10,000 updates with the clock | **0.94 ± 0.04** | 3 | cause |
+| the table alone, moved into the early model: aged 12,000 updates without a clock | **−0.03 ± 0.07** | 3 | cause |
+| clock held at its size at the start, 12,000 updates | 0.73 ± 0.41 | 6 | cause |
+| clock held at twice that size | 1.38 ± 0.33 | 6 | cause |
+| control: the same spring puts numbers of the clock's size on shuffled candidates and holds them, the clock free | 0.74 ± 0.11 | 6 | control |
 
-| Condition | What the table sees | Length of the cut |
-| --- | --- | ---: |
-| natural, two orders of the batches | the clock as it is | 0 |
-| `clock:0` | no clock: it has to do all the work | 4,000 and 12,000 |
-| `clock:1` | the clock of the start, for good: its work is held fixed | 12,000 |
-| `clock:2` | twice the clock of the start | 4,000 and 12,000 |
-| `shuffled:0`, `shuffled:2` | the clock as it is, and on top the numbers that `clock:0` or `clock:2` adds, on candidates shuffled once for each answer | 12,000 |
+In each of the five seeds the rate without a clock is below the one with it, by 0.89 to 1.27, and in each of the six it is higher at twice the clock than at its own size, by 0.35 to 1.19. Two orders of the batches move a wait by 100 to 1,000 updates, so a rate by up to 0.1.
 
-The last row is the control: at each step a change of the scores of the same size and the same values, in a direction that is no clock.
+Arm 2 shows here too. In the first cut below the clock keeps its own push and only the *rest* of the scores is asked to do without it. Within 4,000 updates the clock then falls from 0.56 to 1.27, by seed, to
+0.09 to 0.20, 9 to 26% of its size, in all six seeds. In the three with an untouched run beside it, it grows by 16 to 41% meanwhile.
 
-**The reading.** After the cut, plain training on the same batches until half of the hidden pairs are right. The *wait* is the time from the end of the cut
-to 10% of the hidden pairs right. Training by itself takes 1 from the wait with each update. The *ripening rate* `ρ` of a cut is what it took
-from the wait over its length: `ρ = (natural wait − wait after 12,000) / 12,000`, 1 if the cut did nothing to the ripening and 0 if it stopped it. As the sizes of the
-clock and the table jump when a cut starts or ends and settle in some 4,000 updates (same section of the README), the *rate within the
-cut* is also given, `(wait after 4,000 − wait after 12,000) / 8,000`, from which the jumps cancel.
+## Every wait
 
-**The models.** From `runs/why/cohort` and seed 8 of `runs/hidden-pairs`, every seed with a table stage and a switch in reach: 90% of the held-out triples right at `T₉₀`, 10% of
-the hidden pairs at `T₁₀ ≤ 160,000`, and a saved update `U ≥ T₉₀`, a multiple of 10,000, with `T₁₀ − U` from 14,000 to 25,000; the largest such. The first six in the order in which they are made. Seed 100, which misses
-the rule (12,250), is for the pilot: speed, stability of the cut, and `own:0:12000`, the same loss computed by this program with nothing changed.
+Updates from the end of the cut to 10% of the hidden pairs right. `U` is where the cut starts, a saved update of the run. Spring 0.1, batches of order 1001.
 
-**Predictions.** By the README's law the balance of clock and table moves at a rate in proportion to the clock's share, about the square of its size. If that is
-the loop, `ρ` goes with the square of the clock *shown*:
+| Seed, `U` | No cut: saved run; others | `held:0` 4,000 | `held:0` 12,000 | `held:0` 4,000 from `U + 10,000` | `held:1` 12,000 | `held:2` 12,000 | `heldbeside:1` 12,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8, 100,000 | 24,397; 25,424 | 33,094 | over 30,000 | no model saved | 19,303 | 4,986 | 14,185 |
+| 106, 70,000 | 19,366; 19,878, 19,638 | 25,186 | 22,178 | 12,489 | 14,674 | 8,453 | 11,666 |
+| 107, 120,000 | 15,547; 15,625 | 20,450 | 21,656 | 9,235 | 1,789 | −4,831 | 7,031 |
+| 111, 50,000 | 16,362 | 20,408 | 19,048 | 9,777 | 7,767 | 2,222 | 8,665 |
+| 112, 80,000 | 20,102 | 24,040 | 24,623 | 13,770 | 4,595 | 392 | 9,690 |
+| 119, 50,000 | 17,583 | 19,239 | 18,860 | 9,592 | 13,778 | 3,608 | 9,790 |
 
-| | loop | ripening by itself | my guess |
-| --- | ---: | ---: | ---: |
-| `ρ` of `clock:0` | 0 | 1 | 0.2 |
-| `ρ` of `clock:1` | 0.5 to 1 | 1 | 0.7 |
-| `ρ` of `clock:2` | over 1.5, or the switch comes during the cut | 1 | 2 |
-| `ρ` of both shuffled | 1 | 1 | 1 |
+A negative wait: the switch came during the cut. Seed 8 is left out of the rate without a clock, as its run ended first (its rate is below 0.39).
 
-**The rule.** G holds in this form if the mean over the models of `ρ` is below 0.5 with `clock:0` and above 1.5 with `clock:2`, and both shuffled are between 0.5 and 1.5.
-It is refuted if `clock:0` is above 0.75 and `clock:2` below 1.25. Anything else is a mixed answer and will be called that. If the shuffled `:0` stops the ripening as `clock:0` does, what counts
-is the work and not the clock. I give G 60%.
+The table moved by hand, `cause refit DIR U OUT table OTHER:UPDATE`, then the plain wait:
 
-## Changed after the first model (seed 106), before any other was run
+| Seed | Its own table | The run's table at `U + 10,000` | The table after `held:0:12000` |
+| ---: | ---: | ---: | ---: |
+| 106 | 20,788 | **10,876** | 21,794 |
+| 107 | 16,866 | **7,688** | 17,577 |
+| 111 | 17,355 | **8,215** | 16,889 |
 
-Its natural wait is 19,878 and 19,638. After 12,000 updates of `clock:0`, `clock:1` and `clock:2` the wait is 15,815, 10,850 and 7,162, so `ρ` is 0.33, 0.74 and 1.05; after 4,000 of
-`clock:0` and `clock:2` it is 21,058 and 13,523, so the rate within the cut is 0.66 and 0.80. Three things follow for the design.
+## Design
 
-1. **The control `shuffled:0` is no control.** The numbers that it adds go by the network's own clock, whose push it does not change, so the change grows with what it makes grow: clock and table
-   went to 15 times their size by the end, and the hidden pairs passed 10% within the cut. It is replaced by `beside:1`: the clock of the start, whatever the network does,
-   added on shuffled candidates for 12,000 updates. That is as much as `clock:0` takes away and `clock:2` puts in. `shuffled:2` (`ρ` = 1.15 in seed 106) is dropped with it.
-2. **The network's clock goes to the clock shown**, within 2,000 updates: at 0.14, 0.62 and 1.16 after 4,000 updates of `clock:0`, `1`, `2`, where 0, 0.56 and 1.13 were shown and 0.80 is natural. So the
-   cut also clamps the real clock, and a cut ends with a clock that is off its natural size. That is the jump, and it makes `ρ` over 12,000 updates a poor reading:
-   the *rate within the cut* is the one that says whether the table goes on ripening.
-3. **A longer cut decides it.** `clock:0:24000` takes the clock away for longer than the whole natural wait. If the table ripens at the 0.66 of seed 106, the wait after it is some 8,000. If G is
-   right, it is no shorter than after 12,000. This goes to every model, seed 106 included.
+**The spring** (`held:κ`). Read each row of scores by the distance `d = q − s` of the candidate from the answer. The mean over a batch at each `d` is the batch's profile. Of its 48 frequencies the middle cosine is the background, a spike at the
+answer that a table makes too; the clock is what stands above it, cosine and sine. The loss is the plain one and `λ/2` times the squared distance of the batch's clock from `κ` times the clock at `U`. Everything
+else is the recipe's: rate, decay, batches. The moments start at 0 in every run, the uncut ones too. After the cut, plain training until half of the hidden pairs are right.
 
-**The rule for the rate within the cut**, on the mean over the models, for `clock:0` between 4,000 and 12,000 and between 12,000 and 24,000: below 0.25, G holds; above 0.5 the table ripens without the clock and G is
-refuted as it is written. In between, the loop does a part. After seed 106 I expect 0.6 and that G fails.
+**The strength** was set by a rule before any wait was seen: the least `λ` of 0.01, 0.03, 0.1, 0.3 that holds every amplitude to 0.08 in seed 100 after 1,500 updates of `held:0` and `held:2`. It is 0.1. At the end of `held:0:12000` no amplitude is over 0.02 in any
+seed, read in binary64, where the clocks at `U` have 0.5 to 0.9 at their largest.
 
-**A second change of the control**, after seed 106 alone had run `beside:1` (the hidden pairs passed 10% at 11,410, 590 before its end: `ρ` = 1.70). The numbers beside the clock are a burden that only the table
-is asked to undo, so the clock's own push sees the table's answer to them as an error, and grows: 1.1 after 2,000 updates, natural 0.6. That is arm 2 again and no control. `burden:1` adds the same numbers
-for the clock's push too. Then the whole network sees one loss, whose scores are off by a change of the clock's size in a random direction. I expect `ρ` = 1, from 0.8 to 1.2. `beside:1` stays for three models.
+**The control** (`heldbeside:1`). The same spring, on the scores by shuffled candidates, a Latin square, so that it touches no function of `d`. It forces numbers of the size of the clock at `U` into the scores.
 
-## The cut leaks, found after eight runs under it, and what replaces it
+**Seeds.** By a rule fixed first: 90% of the held-out triples right at `T₉₀`, 10% of the hidden pairs at `T₁₀ ≤ 160,000`, and a saved `U ≥ T₉₀` with `T₁₀ − U` from 14,000 to 25,000; the first six in the order they were made, seed 8 of `hidden-pairs` and
+106, 107, 111, 112, 119 of the cohort. So these are seeds with a table stage. Of the first 20 seeds of the cohort these 5 pass.
 
-`clock:0:24000` in seed 106 gave the wait foretold, 8,002, which would have been the end of G. But the weights saved at the end of the cut, read at all 48 frequencies (`why feedback-loop waves`), hold a clock
-at frequencies that the cut does not cover: amplitudes 0.86 at 27, 0.58 at 38, 0.35 at 48, 0.33 at 11, while 26, held, is at 0.26. At the start 26 had 0.56 and nothing else over 0.3; after 12,000
-updates of the cut the new ones are at 0.31, 0.27 and 0.21. So the network grew a second clock beside the hole, and the table saw that one. The runs under `clock:0` show that the ripening goes on
-without the clock of the start, not that it goes on without a clock.
+## The first cut, and why it was replaced
 
-**The clamp.** `held:κ` is the plain loss and a spring, `λ/2` times the squared distance of the batch's clock from `κ` times the clock of the start, at all 48 frequencies, cosine and sine. The
-background, the middle cosine of all 48, stays free, as a table needs a spike. Nothing is shown to anyone but the scores as they are, and in them no clock can grow at any frequency. As the network's
-clock went to the clock shown within 2,000 updates, this is the same cut made whole. `λ` is the least of 0.01, 0.03, 0.1 and 0.3 that holds every amplitude to 0.08 in seed 100 after 1,500 updates of `held:0`
-and `held:2`, chosen before any wait is seen.
+`clock:κ` left the network's clock alone and showed another one to all the rest: the gradient by the scores was `shown + Π (own − shown)`, `own` of the scores as they are, `shown` of the scores with the clock's 8 strongest frequencies replaced
+by `κ` times those at `U`, and `Π` the projection on them. In seed 106 it gave the rates 0.32, 0.73 and 1.04 for `κ` = 0, 1, 2, a rate of 0.66 between 4,000 and 12,000 updates of `clock:0`, and after 24,000 the wait of 8,002 that this foretells. By my rule that refuted G.
 
-**Its control.** `heldbeside:1` has the same spring on the scores by shuffled candidates, `α(d) + β(s)` for each answer `s`, a Latin square, so that nothing on it is a part of a clock or a spike. It puts numbers of the size of
-the start's clock there and holds them: a constraint of the same kind, strength and size in a random direction, with the clock left free.
+It was a leak. The weights at the end of `clock:0`, read at all 48 frequencies, held a *new* clock at frequencies outside the 8: 0.31 at frequency 38 after 12,000 updates and 0.86 at 27 after 24,000. All six seeds had one of 0.31 to 0.56 after 12,000. So the table still saw a clock. The spring on all
+frequencies closes the hole, and the ripening stops. What follows from the first cut is arm 2 above, and that a clock of other frequencies does as well.
 
-**Runs.** The same six models, by the rule above: seed 8 of `hidden-pairs` from 100,000, and of the cohort 106 from 70,000, 107 from 120,000, 111 from 50,000, 112 from 80,000 and 119 from 50,000. Each: natural, `held:0` for 4,000, 12,000 and 24,000, `held:1`, `held:2` and
-`heldbeside:1` for 12,000. The natural wait is the mean of the run of order 1001 and of the saved run itself.
+Its controls failed too. `shuffled:0` added numbers that grow with the clock, and clock and table ran away to 15 times their size. `beside:1`, a fixed burden that the clock's own push does not see, made the clock grow and the switch come 590 updates before its end (rate 1.68).
 
-**Predictions for `held`.** The rule for the rate within the cut stands as above, now for `held:0`: below 0.25 G holds, above 0.5 it is refuted. Now I do not know: the new clock may have been what ripened the table. My
-guess is 0.4, with even odds on either side of 0.375. The hidden pairs' answers tell the two apart as well: if the table alone ripens, the mean score of their answers rises in `held:0`. `heldbeside:1`: `ρ` from 0.7 to 1.2.
+## Predictions and what came
 
-## A missing unit, added after `held:0:12000` was in for six models and `held:0:4000` for two
+| Written before the runs, in commit | Predicted | Came |
+| --- | --- | --- |
+| `25d546b4b`: `clock:0` | rate 0.2 | 0.20 ± 0.21 over six seeds, but by a cut that leaks |
+| `25d546b4b`: a clock of the size at the start, and of twice that | 0.7 and 2, as the rate goes with its square | 0.73 and **1.38** with the spring (0.73 and 1.04 with the first cut): the second **failed**, the rate goes about with the size and not with its square |
+| `25d546b4b`: the shuffled controls | 1 | **failed**: 1.71 with a runaway, and 1.14; seed 106 only |
+| `babd9a934`: the rate within `clock:0`, and that G fails | 0.6 | 0.66 and 0.65 in seed 106; **the conclusion was wrong**, by the leak |
+| `babd9a934`: wait after `clock:0:24000` | some 8,000 | 8,002 |
+| `e7440fee3`: rate within `held:0`; G holds below 0.25 | 0.4, even odds | **0.08**: lower than I thought, G holds by the rule |
+| `e7440fee3`: `heldbeside:1` | 0.7 to 1.2 | **failed by a little**: 0.74 on the mean, three of six at 0.64 to 0.66 |
+| `b9ab98cc5`: with the clock, `ρ₁`; without, `ρ₀`; G holds if `ρ₀ / ρ₁` is below 0.35 | 0.8; 0.3; 0.4 | 1.09; 0.08; **0.07**: G holds |
+| `882bcec60`: the later table shortens the wait | by 6,000 or more | by 9,912, 9,178 and 9,140 |
+| `882bcec60`: the table aged without a clock | by less than a third of that | by −1,006, −711 and +466 |
 
-By the rule the spring's strength is 0.1. After `held:0` for 12,000 updates the wait is *longer* than the natural one in all six models, by 1,100 to 5,900 (seed 8 by more than 5,000: its run ended first). In seed 106 it is 25,186 after 4,000 and 22,178 after 12,000,
-so the rate within the cut is 0.38.
+Chosen after data: the spring in place of the first cut (after eight runs of it); the test from `U + 10,000` and the moved tables (after `held:0` was in, to rule out two other readings of it). Each had its rule before its own runs.
 
-That number has no unit yet. After `held:0` the clock has to grow again from nothing, and part of the wait is that growth, which a riper table may shorten by less than an update for each update of age. So the
-same question has to be put to a table that aged *with* its clock: `held:0:4000` from the saved model 10,000 updates later, `U + 10,000`. Its wait against that of `held:0:4000` from `U` gives the rate of ripening with the
-clock, `ρ₁`, both read after 4,000 updates without one. The rate without the clock, `ρ₀`, is that between 4,000 and 12,000 of `held:0`. **G is about `ρ₀ / ρ₁`:** 0 if the clock is needed, 1 if the table ripens by itself. **The rule:** below 0.35 on the mean of the
-models G holds, above 0.65 it is refuted, in between the loop does a part. I expect `ρ₁` = 0.8, `ρ₀` = 0.3 and so 0.4. Seed 8 has no save at 110,000 and is left out of `ρ₁`.
+## Why the two extra tests were needed
 
-To stay in the budget `held:0:24000` goes to seeds 106, 107 and 119 only, and the natural run of order 1001 to seeds 8, 106 and 107 (in these it is 100 to 900 off the saved run).
+- After `held:0` the clock grows again from nothing, and the wait counts that. So 0.08 needs the rate of a table that aged *with* its clock and then lost it for the same 4,000 updates. That is 1.09, and not less than 1.
+- The spring empties the scores, but what makes the waves may live on in the lower blocks and die slowly, hiding a table that ripens. The moved tables rule that out: they carry the table's part of the scores into one and the same early model.
 
-## Is it the table that did not ripen? Added after `held:0` was complete for 4,000 and 12,000
+## What this says, and what it does not
 
-The waits after `held:0`: from `U` for 4,000 updates 25,186, 20,450, 20,408, 24,040, 19,239 (seeds 106, 107, 111, 112, 119), for 12,000 updates 22,178, 21,656, 19,048, 24,623, 18,860, and from `U + 10,000` for 4,000
-updates 12,489, 9,235, 9,777, 13,770, 9,592. So `ρ₀` is 0.07 on the mean and `ρ₁` 1.09: by the rule G holds. One other reading is left. The spring takes the clock out of the *scores*. What makes its waves may live on in the lower
-blocks, more of it in an older model, and die slowly under the spring. Then the wait would show the remains of the clock, and the table could ripen unseen.
+- **Causes:** the presence of a clock in the scores is needed for the table to ripen; the table's age is carried by the table; asking the rest of the scores to do without the clock makes the clock shrink. So both arms are there, and G holds in this form: the loop is cut at
+  the clock and the ripening stops. My first rule also asked for a rate over 1.5 at twice the clock. It is 1.38, so by that rule the answer is mixed: the table needs the clock, and gains less from a larger one than I had thought.
+- **The growth of the clock is not needed** over these 12,000 updates. Held at its size, it lets the table ripen at 0.73, which is what the control's spring does with the clock free, 0.74. The scatter of the first is wide, 0.32 to 1.29.
+- **More clock, faster ripening** is a cause for the wait and not yet for the table: after `held:2` the network also starts with twice the clock. By hand that was worth 1,500 updates before (README), which would leave 1.25 of the 1.38. Its table was not moved by itself.
+- **Not shown:** the reason that G gives, that a larger clock leaves the table *less to do*. What changes in the table is still open, see the track `table-ripening`.
+- **Side effects of the spring.** With `κ ≥ 1` or on shuffled candidates it lets the whole scale of the scores run off: what the rows have beside the clock and the spike, most of it the table, ends at a root mean square between 2.6 and 8.3 in `held:1`, from 4.1 to 5.7 at `U`. That may be the scatter. In `held:0` it stays between 3.4 and 4.3.
+  A small table is no reason to stand still: seeds 107 and 112 ripened fastest under `held:1`, with the smallest, 2.6 and 3.4.
+- One setting (rate and decay 0.01, 500 hidden pairs, 4 blocks of width 128), cuts of 4,000 to 12,000 updates, 14,000 to 25,000 before the switch, and only seeds with a table stage.
+- Not run: the pilot on seed 100 but for the spring's strength, `held:0:24000` and `burden:1`, all announced in the commits above and dropped for the budget.
 
-**The test:** the table alone, moved by hand into the model of `U`, as in *What ripens slowly*: `cause refit DIR U OUT table OTHER:UPDATE` trains the model of `U` for 10,000 updates to give its own scores with the
-table of another model, and then the plain wait is read. Seeds 106, 107 and 111, each with its own table (the control), the table of the run itself at `U + 10,000`, which aged with the clock, and the table of the end of `held:0:12000`, which aged 12,000 without.
+## Checks and commands
 
-**Predictions.** With the table of `U + 10,000` the wait is shorter than the control's by 6,000 or more. If G holds, the table that aged without a clock shortens it by less than a third of that; if the table ripened unseen, by more than two thirds. I expect G to hold.
+Programs: `capri-milli-mixed why feedback-loop` (`src/why/feedback_loop.rs` and its folder), no change in shared code. Known answers in the tests: a clock found beside a spike and a table; the softmax against binary64; the cut's gradient against the plain gradient of
+scores changed by hand; the springs find what was put in and nothing beside it.
 
-To pay for it `held:0:24000` is dropped, whose question is answered.
+```
+B=target/release/capri-milli-mixed; R=runs/why/feedback-loop; C=runs/why/cohort
+# KIND:SIZE:LENGTH[:SPRING], order 1001, at most 42,000 updates after U
+$B why feedback-loop cut $C/s106 70000 $R/stage2/s106/held-0-12000/run.jsonl 1001 42000 save=end held:0:12000:0.1
+$B why feedback-loop cut $C/s106 80000 $R/stage2/s106/later-held-0-4000/run.jsonl 1001 42000 save=end held:0:4000:0.1
+$B cause refit $C/s106 70000 $R/refit/s106/later-table/model table $C/s106:80000
+$B why feedback-loop cut $R/refit/s106/later-table/model 70000 $R/refit/s106/later-table/run.jsonl 1001 42000 own:0:0
+$B why feedback-loop waves $R/stage2/s106/held-0-12000/end-held-0-12000:82000     # all 48 frequencies, no graphics card
+$B why feedback-loop outcome $C/s106/train.log:70000 $R/stage2/*/*/run.jsonl      # the waits and the rates
+```
+
+Each run has its command, commit and log in its folder. In all 1,626,000 updates on the card, 90,000 of them refits.
