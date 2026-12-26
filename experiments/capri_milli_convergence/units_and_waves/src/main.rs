@@ -4,6 +4,7 @@
 //!     units-and-waves report READING...
 //!     units-and-waves link READING... -- CLOCK...
 //!     units-and-waves products WEIGHT_FILE...
+//!     units-and-waves theorems FOLDER WEIGHT_FILE...
 //!
 //! `read` takes weights of `capri_milli_mixed` with four blocks, width 128, 4 heads and 128 units and leaves the
 //! clock and the functions of the units of each in a file of the folder, named after the run. `report` prints for such
@@ -11,7 +12,8 @@
 //! `../tracks/units-and-waves.md`. The ranks of the clocks are among the files of the call. `link` prints these ranks for
 //! the units of the first files and the clocks of the others. The first clock is the own one of the first network, and so
 //! on; there may be more clocks than networks. `products` prints how much of a unit is a function of `a / b`, and how much
-//! the best product `f(a) g(b)` has of it, see `products.rs`.
+//! the best product `f(a) g(b)` has of it, see `products.rs`. `theorems` prints what `real_unit_of_service` says of these best products, for all waves and
+//! for those of the clock that `read` left in the folder, see `theorems.rs`.
 
 #[allow(dead_code)]
 #[path = "../../../capri_milli_bases/src/model.rs"]
@@ -27,6 +29,7 @@ mod split;
 mod statistics;
 #[cfg(test)]
 mod tests;
+mod theorems;
 
 use network::Reading;
 use spectrum::Random;
@@ -48,7 +51,11 @@ fn main() -> Outcome {
             println!("run | by what a unit writes: function of a / b, best product, the same beside sums, on products | all alike");
             files.iter().try_for_each(|file| Ok(products::report(file)?))
         }
-        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | products WEIGHT_FILE...".into()),
+        ["theorems", folder, files @ ..] if !files.is_empty() => {
+            println!("run | all waves: service, above the blur, promised, found | blur of the clock | its waves: the same | promises broken");
+            files.iter().try_for_each(|file| Ok(theorems::report(folder, file)?))
+        }
+        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | products WEIGHT_FILE... | theorems FOLDER WEIGHT_FILE...".into()),
     }
 }
 

@@ -6,6 +6,7 @@ use crate::{
     spectrum::{ORDER, Random, logarithms},
     split::{DENOMINATORS, MODULUS},
     statistics::*,
+    theorems::said,
 };
 use std::f64::consts::TAU;
 
@@ -125,4 +126,36 @@ fn the_share_of_the_best_product() {
     assert!((found.product - 0.5).abs() < 1e-6 && (found.quotient - 1.0).abs() < 1e-9);
     let more = shares(&|a, b| quotient(a, b) + 3.0 * angle(b).sin());
     assert!(more.product > 0.8 && (more.beside_sums - 0.5).abs() < 1e-6);
+}
+
+/// The best product of a character serves all waves as well as a real unit can, and the theorem gives it all of its
+/// denominators. For products that are drawn at random it never promises more than there is.
+#[test]
+fn what_the_theorem_says_of_products() {
+    let logarithms = logarithms();
+    let angle = |number: usize| TAU * (7 * logarithms[number] % ORDER) as f64 / ORDER as f64;
+    let denominators: Vec<f64> = (1..MODULUS).map(|b| angle(b).cos()).collect();
+    let numerators: Vec<f64> = (0..MODULUS).map(|a| if a == 0 { 0.0 } else { angle(a).cos() }).collect();
+    let all = Waves::new((1..=48).collect());
+    let found = said(&numerators, &denominators, &all);
+    assert!((found.service - 0.5).abs() < 1e-9 && (found.promised - 1.0).abs() < 1e-9);
+    assert!((found.found - 1.0).abs() < 1e-9);
+    let mut random = Random(3);
+    let mut places: Vec<usize> = (0..1000).collect();
+    let mut said_something = 0;
+    for turn in 0..200 {
+        random.shuffle(&mut places);
+        let noise = turn as f64 / 100.0;
+        let drawn = |place: usize| noise * (places[place] as f64 / 500.0 - 1.0);
+        let first: Vec<f64> = numerators.iter().enumerate().map(|(place, value)| value + drawn(place)).collect();
+        let second: Vec<f64> =
+            denominators.iter().enumerate().map(|(place, value)| value + drawn(100 + place)).collect();
+        let few = Waves::new((0..6).map(|place| 1 + (places[200 + place] % 8) + 8 * place).collect());
+        for waves in [&all, &few] {
+            let found = said(&first, &second, waves);
+            assert!(found.promised <= found.found + 1e-9, "{found:?}");
+            said_something += usize::from(found.promised > 0.0);
+        }
+    }
+    assert!(said_something > 200);
 }

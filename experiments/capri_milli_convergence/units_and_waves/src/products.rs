@@ -25,15 +25,16 @@ fn square(values: &[f64]) -> f64 {
     values.iter().map(|value| value * value).sum()
 }
 
-/// The largest square of a singular value of a table with a row for each numerator.
-fn largest_square(table: &[f64]) -> f64 {
+/// The best product for a table with a row for each numerator: its square, and its function of the denominator with the
+/// square 1. The square is the largest one of a singular value.
+pub fn best_product(table: &[f64]) -> (f64, Vec<f64>) {
     // A start that no table of these is likely to be orthogonal to.
     let mut denominators: Vec<f64> = (0..DENOMINATORS).map(|place| ((place * place + 1) as f64).sin()).collect();
     let mut largest = 0.0;
     for _ in 0..TURNS {
         let length = square(&denominators).sqrt();
         if length == 0.0 {
-            return 0.0;
+            return (0.0, denominators);
         }
         denominators.iter_mut().for_each(|value| *value /= length);
         let mut next = vec![0.0; DENOMINATORS];
@@ -43,13 +44,23 @@ fn largest_square(table: &[f64]) -> f64 {
             found += part * part;
             next.iter_mut().zip(row).for_each(|(sum, value)| *sum += part * value);
         }
-        denominators = next;
         if (found - largest).abs() <= 1e-12 * found {
-            return found;
+            return (found, denominators);
         }
+        denominators = next;
         largest = found;
     }
-    largest
+    let length = square(&denominators).sqrt();
+    denominators.iter_mut().for_each(|value| *value /= length);
+    (largest, denominators)
+}
+
+/// The mean over all pairs of the square of what a table has as a function of `a / b`, less its mean.
+pub fn by_quotient(table: &[f64], quotients: &[usize]) -> f64 {
+    let mut means = vec![0.0; MODULUS];
+    table.iter().zip(quotients).for_each(|(value, quotient)| means[*quotient] += value / DENOMINATORS as f64);
+    let mean = means.iter().sum::<f64>() / MODULUS as f64;
+    means.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / MODULUS as f64
 }
 
 /// The shares of a unit by its values at all pairs, by numerator and denominator from 1 on.
@@ -60,9 +71,7 @@ pub fn of_table(table: &[f64], length: f64) -> Shares {
     if whole == 0.0 {
         return Shares { written: 0.0, quotient: 0.0, product: 0.0, beside_sums: 0.0 };
     }
-    let mut quotient_means = vec![0.0; MODULUS];
-    level.iter().zip(quotients()).for_each(|(value, quotient)| quotient_means[quotient] += value / DENOMINATORS as f64);
-    let by_quotient = DENOMINATORS as f64 * square(&quotient_means);
+    let by_quotient = by_quotient(table, &quotients());
     let rows: Vec<f64> =
         level.chunks_exact(DENOMINATORS).map(|row| row.iter().sum::<f64>() / DENOMINATORS as f64).collect();
     let mut columns = vec![0.0; DENOMINATORS];
@@ -76,10 +85,10 @@ pub fn of_table(table: &[f64], length: f64) -> Shares {
         .collect();
     let left = square(&beside);
     Shares {
-        written: length * by_quotient / table.len() as f64,
-        quotient: by_quotient / whole,
-        product: largest_square(&level) / whole,
-        beside_sums: if left > 1e-12 * whole { largest_square(&beside) / left } else { 0.0 },
+        written: length * by_quotient,
+        quotient: by_quotient * table.len() as f64 / whole,
+        product: best_product(&level).0 / whole,
+        beside_sums: if left > 1e-12 * whole { best_product(&beside).0 / left } else { 0.0 },
     }
 }
 

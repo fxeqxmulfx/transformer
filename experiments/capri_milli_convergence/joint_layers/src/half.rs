@@ -198,4 +198,37 @@ mod tests {
             assert_eq!(count_right(&residues, &weights), 7 * 6 * 7);
         }
     }
+
+    /// The constant unit of the first layer and the one with the trivial character have the same function of `b`. Turned
+    /// into each other, so that no score changes to first order, they cost weight decay: with `x² = 2^(-2/3)`, the ratio of
+    /// the squares of their functions, the second derivative is `1 - (x + x³) / (1 + x⁴)` times the decay for a small decay.
+    #[test]
+    fn the_exchange_of_two_units_costs_a_part_of_the_weight_decay() {
+        let (residues, decay) = (Residues::new(7), 0.001);
+        let (point, _) = descend(&residues, network(&residues, true), decay);
+        let (trivial, constant) = (0, 6);
+        let size = |part: usize, unit: usize| point[part].row_square(unit).sqrt();
+        let ratio = size(0, trivial) / size(0, constant);
+        let expected = 0.5f64.powf(1.0 / 3.0);
+        assert!((ratio - expected).abs() < 1e-3);
+        let mut exchange: Weights = std::array::from_fn(|part| Matrix::zero(point[part].rows, point[part].columns));
+        for part in [0, 2] {
+            // `amount` goes to the constant unit along the function of the trivial one, and back.
+            for (to, from, amount) in [(trivial, constant, 1.0), (constant, trivial, -ratio * ratio)] {
+                for column in 0..point[part].columns {
+                    let (real, imaginary) = point[part].at(from, column);
+                    let index = to * point[part].columns + column;
+                    exchange[part].real[index] = amount * real / size(part, from);
+                    exchange[part].imaginary[index] = amount * imaginary / size(part, from);
+                }
+            }
+        }
+        let exchange = with_length_one(exchange);
+        let slope = |step: f64| loss(&residues, &moved(&point, step, &exchange), decay).2;
+        let mut change = moved(&slope(1e-4), -1.0, &slope(-1e-4));
+        numbers(&mut change).for_each(|value| *value /= 2e-4);
+        let found = inner(&exchange, &change) / decay;
+        let told = 1.0 - (expected + expected.powi(3)) / (1.0 + expected.powi(4));
+        assert!((found - told).abs() < 0.01, "{found} {told}");
+    }
 }

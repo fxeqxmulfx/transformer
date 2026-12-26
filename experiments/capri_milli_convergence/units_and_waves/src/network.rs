@@ -144,7 +144,7 @@ fn wave_shares(means: &[f64]) -> Vec<f64> {
 }
 
 /// The squared modulus of the sum of the values, each turned by `turns` steps of a full circle of `period` steps.
-fn power(values: &[f64], turns: impl Fn(usize) -> usize, period: usize) -> f64 {
+pub fn power(values: &[f64], turns: impl Fn(usize) -> usize, period: usize) -> f64 {
     let (mut cosine, mut sine) = (0.0, 0.0);
     for (place, value) in values.iter().enumerate() {
         let angle = TAU * (turns(place) % period) as f64 / period as f64;

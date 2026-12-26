@@ -162,6 +162,42 @@ cargo run --release -- products RUN/weights-160000.f32 ...
 12. The mean share of the best product is at most 0.5 in 29 of 29 networks, and after the sums are taken away in at least 26.
 13. Units of which one product has 90% or more have less than 5% of the weight in at least 25 of 29.
 
+## The outcome of the third reading
+
+**The trained networks that multiply their inputs.** One line for each seed, in the order 30, 31, 32, 33. All answers of all 12 networks are right.
+
+| Units in the second layer | Waves | Blur | Rest at most, by the excess | Rest that is there | Least service of a large unit |
+| --- | --- | --- | --- | --- | --- |
+| 97 | 94, 92, 96, 94 | 0.021, 0.042, 0, 0.021 | 0.028, 0.016, 0.001, 0.037 | 0.005, 0.003, 0.000, 0.002 | 0.49, 0.57, 1.00, 0.11 |
+| 20 | 20 each | 0.40, 0.40, 0.45, 0.43 | 0.074, 0.050, 0.013, 0.001 | 0.011, 0.006, 0.002, 0.000 | 0.51, 0.44, 0.62, 1.00 |
+| 8 | 8, 7, 8, 8 | 0.59, 0.86, 0.88, 0.75 | 0.356, 1.487, 0.013, 1.543 | 0.022, 0.004, 0.000, 0.056 | 0.45, 0.03, 1.00, 0.15 |
+
+Predictions 9 and 10 hold. Of 11 the group and the blur hold for all but one blur, 0.59, and the last part fails: with 8 units the bound says something for two seeds of four. So for these networks `characters_of_layer`
+is no empty statement: it leaves at most 4% of the denominators outside of one character for each unit with 97 units in the second layer and at most 8% with 20, each unit with its path size. The rest that is there is 5 to 20 times
+smaller. In each of these networks a few units serve their waves badly and mix characters, and the mean over the units allows for them.
+
+**The units at `b` of the recorded networks.** The last column is the part of the weight on units of which one product has 90% or more.
+
+| | Function of `a / b` | Best product | Best product beside sums | On products |
+| --- | --- | --- | --- | --- |
+| Least and largest of the 29 networks | 0.04, 0.91 | 0.16, 0.94 | 0.12, 0.94 | 0.00, 0.81 |
+| Median | 0.61 | 0.42 | 0.38 | 0.01 |
+
+*Predictions 12 and 13 fail.* The mean share of the best product is above 0.5 in 10 of 29 networks and beside sums in 9, and 9 networks have 5% of the weight or more on units of which one product has 90%. In seed 123 this is
+0.81 of the weight and in seed 6 of the ten 0.68. So it was wrong to say of all these units that they are no products. Most are not, and some networks have many that nearly are.
+
+## The fourth reading, designed after the third
+
+`real_unit_of_service` can be used on the best product of each unit. This is no statement on the unit itself, only as far as the product is the unit. A unit counts as before.
+
+```sh
+cargo run --release -- theorems FOLDER RUN/weights-160000.f32 ...
+```
+
+14. The theorem promises no more than there is, for each unit and for both sets of waves.
+15. *All 48 waves.* The share that it promises to one character with its conjugate is at least 0.2 in the mean in at least 15 of 29 networks.
+16. *The waves of the clock.* The service of the best product is above the blur for less than 0.2 of the weight in at least 25 of 29.
+
 ## What is proved
 
 All in [`src/Transformer/TwoBases/SelfFound`](../../../src/Transformer/TwoBases/SelfFound), for one unit `f(a) g(b)` with complex values and any nonempty set `W` of nonzero waves modulo 97. `blur W` is the largest `|mean_W(χ)|` of
