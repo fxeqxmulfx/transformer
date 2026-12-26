@@ -9,6 +9,8 @@
 //!
 //! `why foretelling flows OUT DIR UPDATE...`: the same of what the states know of the operands, `reading::flows`.
 //!
+//! `why foretelling first-block OUT DIR UPDATE...`: the same of the characters of what the first block makes of the rows, `reading::first_block`.
+//!
 //! `why foretelling show OUT DIR...`: the features of `features.rs` of each update read, a line each.
 //!
 //! `why foretelling fit OUT RUNS exit|character|switch FROM-TO FROM-TO`: the fitted foretellers of `tell.rs`, fitted to the first
@@ -181,7 +183,7 @@ fn precursors(dir: &str, updates: &[String]) -> Result<()> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | flows OUT DIR UPDATE... | show OUT DIR... | \
+    let usage = "usage: why foretelling times DIR... | precursors DIR UPDATE... | read OUT DIR UPDATE... | flows OUT DIR UPDATE... | first-block OUT DIR UPDATE... | show OUT DIR... | \
                  fit OUT RUNS exit|character|switch FROM-TO FROM-TO | \
                  decided RUNS exit|character|switch REPEATS.jsonl... | \
                  imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL] | \
@@ -211,6 +213,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ("times", dirs) => times(dirs),
         ("read", [out, dir, updates @ ..]) => read(out, dir, updates, reading::read),
         ("flows", [out, dir, updates @ ..]) => read(out, dir, updates, reading::flows),
+        ("first-block", [out, dir, updates @ ..]) => read(out, dir, updates, reading::first_block),
         ("repeat", [out, event, last, rest @ ..]) => repeats(out, event, last, rest),
         _ => Err(usage.into()),
     }

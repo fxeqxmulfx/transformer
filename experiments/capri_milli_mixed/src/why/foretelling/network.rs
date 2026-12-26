@@ -159,6 +159,25 @@ impl Network {
         Position { keys, values, state }
     }
 
+    /// What the first block makes of each number's row: of each head its query, its key and its value, the query and the key normalized; and the units of its
+    /// feed-forward network, before their activation.
+    pub fn first_block(&self) -> Vec<(String, Vec<Vec<f32>>)> {
+        let (block, head) = (&self.blocks[0], self.shape.head());
+        let mut all = Vec::new();
+        for (name, matrix) in [("query", &block.query), ("key", &block.key), ("value", &block.value)] {
+            let rows: Vec<Vec<f32>> = self
+                .rows
+                .iter()
+                .map(|row| if name == "value" { matrix.times(row) } else { self.turned(matrix.times(row), 0) })
+                .collect();
+            for at in 0..self.shape.heads {
+                all.push((format!("{name}{at}"), rows.iter().map(|row| row[at * head..(at + 1) * head].to_vec()).collect()));
+            }
+        }
+        all.push(("units".to_string(), self.rows.iter().map(|row| block.up.times(row)).collect()));
+        all
+    }
+
     /// The scores of the 97 numbers for a state.
     pub fn scores(&self, state: &[f32]) -> Vec<f32> {
         self.readout.times(state)

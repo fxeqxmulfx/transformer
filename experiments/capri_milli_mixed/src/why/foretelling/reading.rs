@@ -375,6 +375,20 @@ pub fn flows(weights: &[f32], shape: Shape, update: usize) -> Value {
         "gains": gains, "offsets": offsets})
 }
 
+/// The characters of what the first block makes of the rows: of each head's query, key and value and of the units the shares of the variance over `v ≠ 0`.
+pub fn first_block(weights: &[f32], shape: Shape, update: usize) -> Value {
+    let log = logs();
+    let made = Network::new(weights, shape).first_block();
+    let spectra: Value = made
+        .into_iter()
+        .map(|(name, rows)| {
+            let wide: Vec<Vec<f64>> = rows.iter().map(|row| row.iter().map(|&value| f64::from(value)).collect()).collect();
+            (name, json!(spectrum(&wide, |v| (v > 0).then(|| log[v]), ORDER, None)))
+        })
+        .collect();
+    json!({"update": update, "spectra": spectra})
+}
+
 /// The weights that `recipe --save` wrote.
 pub fn weights_at(dir: &std::path::Path, shape: Shape, update: usize) -> Result<Vec<f32>> {
     crate::drift::saved(dir, shape, update)
