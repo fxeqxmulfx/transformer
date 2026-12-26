@@ -70,6 +70,7 @@ pub fn hold(args: &[String]) -> Result<()> {
     if renamed {
         let inverse = inverses();
         data.seen.iter_mut().chain(&mut data.held).chain(&mut data.hidden).for_each(|row| row[1] = inverse[row[1] as usize]);
+        assert!(data.seen.iter().chain(&data.held).all(|[a, b, c, q]| (a * b + c) % P as u32 == *q));
         std::fs::write(out.join(INVERSES), "the token at b is 1 / b\n")?;
     }
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
