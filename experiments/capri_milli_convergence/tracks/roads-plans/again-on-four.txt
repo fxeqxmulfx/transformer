@@ -1,0 +1,13 @@
+# erase.txt and divisions.txt on the four runs of lent.txt.
+half-101-18500 start=runs/why/roads/lent/l101@18500 split=101 order=101 data=half limit=38500 save=end
+others-101-18500 start=runs/why/roads/lent/l101@18500 split=101 order=101 data=others limit=38500 save=end
+half-102-24500 start=runs/why/roads/lent/l102@24500 split=102 order=102 data=half limit=44500 save=end
+others-102-24500 start=runs/why/roads/lent/l102@24500 split=102 order=102 data=others limit=44500 save=end
+half-105-23000 start=runs/why/roads/lent/l105@23000 split=105 order=105 data=half limit=43000 save=end
+others-105-23000 start=runs/why/roads/lent/l105@23000 split=105 order=105 data=others limit=43000 save=end
+half-109-15500 start=runs/why/roads/lent/l109@15500 split=109 order=109 data=half limit=35500 save=end
+others-109-15500 start=runs/why/roads/lent/l109@15500 split=109 order=109 data=others limit=35500 save=end
+divisions-101 start=runs/why/roads/lent/l101@18500 split=101 order=101 data=without/500 stop=never limit=26500 save=end
+divisions-102 start=runs/why/roads/lent/l102@24500 split=102 order=102 data=without/500 stop=never limit=32500 save=end
+divisions-105 start=runs/why/roads/lent/l105@23000 split=105 order=105 data=without/500 stop=never limit=31000 save=end
+divisions-109 start=runs/why/roads/lent/l109@15500 split=109 order=109 data=without/500 stop=never limit=23500 save=end

@@ -1,0 +1,10 @@
+narrow/plain/s100 --seed 100 --width 64 --stop-at 40000
+narrow/plain/s101 --seed 101 --width 64 --stop-at 40000
+narrow/plain/s102 --seed 102 --width 64 --stop-at 40000
+narrow/plain/s103 --seed 103 --width 64 --stop-at 40000
+narrow/plain/s104 --seed 104 --width 64 --stop-at 40000
+two-wide/plain/s100 --seed 100 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s101 --seed 101 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s102 --seed 102 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s103 --seed 103 --layers 2 --ffn 512 --stop-at 40000
+two-wide/plain/s104 --seed 104 --layers 2 --ffn 512 --stop-at 40000

@@ -1,0 +1,7 @@
+# The control that the review's loans on six new seeds lacked: the same start, AdamW's moments at 0 and the same draws, on the whole half all along.
+whole-110 start=runs/why/cohort/s110@7500 split=110 order=110001 data=half stop=told limit=30000 save=end
+whole-111 start=runs/why/cohort/s111@7500 split=111 order=111001 data=half stop=told limit=30000 save=end
+whole-112 start=runs/why/cohort/s112@7500 split=112 order=112001 data=half stop=told limit=30000 save=end
+whole-113 start=runs/why/cohort/s113@7500 split=113 order=113001 data=half stop=told limit=30000 save=end
+whole-114 start=runs/why/cohort/s114@7500 split=114 order=114001 data=half stop=told limit=30000 save=end
+whole-116 start=runs/why/cohort/s116@7500 split=116 order=116001 data=half stop=told limit=30000 save=end

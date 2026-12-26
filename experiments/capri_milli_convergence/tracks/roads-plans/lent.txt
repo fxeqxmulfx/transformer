@@ -1,0 +1,5 @@
+# The four runs of loan.txt that left by a rule, again, their weights saved shortly before the exit.
+l101 start=runs/why/cohort/s101@7500 split=101 order=101 data=half/2@12000:half limit=18500 stop=never save=18500
+l102 start=runs/why/cohort/s102@7500 split=102 order=102 data=half/2@12000:half limit=24500 stop=never save=24500
+l105 start=runs/why/cohort/s105@7500 split=105 order=105 data=half/2@12000:half limit=23000 stop=never save=23000
+l109 start=runs/why/cohort/s109@7500 split=109 order=109 data=half/2@12000:half limit=15500 stop=never save=15500

@@ -1,0 +1,17 @@
+# Shortly before an exit by a rule: the same triples on, or others in their place.
+half-115-27500-115 start=runs/why/cohort/s115@27500 split=115 order=115 data=half limit=47500 save=end
+half-115-27500-1115 start=runs/why/cohort/s115@27500 split=115 order=1115 data=half limit=47500 save=end
+others-115-27500-115 start=runs/why/cohort/s115@27500 split=115 order=115 data=others limit=47500 save=end
+others-115-27500-1115 start=runs/why/cohort/s115@27500 split=115 order=1115 data=others limit=47500 save=end
+half-122-25000-122 start=runs/why/cohort/s122@25000 split=122 order=122 data=half limit=45000 save=end
+half-122-25000-1122 start=runs/why/cohort/s122@25000 split=122 order=1122 data=half limit=45000 save=end
+others-122-25000-122 start=runs/why/cohort/s122@25000 split=122 order=122 data=others limit=45000 save=end
+others-122-25000-1122 start=runs/why/cohort/s122@25000 split=122 order=1122 data=others limit=45000 save=end
+half-115-25000-115 start=runs/why/cohort/s115@25000 split=115 order=115 data=half limit=45000 save=end
+half-115-25000-1115 start=runs/why/cohort/s115@25000 split=115 order=1115 data=half limit=45000 save=end
+others-115-25000-115 start=runs/why/cohort/s115@25000 split=115 order=115 data=others limit=45000 save=end
+others-115-25000-1115 start=runs/why/cohort/s115@25000 split=115 order=1115 data=others limit=45000 save=end
+half-122-22500-122 start=runs/why/cohort/s122@22500 split=122 order=122 data=half limit=42500 save=end
+half-122-22500-1122 start=runs/why/cohort/s122@22500 split=122 order=1122 data=half limit=42500 save=end
+others-122-22500-122 start=runs/why/cohort/s122@22500 split=122 order=122 data=others limit=42500 save=end
+others-122-22500-1122 start=runs/why/cohort/s122@22500 split=122 order=1122 data=others limit=42500 save=end

@@ -1,0 +1,9 @@
+# After the review: the networks that had not switched by 70,000, 36,000 updates more, in the unit that their weights have grown to.
+two/on/s103 --seed 103 --from runs/why/depth/two/hot/s103:70000 --unit-of runs/why/depth/two/plain/s103:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+two/on/s100 --seed 100 --from runs/why/depth/two/hot/s100:70000 --unit-of runs/why/depth/two/plain/s100:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+two/on/s101 --seed 101 --from runs/why/depth/two/hot/s101:70000 --unit-of runs/why/depth/two/plain/s101:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+two/on/s102 --seed 102 --from runs/why/depth/two/hot/s102:70000 --unit-of runs/why/depth/two/plain/s102:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+two/on/s104 --seed 104 --from runs/why/depth/two/hot/s104:70000 --unit-of runs/why/depth/two/plain/s104:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+whole/on/s101 --seed 101 --from runs/why/depth/whole/s101:70000 --unit-of runs/why/cohort/s101:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+whole/on/s102 --seed 102 --from runs/why/depth/whole/s102:70000 --unit-of runs/why/cohort/s102:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000
+whole/on/s104 --seed 104 --from runs/why/depth/whole/s104:70000 --unit-of runs/why/cohort/s104:40000 --rate 2e-2 --decay 2e-2 --stop-at 106000 --save-every 9000

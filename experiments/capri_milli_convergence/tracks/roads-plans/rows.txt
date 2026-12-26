@@ -1,0 +1,5 @@
+# parts-on-four.txt with the rows, which parts.txt had for two seeds.
+late-101-early-rows start=runs/why/roads/lent/l101@18500+rows:runs/why/cohort/s101@7500 split=101 order=101 stop=told limit=26500 save=end
+late-102-early-rows start=runs/why/roads/lent/l102@24500+rows:runs/why/cohort/s102@7500 split=102 order=102 stop=told limit=32500 save=end
+late-105-early-rows start=runs/why/roads/lent/l105@23000+rows:runs/why/cohort/s105@7500 split=105 order=105 stop=told limit=31000 save=end
+late-109-early-rows start=runs/why/roads/lent/l109@15500+rows:runs/why/cohort/s109@7500 split=109 order=109 stop=told limit=23500 save=end

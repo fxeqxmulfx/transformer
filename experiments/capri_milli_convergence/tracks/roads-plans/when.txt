@@ -1,0 +1,13 @@
+# When is it decided: the same triples in two new orders from three updates.
+when-115-20000-1 start=runs/why/cohort/s115@20000 split=115 order=1115 limit=45000 save=end
+when-115-20000-2 start=runs/why/cohort/s115@20000 split=115 order=2115 limit=45000 save=end
+when-122-20000-1 start=runs/why/cohort/s122@20000 split=122 order=1122 limit=45000 save=end
+when-122-20000-2 start=runs/why/cohort/s122@20000 split=122 order=2122 limit=45000 save=end
+when-115-15000-1 start=runs/why/cohort/s115@15000 split=115 order=1115 limit=45000 save=end
+when-115-15000-2 start=runs/why/cohort/s115@15000 split=115 order=2115 limit=45000 save=end
+when-122-15000-1 start=runs/why/cohort/s122@15000 split=122 order=1122 limit=45000 save=end
+when-122-15000-2 start=runs/why/cohort/s122@15000 split=122 order=2122 limit=45000 save=end
+when-115-10000-1 start=runs/why/cohort/s115@10000 split=115 order=1115 limit=45000 save=end
+when-115-10000-2 start=runs/why/cohort/s115@10000 split=115 order=2115 limit=45000 save=end
+when-122-10000-1 start=runs/why/cohort/s122@10000 split=122 order=1122 limit=45000 save=end
+when-122-10000-2 start=runs/why/cohort/s122@10000 split=122 order=2122 limit=45000 save=end

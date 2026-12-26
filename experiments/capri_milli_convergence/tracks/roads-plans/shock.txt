@@ -1,0 +1,14 @@
+# The late models of erase.txt and again-on-four.txt, every weight times 1 + 0.25 g: the loss on the triples that they know goes up at once by as much as
+# the swap of the triples raises it, and the triples stay.
+shock-115-1 start=runs/why/cohort/s115@27500~0.25:1 split=115 order=115 data=half stop=told limit=35500 save=end
+shock-122-1 start=runs/why/cohort/s122@25000~0.25:1 split=122 order=122 data=half stop=told limit=33000 save=end
+shock-101-1 start=runs/why/roads/lent/l101@18500~0.25:1 split=101 order=101 data=half stop=told limit=26500 save=end
+shock-102-1 start=runs/why/roads/lent/l102@24500~0.25:1 split=102 order=102 data=half stop=told limit=32500 save=end
+shock-105-1 start=runs/why/roads/lent/l105@23000~0.25:1 split=105 order=105 data=half stop=told limit=31000 save=end
+shock-109-1 start=runs/why/roads/lent/l109@15500~0.25:1 split=109 order=109 data=half stop=told limit=23500 save=end
+shock-115-2 start=runs/why/cohort/s115@27500~0.25:2 split=115 order=115 data=half stop=told limit=35500 save=end
+shock-122-2 start=runs/why/cohort/s122@25000~0.25:2 split=122 order=122 data=half stop=told limit=33000 save=end
+shock-101-2 start=runs/why/roads/lent/l101@18500~0.25:2 split=101 order=101 data=half stop=told limit=26500 save=end
+shock-102-2 start=runs/why/roads/lent/l102@24500~0.25:2 split=102 order=102 data=half stop=told limit=32500 save=end
+shock-105-2 start=runs/why/roads/lent/l105@23000~0.25:2 split=105 order=105 data=half stop=told limit=31000 save=end
+shock-109-2 start=runs/why/roads/lent/l109@15500~0.25:2 split=109 order=109 data=half stop=told limit=23500 save=end

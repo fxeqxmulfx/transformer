@@ -367,8 +367,14 @@ pub enum Decayed {
     Up,
 }
 
+/// Given the tokens of a pass by position and the last position's rows of the stream before a block, two BF16 values a word, the rows to put
+/// in their place, if any. The backward pass takes what it adds for a constant.
+pub type Between = Box<dyn FnMut(&[u32], Vec<u32>) -> Option<Vec<u32>>>;
+
 pub struct Recipe {
     shape: Shape,
+    /// What stands before one block, from 0, in training and in scoring.
+    pub between: Option<(usize, Between)>,
     trainer: Trainer,
     decayed: Decayed,
     /// The weights of the table and the matrices that updates leave alone.
@@ -534,6 +540,7 @@ impl Recipe {
         let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
+            between: None,
             trainer: Trainer::Recipe,
             decayed: Decayed::All,
             frozen: 0..0,
@@ -643,10 +650,25 @@ impl Recipe {
         self.decayed = decayed;
     }
 
+    /// Puts the FP32 masters and the two moments where a run left them, [`Recipe::weights`] and [`Recipe::moments`], so that
+    /// it goes on bit for bit: [`Recipe::new`] starts from the BF16 values of its weights and moments of 0.
+    pub fn resume(&mut self, weights: &[f32], first: &[f32], second: &[f32]) -> Result<()> {
+        self.p.write(weights)?;
+        self.m.write(first)?;
+        self.v.write(second)?;
+        Ok(self.low.write(&pack(&weights[..self.shape.gains()]))?)
+    }
+
     /// Holds the weights of `range`, of the table and the matrices, through the updates to come. It
     /// starts and ends where a matrix does.
     pub fn freeze(&mut self, range: std::ops::Range<usize>) {
         self.frozen = range;
+    }
+
+    /// Sets the weights from `start` on, gains or offsets, whose masters the kernels read, to `values`.
+    pub fn set(&mut self, start: usize, values: &[f32]) -> Result<()> {
+        assert!(start >= self.shape.gains());
+        Ok(self.p.part_mut(start..start + values.len())?.write(values)?)
     }
 
     /// The normed table, the angles, the lookup and every block over `w` windows of `tokens`, then
@@ -654,7 +676,7 @@ impl Recipe {
     fn forward(&mut self, w: usize, train: Option<usize>) -> Result<()> {
         #[rustfmt::skip]
         let Recipe { shape: s, fit, k, p, low, ang, tn, rt, tokens, stokens, xs, acts, kept, ys, scratch, skept,
-                     logits, spare, .. } = self;
+                     logits, spare, between, .. } = self;
         let (s, fit) = (*s, *fit);
         let (r, vocab, words, bands) = (s.positions * w, s.tokens, s.width / 2, s.bands());
         let rw = r * words;
@@ -679,6 +701,12 @@ impl Recipe {
                 vocab as u32))?;
         for (l, v) in acts.iter_mut().enumerate() {
             let at = (slot(l), slot(l + 1));
+            if let Some((_, change)) = between.as_mut().filter(|(block, _)| *block == l) {
+                let mut last = stream.part_mut(at.0 + rw - w * words..at.0 + rw)?;
+                if let Some(rows) = change(&tokens.read()?, last.read()?) {
+                    last.write(&rows)?;
+                }
+            }
             match train {
                 Some(_) => block(k, s, fit, l, w, p, low, ang, stream, at, v, kept, l * r, spare)?,
                 None => block(k, s, fit, l, w, p, low, ang, stream, at, scratch, skept, 0, spare)?,
@@ -1050,5 +1078,6 @@ impl Recipe {
     }
 }
 
+pub mod accumulate;
 #[cfg(test)]
 mod tests;

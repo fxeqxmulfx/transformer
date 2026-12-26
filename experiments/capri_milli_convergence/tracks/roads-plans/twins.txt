@@ -1,0 +1,7 @@
+# Three shaken copies of each of the cohort's first two seeds that left by a rule, from the first weights.
+t115-1 start=115~1e-4:1 split=115 order=115 limit=45000 save=end
+t115-2 start=115~1e-4:2 split=115 order=115 limit=45000 save=end
+t115-3 start=115~1e-4:3 split=115 order=115 limit=45000 save=end
+t122-1 start=122~1e-4:1 split=122 order=122 limit=45000 save=end
+t122-2 start=122~1e-4:2 split=122 order=122 limit=45000 save=end
+t122-3 start=122~1e-4:3 split=122 order=122 limit=45000 save=end

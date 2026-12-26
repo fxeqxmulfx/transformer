@@ -1,0 +1,13 @@
+# The attentions in two halves, each of the size of the FFNs, 131,072 weights: the late model with the early queries and keys, or with the early values and outputs.
+late-115-early-pattern start=runs/why/cohort/s115@27500+query:runs/why/cohort/s115@10000+key:runs/why/cohort/s115@10000 split=115 order=115 stop=told limit=35500 save=end
+late-115-early-content start=runs/why/cohort/s115@27500+value:runs/why/cohort/s115@10000+out:runs/why/cohort/s115@10000 split=115 order=115 stop=told limit=35500 save=end
+late-122-early-pattern start=runs/why/cohort/s122@25000+query:runs/why/cohort/s122@10000+key:runs/why/cohort/s122@10000 split=122 order=122 stop=told limit=33000 save=end
+late-122-early-content start=runs/why/cohort/s122@25000+value:runs/why/cohort/s122@10000+out:runs/why/cohort/s122@10000 split=122 order=122 stop=told limit=33000 save=end
+late-101-early-pattern start=runs/why/roads/lent/l101@18500+query:runs/why/cohort/s101@7500+key:runs/why/cohort/s101@7500 split=101 order=101 stop=told limit=26500 save=end
+late-101-early-content start=runs/why/roads/lent/l101@18500+value:runs/why/cohort/s101@7500+out:runs/why/cohort/s101@7500 split=101 order=101 stop=told limit=26500 save=end
+late-102-early-pattern start=runs/why/roads/lent/l102@24500+query:runs/why/cohort/s102@7500+key:runs/why/cohort/s102@7500 split=102 order=102 stop=told limit=32500 save=end
+late-102-early-content start=runs/why/roads/lent/l102@24500+value:runs/why/cohort/s102@7500+out:runs/why/cohort/s102@7500 split=102 order=102 stop=told limit=32500 save=end
+late-105-early-pattern start=runs/why/roads/lent/l105@23000+query:runs/why/cohort/s105@7500+key:runs/why/cohort/s105@7500 split=105 order=105 stop=told limit=31000 save=end
+late-105-early-content start=runs/why/roads/lent/l105@23000+value:runs/why/cohort/s105@7500+out:runs/why/cohort/s105@7500 split=105 order=105 stop=told limit=31000 save=end
+late-109-early-pattern start=runs/why/roads/lent/l109@15500+query:runs/why/cohort/s109@7500+key:runs/why/cohort/s109@7500 split=109 order=109 stop=told limit=23500 save=end
+late-109-early-content start=runs/why/roads/lent/l109@15500+value:runs/why/cohort/s109@7500+out:runs/why/cohort/s109@7500 split=109 order=109 stop=told limit=23500 save=end
