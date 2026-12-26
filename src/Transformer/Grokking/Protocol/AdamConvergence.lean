@@ -114,10 +114,11 @@ These differ, or were not said, the largest difference first.
   least half of the questions AdamW then answers every seen question, with decay `10⁻⁴` at each such
   width and with `0.01` from the width `100000` on. For the unseen questions the width is not
   computed.
-* At the width `128` of the programs, `ε = 10⁻⁸`, the same means and the decays `0.01` and `10⁻⁴` AdamW
-  answers every seen question (`DivisionSum.AdamRecorded`), and for `10⁻⁴` from the width `98` on. The
-  widths `98` to `127` at the decay `0.01` stay open, and so do the unseen questions at all these
-  widths.
+* At the width `128`, `ε = 10⁻⁸`, the same means and the decays `0.01` and `10⁻⁴` AdamW answers every
+  seen question (`DivisionSum.AdamRecorded`), and for `10⁻⁴` from the width `98` on. The widths `98`
+  to `127` at the decay `0.01` stay open, and so do the unseen questions at all these widths.
+* The widths of `DivisionSum.Adam*` count complex numbers. The programs have the width `128` in real
+  numbers, and no theorem here is about real factors of that width.
 * No bound on the rate is computed. So all these theorems are about other runs than the recorded
   ones.
 * "Almost every start" is for the Lebesgue measure on all coordinates. The programs start some

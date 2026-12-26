@@ -24,7 +24,7 @@ proved bounds on every threshold, `31` for the second-order theorem and `952` fo
 runs, do not exclude `0.01` or `10⁻⁴` for a mean over `451632` questions; `952` does not exclude `1`
 either. For models wider than `9409` the second condition is not needed at all (`AdamWideSeen`,
 `AdamWideHidden`). For the seen questions alone the recorded `ε` with the decay `0.01` or `10⁻⁴` is
-enough at the width `128` (`AdamRecorded`).
+enough at the complex width `128` (`AdamRecorded`).
 
 The target is the wave `ψ(a / b + c)` at one fixed frequency, one complex number for a question with
 the squared distance as its error, and the answer is read off that wave as the nearest of its `97`

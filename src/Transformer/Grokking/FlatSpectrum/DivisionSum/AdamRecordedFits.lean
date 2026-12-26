@@ -12,7 +12,7 @@ The statements are not there.
 `rowsFit_of_half_ratio` is the second case of `AdamRecordedRows`: `RowsFit` for `97` columns, `31`
 vectors and a ratio `ε / decay` of at least `9 / 20`. The mean over `count` questions at `ε = 10⁻⁸`
 and decay `0.01` has the ratio `count / 10⁶`, which is `0.4516…` for the `451632` questions of a half
-split. The width `128 = 97 + 31` has `31` such vectors, and that is the width of the programs.
+split. The complex width `128 = 97 + 31` has `31` such vectors.
 
 With `20` vectors or fewer the same inequality is false at the ratio of the half split
 (`not_rowsFit_of_le_twenty`), so this argument does not come below the width `118` there. Between `21`

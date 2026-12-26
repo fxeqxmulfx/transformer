@@ -6,12 +6,12 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.ExplicitDecayLower
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSeen
 
 /-!
-# At the recorded `ε` and decay a model of width `128` answers every seen question
+# At the recorded `ε` and decay a model of complex width `128` answers every seen question
 
 Source: openai/grok at 3d64b1d8, `grok/training.py`, `CustomAdamW.step` and `_step` (a mean loss);
 the `ε = 10⁻⁸` and the decays `10⁻⁴` and `0.01` of `experiments/capri_milli_v2/capri_milli_v2.cu`
-and of the README of `experiments/capri_milli_v3`, whose width is `128`; the task
-`(a / b + c) mod 97`; `review/flat_spectrum.md`, items WD10 and WD20.
+and of the README of `experiments/capri_milli_v3`; the task `(a / b + c) mod 97`;
+`review/flat_spectrum.md`, items WD10 and WD20.
 
 `AdamWideSeen` has the answers to the seen questions from the width `9410` on for the decay `10⁻⁴`
 and from `100000` on for `0.01`. Here the widths go down to `98` and to `128`
@@ -36,10 +36,13 @@ What this leaves open.
   answer a seen question wrongly is not known.
 * It is about the *seen* questions. `AdamWideHidden` is about the others, at widths that are not
   computed.
+* The width counts complex numbers. A row of `U` or `V` has `128` of them, `256` real numbers, where
+  the programs have the width `128` in real numbers. Real factors of that width are another model, and
+  it is not covered.
 * The target is the wave `ψ(a / b + c)` at one fixed frequency, one complex number for a question,
   and the answer is read off as the nearest of its `97` values. The programs have `97` free logits
-  and the cross-entropy, and a network that is not a product of two matrices. Only the width, `ε`,
-  the decay and the number of the questions are theirs.
+  and the cross-entropy, and a network that is not a product of two matrices. Only `ε`, the decay and
+  the number of the questions are theirs.
 * The rate is below a bound that is not computed; the batch is all of `Ω`; every number is decayed.
 -/
 
@@ -117,18 +120,19 @@ theorem meanRunAnswers_seen_of_ratio (Ω : Set Question) {count eps decay : ℝ}
   · exact largest_lt_of_large_ratio (mul_pos count_pos eps_pos) decay_pos ratio decay_le strength_le
       (by simpa using closed)
 
-/-- **At the recorded `ε = 10⁻⁸` and decays `10⁻⁴` and `0.01` the width `128` answers every seen
-question.** The loss is the mean over `count` questions, between `451632`, the size of the half
+/-- **At the recorded `ε = 10⁻⁸` and decays `10⁻⁴` and `0.01` the complex width `128` answers every
+seen question.** The loss is the mean over `count` questions, between `451632`, the size of the half
 splits of `experiments/capri_milli_v3`, and `903264`; the set `Ω` is any. For the decay `10⁻⁴` the
-width is at least `98`, for the decay `0.01` at least `128`, the width of the programs. For all
+width is at least `98`, for the decay `0.01` at least `128`, in complex numbers. For all
 `0 ≤ β₁, β₂ < 1`, every warmup, every box of starts inside `decay · |x i| < 1` and every rate below a
 bound, almost every start of the box has a run of full-batch AdamW that converges to a product of
 two matrices of this width that answers every question of `Ω`; from some step on the model does.
 
 Not promised: the unseen questions; the recorded rate, which is not compared with the bound;
-minibatches; the widths `98` to `127` at the decay `0.01`; and nothing about the network of the
-programs. The model is a product of two matrices, its target is one given wave `ψ(a / b + c)` with
-the squared error, and the answer is the nearest of the `97` values of that wave. -/
+minibatches; the widths `98` to `127` at the decay `0.01`; real factors; and nothing about the
+network of the programs, whose width `128` counts real numbers. The model is a product of two complex
+matrices, its target is one given wave `ψ(a / b + c)` with the squared error, and the answer is the
+nearest of the `97` values of that wave. -/
 theorem meanRunAnswers_seen_recorded_narrow (Ω : Set Question) {count : ℝ}
     (half_le : 451632 ≤ count) (count_le : count ≤ 903264) {k : Type u} [Fintype k] :
     (98 ≤ Fintype.card k → MeanRunAnswers Ω Ω count (1 / 10 ^ 8) (1 / 10 ^ 4) k) ∧
@@ -148,7 +152,7 @@ theorem meanRunAnswers_seen_recorded_narrow (Ω : Set Question) {count : ℝ}
       rw [unit, Nat.cast_ofNat] at closed
       exact largest_lt_of_half_ratio (by linarith) (by linarith) closed
 
-/-- The width and the constants of the programs: `128`, the half split, `ε = 10⁻⁸`, decay `0.01`. -/
+/-- The complex width `128`, the half split, `ε = 10⁻⁸` and the decay `0.01`. -/
 example (Ω : Set Question) : MeanRunAnswers Ω Ω 451632 (1 / 10 ^ 8) (1 / 100) (Fin 128) :=
   (meanRunAnswers_seen_recorded_narrow Ω le_rfl (by norm_num)).2 (by simp)
 

@@ -38,7 +38,7 @@ divided by `count`. For all `0 ≤ β₁, β₂ < 1`, every warmup (that of open
 `|x i| ≤ size` with `decay · size < 1` there is a `rateBound > 0` such that at every constant rate
 below it (after the warmup) almost every start of the box has a run that converges, its limit
 answers every question of `goal`, and from some step on the model does. The bound on the rate is not
-computed. -/
+computed. The entries of the factors are complex, so the width `k` is `2 k` real numbers in a row. -/
 def MeanRunAnswers (Ω goal : Set Question) (count eps decay : ℝ) (k : Type u) [Fintype k] : Prop :=
   ∀ beta1 beta2 : ℝ, 0 ≤ beta1 → beta1 < 1 → 0 ≤ beta2 → beta2 < 1 → ∀ (warmup : ℕ) (size : ℝ),
     decay * size < 1 → ∃ rateBound > 0, ∀ rate, 0 < rate → rate < rateBound →
