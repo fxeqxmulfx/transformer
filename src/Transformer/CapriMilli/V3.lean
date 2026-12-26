@@ -121,11 +121,12 @@ These differ, and a reader of a theorem has to look which one it has:
   `0.01`. Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`) reach them,
   and their starts are as good as impossible (`Wide.JointTrapSize`).
 * *The energy and the bound of the offsets and the gains.* `V3.StaysRight` and what follows from it
-  ask for an energy below `log 2 / N`. The recorded networks with SiLU, right on all seen triples,
-  do not have it at the recorded `ε` and decay (`V3.ActivationTraining`). `V3.StaysWrong` and
-  `V3.StaysWhile` ask for less, and `V3.StaysHalf` says which recorded weights have it: three, and
-  each is the last of its run. Their gains reach `100` and their offsets `13`, so with the
-  `bound = 2` of many examples here they are in the case of an escape.
+  ask for an energy below `log 2 / N`. The ten seeds, right on all seen triples in the end, do not
+  have it at their `ε` and decay (`V3.ActivationTraining`). `V3.StaysWrong` and `V3.StaysWhile` ask
+  for less, and three of the ten have that after their last update. In one recorded run with the
+  decay `0.1` both conditions hold, and answers are lost all the same (`V3.StaysHalf`). The gains
+  reach `100` and the offsets `13`, so with the `bound = 2` of many examples here these runs are in
+  the case of an escape.
 * *A right answer* is here a strictly largest logit; the program takes the first of the largest. So
   what is right here is right there, and where all logits are equal, as at the limits of the trap in
   `Wide`, no triple is right here, and the `9312` of `903264` with the answer `0` are right there.

@@ -22,20 +22,22 @@ are right, or an offset or a gain has passed `bound`.
 proved; `experiments/capri_milli_convergence/tracks/stays-right.md` has the program and the tables.
 Every file of the recipe is in the box, with `bound = 128` and starts below `50`.
 
-* Three of the `100` files of the ten seeds have a loss that is low enough: those after the last
+* **Three of the `100` files of the ten seeds have a loss that is low enough**, those after the last
   update of the seeds `2`, `5` and `7`. From there the penalty could fall by `72`, `136` and `90`,
-  out of `332`, `383` and `391`. But nothing is recorded after them. So **between no two files of
-  a run does the condition hold**. None of the `992` files of the runs `s100` to `s131` has such a
-  loss.
-* **Before the cooldown the answers do not stay right.** In each of the `80` files of the ten seeds
-  after `50000` to `400000` updates some seen triples are wrong, `5` at the least. Three files of
-  the other runs have all of them right, those of the seeds `108`, `113` and `130`, and in the next
-  file, `10000` updates later, `378`, `1757` and `533` are wrong.
-* By `seedRun_wrong_le_from` a run on the whole half at small enough rates, with the same losses and
-  penalties after two updates, has at most `9`, `14` and `4` wrong after the second. So the rate
-  `0.01` with drawn batches is no case of these theorems.
+  out of `332`, `383` and `391`. But nothing is recorded after them, so the condition holds between
+  no two files of a run. None of the `992` files of the runs `s100` to `s131` has such a loss.
+* **Before the cooldown the answers of the ten seeds do not stay right.** In each of their `80`
+  files after `50000` to `400000` updates some seen triples are wrong, `5` at the least.
+* **Where the condition does hold between files, answers are lost all the same.** This is the seed
+  `9` of the ten runs with the rate `0.003` and the decay `0.1`; `activationRun_right_while_penalty`
+  has the condition for them. The file after `300000` updates meets it with every later one, and
+  even the loss and `ε` times the whole penalty are together below `log 2 / N` there, as
+  `activationRun_keeps_right` asks. After `350000` and `400000` updates `77` and `299` seen triples
+  are wrong, and after the last one none.
 
-Why the last networks are right, after a cooldown in which the rate falls to `0`, is not explained.
+So that run is no case of these theorems. It has a rate that need not be below `rateBound`, drawn
+batches and rounded arithmetic; which of the three matters was not tested. Why the last networks
+are right, after a cooldown in which the rate falls to `0`, is not explained.
 
 **The condition can hold.** `exists_start_right_while` has a start that is right on all `903264`
 triples, for a decay below some bound that is not computed, and any set of seen triples. For the
