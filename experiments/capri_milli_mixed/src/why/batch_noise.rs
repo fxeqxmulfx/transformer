@@ -8,8 +8,9 @@
 //! weights at the start, as `recipe --then-decay relative:F`. `--only N` trains on `N` triples of the training half and no others ([`some_of`]), so that
 //! `--only N --windows N --draws cycle` has the whole gradient of its loss at every update and no noise. `--hold R` takes the decay away too and makes every update a
 //! move of the table and the matrices by `R` of their size, in the direction that AdamW gives it ([`hold::held`]), and its lines end with
-//! what fills AdamW's denominator squared at the report before, the draw and the gradient of the loss ([`hold::filling`]). The run ends at the first report above `--until`. Its lines
-//! are those of `recipe` with the root mean square of the table and the matrices, and how far the last update and the
+//! what fills AdamW's denominator squared at the report before, the draw and the gradient of the loss ([`hold::filling`]).
+//!
+//! The run ends at the first report above `--until`. Its lines are those of `recipe` with the root mean square of the table and the matrices, and how far the last update and the
 //! last report's updates moved them against it. With `--draws fresh` and one pass of 2,048 windows it is `recipe`, bit for
 //! bit.
 //!
@@ -19,7 +20,7 @@
 //! root mean square of a report's last update against the weights, the updates times its square, which is the road that the README's
 //! model of a valley says a run has gone (an estimate from one update in each report), and the draw's share of what fills the denominator.
 //!
-//! `why batch-noise path ...` is in [`path`].
+//! `why batch-noise path ...` and `shares PATH.jsonl...` are in [`path`].
 
 mod hold;
 mod path;
