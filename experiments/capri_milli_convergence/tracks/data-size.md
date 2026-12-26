@@ -160,3 +160,17 @@ But `h7057-t12` and `c24` have the same number of triples, of pairs and of tripl
 15. `h7057-t12`: less than 10% of the held-out triples on both, at least 60% of the seen ones.
 16. `t25`: neither leaves; the seen triples end at 15 to 30%.
 17. `t37`: both leave. I am not sure of this one.
+
+15 and 16 held, both seeds each. `t37`: one leaves (12,250), one goes by rote, so 17 failed.
+
+**A change to the second stage, before the runs it takes away had started.** The track `warmup` has run the plain recipe without hidden pairs on seeds
+100 to 103 up to 45,000 updates (`runs/why/warmup/none-hidden`): none leaves, with the same training loss of 4.53 as `h0` here. That answers 10, and `h0` on seeds 101 to 103 is
+dropped. Its updates go to more hidden pairs at the plain number of triples, where only their number changes:
+
+| Cell | Triples | Hidden pairs | Pairs seen | Triples a pair | Limit | Seeds |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `h2000` | 451,632 | 2,000 | 7,409 | 61 | 40,000 | 101, 102 |
+| `h4704-t50` | 451,584 | 4,704 | 4,705 | 96 | 40,000 | 101, 102 |
+
+18. All four leave: half of the table is too much for the rote. (`h4704-t50` has no held-out triples of seen pairs; there more than 40% of the seen ones, 1.2 million bits, cannot be rote.)
+19. None has a clock: less than 10% of the hidden pairs at 40,000. The hint of hidden pairs is a table, and a larger one makes for a table.
