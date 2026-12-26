@@ -4,7 +4,7 @@
 //! share of the variance between the two groups of the best cut and how often as many draws from a uniform
 //! distribution, the flattest with one mode, reach it.
 
-use super::reports::{self, Exit, Report};
+use super::reports::{self, BY_ROTE, Exit, Report};
 use super::statistics::{below, chance_of_two_groups, deviation, mean, rank_correlation, two_groups};
 use crate::Result;
 use std::path::Path;
@@ -15,6 +15,8 @@ const DRAWS: usize = 100_000;
 pub struct Reading {
     pub label: String,
     pub exit: Report,
+    /// The update of the first character and the memory before it.
+    memory: Option<(usize, f64)>,
     /// The first reports of 10% of the hidden pairs and of 90% of the others.
     hidden: Option<usize>,
     others: Option<usize>,
@@ -27,6 +29,7 @@ impl Reading {
         Some(Reading {
             label,
             exit: reports::leaving(reports)?,
+            memory: reports::memory(reports),
             hidden: update(reports::first(reports, |report| report.hidden >= 0.10)),
             others: update(reports::first(reports, |report| report.others >= 0.90)),
             without_table: reports::without_table(reports),
@@ -60,6 +63,31 @@ fn groups_of(name: &str, values: &[f64]) {
     );
 }
 
+/// Whether the memory before the first character says the road, by the cut [`BY_ROTE`].
+fn by_memory(readings: &[Reading]) {
+    let known: Vec<(f64, Exit)> =
+        readings.iter().filter_map(|reading| Some((reading.memory?.1, reading.exit.exit()))).collect();
+    let count =
+        |above: bool, exit: Exit| known.iter().filter(|one| (one.0 >= BY_ROTE) == above && one.1 == exit).count();
+    println!(
+        "memory of {BY_ROTE} or more: {} by a rule, {} by rote; less: {} by a rule, {} by rote",
+        count(true, Exit::Rule),
+        count(true, Exit::Rote),
+        count(false, Exit::Rule),
+        count(false, Exit::Rote)
+    );
+    let of = |exit: Exit| known.iter().filter(|one| one.1 == exit).map(|one| one.0).collect::<Vec<_>>();
+    let (rule, rote) = (of(Exit::Rule), of(Exit::Rote));
+    if !rule.is_empty() && !rote.is_empty() {
+        println!(
+            "memory: rote {}, rule {}; a rote exit has the smaller one with chance {:.3}",
+            range(&rote),
+            range(&rule),
+            below(&rote, &rule)
+        );
+    }
+}
+
 /// The label of a log: its directory of `recipe`'s runs, else its own name.
 fn label(path: &Path) -> String {
     let named = if path.file_name().is_some_and(|name| name == "train.log") { path.parent() } else { Some(path) };
@@ -79,8 +107,10 @@ pub fn run(logs: &[String]) -> Result<()> {
             None => still.push(format!("{} ({} updates)", label(path), found.last().map_or(0, |report| report.update))),
         }
     }
-    println!("| run | exit | others there | hidden loss there | early rule | hidden 10% | others 90% | late rule |");
-    println!("| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |");
+    println!(
+        "| run | first character | memory | exit | others there | hidden loss there | early rule | hidden 10% | others 90% | late rule |"
+    );
+    println!("| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |");
     let time = |update: Option<usize>| update.map_or("-".to_string(), |update| format!("{update}"));
     for reading in &readings {
         let late = match reading.without_table {
@@ -90,8 +120,10 @@ pub fn run(logs: &[String]) -> Result<()> {
         };
         let exit = reading.exit;
         println!(
-            "| {} | {} | {:.1}% | {:.2} | {} | {} | {} | {late} |",
+            "| {} | {} | {} | {} | {:.1}% | {:.2} | {} | {} | {} | {late} |",
             reading.label,
+            time(reading.memory.map(|memory| memory.0)),
+            reading.memory.map_or("-".to_string(), |memory| format!("{:.2}", memory.1)),
             exit.update,
             100.0 * exit.others,
             exit.hidden_loss,
@@ -114,6 +146,7 @@ pub fn run(logs: &[String]) -> Result<()> {
         judged.iter().filter(|reading| reading.without_table == Some(true)).count(),
         judged.len()
     );
+    by_memory(&readings);
     let losses: Vec<f64> = readings.iter().map(|reading| reading.exit.hidden_loss).collect();
     let times: Vec<f64> = readings.iter().map(|reading| reading.exit.update as f64 / 1000.0).collect();
     let delays: Vec<f64> = readings.iter().filter_map(Reading::delay).collect();

@@ -1,10 +1,7 @@
-t100 start=100~1e-4:100 split=100 order=100 save=250,500,1000,2000,5000,7500,10000,12500
-t101 start=101~1e-4:101 split=101 order=101 save=250,500,1000,2000,5000,7500,10000,12500
-t102 start=102~1e-4:102 split=102 order=102 save=250,500,1000,2000,5000,7500,10000,12500
-t103 start=103~1e-4:103 split=103 order=103 save=250,500,1000,2000,5000,7500,10000,12500
-t104 start=104~1e-4:104 split=104 order=104
-t105 start=105~1e-4:105 split=105 order=105
-t106 start=106~1e-4:106 split=106 order=106
-t107 start=107~1e-4:107 split=107 order=107
-t108 start=108~1e-4:108 split=108 order=108
-t109 start=109~1e-4:109 split=109 order=109
+# Three shaken copies of each of the cohort's first two seeds that left by a rule, from the first weights.
+t115-1 start=115~1e-4:1 split=115 order=115 limit=45000 save=end
+t115-2 start=115~1e-4:2 split=115 order=115 limit=45000 save=end
+t115-3 start=115~1e-4:3 split=115 order=115 limit=45000 save=end
+t122-1 start=122~1e-4:1 split=122 order=122 limit=45000 save=end
+t122-2 start=122~1e-4:2 split=122 order=122 limit=45000 save=end
+t122-3 start=122~1e-4:3 split=122 order=122 limit=45000 save=end

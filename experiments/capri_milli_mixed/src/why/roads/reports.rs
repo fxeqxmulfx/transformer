@@ -17,10 +17,21 @@ pub const LEAVES: f64 = 0.10;
 /// The loss of the hidden pairs that parts the two exits: the middle of the recorded seeds' gap, 6.1, rounded.
 pub const GENERAL: f64 = 6.0;
 
+/// The held-out loss below which something of `x` is known: the standstill has 4.4 to 4.8, and to know whether `x` is a
+/// square leaves `ln (97 / 2) = 3.88`.
+const CHARACTER: f64 = 4.2;
+/// The reports between the first character and the reading of the memory, 500 updates.
+const BEFORE: usize = 2;
+/// The memory that parts the two exits, chosen after 85 runs were seen: all six above it left by a rule, and all but
+/// one below it by rote.
+pub const BY_ROTE: f64 = 0.35;
+
 /// One report: the shares answered and the mean losses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Report {
     pub update: usize,
+    /// The mean loss of the batches since the report before.
+    pub train_loss: f64,
     pub others_loss: f64,
     pub others: f64,
     pub hidden_loss: f64,
@@ -46,7 +57,14 @@ impl Report {
             Some((words.get(at + 1)?.parse().ok()?, words.get(at + 3)?.parse().ok()?))
         };
         let ((others_loss, others), (hidden_loss, hidden)) = (after("held-out")?, after("pairs")?);
-        Some(Report { update: words[0].parse().ok()?, others_loss, others, hidden_loss, hidden })
+        Some(Report {
+            update: words[0].parse().ok()?,
+            train_loss: words.get(2)?.parse().ok()?,
+            others_loss,
+            others,
+            hidden_loss,
+            hidden,
+        })
     }
 
     /// The early rule, of the report where the run leaves the standstill.
@@ -75,6 +93,15 @@ pub fn leaving(reports: &[Report]) -> Option<Report> {
     first(reports, |report| report.others >= LEAVES)
 }
 
+/// How much of its training triples a run has by rote when a first character of `x` comes: the loss of the held-out
+/// triples less that of the batches, `BEFORE` reports before the first one with a held-out loss below [`CHARACTER`] or
+/// 4% of the held-out triples right.
+pub fn memory(reports: &[Report]) -> Option<(usize, f64)> {
+    let at = reports.iter().position(|report| report.others_loss < CHARACTER || report.others >= 0.04)?;
+    let before = reports.get(at.checked_sub(BEFORE)?)?;
+    Some((reports[at].update, before.others_loss - before.train_loss))
+}
+
 /// The late rule: whether 10% of the hidden pairs come before 90% of the others, so that the run has no table stage;
 /// nothing if neither has come.
 pub fn without_table(reports: &[Report]) -> Option<bool> {
@@ -101,6 +128,21 @@ mod tests {
         lines + "final  seen 0.1 acc 1.0  held-out 0.1 acc 1.0  pairs 0.1 acc 1.0\n"
     }
 
+    /// The memory is read two reports before the first character: 4.8 less 4.3 here.
+    #[test]
+    fn the_memory_is_that_before_the_first_character() {
+        let line = |update: usize, train: f64, others: f64| {
+            format!(
+                "{update:6}  train {train:.4}  seen 4.0 acc 0.02  held-out {others:.4} acc 0.0200  pairs 7.0 acc 0.0\n"
+            )
+        };
+        let log = line(250, 4.5, 4.5) + &line(500, 4.3, 4.8) + &line(750, 4.2, 4.9) + &line(1000, 3.9, 4.1);
+        let (update, memory) = memory(&parsed(&log)).unwrap();
+        assert!(update == 1000 && (memory - 0.5).abs() < 1e-9, "{update} {memory}");
+        assert_eq!(super::memory(&parsed(&line(250, 4.5, 4.5))), None);
+        assert_eq!(super::memory(&parsed(&line(250, 4.5, 4.0))), None);
+    }
+
     #[test]
     fn both_rules_name_the_roads_of_made_up_logs() {
         let rote = parsed(&log(&[
@@ -110,7 +152,10 @@ mod tests {
             (1000, 0.99, 1.0, 0.6),
         ]));
         assert_eq!(rote.len(), 4);
-        assert_eq!(rote[1], Report { update: 500, others_loss: 3.1, others: 0.12, hidden_loss: 8.5, hidden: 0.01 });
+        assert_eq!(
+            rote[1],
+            Report { update: 500, train_loss: 4.0, others_loss: 3.1, others: 0.12, hidden_loss: 8.5, hidden: 0.01 }
+        );
         assert_eq!(leaving(&rote).map(|report| (report.update, report.exit())), Some((500, Exit::Rote)));
         assert_eq!(without_table(&rote), Some(false));
         let rule =

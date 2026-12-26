@@ -1,0 +1,11 @@
+# From 7,500 on, half of the triples that the cohort's run trains on.
+fewer-100 start=runs/why/cohort/s100@7500 split=100 order=100 data=half/2 limit=30000 save=end
+fewer-101 start=runs/why/cohort/s101@7500 split=101 order=101 data=half/2 limit=30000 save=end
+fewer-102 start=runs/why/cohort/s102@7500 split=102 order=102 data=half/2 limit=30000 save=end
+fewer-103 start=runs/why/cohort/s103@7500 split=103 order=103 data=half/2 limit=30000 save=end
+fewer-104 start=runs/why/cohort/s104@7500 split=104 order=104 data=half/2 limit=30000 save=end
+fewer-105 start=runs/why/cohort/s105@7500 split=105 order=105 data=half/2 limit=30000 save=end
+fewer-106 start=runs/why/cohort/s106@7500 split=106 order=106 data=half/2 limit=30000 save=end
+fewer-107 start=runs/why/cohort/s107@7500 split=107 order=107 data=half/2 limit=30000 save=end
+fewer-108 start=runs/why/cohort/s108@7500 split=108 order=108 data=half/2 limit=30000 save=end
+fewer-109 start=runs/why/cohort/s109@7500 split=109 order=109 data=half/2 limit=30000 save=end

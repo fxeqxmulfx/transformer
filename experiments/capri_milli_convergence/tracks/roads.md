@@ -97,3 +97,45 @@ cohort's seeds 100 to 109 gets a twin by today's trainer, with its first weights
 
 12. The twins' exits correlate by less than 0.4 in rank with the cohort's. All ten leave by rote.
 13. If so, no crossed design of the three can explain the time of the exit, whatever it is in: an effect of any of them would be shared by twins.
+
+## What was seen next, and withdrawals
+
+Written after 25 seeds of the cohort were in, and after a look at 50 repeats of track `foretelling` (`runs/why/foretelling/repeats`: from the first
+weights, 5,000 and 10,000 updates of `s100` to `s109`, on batches of another order). All of this is choice after seeing data.
+
+- **Leaving by a rule is there in today's build too**: `s115` and `s122` of the cohort, and one repeat, `s102` from 5,000 updates on with another order,
+  whose original left by rote. So 1c has lost its point: the old build differs by how often, if at all. Its runs and the twins of 2a
+  were taken off the queue before they had started, and predictions 10 to 13 are untested.
+- **What the runs that leave by a rule share** is what they are before it. In all of them the loss on the held-out triples has climbed to 4.66 to 4.78, while that of the triples
+  trained on has fallen to 4.25 to 4.37: they know a part of their triples **by rote**. The runs that leave by rote do so before that, at 4.4 to 4.6. (The
+  names cross: a run that knows triples by rote leaves by a rule, one that does not learns a table of pairs. So below I say *memory* for the first.)
+- So let the **memory** of a run be its held-out loss less its training loss, 500 updates before the first report that knows a character of `x` (held-out loss below 4.2, or 4% right).
+  Over the 45 whole runs so far (25 of the cohort, 10 recorded, 10 of 1b) it is −0.01 to 0.23 in the 39 that left by rote and 0.28 to 0.51 in the six that left by
+  a rule: no overlap. The time of the exit does worse: a rote exit is the earlier one with a chance of 0.87.
+- At the exit by a rule the clock is there at once: its shape has 370 of the scores' mean square in `s115` at 30,000 (track `clock-waves`), 0.008 in `s101`, which left by rote, there.
+- Track `data-size` has runs on 72 of the 97 values of `c`, whose memory grows faster: they leave by a rule at 18,750 and 19,500 with a memory of 0.65. Its run on 90% of
+  the triples has no memory, and leaves by rote as late as 26,500.
+
+## Stage 3, is it the memory? Design and predictions
+
+**The guess.** The standstill is a race. If a character of `x` grows in the weights first, a table of pairs is built on it. If the memory of single triples comes first, what ends it is the
+clock. Which wins is not laid down in the first weights, the halves or the batches; small pushes decide it, for some 15,000 updates. The recipe
+is that of the cohort, the runs go on from its saved weights with AdamW's moments at 0, and the plans are in `roads-plans/`.
+
+| Plan | Runs | What is changed | Control |
+| --- | ---: | --- | --- |
+| `twins` | 6 | three copies of `s115` and of `s122`, first weights shaken by `10⁻⁴` | the seeds themselves |
+| `fewer` | 10 | `s100` to `s109` from 7,500 on, half of their training triples, so that the memory grows faster | the cohort's ten runs; the repeats from 5,000 and 10,000: 1 of 40 left by a rule |
+| `all` | 10 | the same from 7,500 on, all triples of pairs not hidden, 1.86 times as many, so that no memory can grow | the same |
+| `erase` | 16 | `s115` from 27,500 and 25,000, `s122` from 25,000 and 22,500: held-out triples in place of those trained on; two orders | the same triples, the same orders |
+| `when` | 12 | `s115` and `s122` from 10,000, 15,000 and 20,000, two new orders each | |
+| `parts` | 12 | the late model with its FFNs, attentions or rows of 10,000, and the model of 10,000 with those of the late one | each other |
+
+14. `twins`: at most 2 of 6 leave by a rule. If the first weights, the halves and the batches decided, all 6 would.
+15. A memory of 0.35 or more says a rule and less says rote, right in 90% of all runs of this stage that know a first character, and of the cohort's seeds 125 to 131.
+16. `fewer`: at least 6 of 10 leave by 30,000, and at least 7 in 10 of those by a rule.
+17. `all`: none by a rule, however late. If lateness did it, the runs that leave after 26,000 would.
+18. `erase`: on the same triples at least 7 of 8 leave by a rule, on others at most 3 of 8. If more do, the memory has done its work before, and what it built stays.
+19. `when`: from 10,000 at most 1 of 4 by a rule, from 20,000 at least 3 of 4.
+20. `parts`: the memory is in the FFNs. The late model with early FFNs has less than half of its memory in the first reports and leaves by rote, with early
+    attentions or rows by a rule; the early model with late FFNs leaves by a rule, with late attentions or rows by rote.
