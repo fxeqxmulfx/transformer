@@ -243,3 +243,34 @@ draws the weights to those of the late model, the two wait alike, within a fifth
 
 **Three more seeds**, 123 (90,000 and 110,000, waits of the cohort 30,250 and 10,250), 128 (70,000 and 90,000; 28,500 and 8,500) and 129 (130,000 and 150,000; 26,250 and 6,250): the early model with the late FFNs 1 to 3 waits less than 0.6 of its own wait, the one with those of 20,000 updates before it more than 0.9, the late one
 with the early FFNs between 1 and 2 times its own, and twice the way less than the late one.
+
+**What came of the eighth part.** Waits to 10%, seed 107 first (untouched 25,750, refitted to its own scores 27,500, refitted with the late table 8,500):
+
+| Model | Foretold | Came |
+| --- | ---: | ---: |
+| `mean-on-1`, the mean of eight orders after 8,000 updates | 17,750 | 17,750 |
+| `mean-on-2`, twice as far | 9,750 | 14,750 |
+| `mean-on-3` | below 5,000 | 12,000 |
+| `mean-apart`, as long a move without the road | 22,000 or more | 18,500 |
+| `road-2`, twice the way to the late model in the FFNs 1 to 3; in all weights | 3,000 to 6,000; below 3,000 | 4,500; 2,500 |
+| refit, the late table moved by the symmetry | one of the two | 13,000 |
+| refit, the early table moved by the symmetry | much later than the other, or as late | 13,500 |
+
+| Seed | Early | FFNs 1 to 3 of the late one | of a younger one | twice the way | Late | Late with the early FFNs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 107 | 25,750 | 9,000 | 29,750 | 4,500 | 5,750 | 9,250 |
+| 112 | 31,500 | 12,750 | | 8,000 | 10,250 | 14,500 |
+| 123 | 30,250 | 10,000 | 28,750 | 4,000 | 10,250 | 12,750 |
+| 128 | 28,500 | 11,500 | 32,500 | 6,750 | 8,500 | 12,750 |
+| 129 | 26,250 | 8,750 | 32,250 | 3,250 | 6,250 | 10,750 |
+
+The road is there in five seeds of five. But two controls did what I did not foretell. A long move without the road took 7,250 updates off the wait. And the moved early table, which has every property of the young table that the symmetry leaves, brought the switch as near as the moved late one: 13,500 and 13,000.
+
+So the age is no property of the table by itself. What both controls share is that they tear the table: the refit to a moved table lacks 3.2 of the 3.9 that a table has and starts training with one of size 3.0, `mean-apart` starts with 2.8, and training writes the rest anew. After 1,000 updates the clock has 11.5 and 6.8% of the two, against
+5.4%, and it keeps it: 13.3 and 8.3% after 4,000, against 6.0%. `s4` with its table asked for at half its size, the same pattern, lost all of its lead (`capri_milli_mixed/README.md`).
+
+## Design, ninth part: does a table written anew switch sooner in other seeds?
+
+The guess now: what ages is not what the table says but what is left of its old writing. A table written while the clock was small is stored in the FFNs in a way that leaves the clock small; what is written later is written beside a larger clock. Then a table torn and written anew at once
+is worth many updates, whatever it says. Seeds 112 (from 70,000), 123 (90,000) and 128 (70,000), each refitted with its own early table moved by the same symmetry. **Foretold:** each waits at most 0.65 of its untouched model (31,500, 30,250, 28,500). In seed 128 also the refit to its own scores: within 0.9 and 1.15.
+If one of the three waits more than 0.85, the finding of seed 107 is a matter of that seed.
