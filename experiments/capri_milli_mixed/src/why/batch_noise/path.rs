@@ -1,7 +1,7 @@
-//! `why batch-noise path OUT.jsonl WINDOWS PASSES SETTLE LENGTH PROBE DIR:UPDATE...`: is what fills AdamW's denominator the
+//! `why batch-noise path OUT.jsonl WINDOWS PASSES DRAWS SETTLE LENGTH PROBE DIR:UPDATE...`: is what fills AdamW's denominator the
 //! draw of the batches or the weights' own swing across the steep directions?
 //!
-//! Each model trains on at rate 0.01 and decay 0.01 with `PASSES` passes of `WINDOWS` windows an update, `SETTLE` updates for
+//! Each model trains on at rate 0.01 and decay 0.01 with `PASSES` passes of `WINDOWS` windows an update, drawn by `DRAWS` (`fresh` or `cycle`), `SETTLE` updates for
 //! the moments and the swing to settle and `LENGTH` more that are read. At each of these the gradient `G` of the loss over
 //! one set of `PROBE · WINDOWS` triples, the same all along, stands beside the gradient `g` of the update's own batch.
 //! With `N²` the mean square of a weight's `g` along the path, and all means over the weights of the table and the
@@ -14,6 +14,8 @@
 //! - `lasting` is the mean of the products of `G`'s means over the two halves of the path, over `N²`: what of the
 //!   gradient stays, the slope of the road and not of its walls;
 //! - `steps` is the same mean of products of two updates' moves `k` apart, over their mean square.
+//! - `again`, of a cycle shorter than `LENGTH`, is the product of the draws `g − G` of one batch and of the same batch a pass later, over
+//!   the mean square of the draws: 1 if the batch pulls the same way again, 0 if the weights have moved so far that its pull is new.
 
 use super::{DECAY, Draws, HIDDEN, Order, RATE, UPDATES, place, saved, shape, windows_of};
 use crate::analysis::shape_of;
@@ -59,8 +61,9 @@ fn squares_of(rows: &[Vec<f32>]) -> Vec<f64> {
     sums.iter().map(|sum| sum / rows.len() as f64).collect()
 }
 
-/// What the paths say: the batches' gradients, those of the probe and the updates' moves.
-fn read(batches: &[Vec<f32>], probes: &[Vec<f32>], moves: &[Vec<f32>]) -> Value {
+/// What the paths say: the batches' gradients, those of the probe and the updates' moves, and after how many updates a batch
+/// comes again.
+fn read(batches: &[Vec<f32>], probes: &[Vec<f32>], moves: &[Vec<f32>], period: Option<usize>) -> Value {
     let scale = squares_of(batches);
     let apart: Vec<Vec<f32>> =
         batches.iter().zip(probes).map(|(one, other)| one.iter().zip(other).map(|(g, h)| g - h).collect()).collect();
@@ -68,8 +71,10 @@ fn read(batches: &[Vec<f32>], probes: &[Vec<f32>], moves: &[Vec<f32>]) -> Value 
     let (early, late) = probes.split_at(probes.len() / 2);
     let halves: Vec<f64> = mean_of(early).iter().zip(mean_of(late)).map(|(one, other)| one * other).collect();
     let far = squares_of(moves);
+    let drawn = squares_of(&apart);
     json!({
-        "noise": over(&squares_of(&apart), &scale),
+        "noise": over(&drawn, &scale),
+        "again": period.filter(|period| *period < probes.len()).map(|period| lagged(&apart, period, &drawn)),
         "lag": lags,
         "lags": lags.iter().map(|&lag| lagged(probes, lag, &scale)).collect::<Vec<_>>(),
         "lasting": over(&halves, &scale),
@@ -78,11 +83,14 @@ fn read(batches: &[Vec<f32>], probes: &[Vec<f32>], moves: &[Vec<f32>]) -> Value 
 }
 
 pub fn path(args: &[String]) -> Result<()> {
-    let [out, windows, passes, settle, length, probe, models @ ..] = args else {
-        return Err("usage: why batch-noise path OUT.jsonl WINDOWS PASSES SETTLE LENGTH PROBE DIR:UPDATE...".into());
+    let [out, windows, passes, draws, settle, length, probe, models @ ..] = args else {
+        return Err(
+            "usage: why batch-noise path OUT.jsonl WINDOWS PASSES DRAWS SETTLE LENGTH PROBE DIR:UPDATE...".into()
+        );
     };
     let (windows, passes, settle): (usize, usize, usize) = (windows.parse()?, passes.parse()?, settle.parse()?);
     let (length, probe): (usize, usize) = (length.parse()?, probe.parse()?);
+    let draws = Draws::named(draws)?;
     if windows * passes * length * probe == 0 {
         return Err("batch-noise path: windows, passes, length and probe above 0".into());
     }
@@ -94,7 +102,7 @@ pub fn path(args: &[String]) -> Result<()> {
         let seed = shape_of(&dir)?.1;
         let data = Divide::hiding(seed, HIDDEN);
         let weights = saved(&dir, shape, from)?;
-        let order = Order::new(Draws::Fresh(1), 1000 + seed, windows * passes, data.seen.len());
+        let order = Order::new(draws, 1000 + seed, windows * passes, data.seen.len());
         let still = Order::new(Draws::Cycle, 2000 + seed, windows * probe, data.seen.len());
         let mut recipe =
             Recipe::new(&cuda, shape, &weights, windows, windows, passes + probe)?.with_trainer(Trainer::Fused);
@@ -131,10 +139,10 @@ pub fn path(args: &[String]) -> Result<()> {
             }
         }
         let far = moves.iter().map(|one: &Vec<f32>| size(one).powi(2)).sum::<f64>() / length as f64;
-        let mut line = json!({"model": model, "windows": windows * passes, "settle": settle, "length": length,
+        let mut line = json!({"model": model, "windows": windows * passes, "draws": format!("{draws:?}"), "settle": settle, "length": length,
             "probe": windows * probe, "loss": loss, "size": size(&before[..count]),
             "one": far.sqrt() / size(&before[..count])});
-        let readings = read(&batches, &probes, &moves);
+        let readings = read(&batches, &probes, &moves, (draws == Draws::Cycle).then(|| order.period()));
         for (key, value) in readings.as_object().into_iter().flatten() {
             line[key] = value.clone();
         }
@@ -162,7 +170,7 @@ mod tests {
             .zip(&draws)
             .map(|(probe, draw)| probe.iter().zip(draw).map(|(one, other)| one + other).collect())
             .collect();
-        let readings = read(&batches, &probes, &probes);
+        let readings = read(&batches, &probes, &probes, Some(1));
         let near = |name: &str, want: f64| {
             let got = readings[name].as_f64().unwrap();
             assert!((got - want).abs() < 0.02, "{name}: {got} for {want}");
@@ -170,6 +178,8 @@ mod tests {
         // The shares of the draw are 1/10 and 1/5, of the swing 9/10 and 0, of the slope 0 and 4/5.
         near("noise", 0.15);
         near("lasting", 0.4);
+        // The draws are new at every update.
+        near("again", 0.0);
         let lags: Vec<f64> = readings["lags"].as_array().unwrap().iter().map(|lag| lag.as_f64().unwrap()).collect();
         assert!(
             (lags[0] - 0.85).abs() < 0.02 && (lags[1] + 0.05).abs() < 0.02 && (lags[2] - 0.85).abs() < 0.02,
