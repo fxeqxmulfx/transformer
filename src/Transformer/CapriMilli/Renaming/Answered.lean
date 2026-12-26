@@ -1,6 +1,7 @@
 module
 
-public import Transformer.CapriMilli.Renaming.Apart
+public import Transformer.CapriMilli.Renaming.Multiplied
+public import Transformer.CapriMilli.V3.ExistsTrained
 
 /-!
 # Capri-Milli v3: a network answers one of the tasks `m (a / b) + c` at most
@@ -13,9 +14,12 @@ checkpoint answers two of the `96` tasks `m (a / b) + c` (`eq_of_allRight`). The
 update are a continuous function of the start, so the chances that they answer the tasks sum to at
 most `1` (`sum_trainedChance_le_one`).
 
+The event can happen: at the recorded shape some weights answer `a / b + c` right
+(`exists_allRight`, by hand from `V3.ExistsTrained`, for the bounded SiLU).
+
 `answeredWaves` gives a network that answers `m (a / b) + c` the wave `1 / m`, and none to any other
-network. It moves with the names (`mem_answeredWaves_scaled`). It is no clock: it is the plainest
-rule that reads the task from the weights, and `Uneven` uses it.
+network. It moves with the names (`mem_answeredWaves_scaled`). It is no clock and says nothing about
+one: its "wave" is a label for the task that the network answers. `Uneven` uses it.
 -/
 
 @[expose] public section
@@ -26,10 +30,8 @@ namespace Transformer.CapriMilli.Renaming
 
 open Capri (Token)
 open Grokking.FlatSpectrum.DivisionSum (Question answer fact97)
-open Grokking.Protocol.AdamConvergence (isProbabilityMeasure_initialLaw undecayedStart)
 open Landscape.Neural (analyticAt_parameter analyticAt_silu silu)
 open TwoBases (quotientOf)
-open Wide (programVariance)
 
 variable {shape : Shape} {position : Type*} [Fintype position]
 
@@ -64,6 +66,16 @@ theorem eq_of_allRight {activation : ℝ → ℝ} {first second : (ZMod 97)ˣ}
     exact residueToken_injective.ne fun same => different (Units.ext same)
   exact lt_asymm (one ((1, 1), 0) _ tokens.symm) (other ((1, 1), 0) _ tokens)
 
+/-- **Some weights at the recorded shape answer every triple of `a / b + c` right.** They are
+written by hand and not from a run. -/
+theorem exists_allRight {activationBound : ℝ} (bound_pos : 0 < activationBound) :
+    ∃ weights : Weights trainedShape,
+      AllRight (shape := trainedShape) (boundedSilu activationBound) answer weights := by
+  obtain ⟨weights, _, _, right⟩ :=
+    exists_trained_weights_margin bound_pos (margin := 0) (by norm_num)
+  exact ⟨weights, fun question token wrong =>
+    (add_zero _).symm.trans_lt (right question token wrong)⟩
+
 /-- Of events that exclude each other the chances sum to at most `1`. -/
 theorem sum_trainedChance_le_one {index : Type*} [Fintype index] {recipe : Recipe position}
     (smooth : ∀ value, AnalyticAt ℝ recipe.activation value) (eps_pos : 0 < recipe.hyper.eps)
@@ -73,8 +85,6 @@ theorem sum_trainedChance_le_one {index : Type*} [Fintype index] {recipe : Recip
     (exclusive : ∀ one other weights, property one weights → property other weights →
       one = other) :
     ∑ one, trainedChance recipe lesson step (property one) ≤ 1 := by
-  have law := isProbabilityMeasure_initialLaw decays (programVariance shape)
-    (undecayedStart shape)
   have each (draw : Shuffle × PairShuffle) : ∑ one, programStart shape
       {start | property one (trainedPath recipe lesson draw start step)} ≤ 1 := by
     have path : Measurable fun start => trainedPath recipe lesson draw start step :=
@@ -83,7 +93,7 @@ theorem sum_trainedChance_le_one {index : Type*} [Fintype index] {recipe : Recip
       {start | property one (trainedPath recipe lesson draw start step)})
         (fun one _ other _ different => Set.disjoint_left.2 fun start first second => different
           (exclusive _ _ _ first second)) fun one _ => path (measurable one)).symm.trans_le
-            (law.measure_univ ▸ measure_mono (Set.subset_univ _))
+            (measure_univ (μ := programStart shape) ▸ measure_mono (Set.subset_univ _))
   unfold trainedChance evenChance
   simp only [div_eq_mul_inv]
   rw [← Finset.sum_mul, Finset.sum_comm, ← div_eq_mul_inv]
@@ -92,13 +102,26 @@ theorem sum_trainedChance_le_one {index : Type*} [Fintype index] {recipe : Recip
   refine (Finset.sum_le_card_nsmul Finset.univ _ 1 fun draw _ => each draw).trans_eq ?_
   rw [nsmul_eq_mul, mul_one, Finset.card_univ]
 
-
 /-- The waves `k = 1 / m` for the task `m (a / b) + c` that the network answers right, if there is
 one. -/
 def answeredWaves (activation : ℝ → ℝ) (weights : Weights (divisionShape shape)) :
     Set (ZMod 97) :=
   {frequency | ∃ factor : (ZMod 97)ˣ, factor * frequency = 1 ∧
     AllRight activation (multipliedAnswer factor) weights}
+
+/-- The checkpoints that this rule gives a wave are a measurable set. -/
+theorem measurableSet_answeredWaves {activation : ℝ → ℝ}
+    (smooth : ∀ value, AnalyticAt ℝ activation value) (frequency : ZMod 97) :
+    MeasurableSet {weights : Weights (divisionShape shape) |
+      frequency ∈ answeredWaves activation weights} := by
+  have parts : {weights : Weights (divisionShape shape) | frequency ∈ answeredWaves activation
+      weights} = ⋃ factor : (ZMod 97)ˣ, {weights | factor * frequency = 1} ∩
+        {weights | AllRight activation (multipliedAnswer factor) weights} := by
+    ext weights
+    simp [answeredWaves]
+  rw [parts]
+  exact .iUnion fun factor => (MeasurableSet.const _).inter
+    (isOpen_allRight smooth (multipliedAnswer factor)).measurableSet
 
 /-- This rule moves with the names. -/
 theorem mem_answeredWaves_scaled (activation : ℝ → ℝ) (multiplier : (ZMod 97)ˣ)
@@ -119,8 +142,14 @@ theorem mem_answeredWaves (activation : ℝ → ℝ) (weights : Weights (divisio
     rwa [← eq_inv_of_mul_eq_one_left (Units.ext one)]
   · exact fun right => ⟨frequency⁻¹, frequency.inv_mul, right⟩
 
-/-! The witness: the chances of the `96` tasks after the last update of the recorded recipe, with
-the open sets of SiLU. `FullTable` has weights that answer a task right. -/
+/-! The witnesses: the weights of `exists_allRight`, which answer no other task, and the chances of
+the `96` tasks after the last update of the recorded recipe. -/
+
+example : ∃ weights : Weights trainedShape, ∀ factor : (ZMod 97)ˣ,
+    AllRight (shape := trainedShape) (boundedSilu 6) (multipliedAnswer factor) weights →
+      factor = 1 :=
+  let ⟨weights, right⟩ := exists_allRight (activationBound := 6) (by norm_num)
+  ⟨weights, fun _ other => eq_of_allRight other (multipliedAnswer_one ▸ right)⟩
 
 example (places : ℕ → Fin 2048 → ℕ) := sum_trainedChance_le_one (shape := trainedShape)
   (recipe := recordedRecipe places) analyticAt_silu (by norm_num [recordedRecipe, trainedHyper])
@@ -130,5 +159,8 @@ example (places : ℕ → Fin 2048 → ℕ) := sum_trainedChance_le_one (shape :
   (fun factor => (isOpen_allRight (shape := trainedShape) analyticAt_silu
     (multipliedAnswer factor)).measurableSet)
   fun _ _ _ => eq_of_allRight
+
+example (frequency : ZMod 97) := measurableSet_answeredWaves (shape := trainedShape) analyticAt_silu
+  frequency
 
 end Transformer.CapriMilli.Renaming
