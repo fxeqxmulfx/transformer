@@ -214,3 +214,8 @@ a pace of its own that does not grow with its age: `course`, from a share of 0.0
 
 **Forward test, foretold before the run.** Seed 109 stands at 160,000 with a share of 0.084 and a pace of 0.28, so by the law it reaches a half in 44,000 updates. In the slow seeds 103, 128 and 129 the last such forecasts came 5,000 to 7,000 updates late. So I expect 10% of the hidden pairs
 38,000 updates after 160,000, and count 30,000 to 50,000 as a hit. The common pace of 0.63 says 19,500. The run goes on for at most 50,000. It takes the updates of the control for the rest of the network in 112, which is dropped.
+
+**It failed.** Seed 109 switches 18,000 updates after 160,000. The pace of the seed said 38,000 to 44,000, the common pace 19,500. So the pace of a seed did not hold forward in the first case where it was asked to, and what it told of runs that had ended before is not enough.
+
+**Two more, foretold before their runs**, with the updates that are left: seeds 102 and 110, which stand at 160,000 with shares of 0.077 and 0.069 and the paces 0.25 and 0.14, go on for 25,000 updates each. Now the pace itself is read, from the shares at 160,000 and at the end. If the pace belongs to the seed it is within a factor of 1.5 of the old one in both
+(0.17 to 0.38, and 0.09 to 0.21), no switch comes, and the shares end near 0.13 and 0.09. By the common pace both switch, after some 21,000 and 24,000 updates. If either switches or goes at more than 0.42, "a pace of its own that does not rise with age" is withdrawn. After seed 109 I give it even odds.
