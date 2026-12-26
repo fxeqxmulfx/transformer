@@ -8,15 +8,19 @@
 //! - `course READINGS.jsonl...` follows the waves of each run: see [`course`](census::course).
 //! - `memory READINGS.jsonl...` compares the rows with the first ones: see [`memory`](census::memory).
 //! - `company READINGS.jsonl...` asks whether the waves that lose at the switch stand in more sums: see [`company`].
+//! - `race DECAY READINGS.jsonl...` runs a model of the waves alone through the switch: see [`race`].
 //! - `plant DIR:UPDATE OUT ...` changes the waves of the rows of a model, for `recipe --from`: see [`plant`].
 //! - `outcome STARTS READINGS.jsonl...` says what became of the changed waves: see [`outcome`](census::outcome).
+//! - `forks STARTS CONTROL READINGS.jsonl...` compares runs that go on from one model: see [`forks`].
 
 use crate::Result;
 
 mod census;
 mod company;
+mod forks;
 mod forward;
 mod plant;
+mod race;
 mod read;
 
 pub fn run(args: &[String]) -> Result<()> {
@@ -26,7 +30,9 @@ pub fn run(args: &[String]) -> Result<()> {
         "census" => census::census(rest),
         "memory" => census::memory(rest),
         "company" => company::company(rest),
+        "race" => race::race(rest),
         "outcome" => census::outcome(rest),
+        "forks" => forks::forks(rest),
         "course" => census::course(rest),
         "plant" => plant::plant(rest),
         other => Err(format!("why clock-waves: no program {other}").into()),

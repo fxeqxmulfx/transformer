@@ -1,6 +1,7 @@
 //! What the readings of [`super::read`] say over the seeds: which waves win, with whom, when they can be told, and
 //! whether their number goes along with the time of the switch.
 
+use super::company::even_rank;
 use super::read::FREQUENCIES;
 use crate::Result;
 use crate::data::Random;
@@ -268,8 +269,9 @@ pub fn census(args: &[String]) -> Result<()> {
 }
 
 /// `memory READINGS.jsonl...`: over all runs, how far the powers of the waves in the rows still go with those of the first rows, how
-/// far the rows and the clock go together, and how many sums of three the eight largest waves of the clock have.
+/// far the rows and the clock go together, and how many sums of three the eight largest waves of the clock have, and which share of random eights has a lower loss (see [`even_rank`]).
 pub fn memory(args: &[String]) -> Result<()> {
+    let mut random = Random(0x6d656d6f7279);
     let runs = readings(&args.iter().collect::<Vec<_>>())?;
     let mut updates: Vec<usize> = runs.values().flat_map(|readings| readings.keys().copied()).collect();
     updates.sort_unstable();
@@ -279,7 +281,7 @@ pub fn memory(args: &[String]) -> Result<()> {
     let chance = 56.0 * relations(&all, 1).0 as f64 / 17_296.0;
     println!("update, runs, rank correlation of the rows with the first rows, and with the clock; sums of three among the clock's eight largest, by chance {chance:.2}");
     for update in updates {
-        let (mut first, mut both, mut sums) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut first, mut both, mut sums, mut even) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for readings in runs.values() {
             let (Some(start), Some(now)) = (readings.get(&0), readings.get(&update)) else { continue };
             first.push(rank_correlation(&start.rows, &now.rows));
@@ -289,9 +291,11 @@ pub fn memory(args: &[String]) -> Result<()> {
             order.truncate(8);
             order.sort_unstable();
             sums.push(relations(&order, 1).0 as f64);
+            even.push(even_rank(&order, &mut random));
         }
         let ((first, first_error), (both, both_error), (sums, sums_error)) = (mean_error(&first), mean_error(&both), mean_error(&sums));
-        println!("{update:>8} {:>3}  first rows {first:+.3} ± {first_error:.3}  clock {both:+.3} ± {both_error:.3}  sums {sums:.2} ± {sums_error:.2}", runs.len());
+        let (even, even_error) = mean_error(&even);
+        println!("{update:>8} {:>3}  first rows {first:+.3} ± {first_error:.3}  clock {both:+.3} ± {both_error:.3}  sums {sums:.2} ± {sums_error:.2}  loss rank {even:.3} ± {even_error:.3}", runs.len());
     }
     Ok(())
 }
