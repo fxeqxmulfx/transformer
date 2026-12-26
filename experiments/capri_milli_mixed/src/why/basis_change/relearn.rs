@@ -93,7 +93,8 @@ fn first(shape: Shape, saved: Vec<f32>, redraw: &str, seed: u64) -> Result<Vec<f
     let fresh = initial(seed as u32, shape);
     let ranges = match redraw {
         "nothing" => vec![],
-        // The control: nothing before the block that is trained has learned.
+        // Everything drawn anew. No fair control for the last block: the row of `c` then outweighs what it can write, and it
+        // never trains; `from-1` keeps the rows.
         "all" => vec![0..shape.parameters()],
         other => match numbered(shape, other)? {
             ("from", l) => vec![shape.q(l)..shape.gains(), shape.gains() + l * shape.heads..shape.offsets()],
