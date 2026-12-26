@@ -4,7 +4,7 @@ public import Transformer.CapriMilli.V3.RightProgram
 public import Transformer.CapriMilli.Wide.JointTrapProgram
 
 /-!
-# The start decides, for the program's own warmup
+# Two outcomes of positive probability, for the program's own warmup
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `wsd`, `initial`, `finish_backward` and
 `adamw`; `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`; in real arithmetic,
@@ -15,8 +15,11 @@ has the rate `(t - 1) / warmup` of the peak while it warms up, as in openai/grok
 update `t` has `t / warmup`. Here the same is proved for the program (`program_start_decides`): at
 the trained shape, for small decays, `ε` and rates, a run ends at right answers, or lets an offset
 or a gain reach `bound`, with positive probability, and with positive probability it is trapped
-where no question is answered. Neither probability is computed, and a start of the first kind
-already answers every question right.
+where no question is answered. Neither probability is computed. The starts of the first kind that
+the proof has answer every question right before the first update. It is not proved that right
+answers alone, without the escape, have positive probability. The starts of the second kind that it
+has lie in a tiny ball around the zero weights (`JointTrapSilu` has its size). So the theorem does
+not say what decides a recorded run.
 -/
 
 @[expose] public section
@@ -28,10 +31,10 @@ open Transformer.Grokking.Protocol.AdamConvergence
 
 namespace Transformer.CapriMilli.Wide
 
-/-- **At the trained shape the start decides whether the program's training on the full table ends
-at right answers.** For small decays, `ε` and rates it ends there, or lets an offset or a gain
-reach `bound`, with positive probability; and with positive probability it does neither, but is
-trapped. -/
+/-- **At the trained shape, on the full table, the program's training is trapped with positive
+probability, and with positive probability it ends at right answers or lets an offset or a gain
+reach `bound`.** This is for small decays, `ε` and rates. That right answers alone have positive
+probability is not proved. -/
 theorem program_start_decides {activationBound : ℝ} (bound_pos : 0 < activationBound)
     {variance : Coordinate trainedShape → NNReal}
     (variance_pos : ∀ coordinate, decays coordinate → 0 < variance coordinate) (warmup : ℕ)

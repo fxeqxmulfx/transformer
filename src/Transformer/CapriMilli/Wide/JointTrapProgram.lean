@@ -8,22 +8,21 @@ public import Transformer.CapriMilli.V3.ExistsTraining
 # A much wider Capri-Milli, all weights trained together: the trap of the program's AdamW
 
 The trap of `JointTrapLaw.lean` exists for the program's own optimizer on the full table
-(`program_fails_with_positive_probability`). For every shape, so for every width, every decay,
-every `ε > 0`, every `β₁ < 1` and every warmup there is an open set of starts of positive
-probability under the program's initialization, and from each of them, at every peak rate up to
-`1 / decay`, the run converges to weights at which every logit is `0`, every loss is `log 97` and
-no question is answered. Meanwhile no weight moves further than `tolerance` from the center of the
-trap, so no offset and no gain escapes.
+(`program_fails_with_positive_probability`). For every shape, so for every width, every decay, every
+`ε > 0`, every `β₁ < 1` and every warmup there is an open set of starts of positive probability
+under the program's initialization, and from each of them, at every peak rate up to `1 / decay`, the
+run converges to weights at which every logit is `0`, every loss is `log 97` and no question is
+answered. Meanwhile no weight moves further than `tolerance` from the center of the trap, so no
+offset and no gain escapes.
 
 At the trained shape a run that ends at right answers, or lets an offset or a gain pass a bound, has
-positive probability too, for small decays, `ε` and rates: the start decides. This is proved here
-for the warmup `(t - 1) / warmup` of openai/grok, which `CapriMilli.V3.ExistsTraining` has
-(`trained_shape_start_decides`), and in `JointTrapStart.lean` for the program's `t / warmup`.
+positive probability too, for small decays, `ε` and rates; right answers alone are not proved to
+have it. `trained_shape_start_decides` has the warmup `(t - 1) / warmup` of openai/grok, as
+`CapriMilli.V3.ExistsTraining`, and `JointTrapStart.lean` the program's `t / warmup`.
 
-What this does not say. The trap uses that each update sees the full table: over it the products of
-two rows of the table cancel. For a batch or a set of seen questions in which the pairs of an answer
-and a `c` are not equally frequent that is not claimed. The size of the trap is not computed. The
-activation is the bounded SiLU; `JointTrapSilu.lean` has the trap for SiLU.
+What this does not say. The trap uses the full table, over which the products of two rows of the
+table cancel. On the halves of the ten seeds no ball around the zero weights is one for all small
+rates (`JointUnevenPairs.lean`). It is tiny (`JointTrapSilu.lean`, which also has it for SiLU).
 
 Source: `initial`, `finish_backward` and `adamw` of `experiments/capri_milli_v2/capri_milli_v2.cu`,
 `train_division` of `experiments/capri_milli_v3/capri_milli_v3.cu`; real arithmetic, no cooldown.
@@ -140,9 +139,10 @@ theorem Trapped.not_endsRightOrEscapes {activationBound bound : ℝ}
     have answered := right question (by simp only [Finset.mem_univ])
     exact (wrong question).2.2 answered
 
-/-- **At the trained shape the start decides.** For small decays, `ε` and rates the full-batch AdamW
-with the warmup `(t - 1) / warmup`, on the full table, ends at right answers or lets an offset or a
-gain reach `bound` with positive probability; with positive probability it is trapped instead. -/
+/-- **Two outcomes of positive probability at the trained shape.** For small decays, `ε` and rates
+the full-batch AdamW with the warmup `(t - 1) / warmup`, on the full table, ends at right answers or
+lets an offset or a gain reach `bound` with positive probability, and with positive probability it
+is trapped instead. That right answers alone have positive probability is not proved. -/
 theorem trained_shape_start_decides {activationBound : ℝ} (bound_pos : 0 < activationBound)
     {variance : Coordinate trainedShape → NNReal}
     (variance_pos : ∀ coordinate, decays coordinate → 0 < variance coordinate) (warmup : ℕ)

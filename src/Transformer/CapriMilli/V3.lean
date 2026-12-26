@@ -6,12 +6,13 @@ public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
 public import Transformer.CapriMilli.V3.ConvergenceDecayed
 public import Transformer.CapriMilli.V3.ExistsWitness
-public import Transformer.CapriMilli.V3.OffsetFaces
+public import Transformer.CapriMilli.V3.OffsetFacesExchange
 public import Transformer.CapriMilli.V3.RightAnswers
 public import Transformer.CapriMilli.V3.RightProgram
 public import Transformer.CapriMilli.V3.Spread
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
+public import Transformer.CapriMilli.V3.StaysZeros
 
 /-!
 # Capri-Milli v3
@@ -35,6 +36,9 @@ is in real arithmetic.
   stay right while the offsets and the gains are at most a bound.
 * `V3.StaysRuns`, `V3.StaysSchedule`, `V3.StaysLimit`: the same for the run of T7, for the program's
   warmup and its whole schedule with any number of updates, and at the limit.
+* `V3.StaysWrong`, `V3.StaysSeeds`: without a condition on the energy, a bound of the number of seen
+  triples that a run answers wrong; the run with SiLU and the constants of the ten seeds.
+  `V3.StaysLetters`, `V3.StaysZeros`: a case in which it keeps `9312` right answers.
 * `V3.StaysRegion`, `V3.StaysEscape`: a region with a wall of the energy keeps a run, for any
   schedule of small rates.
 * `V3.ConvergenceGradient`, `V3.ConvergenceSchedule`: AdamW with a changing rate converges, or an
@@ -52,9 +56,10 @@ is in real arithmetic.
   `V3.RightSchedule`, `V3.RightProgram`: the same for any schedule and for the program's.
 * `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
   turning one band of LeRoPE less adds to the loss.
-* `V3.OffsetTurns`, `V3.OffsetExchange`, `V3.OffsetEnergy`, `V3.OffsetFaces`: full turns of a band
-  and an exchange of two bands change no logit, so the energy never confines the offsets, and for
-  some bounds of the offsets a wall without holes contradicts the rest of its conditions.
+* `V3.OffsetTurns`, `V3.OffsetExchange`, `V3.OffsetEnergy`, `V3.OffsetFaces`,
+  `V3.OffsetFacesExchange`: full turns of a band and an exchange of two bands change no logit, so
+  the energy never confines the offsets, and for the bounds of the offsets in some intervals a wall
+  without holes contradicts the rest of its conditions.
 * `V3.Activation`, `V3.ActivationTraining`: the network with any analytic activation, SiLU among
   them, and the theorems of `V3.Convergence` and `V3.StaysRight` for it.
 
@@ -78,16 +83,29 @@ These differ, and a reader of a theorem has to look which one it has:
 * *The activation.* The recorded runs of v3 have the bound `c = 6.07676355567`, the file has `6`
   now; the theorems take any `c`, or any `c > 0`. The ten seeds of
   `experiments/capri_milli_convergence/task.md` have SiLU, which is no `c`. For them there are, in
-  this folder and in `Wide`, only `V3.ActivationTraining` and `Wide.JointTrapSilu`.
+  this folder and in `Wide`, only `V3.ActivationTraining` with `V3.StaysWrong` to `V3.StaysZeros`,
+  and `Wide.JointTrapSilu` with `Wide.JointUneven*`.
 * *The warmup.* `V3.ExistsTraining`, `V3.StaysLimit`, `V3.RightRegion`, `V3.RightTable` and
   `V3.RightAnswers` have the rate `(t - 1) / warmup` of openai/grok, and no cooldown. The program's
   is in `V3.Convergence`, `V3.StaysRuns`, `V3.StaysSchedule` and `V3.RightProgram`.
 * *The split and the batch.* `seen` is any set of triples, and every update sees all of it. The
-  program has a random half, `451632` of `903264`, and draws `2048` windows from it with replacement
-  for an update; the theorems with `Finset.univ`, all of `Wide` among them, need the whole table.
-  What a theorem says of right answers it says of the triples of `seen`, unless it names all.
+  program has `451632` of `903264` and draws `2048` windows from them with replacement for an
+  update. In v3 they are a random half. The ten seeds hide besides `500` of the `9409` pairs
+  `(a / b, c)` whole: their seen triples of these pairs are exchanged for others (`Divide::hiding`).
+  As the answer is `a / b + c`, no seen triple has one of `500` pairs of a `c` and an answer. In the
+  full table each of the `9409` pairs of this kind occurs `96` times, and the traps of
+  `Wide.JointTrap*` need that. An uneven set has no such ball for all small rates
+  (`Wide.JointUnevenPairs`). The other
+  theorems with `Finset.univ`, all of the rest of `Wide` among them, need the whole table too. What
+  a theorem says of right answers it says of the triples of `seen`, unless it names all.
 * *The rate.* Every bound of the rate here is positive and not computed; the runs had `0.003` or
-  `0.01`. Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`) reach them.
+  `0.01`. Only the theorems on failure (`Wide.JointTrapProgram`, `Wide.JointTrapSilu`) reach them,
+  and their starts are as good as impossible (`Wide.JointTrapSize`).
+* *The energy and the bound of the offsets and the gains.* `V3.StaysRight` and what follows from it
+  ask for an energy below `log 2 / N`. The recorded networks with SiLU, right on all seen triples,
+  do not have it at the recorded `ε` and decay (`V3.ActivationTraining`); `V3.StaysWrong` has what
+  is true of them. Their gains reach `100` and their offsets `13`, so with the `bound = 2` of many
+  examples here they are in the case of an escape.
 * *A right answer* is here a strictly largest logit; the program takes the first of the largest. So
   what is right here is right there, and where all logits are equal, as at the limits of the trap in
   `Wide`, no triple is right here, and the `9312` of `903264` with the answer `0` are right there.

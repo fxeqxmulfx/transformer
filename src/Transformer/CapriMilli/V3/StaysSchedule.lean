@@ -18,7 +18,8 @@ no gain passes the bound (`exists_rateBound_right_schedule`).
 The recorded runs have `100000` updates, with a warmup of `1000` and the cooldown after `90000`, or,
 with hidden pairs, `441047`, with `4410` and `396942`. The run here is on the full batch and in real
 arithmetic. The recorded runs see 2048 triples at an update and compute in FP32 and BF16, so they
-are not covered.
+are not covered. Nor is an energy below `log 2 / N` likely in them: the runs with SiLU and the same
+`ε` and decay do not have it, not even after their last update (`ActivationTraining`).
 -/
 
 @[expose] public section
@@ -75,17 +76,18 @@ theorem scheduleRate_last (rate : ℝ) (warmup : ℕ) {cooldown updates : ℕ}
   rw [scheduleRate, ite_eq_left later, mul_div_cancel_right₀ _ length, Real.cos_pi]
   norm_num
 
-/-- **The recorded division runs, on the full batch: training keeps the right answers.** The shape
-is `trainedShape` (`405664` numbers), `β₁ = 0.9`, `β₂ = 0.98`, `ε = 10⁻⁸`, decay `0.01`, and the
+/-- **With the shape, the constants and the schedule of the recorded division runs, on the full
+batch, training keeps the right answers once the energy is below `log 2 / N`.** The shape is
+`trainedShape` (`405664` numbers), `β₁ = 0.9`, `β₂ = 0.98`, `ε = 10⁻⁸`, decay `0.01`, and the
 schedule is the program's for `updates` updates, whatever their number: the warmup, a constant rate,
 and a cosine cooldown. For every small peak rate and every start whose table and matrices are at
 most `startRadius < 100`: if the energy is below `log 2 / N` after the update `first`, then after
 every later update an offset or a gain has passed `bound`, or all `N` seen triples have their
 strictly largest logit at `a / b + c`. One bound of the rate serves every number of updates.
 
-That such an update `first` occurs is a hypothesis, the size of `rateBound` is not known, so the
-rates `0.003` and `0.01` of the runs are not covered, and nothing is said about triples outside
-`seen`. -/
+That such an update `first` occurs is a hypothesis, which the recorded runs with SiLU do not meet at
+these constants. The size of `rateBound` is not known, so the rates `0.003` and `0.01` of the runs
+are not covered, and nothing is said about triples outside `seen`. -/
 theorem exists_rateBound_right_schedule (activationBound : ℝ) (seen : Finset Question)
     {startRadius weight : ℝ} (startRadius_lt : startRadius < 100) (bound : ℝ)
     (weight_pos : 0 < weight) :

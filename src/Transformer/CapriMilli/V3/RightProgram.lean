@@ -26,6 +26,12 @@ warmup `(t - 1) / warmup` of openai/grok. Here are the same statements for the p
 
 The rest is as before: the starts already answer everything right, the probability is only positive,
 the bounds are not computed, every update sees all seen triples, and the arithmetic is real.
+
+An escape is no rare case for a small `bound`. In ten runs of the recipe with SiLU some gain is
+above `2` at the update `5000` and some offset above `2.2` at the update `20000`; later the gains
+reach `100` and the offsets `13`. And the recorded networks with SiLU have no energy below
+`log 2 / N` at the recorded `ε` and decay (`ActivationTraining`), so the second theorem does not
+reach them.
 -/
 
 @[expose] public section
@@ -40,7 +46,8 @@ open Grokking.Protocol.AdamConvergence
 probability, or lets an offset or a gain escape.** The decay, `ε` and the rate are small, each below
 a bound that depends on those before it. The first conclusion is for the program's run without its
 cooldown, which goes on for ever and has a limit; the second for its whole schedule with any number
-of updates. -/
+of updates. The recorded runs with SiLU pass the `bound = 2` of the example early, so for bounds of
+this size the second case is the one that they show. -/
 theorem exists_trained_starts_program_right {activationBound beta1 beta2 bound : ℝ}
     (activation_pos : 0 < activationBound) (bound_gt : 1 < bound)
     {variance : Coordinate trainedShape → NNReal}
@@ -93,7 +100,8 @@ variable {shape : Shape} {beta1 beta2 eps decay startRadius : ℝ}
 
 /-- **From an energy below `log 2 / N` the program's training ends at right answers, or an offset or
 a gain escapes**: `exists_rateBound_endsRightOrEscapes` for the warmup `t / warmup` of the program,
-for every start in the box with such an energy and one bound of the rate for all of them. -/
+for every start in the box with such an energy and one bound of the rate for all of them. At the
+recorded `ε` and decay the recorded networks with SiLU do not have such an energy. -/
 theorem exists_rateBound_program_endsRightOrEscapes (activationBound : ℝ) {seen : Finset Question}
     (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2)
     (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
