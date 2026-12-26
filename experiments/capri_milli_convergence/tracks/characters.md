@@ -103,3 +103,9 @@ are fresh or 10,000 updates old, and the rate is that of the warmup or the peak.
 - **C7**, seeds 100 to 104, 5,000 updates each, by exchanging files: *fresh, peak*, the planted start of C4 trained as from update 10,000; *aged, warmup*, the planted model of C3 trained as from update 0; *aged, peak, strong*, the
   model of 10,000 with the character at a share of 0.30. The other two of the four corners are C4 (5 of 5) and C3 (0 of these 5). Counted: the character leads at `c` at the end, or has 0.20 of the table or more. *Foretold:* it is the rate. *Fresh, peak* at most 2 of 5; *aged, warmup* at least
   4 of 5; *strong* at least 4 of 5. This goes over the budget: 1,712,000 updates in all.
+
+C7 went against the forecast: *fresh, peak* 5 of 5, *aged, warmup* 1 of 5, *strong* 2 of 5. It is the age. But of what? At 10,000 the numbers' rows have a common part with 0.88 of their power, so 0.16 of the rest is
+only 0.02 of the whole, less than the 0.04 that is too little at update 0 (times 1.5), and the *strong* 0.30 is 0.05.
+
+- **C8**, the last, seeds 100 to 104, from the schedule's update 10,000 to 15,000: the fresh planted table of C4 in the body of 10,000 updates; and the aged planted table of C3 in the fresh body. *Foretold:* the table is what ages, by
+  its common part: the fresh table wins at least 4 of 5 in the aged body, the aged table at most 1 of 5 in the fresh body. If the body is what ages, the other way round. 1,762,000 updates in all.
