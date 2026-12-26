@@ -30,6 +30,9 @@
 //! `why table-ripening course SPAN [READ.jsonl TRAIN.log]...`: how the readings of the table move over `SPAN` updates, in the runs that switch and in those that
 //! keep a table and do not (`course.rs`).
 //!
+//! `why table-ripening settled READ.jsonl TRAIN.log EARLY [AFTER.jsonl RUN.log START]...`: of models of one seed changed by hand at `START` and read some updates on, the wait that the clock's
+//! share there foretells by the pace of the untouched run, and the true one.
+//!
 //! `why table-ripening taken KEYS OWN [GIVEN MODEL]...`: of the change from the table `OWN` to `GIVEN` how much the table of `MODEL` has, whole and at `KEYS`: whether a
 //! refit did what it was asked for.
 //!
@@ -106,7 +109,7 @@ pub fn run(args: &[String]) -> Result<()> {
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
-                 course SPAN [READ.jsonl TRAIN.log]... | taken KEYS OWN [GIVEN MODEL]... | \
+                 course SPAN [READ.jsonl TRAIN.log]... | settled READ.jsonl TRAIN.log EARLY [AFTER.jsonl RUN.log START]... | taken KEYS OWN [GIVEN MODEL]... | \
                  sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W... | \
                  voice OUT DIR:UPDATE LAYER GAIN W,W... | sizes DIR:UPDATE... | \
                  blend OUT BASE FACTOR TO FROM PART,PART... | average OUT DIR:UPDATE... | \
@@ -195,6 +198,9 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ("course", [span, pairs @ ..]) if !pairs.is_empty() && pairs.len().is_multiple_of(2) => {
             course::course(span.parse()?, pairs)
+        }
+        ("settled", [readings, log, early, changed @ ..]) if !changed.is_empty() && changed.len().is_multiple_of(3) => {
+            course::settled(readings, log, early.parse()?, changed)
         }
         ("taken", [keys, own, tables @ ..]) if !tables.is_empty() && tables.len().is_multiple_of(2) => {
             taken(&numbers(keys.split(','))?, own, tables)

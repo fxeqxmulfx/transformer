@@ -149,6 +149,7 @@ fn paces(runs: &[Course]) {
     println!(
         "the pace of the clock's share, from {FROM} on: whole, first half, second half; the wait foretold by it at the third reading, by the pace {COMMON}, and the true one"
     );
+    let (mut early, mut late) = (Vec::new(), Vec::new());
     let mut off = Vec::new();
     for run in runs {
         let points = run.shares();
@@ -158,6 +159,8 @@ fn paces(runs: &[Course]) {
         }
         let middle = points[(points.len() - 1) / 2];
         let halves = if points.len() > 2 {
+            early.push(pace(first, middle));
+            late.push(pace(middle, last));
             format!("{:.2} {:.2}", pace(first, middle), pace(middle, last))
         } else {
             "-    -   ".to_string()
@@ -175,10 +178,52 @@ fn paces(runs: &[Course]) {
         println!("{line}");
     }
     println!(
+        "second half over first {}, rank correlation of the two {:+.2}",
+        spread(late.iter().zip(&early).map(|(late, early)| late / early)),
+        correlation(&early, &late)
+    );
+    println!(
         "off by a factor of, own pace: {}; common pace: {}",
         spread(off.iter().map(|one| one[0])),
         spread(off.iter().map(|one| one[1]))
     );
+}
+
+/// The wait from a model with this share of the clock, in thousands of updates, by the law with the pace and the lateness of an untouched run.
+fn foretold(share: f64, pace: f64, late: f64) -> f64 {
+    road(share) / pace - late
+}
+
+/// `why table-ripening settled`: the untouched run, what `read` wrote of it and its log, gives its pace and by how much the law with it comes late from its reading at `early`. Then for each
+/// changed model of the seed, its one reading some updates on, its log and the update of the change: the wait that its share there foretells by these two numbers, and the true one.
+pub(super) fn settled(readings: &str, log: &str, early: usize, changed: &[String]) -> Result<()> {
+    let run = Course::new(&std::fs::read_to_string(readings)?, &std::fs::read_to_string(log)?)?;
+    let (points, at) = (run.shares(), run.switch.ok_or("table-ripening: the untouched run has no switch")?);
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
+        return Err("table-ripening: no shares".into());
+    };
+    let pace = pace(first, last);
+    let of_early = run.lines.iter().find(|line| update_of(line) == early).and_then(|line| line["share"].as_f64());
+    let late = road(of_early.ok_or("table-ripening: no reading there")?) / pace - (at - early) as f64 / 1000.0;
+    println!("{}: pace {pace:.2}, the law late by {late:.1} thousand updates from {early}", run.name);
+    let (mut shares, mut waits, mut off) = (Vec::new(), Vec::new(), Vec::new());
+    for one in changed.chunks(3) {
+        let line: Value = serde_json::from_str(std::fs::read_to_string(&one[0])?.trim())?;
+        let (start, share) = (one[2].parse::<usize>()?, line["share"].as_f64().unwrap_or(f64::NAN));
+        let Some(at) = switch(&std::fs::read_to_string(&one[1])?).0 else { continue };
+        let told = foretold(share, pace, late) + (update_of(&line) - start) as f64 / 1000.0;
+        let wait = (at - start) as f64 / 1000.0;
+        println!("  share {share:.3}, foretold {told:5.1}, waits {wait:5.1}, ratio {:.2}  {}", told / wait, one[1]);
+        shares.push(share);
+        waits.push(wait);
+        off.push(told / wait);
+    }
+    println!(
+        "foretold over true {}; the share with the wait {:+.2}",
+        spread(off.into_iter()),
+        correlation(&shares, &waits)
+    );
+    Ok(())
 }
 
 #[cfg(test)]
@@ -199,6 +244,9 @@ mod tests {
         }
         assert!(points.windows(2).all(|two| (pace(two[0], two[1]) - pace_of_run).abs() < 1e-3), "{points:?}");
         assert!(road(0.5).abs() < 1e-12 && road(0.1) > road(0.2));
+        // From the second reading the share needs what is left of the way to a half, which this run reaches later than it was followed.
+        let left = foretold(points[1].1, pace_of_run, 0.0) - foretold(points[3].1, pace_of_run, 0.0);
+        assert!((left - 20.0).abs() < 0.1, "{left}");
     }
 
     /// A run that gathers by a half in 20,000 updates and one that does not, each cut where its table begins and its switch comes.
