@@ -1,11 +1,12 @@
 //! Which layer of product units has the least weight decay among those that lead by 1 at every seen pair `(x, c)` of
 //! `(x + c) mod p`, and what does it answer at the hidden pairs?
 //!
-//!     leads-by-decay ORDER real|complex HIDDEN WIDTH STARTS [--weights] [--hidden-lead LEAD]
+//!     leads-by-decay ORDER real|complex HIDDEN WIDTH STARTS [--weights] [--hidden-lead LEAD | --coefficient NUMBER]
 //!
 //! `HIDDEN` is `none`, pairs as `0,0:1,2`, `random:COUNT:SEED`, or `seed:SEED` for the 500 pairs that the recorded run
 //! with this seed hides. `--weights` prints the weights and the scores of the best layer. `--hidden-lead` asks for at
-//! least this lead at the hidden pairs too. The threads are `RAYON_NUM_THREADS`, or four.
+//! least this lead at the hidden pairs too. `--coefficient` lowers the mean cross-entropy at the seen pairs plus this number
+//! times the squares of the weights instead, and leaves out the starts that end wrong at a seen pair. The threads are `RAYON_NUM_THREADS`, or four.
 //!
 //! What it prints are local minima of a search, not proofs.
 
@@ -16,7 +17,7 @@ mod search;
 
 use draws::Draws;
 use layer::Layer;
-use search::{Found, Task, finish, lower};
+use search::{Found, Task, finish, finish_entropy, lower, lower_entropy};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -67,8 +68,17 @@ fn recorded_pairs(seed: u64) -> Vec<(usize, usize)> {
     places[..500].iter().map(|place| (place / 97, place % 97)).collect()
 }
 
-/// The layers that lead at every seen pair, from all starts, the cheapest first.
-fn search_all(task: &Task, width: usize, complex: bool, starts: u64, aim: Option<f64>) -> Vec<(u64, Found)> {
+/// What a search lowers.
+#[derive(Clone, Copy)]
+enum Goal {
+    /// The weight decay, with the leads held at 1, and the hidden leads at this number, if any.
+    Leads(Option<f64>),
+    /// The mean cross-entropy plus this number times the weight decay.
+    Entropy(f64),
+}
+
+/// The layers that are right at every seen pair, from all starts, the best first.
+fn search_all(task: &Task, width: usize, complex: bool, starts: u64, goal: Goal) -> Vec<(u64, Found)> {
     let order = task.order;
     let found: Mutex<Vec<(u64, Found)>> = Mutex::new(Vec::new());
     let next = AtomicU64::new(0);
@@ -86,8 +96,18 @@ fn search_all(task: &Task, width: usize, complex: bool, starts: u64, aim: Option
                     let length = Layer::length(order, width, complex);
                     let weights = (0..length).map(|_| scale * draws.normal()).collect();
                     let mut layer = Layer { order, width, complex, weights };
-                    lower(task, aim, &mut layer, 40, 2000);
-                    if let Some(result) = finish(task, layer) {
+                    let result = match goal {
+                        Goal::Leads(aim) => {
+                            lower(task, aim, &mut layer, 40, 2000);
+                            finish(task, layer)
+                        }
+                        Goal::Entropy(coefficient) => {
+                            layer.weights.iter_mut().for_each(|weight| *weight *= 2.0);
+                            lower_entropy(task, coefficient, &mut layer, 40000);
+                            finish_entropy(task, coefficient, layer)
+                        }
+                    };
+                    if let Some(result) = result {
                         found.lock().unwrap().push((start, result));
                     }
                 }
@@ -95,42 +115,49 @@ fn search_all(task: &Task, width: usize, complex: bool, starts: u64, aim: Option
         }
     });
     let mut found = found.into_inner().unwrap();
-    found.sort_by(|first, second| first.1.decay.total_cmp(&second.1.decay));
+    found.sort_by(|first, second| first.1.value.total_cmp(&second.1.value));
     found
 }
 
 fn main() {
-    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
-    let print = arguments.iter().position(|argument| argument == "--weights").map(|place| arguments.remove(place));
-    let aim: Option<f64> = arguments.iter().position(|argument| argument == "--hidden-lead").map(|place| {
-        arguments.remove(place);
-        arguments.remove(place).parse().expect("--hidden-lead LEAD")
-    });
-    let [order, kind, hidden, width, starts] = &arguments[..] else {
-        panic!("leads-by-decay ORDER real|complex HIDDEN WIDTH STARTS [--weights] [--hidden-lead LEAD]");
-    };
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let usage =
+        "leads-by-decay ORDER real|complex HIDDEN WIDTH STARTS [--weights] [--hidden-lead LEAD | --coefficient NUMBER]";
+    let [order, kind, hidden, width, starts, options @ ..] = &arguments[..] else { panic!("{usage}") };
+    let (mut print, mut goal) = (false, Goal::Leads(None));
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        let mut number = || options.next().and_then(|text| text.parse::<f64>().ok()).expect(usage);
+        match option.as_str() {
+            "--weights" => print = true,
+            "--hidden-lead" => goal = Goal::Leads(Some(number())),
+            "--coefficient" => goal = Goal::Entropy(number()),
+            _ => panic!("{usage}"),
+        }
+    }
     let (order, width): (usize, usize) = (order.parse().unwrap(), width.parse().unwrap());
-    let starts: u64 = starts.parse().unwrap();
-    let complex = kind == "complex";
     let hidden = hidden_pairs(order, hidden);
     let task = Task::hiding(order, &hidden);
-    let found = search_all(&task, width, complex, starts, aim);
-    println!("order {order}, {kind}, hidden {hidden:?}, width {width}, {starts} starts, {} lead", found.len());
+    let found = search_all(&task, width, kind == "complex", starts.parse().unwrap(), goal);
+    println!("order {order}, {kind}, hidden {hidden:?}, width {width}, {starts} starts, {} right", found.len());
+    let name = if let Goal::Entropy(_) = goal { "loss" } else { "decay" };
     for (start, result) in found.iter().take(12) {
         let hidden_leads = task.hidden_leads(&result.scores);
         let text: Vec<String> = hidden_leads.iter().map(|lead| format!("{lead:.3}")).collect();
         println!(
-            "  decay {:.6} start {start} clock share {:.4} hidden leads [{}]",
-            result.decay,
+            "  {name} {:.9} start {start} clock share {:.4} least seen lead {:.3} decay for lead 1 {:.4} hidden leads [{}]",
+            result.value,
             clock_share(order, &result.scores),
+            task.least_seen_lead(&result.scores),
+            result.decay_for_lead_one(&task),
             text.join(" ")
         );
     }
-    let values: Vec<f64> = found.iter().map(|(_, result)| result.decay).collect();
+    let values: Vec<f64> = found.iter().map(|(_, result)| result.value).collect();
     let quantile = |share: f64| values[((values.len() - 1) as f64 * share) as usize];
-    println!("  of all: 10% {:.4} 50% {:.4} 90% {:.4}", quantile(0.1), quantile(0.5), quantile(0.9));
+    println!("  of all: 10% {:.6} 50% {:.6} 90% {:.6}", quantile(0.1), quantile(0.5), quantile(0.9));
     describe(&found[0].1);
-    if print.is_some() {
+    if print {
         print_weights(&found[0].1);
     }
 }
@@ -200,8 +227,8 @@ mod tests {
 
     fn best(order: usize, complex: bool, hidden: &[(usize, usize)], width: usize, starts: u64) -> (f64, Vec<f64>) {
         let task = Task::hiding(order, hidden);
-        let found = search_all(&task, width, complex, starts, None);
-        (found[0].1.decay, task.hidden_leads(&found[0].1.scores))
+        let found = search_all(&task, width, complex, starts, Goal::Leads(None));
+        (found[0].1.value, task.hidden_leads(&found[0].1.scores))
     }
 
     /// `Transformer.TwoBases.LeadsByDecay.isLeast_decay_seven` and `isLeast_real_clock_decay_seven`.

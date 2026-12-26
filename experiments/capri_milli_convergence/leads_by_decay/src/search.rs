@@ -107,13 +107,55 @@ pub fn lower(task: &Task, hidden_aim: Option<f64>, layer: &mut Layer, rounds: us
     }
 }
 
-/// A layer that leads by exactly 1, with its weight decay, or nothing if a seen pair is wrong.
+/// Lowers the mean cross-entropy at the seen pairs plus `coefficient` times the squares of all weights.
+pub fn lower_entropy(task: &Task, coefficient: f64, layer: &mut Layer, steps: usize) {
+    let mut scores = vec![0.0; task.order.pow(3)];
+    let mut weighing = vec![0.0; task.order.pow(3)];
+    let mut held = layer.clone();
+    descend(&mut layer.weights, steps, 1e-9 * coefficient, |weights, slope| {
+        held.weights.clear();
+        held.weights.extend_from_slice(weights);
+        held.scores(&mut scores);
+        let entropy = mean_entropy(task, &scores, &mut weighing);
+        slope.iter_mut().zip(weights).for_each(|(slot, weight)| *slot = 2.0 * coefficient * weight);
+        held.add_slope(&weighing, slope);
+        entropy + coefficient * held.decay()
+    });
+}
+
+/// The mean cross-entropy at the seen pairs, and in `weighing` its slope in the scores.
+fn mean_entropy(task: &Task, scores: &[f64], weighing: &mut [f64]) -> f64 {
+    let order = task.order;
+    let share = 1.0 / task.seen.iter().filter(|seen| **seen).count() as f64;
+    weighing.fill(0.0);
+    let mut entropy = 0.0;
+    for pair in (0..task.seen.len()).filter(|pair| task.seen[*pair]) {
+        let answer = pair * order + task.answer(pair);
+        let others = (pair * order..(pair + 1) * order).filter(|other| *other != answer);
+        let odds = |other: usize| (scores[other] - scores[answer]).min(700.0).exp();
+        let wrong: f64 = others.clone().map(odds).sum();
+        entropy += share * wrong.ln_1p();
+        others.for_each(|other| weighing[other] = share * odds(other) / (1.0 + wrong));
+        weighing[answer] = -share * wrong / (1.0 + wrong);
+    }
+    entropy
+}
+
+/// A layer that a search ended at. `value` is what the search lowered.
 pub struct Found {
     pub layer: Layer,
-    pub decay: f64,
+    pub value: f64,
     pub scores: Vec<f64>,
 }
 
+impl Found {
+    /// The weight decay of the layer when its weights are scaled to a least seen lead of exactly 1.
+    pub fn decay_for_lead_one(&self, task: &Task) -> f64 {
+        self.layer.least_decay() / task.least_seen_lead(&self.scores).cbrt().powi(2)
+    }
+}
+
+/// The layer scaled to a least lead of exactly 1, with its weight decay, or nothing if a seen pair is wrong.
 pub fn finish(task: &Task, layer: Layer) -> Option<Found> {
     let mut scores = vec![0.0; task.order.pow(3)];
     layer.scores(&mut scores);
@@ -123,5 +165,16 @@ pub fn finish(task: &Task, layer: Layer) -> Option<Found> {
     }
     let layer = layer.scaled(lead.cbrt().recip());
     scores.iter_mut().for_each(|score| *score /= lead);
-    Some(Found { decay: layer.least_decay(), layer, scores })
+    Some(Found { value: layer.least_decay(), layer, scores })
+}
+
+/// The layer as it is, with its cross-entropy and penalty, or nothing if a seen pair is wrong.
+pub fn finish_entropy(task: &Task, coefficient: f64, layer: Layer) -> Option<Found> {
+    let mut scores = vec![0.0; task.order.pow(3)];
+    layer.scores(&mut scores);
+    if !(task.least_seen_lead(&scores) > 0.0) {
+        return None;
+    }
+    let value = mean_entropy(task, &scores, &mut vec![0.0; task.order.pow(3)]) + coefficient * layer.decay();
+    Some(Found { value, layer, scores })
 }
