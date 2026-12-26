@@ -141,3 +141,19 @@ fn only_hidden_pairs_of_the_answer_tell_it_from_one_input() {
         }
     }
 }
+
+/// Rows taken apart share nothing, rows turned share as much as before, and the table keeps its size.
+#[test]
+fn parted_rows_share_nothing_and_turned_ones_as_much() {
+    let shape = Shape::new(16, 2, 16, 2);
+    let mut weights: Vec<f64> = initial(8, shape).into_iter().map(f64::from).collect();
+    weights[..shape.q(0)].chunks_mut(16).for_each(|row| row[5] += 1.0);
+    let common = |weights: &[f64]| spread(&weights[..shape.q(0)], 16).1;
+    let (apart, turned) = (parted(&weights, shape, false), parted(&weights, shape, true));
+    assert!(common(&weights) > 0.4 && common(&apart) < 1e-20);
+    assert!((common(&turned) - common(&weights)).abs() < 0.03, "{} {}", common(&turned), common(&weights));
+    for moved in [apart, turned] {
+        assert!((size(&moved[..shape.q(0)]) / size(&weights[..shape.q(0)]) - 1.0).abs() < 1e-12);
+        assert_eq!(moved[shape.q(0)..], weights[shape.q(0)..]);
+    }
+}

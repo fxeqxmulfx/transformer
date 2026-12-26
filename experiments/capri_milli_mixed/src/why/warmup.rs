@@ -4,6 +4,9 @@
 //! `why warmup times LOG...`: of each log of `recipe`, the first report above some shares of the held-out triples and
 //! of the triples trained on, and the last report.
 //!
+//! `why warmup rows OUT.f32 DIR:UPDATE apart|turned`: writes the weights with the rows of the table less their mean row, or with another
+//! direction in the mean row's place; see [`parted`].
+//!
 //! `why warmup alone SEED PAIRS...`: what the answers trained on can be known from `c` alone and from `a` alone, with that many pairs
 //! `(x, c)` hidden; see [`alone`].
 //!
@@ -17,7 +20,7 @@
 
 use crate::Result;
 use crate::analysis::{shape_of, weights_of};
-use crate::data::{Divide, Row};
+use crate::data::{Divide, Random, Row};
 use crate::model::{self, P, QK_EPS, Shape, rms_norm, turn};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -269,6 +272,37 @@ fn states(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The weights with the mean of the table's rows taken from each, so that they have nothing in common, or with `turned`, a random
+/// direction of its length in its place, the same for every row: a larger move of the table that leaves the rows as alike as they were. Then
+/// the table is brought back to its size, which the scores do not see and AdamW's steps are measured by.
+fn parted(weights: &[f64], shape: Shape, turned: bool) -> Vec<f64> {
+    let width = shape.width;
+    let table = &weights[..shape.q(0)];
+    let count = (table.len() / width) as f64;
+    let mean: Vec<f64> = (0..width).map(|j| table.chunks(width).map(|row| row[j]).sum::<f64>() / count).collect();
+    let mut place = vec![0.0; width];
+    if turned {
+        place = Random(0x7475726e6564).normals(width, 1.0).into_iter().map(f64::from).collect();
+        let times = size(&mean) / size(&place);
+        place.iter_mut().for_each(|value| *value *= times);
+    }
+    let mut moved = weights.to_vec();
+    moved[..table.len()].iter_mut().enumerate().for_each(|(i, value)| *value += place[i % width] - mean[i % width]);
+    let times = size(table) / size(&moved[..table.len()]);
+    moved[..table.len()].iter_mut().for_each(|value| *value *= times);
+    moved
+}
+
+/// Writes `weights` to `out`, and beside it the `shape.txt` of `source`.
+fn written(out: &str, source: &Path, weights: &[f64]) -> Result<()> {
+    let bytes: Vec<u8> = weights.iter().flat_map(|weight| (*weight as f32).to_le_bytes()).collect();
+    if let Some(dir) = Path::new(out).parent() {
+        std::fs::create_dir_all(dir)?;
+        std::fs::copy(source.join("shape.txt"), dir.join("shape.txt"))?;
+    }
+    Ok(std::fs::write(out, bytes)?)
+}
+
 /// The weights of `host` with the matrices `ranges` of `donor`, or with their sizes alone.
 fn grafted(host: &[f64], donor: &[f64], ranges: &[Range<usize>], sizes: bool) -> Vec<f64> {
     let mut weights = host.to_vec();
@@ -299,13 +333,7 @@ fn graft(args: &[String]) -> Result<()> {
         ranges.extend(matrices(shape, group)?);
     }
     let weights = grafted(&weights_of(host, at, shape)?, &weights_of(donor, donor_at, shape)?, &ranges, sizes);
-    let bytes: Vec<u8> = weights.iter().flat_map(|weight| (*weight as f32).to_le_bytes()).collect();
-    if let Some(dir) = Path::new(out).parent() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::copy(host.join("shape.txt"), dir.join("shape.txt"))?;
-    }
-    std::fs::write(out, bytes)?;
-    Ok(())
+    written(out, host, &weights)
 }
 
 /// Of a report line of `recipe`, the update, the share of the triples trained on that it answers, and of the held-out ones.
@@ -358,6 +386,11 @@ pub fn run(args: &[String]) -> Result<()> {
         [what, rest @ ..] if what == "times" => times(rest),
         [what, rest @ ..] if what == "state" => states(rest),
         [what, rest @ ..] if what == "graft" => graft(rest),
+        [what, out, source, how] if what == "rows" && ["apart", "turned"].contains(&how.as_str()) => {
+            let (dir, update) = place(source)?;
+            let (shape, _) = shape_of(dir)?;
+            written(out, dir, &parted(&weights_of(dir, update, shape)?, shape, how == "turned"))
+        }
         [what, seed, counts @ ..] if what == "alone" => {
             for count in counts {
                 let [shift, numerator] = alone(&Divide::hiding(seed.parse()?, count.parse()?).seen);
@@ -365,7 +398,7 @@ pub fn run(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => Err("usage: why warmup times|state|graft|alone ...".into()),
+        _ => Err("usage: why warmup times|state|graft|rows|alone ...".into()),
     }
 }
 

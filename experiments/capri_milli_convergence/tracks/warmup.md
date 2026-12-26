@@ -132,3 +132,16 @@ there with no pair hidden, stopped at 45,000 (every one of the 15 seeds that lef
 | `numerator-answer` | at least 2 of 3, less sure: the network must look at `a` first |
 
 To keep the budget, stage 2a loses its seed 102, before any of its runs.
+
+## Design of stage 2d, before its runs: is the table grown alike a trap, or what the lack of a signal leads to?
+
+From the three standing runs of `v3-bounded` at update 60,000, no pair hidden, new moments as in `continued`, to 90,000. `why warmup rows`:
+`apart` takes the mean row from every row of the table and brings the table back to its size, so that the 97 rows share nothing; `turned`
+puts another direction of the same length in the mean row's place, a larger move that leaves the rows as alike as before.
+
+| Outcome of `apart` | Reading |
+| --- | --- |
+| at least 2 of 3 leave, and `turned` and `continued` do not | the likeness of the rows is what holds the run, a trap that it fell into at the start |
+| at most 1 of 3 leaves, and the rows share 0.9 again within 5,000 updates | the likeness is where training goes without a signal; it is not a trap but a rest |
+
+I expect the second: at most 1 of 3 leaves in each of the two arms.
