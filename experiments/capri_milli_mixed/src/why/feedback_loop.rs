@@ -16,22 +16,31 @@
 //! - `burden`: the same for the clock's own push too.
 //! - `held`: a spring in the loss holds the network's clock itself, at all 48 frequencies, at `SIZE` times the reference.
 //! - `heldbeside`: such a spring puts the reference's numbers, `SIZE` times, into the scores on shuffled candidates and holds them.
+//! - `lent`: the spring holds the network's clock at 0, and the loss sees `SIZE` times the reference added from outside.
+//! - `unseen`: the spring holds the network's clock at `SIZE` times the reference, and the loss sees the scores without any clock.
+//! - `lead`: all but the clock sees the answer's score higher by `SIZE`.
 //!
 //! `KIND:SIZE:LENGTH:SPRING` gives the spring's strength.
-//! - `lead`: it sees the answer's score higher by `SIZE`.
 //!
 //! A line of `OUT.jsonl` for each run has the reports, every 250 updates, and the updates at which the hidden pairs pass 10% and
 //! 50%, on a line between two reports. `wait` counts the first from the end of the cut. The model at the end of the cut goes to a
-//! directory beside `OUT.jsonl` if it is named by `save=NAME` among the conditions.
+//! directory beside `OUT.jsonl` if it is named by `save=NAME` before the conditions. `until=SHARE` before them ends a run at that share
+//! of the hidden pairs in place of half: with 0.1 the wait is the same and the run shorter.
 //!
 //! `why feedback-loop speed DIR UPDATE`: updates a second of the plain trainer and under the cut.
 //!
 //! `why feedback-loop outcome OUT.jsonl...`: the ripening rates of the cuts; see `feedback_loop/outcome.rs`.
 //!
 //! `why feedback-loop waves DIR:UPDATE...`: every frequency of the clock of saved models; see `feedback_loop/waves.rs`.
+//!
+//! `why feedback-loop parts NAME=DIR:UPDATE...`: the scores of saved models by classes of waves; see `feedback_loop/parts.rs`.
+//!
+//! `why feedback-loop pace OUT.jsonl...`: with which power of the clock the ripening goes; see `feedback_loop/pace.rs`.
 
 mod cut;
 mod outcome;
+mod pace;
+mod parts;
 mod waves;
 
 use crate::Result;
@@ -60,12 +69,15 @@ const FOLLOWED: usize = 8;
 /// The strength of the springs unless a condition gives one.
 const SPRING: f64 = 0.05;
 
+const KINDS: [&str; 10] =
+    ["own", "clock", "shuffled", "beside", "burden", "held", "heldbeside", "lent", "unseen", "lead"];
+
 #[derive(Clone, PartialEq, Debug)]
 struct Condition {
     kind: String,
     size: f64,
     length: usize,
-    /// The strength of the spring of `held` and `heldbeside`.
+    /// The strength of the spring of `held`, `heldbeside`, `lent` and `unseen`.
     spring: f64,
 }
 
@@ -77,7 +89,7 @@ impl Condition {
             _ => return Err(format!("why feedback-loop: {text} is not KIND:SIZE:LENGTH[:SPRING]").into()),
         };
         let condition = Self { kind: kind.into(), size: size.parse()?, length: length.parse()?, spring };
-        if !["own", "clock", "shuffled", "beside", "burden", "held", "heldbeside", "lead"].contains(&kind)
+        if !KINDS.contains(&kind)
             || !condition.length.is_multiple_of(CHUNK)
         {
             return Err(format!("why feedback-loop: no condition {text}").into());
@@ -86,7 +98,16 @@ impl Condition {
     }
 
     fn springs(&self) -> bool {
-        self.kind.starts_with("held")
+        ["held", "heldbeside", "lent", "unseen"].contains(&self.kind.as_str())
+    }
+
+    /// How many times the reference the spring holds the network's clock to, if it does.
+    fn held(&self) -> Option<f64> {
+        match self.kind.as_str() {
+            "held" | "unseen" => Some(self.size),
+            "lent" => Some(0.0),
+            _ => None,
+        }
     }
 
     fn shown(&self, reference: &Profile) -> Shown {
@@ -98,6 +119,8 @@ impl Condition {
             "burden" => Shown::Burden(clock),
             "held" => Shown::Held(clock, self.spring),
             "heldbeside" => Shown::HeldBeside(clock, self.spring),
+            "lent" => Shown::Lent(clock, self.spring),
+            "unseen" => Shown::Unseen(clock, self.spring),
             "lead" => Shown::Lead(self.size),
             _ => Shown::Own,
         }
@@ -246,7 +269,7 @@ impl Runs<'_> {
     }
 
     /// One run; its line of `OUT.jsonl`.
-    fn run(&self, condition: &Condition, limit: usize, save: Option<&Path>) -> Result<Value> {
+    fn run(&self, condition: &Condition, limit: usize, until: f64, save: Option<&Path>) -> Result<Value> {
         let start = Instant::now();
         let mut model = self.model()?;
         let reference = if condition.springs() { &self.whole } else { &self.reference };
@@ -261,8 +284,10 @@ impl Runs<'_> {
             }
             reports.push([done as f64, one.hidden]);
             lines.push(one.json(done, losses));
-            if done == condition.length && condition.kind == "held" {
-                let wanted = cut::amplitudes(&reference.map(|value| condition.size * value));
+            if done == condition.length
+                && let Some(size) = condition.held()
+            {
+                let wanted = cut::amplitudes(&reference.map(|value| size * value));
                 let off = |(one, wanted): (&f64, &[f64; 2])| (one - wanted[0]).abs();
                 let off = one.amplitudes.iter().zip(&wanted).map(off).fold(0.0, f64::max);
                 println!(
@@ -278,7 +303,7 @@ impl Runs<'_> {
                 let bytes: Vec<u8> = model.weights()?.iter().flat_map(|weight| weight.to_le_bytes()).collect();
                 std::fs::write(out.join(format!("weights-{}.f32", self.update + done)), bytes)?;
             }
-            if done >= limit || (done >= condition.length && one.hidden >= 0.5) {
+            if done >= limit || (done >= condition.length && one.hidden >= until) {
                 break;
             }
             losses = self.train(
@@ -345,10 +370,12 @@ pub fn run(args: &[String]) -> Result<()> {
         match mode.as_str() {
             "outcome" => return outcome::outcome(files),
             "waves" => return waves::waves(files),
+            "parts" => return parts::parts(files),
+            "pace" => return pace::pace(files),
             _ => {}
         }
     }
-    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] KIND:SIZE:LENGTH... | speed DIR UPDATE | outcome OUT.jsonl... | waves DIR:UPDATE...";
+    let usage = "usage: why feedback-loop cut DIR UPDATE OUT.jsonl ORDER LIMIT [save=NAME] [until=SHARE] KIND:SIZE:LENGTH... | speed DIR UPDATE | outcome OUT.jsonl... | waves DIR:UPDATE... | parts NAME=DIR:UPDATE... | pace OUT.jsonl...";
     let [mode, dir, update, rest @ ..] = args else { return Err(usage.into()) };
     let cuda = Cuda::new()?;
     let (on, with) = opened(&cuda, Path::new(dir), RATE, DECAY)?;
@@ -359,6 +386,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ("cut", [out, order, limit, conditions @ ..]) => {
             let save = conditions.first().and_then(|text| text.strip_prefix("save="));
             let conditions = &conditions[usize::from(save.is_some())..];
+            let until = conditions.first().and_then(|text| text.strip_prefix("until="));
+            let conditions = &conditions[usize::from(until.is_some())..];
+            let until = until.map_or(Ok(0.5), str::parse)?;
             let conditions = conditions.iter().map(|text| Condition::read(text)).collect::<Result<Vec<_>>>()?;
             let (order, limit) = (order.parse()?, limit.parse()?);
             let runs = runs(&on, &with, &data, update, order)?;
@@ -366,7 +396,7 @@ pub fn run(args: &[String]) -> Result<()> {
             for one in &conditions {
                 let name = |name| format!("{name}-{}-{}-{}", one.kind, one.size, one.length);
                 let save = save.map(|text| out.with_file_name(name(text)));
-                let line = runs.run(one, limit, save.as_deref())?;
+                let line = runs.run(one, limit, until, save.as_deref())?;
                 writeln!(std::fs::OpenOptions::new().create(true).append(true).open(out)?, "{line}")?;
             }
             Ok(())

@@ -244,6 +244,12 @@ pub enum Shown {
     Held(Profile, f64),
     /// The same spring on the scores by shuffled candidates: it puts these numbers there, which are no clock, and holds them.
     HeldBeside(Profile, f64),
+    /// The network's clock, which a spring of this strength pulls to 0, while the loss is that of the scores with this clock added
+    /// from outside: the relief of a clock without a clock in the weights.
+    Lent(Profile, f64),
+    /// The network's clock, which a spring of this strength pulls to this one, while the loss is that of the scores without any:
+    /// a clock in the weights without its relief.
+    Unseen(Profile, f64),
     /// The clock as it is and the answer's score higher by this number: less work and no clock.
     Lead(f64),
 }
@@ -313,6 +319,8 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
     let offsets = match shown {
         Shown::Own | Shown::Held(..) | Shown::HeldBeside(..) => Vec::new(),
         Shown::Clock(to) => vec![narrow(&change(to))],
+        Shown::Lent(lent, _) => vec![narrow(lent)],
+        Shown::Unseen(..) => vec![narrow(&change(&[0.0; P]))],
         Shown::Lead(lead) => vec![std::array::from_fn(|at| if at == 0 { *lead as f32 } else { 0.0 })],
         Shown::Shuffled(to) => on_shuffled(change(to)),
         Shown::Beside(numbers) | Shown::Burden(numbers) => on_shuffled(*numbers),
@@ -333,7 +341,8 @@ pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], ans
     let pull = |to: &Profile, strength: f64| change(to).map(|value| -strength * value);
     // One push for all rows, or one for each answer.
     let pushes = match shown {
-        Shown::Held(to, strength) => vec![narrow(&pull(to, *strength))],
+        Shown::Held(to, strength) | Shown::Unseen(to, strength) => vec![narrow(&pull(to, *strength))],
+        Shown::Lent(_, strength) => vec![narrow(&pull(&[0.0; P], *strength))],
         Shown::HeldBeside(to, strength) => on_shuffled(pull(to, *strength)),
         Shown::Own | Shown::Burden(_) => vec![[0.0; P]],
         _ => vec![narrow(&waves.projected(&joined(windows, [&residuals[0].2, &residuals[1].2])))],
@@ -514,6 +523,40 @@ mod tests {
         let push: Vec<f32> = found.cotangents.iter().zip(&own.cotangents).map(|(a, b)| a - b).collect();
         let along = summed_by(&turned(&push, &answers), &answers, &orders);
         assert!((0..P).all(|at| (along[at] - 0.5 * found.clock[at]).abs() < 1e-4));
+    }
+
+    /// `scores` with `numbers` added by the distance from the answer.
+    fn with(scores: &[f32], answers: &[u32], numbers: &Profile) -> Vec<f32> {
+        let mut out = scores.to_vec();
+        for (row, &answer) in out.chunks_mut(P).zip(answers) {
+            (0..P).for_each(|at| row[(at + answer as usize) % P] += numbers[at] as f32);
+        }
+        out
+    }
+
+    /// The gradient of a lent clock is the plain one of the scores with that clock, and of an unseen one that of the scores
+    /// without theirs, each with the spring's push on the network's own: to 0, and to the clock held.
+    #[test]
+    fn a_clock_is_lent_or_unseen() {
+        let (_, clock) = known();
+        let (scores, answers) = scores(512, &clock.map(|value| value / 2.0), 6.0, 2.0);
+        let (all, spring) = (Waves::all(), 0.1);
+        let of = |scores: &[f32], shown: &Shown| cut(&all, shown, &[], scores, &answers);
+        let own = of(&scores, &Shown::Own).clock;
+        let check = |got: Cut, seen: Vec<f32>, to: &Profile| {
+            let plain = of(&seen, &Shown::Own);
+            assert!((got.losses[1] - plain.losses[0]).abs() < 1e-5);
+            for (window, &answer) in answers.iter().enumerate() {
+                for distance in 0..P {
+                    let at = window * P + (distance + answer as usize) % P;
+                    let push = spring * (own[distance] - to[distance]) / answers.len() as f64;
+                    assert!((f64::from(got.cotangents[at]) - f64::from(plain.cotangents[at]) - push).abs() < 1e-7);
+                }
+            }
+        };
+        check(of(&scores, &Shown::Lent(clock, spring)), with(&scores, &answers, &clock), &[0.0; P]);
+        let without = with(&scores, &answers, &own.map(|value| -value));
+        check(of(&scores, &Shown::Unseen(clock, spring)), without, &clock);
     }
 
     /// A burden is the plain gradient of the scores with the numbers added.
