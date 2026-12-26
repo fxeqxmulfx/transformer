@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSecondDerivative
+public import Transformer.Grokking.Protocol.AdamConvergence.AnswersUnits
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersWitnessSaddle
 public import Transformer.Grokking.Protocol.AdamConvergence.Descent
 public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchBudget
