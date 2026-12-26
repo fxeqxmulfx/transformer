@@ -140,3 +140,26 @@ five seeds and that with five others is not in any.
 
 **With the rows held** from 110,000 on in seed 107 (`--freeze rows`, up to 170,000), untouched and with the clock's five times 1.25: if the rows are the slow thing, the untouched model does not switch within 50,000 updates, twice its wait,
 and the changed one does as fast as with its rows free, within a quarter.
+
+**What came of the sixth part, seed 107: the rows are not it either.** Waits to 10%:
+
+| Model | Foretold if the rows ripen | Came |
+| --- | ---: | ---: |
+| early, untouched | 25,750 | 25,750 |
+| early, the clock's five in the rows × 1.25 | below 15,000 | 25,750 |
+| early, five others × 1.25 | 22,000 to 29,000 | 26,250 |
+| late, untouched | 5,750 | 5,750 |
+| late, the clock's five × 0.8 | above 14,000 | 5,750 |
+| late, five others × 0.8 | 4,000 to 9,000 | 5,250 |
+
+The best of 360 readings over seven seeds does nothing when it is changed by hand, in either direction.
+
+**What came of test 1 of the fifth part: the waves of `x` last.** What a line on the stream at `c` tells of the waves of `x` at the clock's five, after the FFN of layer 2, in percent:
+
+| Updates after the refit | 0 | 1,000 | 2,000 | 4,000 | 8,000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `same` | 22.3 | 22.3 | 22.5 | 22.8 | 23.6 |
+| `late` | 27.5 | 29.1 | 30.5 | 32.4 | 40.9 |
+| `q-others` | 25.8 | 27.0 | 27.7 | 29.2 | 34.1 |
+
+The lead of `late` never shrinks. That of the rows does the opposite of leading: 1.9 points right after the refit, 3.6, 4.6 and 6.2 after 1,000, 2,000 and 4,000, so the rows follow.
