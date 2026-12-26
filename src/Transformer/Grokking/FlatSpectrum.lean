@@ -198,6 +198,7 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamRecorded
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamWideZero
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamZeroStart
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.Main
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.RealFactors
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.TwoBasis
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.ExplicitDecayUniform
 
