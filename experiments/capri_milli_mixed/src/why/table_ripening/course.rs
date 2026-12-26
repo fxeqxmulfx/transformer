@@ -21,6 +21,21 @@ const FOLLOWED: [(&str, &str, bool); 7] = [
     ("clock's share", "/share", true),
 ];
 
+/// The pace is read from this share of the clock on: below it the reading of one model is off by as much as it moves in 10,000 updates.
+const FROM: f64 = 0.03;
+/// The number of the law in `capri_milli_mixed/README.md`, from its seed 4, for a thousand updates.
+const COMMON: f64 = 0.63;
+
+/// How long the clock's share still needs from `share` to a half, times its pace `g`, if `ln (s / (1 − s))` grows by `g s` a thousand updates.
+fn road(share: f64) -> f64 {
+    1.0 / share - 2.0 + ((1.0 - share) / share).ln()
+}
+
+/// The pace `g` over a stretch between two of `points`, the update and the share of each.
+fn pace(first: (usize, f64), last: (usize, f64)) -> f64 {
+    (road(first.1) - road(last.1)) * 1000.0 / (last.0 - first.0) as f64
+}
+
 /// Of a run its name, the update of its switch, and its readings where it has a table and no switch yet.
 pub(super) struct Course {
     name: String,
@@ -47,6 +62,12 @@ impl Course {
     fn stretches(&self, span: usize) -> Vec<(usize, usize)> {
         let at = |update: usize| self.lines.iter().position(|line| update_of(line) == update);
         (0..self.lines.len()).filter_map(|first| Some((first, at(update_of(&self.lines[first]) + span)?))).collect()
+    }
+
+    /// The update and the clock's share of each reading from [`FROM`] on.
+    fn shares(&self) -> Vec<(usize, f64)> {
+        let of = |line: &Value| (update_of(line), line["share"].as_f64().unwrap_or(0.0));
+        self.lines.iter().map(of).skip_while(|point| point.1 < FROM).collect()
     }
 
     /// How each of [`FOLLOWED`] moves from the reading `first` to the reading `last`; NaN where one of the two lacks it.
@@ -76,7 +97,7 @@ fn spread(values: impl Iterator<Item = f64>) -> String {
 
 /// `why table-ripening course`: of the runs in `pairs`, what `read` wrote and the log, how the readings move over the last stretch of `span` updates that
 /// each run has with a table, [`BEFORE`] the switch or before the end of its readings, the runs that switch and the others apart; then the same
-/// over every stretch; and the rank correlation over the runs of each move with that of the clock's share.
+/// over every stretch; the rank correlation over the runs of each move with that of the clock's share; and the pace of that share.
 pub(super) fn course(span: usize, pairs: &[String]) -> Result<()> {
     let mut runs = Vec::new();
     for pair in pairs.chunks(2) {
@@ -119,12 +140,66 @@ pub(super) fn course(span: usize, pairs: &[String]) -> Result<()> {
             if both.0.len() > 2 { correlation(&both.0, &both.1) } else { f64::NAN }
         );
     }
+    paces(&runs);
     Ok(())
+}
+
+/// The pace of each run whole and in either half, and from its third reading on what the pace until then foretells of the time to the switch.
+fn paces(runs: &[Course]) {
+    println!(
+        "the pace of the clock's share, from {FROM} on: whole, first half, second half; the wait foretold by it at the third reading, by the pace {COMMON}, and the true one"
+    );
+    let mut off = Vec::new();
+    for run in runs {
+        let points = run.shares();
+        let (Some(&first), Some(&last)) = (points.first(), points.last()) else { continue };
+        if points.len() < 2 {
+            continue;
+        }
+        let middle = points[(points.len() - 1) / 2];
+        let halves = if points.len() > 2 {
+            format!("{:.2} {:.2}", pace(first, middle), pace(middle, last))
+        } else {
+            "-    -   ".to_string()
+        };
+        let mut line = format!("  {:5} {:6} to {:6}: {:.2}  {halves}", run.name, first.0, last.0, pace(first, last));
+        if let Some(&third) = points.get(2) {
+            let waits = [pace(first, third), COMMON].map(|pace| road(third.1) / pace);
+            line += &format!("  at {:6} {:5.1} {:5.1}", third.0, waits[0], waits[1]);
+            if let Some(at) = run.switch {
+                let wait = (at - third.0) as f64 / 1000.0;
+                line += &format!(" {wait:5.1}");
+                off.push(waits.map(|one| (one / wait).ln().abs().exp()));
+            }
+        }
+        println!("{line}");
+    }
+    println!(
+        "off by a factor of, own pace: {}; common pace: {}",
+        spread(off.iter().map(|one| one[0])),
+        spread(off.iter().map(|one| one[1]))
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A share that follows the law has its pace on any stretch, and the road ends at a half.
+    #[test]
+    fn the_pace_of_the_law_is_found() {
+        let pace_of_run = 0.4;
+        let (mut balance, mut points) = ((0.04f64 / 0.96).ln(), Vec::new());
+        for update in 0..=40_000 {
+            let share = 1.0 / (1.0 + (-balance).exp());
+            if update % 10_000 == 0 {
+                points.push((update, share));
+            }
+            balance += pace_of_run * share / 1000.0;
+        }
+        assert!(points.windows(2).all(|two| (pace(two[0], two[1]) - pace_of_run).abs() < 1e-3), "{points:?}");
+        assert!(road(0.5).abs() < 1e-12 && road(0.1) > road(0.2));
+    }
 
     /// A run that gathers by a half in 20,000 updates and one that does not, each cut where its table begins and its switch comes.
     #[test]
