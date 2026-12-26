@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.TwoRoads.Apart
+public import Transformer.TwoBases.TwoRoads.First
 
 /-!
 # Two roads to `a / b + c`: which half is learnt by rote?
@@ -16,4 +16,9 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
 * `Meeting`, `MeetingBound`: the two halves meet in the quotient, and are of one size.
 * `Slopes`, `Legendre`, `Sine`: how steep each road is at the standstill, with real weights.
 * `Apart`: the steepest unit of one road does not feel that of the other.
+* `Lines`, `Flow`, `Size`, `Fate`, `Race`, `RaceStarts`: from starts on these two lines gradient flow
+  with a weight decay keeps to them, and each road grows or dies as if it were alone. From the same
+  start there are decays at which the common road grows and the other dies; with twice the start of
+  the common road the other one grows.
+* `Ahead`, `First`: without a weight decay both grow, and the common road is first.
 -/
