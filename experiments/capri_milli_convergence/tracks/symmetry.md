@@ -173,3 +173,7 @@ pairs with two symbols left or more; whether quadrangles of seen pairs fix the h
 **Added after stage 1 was seen** (69,750 updates; stage 2 not yet seen). Prediction 1 failed: `L` is 10,000, 11,000 and 11,750 in three runs, and three stand at 12,000 with a loss of 4.32 to 4.39. All six are later than all six random-quotient runs (8,750 to 9,500), so the row of 0 does cost
 time, by at least 1,000 to 3,000 updates. Whether the rest of the gap to latin-quotient (31,250 and more) is what one token tells needs the end of the standstill: 100, 101, 103 and 104 go on to their exit or 20,000 (at most 32,000 updates, some 8,000 expected).
 *Prediction:* all four have `L` ≤ 16,000 and exit by a rule.
+
+**Changed after stage 2 was seen** (134,500 updates; 204,250 in all). Prediction 2 failed: 2 of 6 latin-quotient runs have 90% of the hidden pairs by 65,000; the others have 88, 86, 73 and 10% as their highest. All six add by a rule at the exit. By the line drawn above, that such a rule *ends* at right answers is not shown. The cooldown can show
+it, so latin-quotient 100, the first seed and not one of the two with 90%, takes a place in stage 3, which has room for three or four copies: random-quotient 100, logarithm 100, latin-quotient 100, then random-quotient 101. Stage 4 is given up.
+*Prediction:* latin-quotient 100 ends with at least 97% of the hidden triples right on the whole table; for the others as above.
