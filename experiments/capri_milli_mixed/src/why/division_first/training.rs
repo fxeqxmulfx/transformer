@@ -1,12 +1,14 @@
-//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--label L]`: the
+//! `why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--label L]`: the
 //! plain recipe of `capri_milli_convergence` (4 blocks, 2,048 windows an update, rate and decay 0.01, 500 pairs `(x, c)` hidden,
 //! the schedule of 441,047 updates) with other windows. The first weights, the halves and the triples drawn for each
 //! update are those of `recipe --seed SEED`, and the arm `plain` is that run bit for bit.
 //!
 //! A run stops `--tail` updates (2,000) after it left the standstill, the first report with a held-out loss below
 //! [`LEFT`], or at `--cap` (40,000). `--first` is the length of the first phase of the arms that have one (5,000). The last weights
-//! are saved, and with `--around` those of every `EVERY` updates from `SPAN` before the exit on.
+//! are saved, and with `--around` those of every `EVERY` updates from `SPAN` before the exit on. `--table characters`, `shuffled` or
+//! `waves` starts from a table with those in its rows, see `letters.rs`.
 
+use super::letters::Letters;
 use super::reading::quotient;
 use crate::data::{Divide, Random, Row, initial, inverses};
 use crate::model::{P, Shape};
@@ -125,6 +127,7 @@ struct Options {
     first: usize,
     around: Option<[usize; 2]>,
     label: Option<String>,
+    letters: Option<Letters>,
 }
 
 fn save(directory: &Path, update: usize, weights: &[f32]) -> Result<()> {
@@ -162,7 +165,10 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
         from: 0,
         trainer: Trainer::Fused,
     };
-    let weights = initial(seed as u32, shape);
+    let mut weights = initial(seed as u32, shape);
+    if let Some(letters) = options.letters {
+        letters.write(&mut weights, shape, seed);
+    }
     let mut model = Recipe::new(cuda, shape, &weights, BATCH, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
     let others = data.held.len() - data.hidden.len();
     let windows = |rows: &[Row], make: Make| -> Vec<Window> {
@@ -229,11 +235,11 @@ fn train(cuda: &Cuda, arm: &Arm, seed: u64, options: &Options, directory: &Path)
 
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [name, seeds, rest @ ..] = args else {
-        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--label L]".into());
+        return Err("usage: why division-first train ARM SEED,SEED... [--cap N] [--tail N] [--first N] [--around SPAN:EVERY] [--table T] [--label L]".into());
     };
     let known = || ARMS.map(|arm| arm.name).join(", ");
     let arm = ARMS.iter().find(|arm| arm.name == name).ok_or_else(|| format!("no arm {name}: {}", known()))?;
-    let mut options = Options { cap: 40_000, tail: 2_000, first: 5_000, around: None, label: None };
+    let mut options = Options { cap: 40_000, tail: 2_000, first: 5_000, around: None, label: None, letters: None };
     for pair in rest.chunks(2) {
         let [option, value] = pair else { return Err(format!("{} needs a value", pair[0]).into()) };
         match option.as_str() {
@@ -241,6 +247,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             "--tail" => options.tail = value.parse()?,
             "--first" => options.first = value.parse()?,
             "--label" => options.label = Some(value.clone()),
+            "--table" => options.letters = Some(Letters::named(value)?),
             "--around" => {
                 let numbers: Vec<usize> = value.split(':').map(str::parse).collect::<std::result::Result<_, _>>()?;
                 options.around = Some(numbers.try_into().map_err(|_| "--around takes SPAN:EVERY")?);

@@ -63,3 +63,25 @@ And in two phases: 5,000 updates of one task, then the plain windows. The number
 each part alone, `alone` and `clear`, is learned fast. If only the quotient shortens it, the division is the bottleneck. If `alone` takes as long as the whole, the division is slow by itself, and the
 standstill has nothing to do with the sum. If `beside-product` does as much as `beside-quotient`, what is scarce is the characters of `a` and `b` and not
 their quotient. B is refuted if predictions 1 and 2 hold.
+
+## Second stage, written after `beside-quotient`, `then-quotient` and the cohort's seeds 104 to 113 were read
+
+Seen so far: giving the quotient ends the standstill (`then-quotient` leaves 500 to 1,500 updates after the change, all 8 seeds). But those runs do not use the quotient that
+they were taught: 1,000 updates after the exit `F` is −0.02 to 0.04 in all 8, and `b` has mostly forgotten it. What they keep is in the table: the four
+strongest characters of a number have over half of the power of its rows. In the plain runs one character of the table grows during the standstill, slowly, while nothing at `b` or `c` knows
+the quotient (seeds 101, 104, 105, 108 and 113 looked at).
+
+So the guess: what the standstill waits for is not the quotient but the **characters in the rows of the table**, the logarithms of `a` and `b`, out of which `c` makes the
+quotient at once. Tested by the start alone, all windows plain: half of the power of the 96 rows of the nonzero numbers is replaced by 4 characters drawn by the seed, in random directions, the rows' size kept.
+
+| Start, seeds 104 to 111 | Rows | Prediction for the exit over the plain run's |
+| --- | --- | --- |
+| `table-characters` | 4 characters of the number | below 0.3 in all |
+| `table-shuffled` | the very same rows dealt to the numbers in another order: the control of the same size | median 0.7 to 1.4 |
+| `table-waves`, 4 seeds | 4 additive waves of the number | median 0.7 to 1.4 |
+
+If the guess holds, `then-product` has to do as much as `then-quotient`, below 0.15 against the 0.2 to 0.8 that I wrote above, and `then-random` nothing.
+A reading, on the seeds of 104 to 131 whose weights are there, less the five above: in the last model before the exit the strongest character of the table has at least 1.3 times the share of its strongest additive
+wave, in at least 3 of 4 seeds, at a time when `x` is readable nowhere.
+
+To pay for it `beside-random` and `order-shift-first` are not run, and `no-rule` only if updates are left.
