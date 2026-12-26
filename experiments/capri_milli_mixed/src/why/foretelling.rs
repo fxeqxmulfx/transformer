@@ -15,12 +15,15 @@
 //! `why foretelling decided RUNS exit|character|switch REPEATS.jsonl...`: the share of the variance of `ln` of the time that lies between
 //! the seeds and not between the repeats of one, of what `repeat` wrote.
 //!
-//! `why foretelling switch OUT RUNS FROM-TO UPDATE... | imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL]`: the end of the standstill foretold
+//! `why foretelling imitate RUNS exit|character REPEATS.jsonl LENGTH SEEN_FROM GROWN OTHERWISE [LEVEL]`: the end of the standstill foretold
 //! from the first `LENGTH` updates of the repeats by the rule of `growth.rs`, scored against `LEVEL` updates.
 //!
 //! `why foretelling switch OUT RUNS FROM-TO UPDATE...`: the switch told by the rules of `switch.rs`, which are not fitted to the seeds asked.
 //!
 //! `why foretelling precursors DIR UPDATE...`: the largest characters in the rows, at `a` and at `b`.
+//!
+//! `why foretelling part RUNS exit|character LENGTH FITTING.jsonl TESTING.jsonl`: the end of the standstill told by how fast the characters of the rows
+//! part in the first `LENGTH` updates of the repeats, by a line fitted to those of the first file and asked of those of the second.
 //!
 //! `why foretelling repeat OUT.jsonl exit|switch LAST ORDER... -- DIR:UPDATE...`: each saved model trained on as the cohort was, on the
 //! batches of each `ORDER`, until the event or update `LAST`; the order `own` is that of the run itself. At update 0 the moments
@@ -188,6 +191,9 @@ pub fn run(args: &[String]) -> Result<()> {
             switch::switch(Path::new(readings), Path::new(runs), list, &updates)
         }
         ("precursors", [dir, updates @ ..]) => precursors(dir, updates),
+        ("part", [runs, event, length, fitting, testing]) => {
+            growth::part(Path::new(runs), Awaited::named(event)?, length.parse()?, Path::new(fitting), Path::new(testing))
+        }
         ("show", [readings, dirs @ ..]) => dirs.iter().try_for_each(|dir| show(readings, dir)),
         ("times", dirs) => times(dirs),
         ("read", [out, dir, updates @ ..]) => read(out, dir, updates),

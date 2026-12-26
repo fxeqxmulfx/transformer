@@ -2,7 +2,7 @@
 //! hundred imitated updates and carried on at the rate it grows by.
 
 use super::decided::reports_of;
-use super::fits::{Worth, mean, worth};
+use super::fits::{Ridge, Worth, mean, worth};
 use super::lines;
 use super::record::reports;
 use super::tell::Awaited;
@@ -131,8 +131,61 @@ pub fn imitate(runs: &Path, event: Awaited, file: &Path, length: usize, rule: Ru
     Ok(())
 }
 
+/// How fast the characters of the rows part: the slope, a thousand updates, of `ln` of the standard deviation of the shares of the 47 characters that
+/// are not their own mirror.
+fn parting(rows: &[Vec<f64>], every: f64) -> f64 {
+    let spread = |row: &Vec<f64>| {
+        let middle = mean(&row[..47]);
+        mean(&row[..47].iter().map(|share| (share - middle).powi(2)).collect::<Vec<_>>()).sqrt().ln()
+    };
+    let places: Vec<f64> = (0..rows.len()).map(|at| at as f64 * every / 1000.0).collect();
+    slope(&places, &rows.iter().map(spread).collect::<Vec<_>>())
+}
+
+/// Of each repeat in `file` whose run still waits for its event `length` updates on: the run, how fast the characters part in those updates, and
+/// `ln` of the time of the run itself.
+fn partings(runs: &Path, event: Awaited, file: &Path, length: usize) -> Result<Vec<(String, f64, f64)>> {
+    let mut all = Vec::new();
+    for line in lines(file)? {
+        let (Some(run), Some(from)) = (line["run"].as_str(), line["from"].as_u64()) else { continue };
+        let time = event.time(&reports(&runs.join(run))?);
+        let (rows, count) = (rows_of(&line), length / crate::EVERY);
+        if time > from as usize + length && rows.len() >= count {
+            all.push((run.to_string(), parting(&rows[..count], crate::EVERY as f64), (time as f64).ln()));
+        }
+    }
+    Ok(all)
+}
+
+/// `part`: a line fitted from how fast the characters part in the repeats of `fitting` to the times of their runs, and what it tells of the
+/// runs repeated in `testing`.
+pub fn part(runs: &Path, event: Awaited, length: usize, fitting: &Path, testing: &Path) -> Result<()> {
+    let (known, asked) = (partings(runs, event, fitting, length)?, partings(runs, event, testing, length)?);
+    let columns = |all: &[(String, f64, f64)]| -> (Vec<Vec<f64>>, Vec<f64>) { all.iter().map(|one| (vec![one.1], one.2)).unzip() };
+    let ((rates, times), (asked_rates, truth)) = (columns(&known), columns(&asked));
+    let line = Ridge::new(&rates, &times, 1e-9);
+    println!("{event:?} told from how fast the characters part in {length} imitated updates; {} repeats to fit", known.len());
+    let told: Vec<f64> = asked_rates.iter().map(|row| line.foretold(row)).collect();
+    for ((run, rate, time), told) in asked.iter().zip(&told) {
+        println!("  {run}  parting {rate:6.3} a thousand  {:6.2}  told {:6.2}", time.exp() / 1000.0, told.exp() / 1000.0);
+    }
+    if told.len() > 4 {
+        let Worth { explained, ranks, interval: [low, high], chance } = worth(&told, &truth, mean(&times));
+        println!("  R² {explained:.2} [{low:.2}, {high:.2}], chance {chance:.2}, ranks {ranks:.2}, {} repeats", told.len());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    /// The shares part by a factor of e every 2,000 updates.
+    #[test]
+    fn characters_part_at_the_rate_they_were_given() {
+        let row = |at: usize| (0..48).map(|k| AT_RANDOM + 1e-4 * (k as f64).sin() * (at as f64 * 0.125).exp()).collect();
+        let rows: Vec<Vec<f64>> = (0..6).map(row).collect();
+        assert!((parting(&rows, 250.0) - 0.5).abs() < 1e-9);
+    }
+
     use super::*;
 
     /// Character 7 doubles its excess every 500 updates from 0.01, the others stay at random: it is at 0.08 after 1,500 more.

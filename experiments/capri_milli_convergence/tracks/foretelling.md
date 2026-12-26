@@ -92,3 +92,17 @@ have switched by then, `s100`, `s106`, `s107` and `s108`, and seven have not. (N
 
 **Predictions.** The rule of the crowded rows is right on 80% of the new cohort seeds and on 7 of the recorded ten. The carried wave orders 80% of the pairs right at 70,000,
 more than the law of the share.
+
+**Third amendment**, committed before the logs, the weights or the repeats of `s116` to `s131` are read.
+
+- The shared runs got a turn on the card of their own, so the testing seeds are the cohort's own files after all.
+- The guess about the loss on the seen triples is in doubt already: over ten runs of track `roads` (seeds 0 to 9 of the same recipe, logs alone) the rank correlation of that
+  loss at 10,000 with `C` is about 0.
+- **A second mechanistic foreteller of `C` and `E`.** Which character wins hangs on the batches: in the repeats from 10,000 the winner was another one in most seeds, and the time was
+  much the same. So it is not the one leading character that carries the time but how fast all of them part. From the first 1,000 (and, beside it, 2,500) imitated
+  updates: the slope of `ln` of the standard deviation of the rows' shares in the 47 characters that are not their own mirror. The time is told by a line in that slope,
+  fitted to the 30 repeats of the ten fitting seeds. There it has `R²` 0.35 for `C` and 0.46 for `E` (1,000), 0.23 and 0.51 (2,500), on the seeds that it was fitted to.
+- For the switch the largest character of the rows is told as a reading by itself, at 30,000, 50,000 and just out, beside the rule of 0.17.
+
+**Predictions.** On the testing seeds the parting of the characters explains 0.3 of `ln C` after 1,000 updates and the growth of one character 0.2; no fitted reading of the weights at
+10,000 explains more than 0.3, although a repeat does 0.6. For the switch at 50,000 the law of the share orders 80% of the pairs, the largest character 80%.
