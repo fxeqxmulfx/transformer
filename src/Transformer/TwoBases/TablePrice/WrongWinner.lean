@@ -3,21 +3,22 @@ module
 public import Transformer.TwoBases.TablePrice.SunkPrice
 
 /-!
-# A wrong winner at every hidden pair, for little
+# A wrong winner at every hidden pair
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. An answer may lose to one wrong
-candidate and still stand far above the mean candidate, so its lift does not say who wins. If one
-wrong candidate wins at all hidden pairs, one unit for each `x` raises it at all of them with this
-`x`. That is cheaper than the units of `SameScores.lean`, which silence the hidden pairs one by one.
+candidate and still stand far above the mean candidate, so its lift does not say who wins. If the
+same wrong candidate wins at all hidden pairs, one unit for each `x` raises it at all of them with
+this `x`. Where that candidate is the answer another one has to be raised, by a second unit, and
+some candidate is the answer of few hidden pairs. That is cheaper than the units of
+`SameScores.lean`, which silence the hidden pairs one by one.
 
 * `raiseLayer hidden first second`: raises the candidate `first` at the hidden pairs, and `second`
   at those where `first` is the answer.
 * `exists_wrong_winner`: some layer with real weights leads by `1` at the seen pairs, and at each
-  hidden pair a wrong candidate leads by `lead`, while the answer is lifted all the same.
-* `wrong_winner_price`: with 500 pairs hidden and a tie at each, for less than `1.17` clocks.
+  hidden pair a wrong candidate stands `lead` above the answer, which with `lead = 0` is a tie. The
+  answer is lifted all the same.
 
-So `RecordedReal.lean`, which is about lifts, does not say that being wrong is dearer than the clock
-when it means that another candidate wins. Whether it is, is open.
+`WrongWinnerPrice.lean` has the numbers for 500 hidden pairs.
 -/
 
 @[expose] public section
@@ -167,35 +168,13 @@ theorem exists_wrong_winner [Nontrivial G] (seen : Finset (G × G))
     exact add_le_add le_rfl (mul_le_mul_of_nonneg_left ((price_raiseLayer_le _ _ _).trans
       (add_le_add le_rfl (by exact_mod_cast few))) (by linarith))
 
-/-- What the wrong winners cost, against the clock with real weights. -/
-lemma raise_numbers : √(97 * 500 : ℝ) + 5 < 17 / 100 * (realClockLayer (ZMod 97)).price := by
-  obtain ⟨-, double, -, -⟩ := sunk_numbers
-  have root : √(97 * 500 : ℝ) < 22023 / 100 := (Real.sqrt_lt' (by norm_num)).mpr (by norm_num)
-  rw [price_realClockLayer odd_card, cast_card_97]
-  linarith
-
-/-- **Being wrong is cheap when it means that a wrong candidate wins.** Any 500 of the 9,409 pairs
-are hidden. A layer with real weights leads by `1` at the seen pairs and has a wrong candidate
-`lead` above the answer at each hidden pair. With a tie, `lead = 0`, it costs less than `1.17`
-clocks with real weights, and with `lead = 1` less than `1.34`. That it costs more than one clock is
-not said. -/
-theorem wrong_winner_price {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909) {lead : ℝ}
-    (nonneg : 0 ≤ lead) : ∃ layer : Layer (ZMod 97), layer.IsReal ∧ layer.Leads seen ∧
-      (∀ pair ∉ seen, ∃ wrong ≠ pair.1 + pair.2,
-        (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re + lead =
-          (layer.scores pair.1 pair.2 wrong).re) ∧
-      layer.price < (1 + 17 / 100 * (1 + lead)) * (realClockLayer (ZMod 97)).price := by
-  have : Nontrivial (ZMod 97) := ⟨0, 1, by decide⟩
-  have hidden : #seenᶜ = 500 := by
-    rw [card_compl, count, Fintype.card_prod, ZMod.card]
-  obtain ⟨layer, real, leads, wrong, -, price⟩ := exists_wrong_winner seen (most := 5)
-    (by rw [hidden, ZMod.card]; norm_num) nonneg
-  have scaled := mul_lt_mul_of_pos_left raise_numbers (show 0 < 1 + lead by linarith)
-  rw [hidden, cast_card_97] at price
-  exact ⟨layer, real, leads, wrong, price.trans_lt ((add_lt_add_right scaled _).trans_eq (by ring))⟩
-
-/-! The witness: the split of seed 4, with a wrong candidate that leads by `1`. -/
-
-example := wrong_winner_price (recorded_card 4) zero_le_one
+/-- With 2 of the 25 pairs modulo 5 hidden, 3 answers have none of them. -/
+example : ∃ layer : Layer (ZMod 5), layer.IsReal ∧ layer.Leads {(0, 0), (1, 1)}ᶜ ∧
+    ∃ wrong ≠ (2 : ZMod 5), (layer.scores 1 1 2).re + 1 = (layer.scores 1 1 wrong).re := by
+  have : Nontrivial (ZMod 5) := ⟨0, 1, by decide⟩
+  obtain ⟨layer, real, leads, wrong, -, -⟩ := exists_wrong_winner
+    ({(0, 0), (1, 1)}ᶜ : Finset (ZMod 5 × ZMod 5)) (most := 0)
+    (by rw [compl_compl, ZMod.card]; decide) zero_le_one
+  exact ⟨layer, real, leads, wrong (1, 1) (by simp)⟩
 
 end Transformer.TwoBases.TablePrice

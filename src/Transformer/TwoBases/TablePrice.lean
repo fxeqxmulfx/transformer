@@ -6,7 +6,7 @@ public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
 public import Transformer.TwoBases.TablePrice.RecordedReal
 public import Transformer.TwoBases.TablePrice.SunkPrice
-public import Transformer.TwoBases.TablePrice.WrongWinner
+public import Transformer.TwoBases.TablePrice.WrongWinnerPrice
 
 /-!
 # Is the clock the cheaper solution of `(a / b + c) mod 97`?
