@@ -155,9 +155,9 @@ fn quotient_at_b(table: &Table, weights: &[f64], blocks: usize) -> [f64; 3] {
     let apart = |mean: &Vec<f64>| mean.iter().zip(&level).map(|(x, m)| (x - m).powi(2)).sum::<f64>();
     let explained = of_quotient.iter().map(apart).sum::<f64>() / P as f64;
     let log = logs();
-    let name = |x: usize| match (table.rule, &table.names) {
-        (Rule::Dihedral, _) | (_, None) => Some(x),
-        (_, Some([left, _])) => Some(left[x]),
+    let name = |x: usize| match (table.rule.is_dihedral(), &table.names) {
+        (false, Some([left, _])) => Some(left[x]),
+        _ => Some(x),
     };
     let waves = strongest(&of_quotient, name, P);
     let characters = strongest(&of_quotient, |x| (x > 0).then(|| log[x]), P - 1);

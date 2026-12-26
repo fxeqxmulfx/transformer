@@ -30,7 +30,7 @@ fn centered(mut values: Vec<f64>, first: usize) -> Vec<f64> {
 /// The local maxima of `T` that `starts` climbs from random vectors end in, each vector in turn put to its best.
 pub fn climbs(table: &Table, starts: usize, seed: u64) -> Vec<f64> {
     // Of a rule of a / b, a = 0 is the quotient 0 for every b, which a network learns first and apart from the rest.
-    let first = usize::from(table.rule != Rule::RandomQuotient);
+    let first = usize::from(!table.rule.has_random_quotient());
     let pairs: Vec<(usize, usize, usize)> =
         (first..P).flat_map(|a| (1..P).map(move |b| (a, b, table.quotient[a * P + b]))).collect();
     let mut random = Random(seed ^ 0x636f_7570_6c65);

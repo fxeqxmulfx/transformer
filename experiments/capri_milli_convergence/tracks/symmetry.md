@@ -68,3 +68,20 @@ stage, with what is left of 1.5 million updates: dihedral, then renamed and lati
 8. In the scores of the last state, the shape of the clock over the wrong candidates is at least 0.3 of the mean square for the renamed runs that got the hidden
    pairs, in the rule's own names, and at most 0.02 under foreign ones; at most 0.01 for latin. Before the last block, at `b`, six characters
    hold at least 0.6 of the function of `x` for renamed and latin, and six waves at least 0.5 for random-quotient.
+
+## Second stage: changed after most of the first was seen
+
+Seen by now, of seeds 100 to 104: random-quotient and logarithm get the hidden pairs in every run, by 13,750 to 30,000 and by 14,000 to 49,250. Of the renamed
+runs one does by 60,000 and three do not, and of the controls one of six does by 160,000. Latin has all but a few of the seen pairs and none of the hidden ones.
+
+So with `a / b` in place the second step is hard to judge: most controls would need more than 160,000 updates too. The dihedral group after `a / b` would leave
+the same doubt. With a random quotient the sum is learned whole within 30,000 updates every time, which makes it the better place to change the second step. So the dihedral
+rule is not run; in its place come two rules with the quotient of random-quotient (the same draw for every seed is not kept, the law is):
+
+9. *random-dihedral*, `x` random, then the dihedral group. If any group will do, `P90` by 60,000 in at least 5 of 6 and the median of `P90` below 55,000,
+   twice that of random-quotient so far.
+10. *random-latin*, `x` random, then a random Latin square, to 40,000 updates, past the `P90` of every random-quotient run. The training loss falls below 4.2 in at least 4 of 6; the
+   hidden pairs are never above 3%.
+
+Then random-function to 40,000, and latin on to 120,000 for seeds 100 and 101 if updates are left. A second mark of the standstill, chosen after seeing the logs: `L`, the first report
+with a training loss below 4.2. Several runs first learn half of the answer and stand again at a loss near `ln 97 − ln 2 = 3.88` with 2 to 4% right, so that `S` comes late.

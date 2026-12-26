@@ -26,9 +26,13 @@ pub enum Rule {
     RandomQuotient,
     /// `random(a / b, c)`, each of the 97 values taken by 97 of the pairs `(x, c)`.
     RandomFunction,
+    /// `square(random(a, b), c)`, the random quotient into a random Latin square.
+    RandomLatin,
+    /// The random quotient into the dihedral group.
+    RandomDihedral,
 }
 
-pub const RULES: [Rule; 7] = [
+pub const RULES: [Rule; 9] = [
     Rule::Plain,
     Rule::Renamed,
     Rule::Logarithm,
@@ -36,6 +40,8 @@ pub const RULES: [Rule; 7] = [
     Rule::Dihedral,
     Rule::RandomQuotient,
     Rule::RandomFunction,
+    Rule::RandomLatin,
+    Rule::RandomDihedral,
 ];
 
 impl Rule {
@@ -48,7 +54,18 @@ impl Rule {
             Rule::Dihedral => "dihedral",
             Rule::RandomQuotient => "random-quotient",
             Rule::RandomFunction => "random-function",
+            Rule::RandomLatin => "random-latin",
+            Rule::RandomDihedral => "random-dihedral",
         }
+    }
+
+    /// Whether `x` is a random function of `(a, b)` in place of `a / b`.
+    pub fn has_random_quotient(self) -> bool {
+        matches!(self, Rule::RandomQuotient | Rule::RandomLatin | Rule::RandomDihedral)
+    }
+
+    pub fn is_dihedral(self) -> bool {
+        matches!(self, Rule::Dihedral | Rule::RandomDihedral)
     }
 
     pub fn named(name: &str) -> Result<Self> {
@@ -96,7 +113,7 @@ impl Table {
         for a in 0..P {
             (1..P).for_each(|b| quotient[a * P + b] = a * inverse[b] as usize % P);
         }
-        if rule == Rule::RandomQuotient {
+        if rule.has_random_quotient() {
             let mut values: Vec<usize> = (0..P * (P - 1)).map(|at| at % P).collect();
             random.shuffle(&mut values);
             let mut values = values.into_iter();
@@ -111,23 +128,23 @@ impl Table {
                 log[0] = P - 1;
                 Some([log, own])
             }
-            Rule::Dihedral => {
+            Rule::Dihedral | Rule::RandomDihedral => {
                 let mut name = || [vec![DIHEDRAL], permutation(&mut random, DIHEDRAL)].concat();
                 Some([name(), name()])
             }
-            Rule::Latin | Rule::RandomFunction => None,
+            Rule::Latin | Rule::RandomLatin | Rule::RandomFunction => None,
         };
         let answer = match rule {
-            Rule::Latin => latin(&mut random),
+            Rule::Latin | Rule::RandomLatin => latin(&mut random),
             Rule::RandomFunction => permutation(&mut random, P * P).into_iter().map(|at| at % P).collect(),
             _ => {
                 let [left, right] = names.as_ref().unwrap();
                 let mut number = vec![0; P];
                 (0..P).for_each(|value| number[right[value]] = value);
-                let product = |x: usize, c: usize| match rule {
-                    Rule::Dihedral if x * c == 0 => 0,
-                    Rule::Dihedral => number[dihedral(left[x], right[c])],
-                    _ => (left[x] + c) % P,
+                let product = |x: usize, c: usize| match rule.is_dihedral() {
+                    true if x * c == 0 => 0,
+                    true => number[dihedral(left[x], right[c])],
+                    false => (left[x] + c) % P,
                 };
                 (0..P * P).map(|at| product(at / P, at % P)).collect()
             }
@@ -139,10 +156,10 @@ impl Table {
     /// rule has no group or, of the dihedral one, either is 0.
     pub fn distance(&self, right: usize, q: usize) -> Option<usize> {
         let [_, name] = self.names.as_ref()?;
-        match self.rule {
-            Rule::Dihedral if right * q == 0 => None,
-            Rule::Dihedral => Some(dihedral(dihedral_inverse(name[right]), name[q])),
-            _ => Some((q + P - right) % P),
+        match self.rule.is_dihedral() {
+            true if right * q == 0 => None,
+            true => Some(dihedral(dihedral_inverse(name[right]), name[q])),
+            false => Some((q + P - right) % P),
         }
     }
 
@@ -292,7 +309,7 @@ mod tests {
     fn the_rules_are_what_they_are_called() {
         for rule in RULES {
             let table = Table::new(rule, 100);
-            let square = !matches!(rule, Rule::Dihedral | Rule::RandomFunction);
+            let square = !(rule.is_dihedral() || rule == Rule::RandomFunction);
             assert_eq!(is_latin(&table.answer), square, "{rule:?}");
             let mut taken = [0; P];
             table.quotient.iter().filter(|&&x| x < P).for_each(|&x| taken[x] += 1);
@@ -300,15 +317,16 @@ mod tests {
             if square {
                 let closed = quadrangles(&table.answer, &mut Random(1));
                 // Of three equal choices of 97, r = s, r = t or c = d, a quadrangle closes in any square.
-                assert!(if rule == Rule::Latin { closed < 0.06 } else { closed == 1.0 }, "{rule:?}: {closed}");
+                assert!(if table.names.is_none() { closed < 0.06 } else { closed == 1.0 }, "{rule:?}: {closed}");
             }
             if let Some([left, right]) = &table.names {
                 assert!((0..P * P).all(|cell| {
                     let (x, c, q) = (cell / P, cell % P, table.answer[cell]);
-                    table.distance(q, q) == if rule == Rule::Dihedral && q == 0 { None } else { Some(0) }
-                        && match rule {
-                            Rule::Dihedral => x * c == 0 || right[q] == dihedral(left[x], right[c]),
-                            _ => q == (left[x] + c) % P,
+                    table.distance(q, q) == if rule.is_dihedral() && q == 0 { None } else { Some(0) }
+                        && if rule.is_dihedral() {
+                            x * c == 0 || right[q] == dihedral(left[x], right[c])
+                        } else {
+                            q == (left[x] + c) % P
                         }
                 }));
             }
@@ -344,7 +362,7 @@ mod tests {
             assert_eq!(hidden.iter().filter(|&&count| count == P - 1).count(), 500, "{rule:?}");
             assert_eq!((data.seen.len(), data.held.len(), data.hidden.len()), (crate::data::HALF, crate::data::HALF, 48_000));
             assert!(data.seen.iter().all(|row| hidden[table.cell(row)] == 0));
-            if rule != Rule::RandomQuotient {
+            if !rule.has_random_quotient() {
                 assert!(data.seen.iter().zip(&recorded.seen).all(|(row, other)| row[..3] == other[..3]));
             }
         }
