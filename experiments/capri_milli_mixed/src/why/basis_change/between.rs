@@ -6,7 +6,6 @@ use super::alone::{dealt_pair, interaction};
 use crate::data::Row;
 use crate::model::P;
 use crate::recipe::{self, Recipe};
-use crate::tensor::{pack, value};
 use crate::{Result, asked};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -55,6 +54,17 @@ struct Table {
     rest: Vec<f32>,
 }
 
+/// The two BF16 values of a word, the first in the low half.
+fn halves(word: u32) -> [f32; 2] {
+    [f32::from_bits(word << 16), f32::from_bits(word & 0xffff_0000)]
+}
+
+/// A number in BF16, as `bf16` rounds it, without its case of what is no number.
+fn rounded(number: f32) -> u32 {
+    let bits = number.to_bits();
+    (bits + 0x7fff + (bits >> 16 & 1)) >> 16
+}
+
 impl Table {
     /// Changes the packed `rows` of the windows of `tokens`, by position, or adds them up. A window with `b = 0` fills a batch.
     fn visit(&mut self, tokens: &[u32], rows: &mut [u32]) -> bool {
@@ -69,16 +79,21 @@ impl Table {
             }
             let x = self.quotients[a * P + b];
             let pair = (x * P + c) * self.width;
-            let state = row.iter().flat_map(|&word| [value(word as u16), value((word >> 16) as u16)]);
             if self.stage == Stage::Measured {
-                self.sums[pair..pair + self.width].iter_mut().zip(state).for_each(|(sum, value)| *sum += value);
+                let sums = &mut self.sums[pair..pair + self.width];
+                sums.as_chunks_mut::<2>().0.iter_mut().zip(&*row).for_each(|(sums, &word)| {
+                    let [low, high] = halves(word);
+                    *sums = [sums[0] + low, sums[1] + high];
+                });
                 continue;
             }
             let other = dealt_pair(self.seed, (x * P + b) * P + c) * self.width;
-            let own = self.rest[pair..].iter().zip(&self.rest[other..]);
-            let changed: Vec<f32> =
-                state.zip(own).map(|(s, (own, dealt))| s + self.dose.own * own + self.dose.dealt * dealt).collect();
-            row.copy_from_slice(&pack(&changed));
+            let [own, dealt] = [pair, other].map(|at| self.rest[at..at + self.width].as_chunks::<2>().0);
+            for (word, (own, dealt)) in row.iter_mut().zip(own.iter().zip(dealt)) {
+                let state = halves(*word);
+                let changed = [0, 1].map(|i| state[i] + self.dose.own * own[i] + self.dose.dealt * dealt[i]);
+                *word = rounded(changed[0]) | rounded(changed[1]) << 16;
+            }
         }
         self.stage == Stage::Changed
     }
@@ -157,6 +172,7 @@ impl Between {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tensor::{bf16, pack};
 
     /// States that are a function of `x`, one of `c` and a table, given to the sums and then changed: without their own table they are the two
     /// functions, and with it once more the table is there twice.
@@ -200,7 +216,7 @@ mod tests {
             let mut means = vec![0f64; P * P * width];
             for (i, row) in rows.chunks_exact(width / 2).enumerate() {
                 let pair = (i / P / (P - 1) * P + i % P) * width;
-                let values = row.iter().flat_map(|&word| [value(word as u16), value((word >> 16) as u16)]);
+                let values = row.iter().flat_map(|&word| halves(word));
                 means[pair..pair + width]
                     .iter_mut()
                     .zip(values)
@@ -209,6 +225,9 @@ mod tests {
             let (_, [own, whole]) = interaction(means, width);
             own / whole
         };
+        for number in random.normals(1000, 3.0).into_iter().chain([0.0, -0.0, 1e-30]) {
+            assert_eq!(rounded(number), u32::from(bf16(number)));
+        }
         let own = share(&rows);
         assert!((own - 1.0 / 3.0).abs() < 0.05, "{own}");
         assert!(table("watched")? == rows);
