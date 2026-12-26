@@ -118,6 +118,17 @@ half of the cycle further. Prediction, written before the program printed more t
 of the 9 runs of the table with units that are not pure, every such unit has over 98% of the square of its function of `b`
 in two frequencies that lie half of the cycle apart. A table, or a mixture of other characters, would break it.
 
+It held in all 9 runs, for all 28 such units: each has two frequencies that lie half of the cycle apart, with the whole
+square to three digits. The proportions run from `0.52 : 0.48` to `0.82 : 0.18`, so they are not the even mixtures of
+`joint_descent_ends_at_half_the_loss` but any of `squares_end_with_any_mixture`. That theorem is about 97 and leaves out the
+constant wave, so this is a comparison. The units come in pairs, as in the theorem: one has `0.571` of a character and `0.429`
+of its partner, another the reverse. The 6 mixed runs modulo 5 end at the loss
+0.403479 of the empty network, the same six digits as 7 runs whose units are pure. The last line of each run shows this:
+
+```sh
+cargo run --release -- 5 10 3 0.01 0.8 60000 random 6 22 | grep mixed
+```
+
 ## Limits
 
 These are readings, and four seeds for each setting but those of the last table. The program adapts the rate at every step, where the
