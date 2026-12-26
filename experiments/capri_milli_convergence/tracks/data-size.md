@@ -154,3 +154,37 @@ target/release/capri-milli-mixed why data-size waves runs/why/data-size/c24/s101
 ```
 
 Each run's own command is in its `command.txt`; `--quotients` leaves values of `x`, `--often 24 --times 10` draws unevenly.
+
+## After the review: design and predictions
+
+Written before any run of this section. What set it off: a reviewer hid 466 of the 9,312 pairs `(a, b)` on 12 and 24 values of `c`, and their triples are 1% right. So few values of `c` send
+the network down the rarer of the two roads that the track `roads` found: a table of the pairs `(a, b)` and a rule for `c`. By that track's mark, the loss on the hidden pairs at the exit
+(below 6 by a rule, above by rote; read off the logs before writing this), the runs on 24 to 88 values part like the cohort's: 3.8 to 5.7 where the clock comes at once, 9.2 to 10.0 where it does not.
+
+**1. Is it the few values, or that what a few inputs tell is one function?** That only 24 values `S` of `c` occur is the same as `q − x ∈ S`: one function of `q − x` for all `x`. The scatter
+`h7057-t12` tells as much, `ln (97 / 24) = 1.4` nats, by another function for every `c`. Between them are sets of pairs with all 97 values of `c` and of `x`, each `c` with 24 of `x`:
+
+| Cell | The pairs `(x, c)` that occur | What tells 1.4 nats of `q` |
+| --- | --- | --- |
+| `columns`, the control | `c ∈ S` | `x`, by one function of `q − x` |
+| `diagonals`, `--tilt 96` | `c − x ∈ S` | `x`, by one of `q − 2x`, and `c`, by one of `q − 2c` |
+| `sums`, `--tilt 1` | `x + c ∈ S` | nothing need be read: `q ∈ S` |
+| `scatter`, `--scatter 24` | 24 random values of `x` for each `c` | `c`, by a set of its own for each, and `x` so |
+
+All have 24 · 97 pairs less 121 hidden ones and 105,936 triples, less those of 466 pairs `(a, b)` left out whole, seeds 101 to 103, 15,000 updates. The control is the reviewer's two runs to 10,000 and one of mine.
+*The clock comes at once* if its shape is half of the scores within 1,750 updates of the start and it adds a quarter or more to the functions of one input at the last model.
+
+- P1. `diagonals`: the clock at once in at least 2 of 3. (If it is one function that counts. If it is the few values, 0.)
+- P2. `scatter`: 0 of 3, less than 10% of the held-out triples at 15,000.
+- P3. `sums`: 0 of 3 start by 15,000, as once `q ∈ S` is known neither `x` nor `c` alone tells more.
+- P4. In every run with the clock at 10,000 or later, at most 3% of the triples of the left-out `(a, b)` are right (chance 1%).
+
+**2. Do the values choose the waves?** As a cause: 24 values of `c` that are 5, 11 or 23 apart (seeds 101, 102, 103), 5,000 updates. The strongest waves of such a set are 39, 44 and 38, each with 53% of its power.
+
+- P5. The clock's largest wave is that one in 3 of 3 (chance 1 in 48 each).
+
+**3. What do the 250 updates after a start on 24 values bring?** From the reviewer's models with 466 pairs `(a, b)` left out (seeds 101 and 102 at 10,000), the usual data less the same 466, to 40,000.
+
+- P6. At least 80% of the hidden pairs `(x, c)` and at most 3% of the left-out `(a, b)` at 40,000, both seeds.
+
+That is 10,000 + 135,000 + 15,000 + 60,000 = 220,000 updates of the 300,000 that are left; the rest is for what these leave open.
