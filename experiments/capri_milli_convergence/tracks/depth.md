@@ -63,3 +63,19 @@ Cuts with no update after them, all ten seeds: each of `A1` to `A4` and `F1` to 
    in block 1 alone, and with 32 units. Without `F1` at least 3 of 5, as `F2` can take its place; without `F4` at least 3 of 5, by `F3`.
 
 What would change my mind on "depth is needed for the base change, not for the table": `two` going through the switch, or `two-wide` failing it.
+
+## Second design, after `whole` and the first cuts
+
+**What came first** (predictions 1, 6 and 7 above). Heat brings 2 of 5 whole networks past 10% of the hidden pairs, not 3: seed 100 at
+49,250 and seed 103 at 66,250. The others hang before that, with 33 to 66% of the held-out triples. The cut networks do far better than I thought: without
+blocks 2 and 3, with attention in block 1 alone, with 32 units and even with one head, some seeds are back at 99% of the hidden pairs within 10,000 updates.
+
+So how small can a network be and still hold a solution? Five more cuts of the same converged networks, at the peak rate:
+
+| Label under `retrain/` | What is left | Updates at most | I expect |
+| --- | --- | ---: | --- |
+| `blocks-2-3-longer`, seeds 1–4 | blocks 1 and 4, going on | 20,000 more | at least 3 of 4 at 99% |
+| `block-4-alone` | block 4 | 10,000 | no seed at 10% of the hidden pairs |
+| `block-1-alone` | block 1 | 10,000 | no seed at 10% |
+| `two-units-64` | blocks 1 and 4, 64 units each | 20,000 | at least 1 of 5 at 99% |
+| `two-attention-1` | blocks 1 and 4, the attention of block 1 alone | 20,000 | at most 1 of 5 at 99% |
