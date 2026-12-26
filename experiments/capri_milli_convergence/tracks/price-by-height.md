@@ -15,64 +15,94 @@ the clock that does this has the height `96/97 = 0.990`. The splits are those of
 
 ## What is proved
 
-**By the height**, for real weights unless it says otherwise, in units of `96 √194`, the price of the clock with real weights:
+**By the height.** Real weights unless it says otherwise, prices in units of `96 √194`, the clock with real weights:
 
-| Height | No layer costs less than | Some layer costs |
-| ---: | ---: | ---: |
-| 0 | 2.94 | 8.00 |
-| 0.5 | 1.37 | 4.46 |
-| 0.7 | 1.12 | 3.05 |
-| 0.9 | 1.02 | 1.63 |
-| 0.937, the height of scores that are the clock's at the seen pairs and zero at the hidden ones | 1.008 | 1.37 |
-| 0.95 | 1.002 | 1.28 |
-| 0.990, the clock's | 0.994 | 1 |
-| `h ≥ 96/97` | `97 h / 96` | `97 h / 96` |
+| Height | Mean lift of the hidden answers is at most | No layer costs less than | Some layer costs |
+| ---: | ---: | ---: | ---: |
+| 0 | −17.6 | 2.94 | 8.00 |
+| 0.5 | −8.2 | 1.37 | 4.46 |
+| 0.7 | −4.5 | 1.12 | 3.05 |
+| 0.9 | −0.7 | 1.02 | 1.63 |
+| 0.93 | −0.13 | 1.011 | 1.42 |
+| 0.937, the height of scores that are the clock's at the seen pairs and zero at the hidden ones | 0 | 1.008 | 1.37 |
+| 0.95 | 0.24 | 1.002 | 1.28 |
+| `h ≥ 96/97 = 0.990`, the clock's | | `97 h / 96` | `97 h / 96` |
 
-- The bounds from below are `recorded_height_le` and, near the clock, `recorded_real_least`. The layers in the last column are
-  those of `exists_height_price`: the clock less a part of its scores at the hidden pairs, for
-  `96 √194 + (96/97 − h) (9409 · 97/96) √(96/97)`.
-- From the clock's height on the least price is known, and it is in proportion to the height (`isLeast_real_price_of_height`): the
-  cheapest layer is the clock with larger scores. Which pairs are seen makes no difference there.
-- Below it the prices fall as the height grows. To each layer of at most the height 0.95 there is a cheaper one at any greater
-  height up to `96/97` (`recorded_height_falls_real`). With complex weights this holds for every layer below the clock's height
-  (`recorded_height_falls`).
+- **Only the rows from 0.93 to 0.95 are near the recorded networks.** A layer that leads by `1` at all seen pairs has a height
+  below 0.937 only by hidden answers under the mean candidate (`Layer.Leads.hidden_lift_le`). In the ten recorded files below they
+  are near it. So "half a clock beside a table" is no layer of this table: at the height 0.5 the hidden answers stand 8 below the
+  mean candidate.
+- The bounds from below are those of `recorded_height_le`. The layers in the last column are those of `exists_height_price`, for
+  `96 √194 + (96/97 − h) (9409 · 97/96) √(96/97)`: the clock less a multiple of its scores at the hidden pairs. Below the height 0.937
+  the multiple is above 1 and turns the hidden answers down.
+- **Where the order against the clock is known**: at heights up to 0.95 and from 96/97 on no such layer is cheaper than the clock
+  (`recorded_real_clock_le`). Between them the bound is 0.994 clocks (`recorded_real_least`), so a cheaper layer, if there is one, has a
+  height there.
+- Up to the clock's height the prices fall as the height grows. That adds little to the order: where the clock is cheaper than a layer, so
+  are the mixes of the two, and they have the heights between (`recorded_height_falls`, and with real weights for layers up to 0.95
+  `recorded_height_falls_real`).
+- From the clock's height on the least price is in proportion to the height, that of a clock with larger scores
+  (`isLeast_real_price_of_height`). With complex weights only clocks have it (`isClock_of_price_of_height`). With real weights **others
+  have it too**, at every height above the clock's: a clock beside one unit of three cosines (`exists_least_price_not_isClock`). An
+  earlier version of this page said that the cheapest layer there is the clock alone. That is false.
 
 **Wrong answers at the hidden pairs.** With complex weights the question is settled. On each recorded split the clock is the cheapest
 of all layers that lead by `1` at the seen pairs (`recorded_isLeast`), and a layer as cheap leads by exactly `1` everywhere. So one
 wrong winner, or one tie, at one hidden pair costs more than the clock (`recorded_wrong_winner_dearer`). This was in
-`HiddenPairs/RecordedRuns` already and had not been carried over. A wrong winner at all 500 costs less than 1.24 clocks.
+`HiddenPairs/RecordedRuns` already and had not been carried over. Some layer with a wrong winner at all 500 costs less than 1.24 clocks.
 
-With real weights, as in the network, it stays open. The least price of a wrong winner at each hidden pair is between 0.994 and 1.17
-clocks (`recorded_wrong_winner`; the lower bound was 0.988). The method of these bounds cannot do it: weights on the pairs prove
-less than one clock whatever they are, unless all pairs, the hidden ones too, have the same weight (`pair_weights_below_clock`).
+With real weights, as in the network, it stays open. Some layer with a wrong winner at each hidden pair costs less than 1.17 clocks, and
+each costs more than 0.994, a bound that uses no wrong winner (`recorded_wrong_winner`). The method of these bounds cannot settle it.
+Weights on the pairs see the lifts only, and some layer with a wrong winner at every hidden pair has the lifts of the clock. So whatever
+the weights are, for some such layer they prove less than one clock (`pair_weights_miss_wrong_winners`).
+
+**Without a lead.** The proofs use the lead at the seen pairs only through the lifts of the seen answers. So a layer may be wrong
+anywhere, and is compared with the clock that lifts each answer by the same mean, each seen pair with a weight that belongs to the
+split. With complex weights no layer is cheaper than this clock (`recorded_mean_lift_price`). With real weights a layer is dearer than it
+if it lifts the hidden answers by at most 0.32 of that mean (`recorded_real_mean_lift_price`).
+
+**The loss in place of the lead.** The second reader asked whether, with real weights, a clock is the best layer for the
+cross-entropy of the seen pairs plus a decay times the price. It is not, as soon as one pair is hidden and one is seen, if its scores
+are the labels times a positive number (`exists_better_than_clock`). The best layer may be near a clock, and what it does at the hidden
+pairs is not known. For squared errors, complex weights and at most 1/700,000 of the price, `HiddenPairs` has that a layer no
+worse than the clock is right at every hidden pair (`lead_pos_of_recorded_of_decay`).
 
 ## The open question, by a search
 
-A stronger certificate gives weights to the leads of a seen pair over *single* wrong candidates. If it is to prove the whole price of
-the clock, each wave of the clock must be a best unit for it, so no small change of a wave may gain. For weights `λ` on
-`(x, c, d)`, `d ≠ 0`, the lead of the pair `(x, c)` over the candidate `x + c + 2 d`, this comes to the following, worked out on paper:
+A stronger certificate gives weights to the leads of a seen pair over *single* wrong candidates. The clock itself leads at the seen
+pairs, so no certificate proves more than one clock. If one is to prove that much, each wave of the clock must be a best unit for it, so
+no small change of a wave may gain. For weights `λ` on `(x, c, d)`, `d ≠ 0`, the lead of the pair `(x, c)` over the candidate
+`x + c + 2 d`, this comes to the following, worked out on paper:
 
 - For each `d` the weights with one `x` sum to `1`, and so do those with one `c` and with one answer `x + c`.
 - Each pair has the same sum of weights in each of the places `(x, c)`, `(x + d, c)`, `(x, c + d)`, `(x + d, c + d)`. A hidden pair
   has none in the first place, for nothing is asked of its leads. So it has none in the other three: no corner of a square with a
   weight may be hidden.
 
-These are 27,936 equations for the lines and 28,227 for the places, for some 726,000 squares.
-[`certificate`](../price_by_height/src/bin/certificate.rs) solves them by iterative scaling and searches for the unit that gets the
-most out of the weights: from 4 starts near each of the 48 waves and from 400 random starts for each split, half of them with at most
-four numbers in each factor.
+These are 27,936 equations for the lines and 28,227 for the places, for some 726,000 squares. On all ten splits
+[`certificate`](../price_by_height/src/bin/certificate.rs) finds weights by iterative scaling, all positive, from 0.75 to 2.54 times
+`1/97`, for which the equations hold up to 10⁻¹². **These weights prove one clock if no unit gets more out of them than a wave, `√(97/2)`
+times its sizes.** The search for such a unit takes the best left, right and output factor in turn, and found none:
 
-- On all ten splits it finds weights, all positive, from 0.75 to 2.54 times `1/97`. The equations hold up to 10⁻¹².
-- The most that a unit was found to get is `√(97/2)` up to nine digits, what a wave gets, and every one of the 4,000 random
-  starts ended at a wave.
+| Starts, for each split | Number | End at a wave |
+| --- | ---: | ---: |
+| a wave, moved off by half its size in each factor | 192 | all |
+| mixes of two waves | 100 | all |
+| blocks of equal numbers | 100 | all |
+| random | 400 | all |
+| random, at most four numbers in each factor | 400 | all |
 
-If that is the true maximum, no layer with real weights that leads at the seen pairs costs less than the clock. If besides only waves
-reach it, one wrong winner costs more. So I expect the answer to be yes. **It is not proved.** A search gives a lower bound of a maximum.
-A proof needs that the equations have an exact solution with positive weights, and a bound for all real units that is exact at the
-waves. By a rough count on paper the kind of bounds that `RecordedReal` has for the extra weights is too coarse for the second, for a
+All 11,920 climbs end with the value `√(97/2)` up to nine digits. In an earlier version the starts near the waves were at them. There the
+climb stands still by the equations above, so those starts tested nothing.
+
+If a wave gets the most, no layer with real weights that leads at the seen pairs costs less than the clock. If besides only waves
+get it, one wrong winner costs more. So I expect the answer to be yes. **It is not proved**, for a search gives a lower bound of a
+maximum. A proof needs that the equations have an exact solution with positive weights, and a bound for all real units that is exact at
+the waves. By a rough count on paper the kind of bounds that `RecordedReal` has for the extra weights is too coarse for the second, for a
 unit that is about half a wave.
 
-For comparison, the same search with balanced weights on the pairs alone, zero at the hidden pairs of seed 4, ends at 0.9989 clocks.
+For comparison, balanced weights on the pairs alone, zero at the hidden pairs of seed 4, prove at most 0.9989 clocks: there no climb
+ends at a wave, and the units found get 0.07 to 0.11 percent more than one.
 
 ## The recorded networks beside the bounds
 
@@ -95,34 +125,36 @@ seed 4 comes right by 49,500 updates). [`price-by-height`](../price_by_height) r
 and 441,047 updates and averages the scores of each pair over the 96 `(a, b)` with `a / b = x`. The ten files in which more than half of
 the hidden pairs are wrong:
 
-| Seed, update | Height | Mean lift, seen | hidden | Least lead, seen | Seen pairs wrong | Hidden pairs wrong | Height with the seen lifts at 96/97 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0, 50,000 | 13.83 | 14.55 | 1.02 | −5.09 | 246 | 495 | 0.941 |
-| 3, 50,000 | 7.70 | 8.21 | −1.43 | −6.98 | 5,592 | 495 | 0.928 |
-| 3, 100,000 | 16.30 | 17.25 | −0.74 | −12.06 | 39 | 494 | 0.935 |
-| 3, 150,000 | 18.38 | 19.14 | 4.86 | −13.72 | 10 | 472 | 0.950 |
-| 6, 50,000 | 6.20 | 6.59 | −0.75 | −4.18 | 7,142 | 493 | 0.931 |
-| 6, 100,000 | 17.57 | 18.35 | 3.81 | −7.95 | 17 | 486 | 0.948 |
-| 8, 50,000 | 14.04 | 14.90 | −1.35 | −8.86 | 263 | 493 | 0.932 |
-| 8, 100,000 | 12.59 | 13.31 | −0.18 | −5.51 | 258 | 493 | 0.936 |
-| 9, 50,000 | 14.33 | 15.16 | −0.47 | −7.43 | 40 | 498 | 0.935 |
-| 9, 100,000 | 16.56 | 17.17 | 5.62 | −5.98 | 13 | 453 | 0.954 |
+| Seed, update | Height | Mean lift, seen | hidden | Least lead, seen | Seen pairs wrong | Hidden pairs wrong | Height over the seen lift | Least price by the lifts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0, 50,000 | 13.83 | 14.55 | 1.02 | −5.09 | 246 | 495 | 0.951 | 1.0065 |
+| 3, 50,000 | 7.70 | 8.21 | −1.43 | −6.98 | 5,592 | 495 | 0.938 | 1.0127 |
+| 3, 100,000 | 16.30 | 17.25 | −0.74 | −12.06 | 39 | 494 | 0.945 | 1.0094 |
+| 3, 150,000 | 18.38 | 19.14 | 4.86 | −13.72 | 10 | 472 | 0.960 | 1.0018 |
+| 6, 50,000 | 6.20 | 6.59 | −0.75 | −4.18 | 7,142 | 493 | 0.941 | 1.0112 |
+| 6, 100,000 | 17.57 | 18.35 | 3.81 | −7.95 | 17 | 486 | 0.958 | 1.0030 |
+| 8, 50,000 | 14.04 | 14.90 | −1.35 | −8.86 | 263 | 493 | 0.942 | 1.0106 |
+| 8, 100,000 | 12.59 | 13.31 | −0.18 | −5.51 | 258 | 493 | 0.946 | 1.0086 |
+| 9, 50,000 | 14.33 | 15.16 | −0.47 | −7.43 | 40 | 498 | 0.945 | 1.0091 |
+| 9, 100,000 | 16.56 | 17.17 | 5.62 | −5.98 | 13 | 453 | 0.964 | 0.9999 |
 
-- **In none of the ten does the network lead at all seen pairs.** So there is no lead to divide by, and the bounds say nothing of it.
-- In 35 of the other 40 files the least lead is positive. Divided by it the height is 1.56 to 179, always above `96/97`. There the
-  cheapest layer of that height is the clock alone, so the bounds say nothing of a table either.
-- With the mean lift of the seen answers in place of the least lead the ten files are at 0.928 to 0.954, near the 0.937 of a layer that is
-  silent at the hidden pairs, and the 40 others at 0.986 to 0.990, the clock's. That sorts the files, but it is a reading and no
-  case of the theorems: these ask for a lead at each seen pair.
+- **By the least lead nothing can be said.** In none of the ten does the network lead at all seen pairs, so there is no lead to divide by.
+  In 35 of the other 40 files the least lead is positive. Divided by it the height is 1.56 to 179, always above `96/97`. There the least
+  price is that of a clock of the same height, whatever stands beside it.
+- **By the lifts something can.** Take a layer of product units with real weights that has the same lifts as the network. The last
+  column is the least price that `recorded_real_seen_le` leaves to it, in units of the clock that lifts each answer by the weighed mean of
+  the seen lifts. In nine of the ten files such a layer is dearer than this clock, by at least 0.2 to 1.3 percent. In the tenth the
+  bound is 0.9999. The weighed mean differs from the plain one in the table by 0.01 at most.
+- In the 40 other files the height is 0.996 to 1.000 of the seen lift, the clock's is 1, and the bound is 0.983 to 0.985.
 
 ## What the comparison is worth
 
-Nothing for the question whether the recorded table is dearer than the clock. The bounds are for a layer that leads everywhere it is
-asked, and the network with a table does not. They measure the least size of product units, and the network has attention, rectified
-units and a normalization that no product of three sizes describes. What can be said is about the layers alone: a mixture of a clock and
-a table that leads at the seen pairs is dearer than the clock when its height is at most 0.95, and some layer with more of the clock is
-cheaper. Whether training goes that way because of it is another question, and nothing here answers it. The same prices in the plain weight
-decay belong to the track `table-at-rest`.
+Little for the question whether the recorded table is dearer than the clock. The last column compares two layers of product units: one that
+lifts the answers as the network does, and a clock. At the lifts of nine files the clock is the cheaper one, by about a hundredth of
+the price. The network is no such layer: it has attention, rectified units and a normalization that no product of three sizes describes, and
+what it pays for its scores was not measured here. So for the trained networks E gets neither support nor refutation. Whether training goes to
+the clock because it is cheaper is another question again, and nothing here answers it. The same prices in the plain weight decay belong to
+the track `table-at-rest`.
 
 ## To repeat
 

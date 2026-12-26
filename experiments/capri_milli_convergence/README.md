@@ -22,8 +22,9 @@ The tracks are under way.
 
 - [`price-by-height`](tracks/price-by-height.md): what a layer of product units pays by how much of a clock it has. The price falls as
   the clock in it grows, with real weights as far as nine tenths and a half of the clock. With complex weights one wrong answer at a
-  hidden pair already costs more than the clock. With real weights that is open; a search over all ten splits speaks for it. The
-  bounds say nothing of the recorded networks: while most hidden pairs are wrong, some seen pair is wrong too, and the bounds ask
-  for a lead at every seen pair.
+  hidden pair already costs more than the clock. With real weights that is open; a search over all ten splits speaks for it. While most
+  hidden pairs are wrong, some seen pair is wrong too, so bounds for a lead at every seen pair say nothing of the recorded networks. By
+  the lifts alone a layer of product units that lifts the answers as they do is dearer than a clock in nine of ten files, by at least 0.2 to
+  1.3 percent. But the network is no such layer.
 - [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
   ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
