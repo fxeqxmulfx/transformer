@@ -119,3 +119,9 @@ What it lacks may be a code of `x`, or the waves of `c` and of the candidates in
 waves. Left are the candidates, whose rows stand behind block 4, where the scores are linear in them.
 
 22. **The answer renamed**, `σ(a / b + c)`, the rest as in 20: at most 10% of the hidden pairs in at least 8 of 10.
+
+**Seven more networks of the cohort**, 115, 118, 119, 120, 122, 123 and 124 at 160,000 updates (120 has 99.9% of the hidden pairs, 115 and 122 have 97% and 98%), named here before any of them was read:
+
+23. **The two kinds are the two roads.** Three of the four finals without a table stage (hidden pairs at 10% no later than the held-out triples at 90%) are wave networks. So 115, 120 and 122, which had
+    none, are wave networks in at least 2 of 3: at most 5 waves used and at least 18 characters for 90% of `x` after every write at `b`. 119, 123 and 124, with a stage of over 30,000 updates, are all of
+    the first kind, as in 19. 118, with a stage of 1,250 updates, counts on neither side.
