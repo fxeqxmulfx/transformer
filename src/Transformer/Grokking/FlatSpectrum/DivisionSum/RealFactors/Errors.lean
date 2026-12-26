@@ -15,8 +15,8 @@ Let the codes send a frame of `count` real vectors to zero, and let the constant
 
 * the frame costs little in the codes, whatever the readout is (`sum_codeCost_le`);
 * so the readings of all summands are small together, and what their rows send to the frame is
-  (`exists_bounds`);
-* so the errors of every pair are (`pair_errors_le_of_fits`).
+  (`exists_summand_bound`, `sum_sent_le`);
+* so the errors of every pair are (`pair_errors_le`, put together in `Answers`).
 
 The frame is the only thing that is asked of the width. How a real factor of the width `128` comes to
 have one is in `Rank`.

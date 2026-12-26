@@ -55,8 +55,8 @@ What the programs do and this file does not, the largest difference first.
 
 Nothing is proved here for widths below `98`, for minibatches, for a rate that is not small, for the
 cross-entropy of the programs, or for a model that is not a product of two factors. `FreeLogits` has
-the cross-entropy over `97` free logits, for two factors at a very small decay, and for three factors,
-where the second-order points do not all answer the seen questions.
+the cross-entropy over `97` free logits, for two factors at a very small decay, and for sums of
+three-fold products, where the second-order points do not all answer the seen questions.
 -/
 
 @[expose] public section

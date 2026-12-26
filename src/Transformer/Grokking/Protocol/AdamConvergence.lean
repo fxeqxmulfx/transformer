@@ -95,9 +95,11 @@ These differ, or were not said, the largest difference first.
   number for a question, with the squared distance as its error, and the answer is read off that
   wave as the nearest of its `97` values. The programs have the cross-entropy over `97` free logits.
   So these theorems show completion of a given wave from the seen questions, not that training
-  chooses waves. `DivisionSum.FreeLogits` has two models with free logits: with a row of the readout
-  for each summand and residue the seen questions are answered at a very small decay, and with one
-  readout for all summands there are second-order limits with wrong answers at every width.
+  chooses waves. `DivisionSum.FreeLogits` has two models with free logits. In a product of two real
+  matrices with a row of the readout for each summand and residue, the seen questions are answered at a
+  very small decay, if a question is seen or not according to `a / b` and `c`. For logits that are sums
+  of products of a number for the pair, one for the summand and one for the residue, there are
+  second-order limits with wrong answers at every width.
 * `Partial*`, `Region*` and `Rate*` name Capri-Milli's program and have the warmup of openai/grok;
   the program has `t / warmup`. For the program's warmup these are proved: convergence
   (`CapriMilli.V3.scheduledAdamW_converges`), that right answers are kept
@@ -125,7 +127,8 @@ These differ, or were not said, the largest difference first.
 * The widths of `DivisionSum.Adam*` count complex numbers, and the programs have the width `128` in
   real numbers. For a product of two real matrices of that width there is `DivisionSum.RealFactors`:
   right answers to every seen question at the decay `10⁻⁴`, if a question is seen or not according to
-  `a / b` and `c`. For the decay `0.01` this is open.
+  `a / b` and `c`. For the decay `0.01` this is open. At the real width `2` it is false for some of these
+  sets, at both decays.
 * No bound on the rate is computed. So all these theorems are about other runs than the recorded
   ones.
 * "Almost every start" is for the Lebesgue measure on all coordinates. The programs start some

@@ -7,8 +7,12 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.RealFactors.Quotient
 
 Source: openai/grok at 3d64b1d8, `grok/training.py`, `CustomAdamW.step` and `_step` (a mean loss);
 the width `128`, `ε = 10⁻⁸` and the decay `10⁻⁴` of `experiments/capri_milli_v2/capri_milli_v2.cu`;
-the task `(a / b + c) mod 97` and the `500` pairs `(a / b, c)` that are hidden whole in
-`experiments/capri_milli_convergence/task.md`. The statements are not there.
+the task `(a / b + c) mod 97` and the `8909` of the `9409` pairs `(a / b, c)` that the runs of
+`experiments/capri_milli_convergence/task.md` see. The statements are not there.
+
+These constants come from different runs. The recorded runs that hide `500` pairs whole
+(`experiments/capri_milli_mixed`, `hidden-pairs`) have the decays `0`, `0.01`, `0.1` and `1`; the decay
+`10⁻⁴` is that of `capri_milli_v2.cu`, whose runs see a random half of the triples.
 
 `AdamRecorded` has the width `128` in complex numbers, where the `97` summands leave `31` dimensions
 of the width free. In real numbers a summand has two rows, `194` in all, and they leave none. The
@@ -21,18 +25,19 @@ at most `97` dimensions, and `97 + 31 = 128`.
 * `realRunAnswers_of_quotients`: from the real width `128` on, for a set given by `a / b` and `c`.
   Both ask for `85 · decay ≤ count · ε` and two mild bounds.
 * `realRunAnswers_recorded`: `ε = 10⁻⁸`, the decay `10⁻⁴`, and the mean over all triples of a set of
-  at least `8855` of the `9409` pairs `(a / b, c)`. The runs hide `500` and see `8909`.
+  at least `8855` of the `9409` pairs `(a / b, c)`.
 * `exists_rateBound_real_answers_or_rank`: any set of questions and any width; the run ends at right
   answers or at codes of a rank above `width - 31`.
 
 What this leaves open.
 
-* The decay `0.01` at the recorded `ε`, where `count · ε / decay` is at most `0.91` and not `85`. In a
-  numerical search the inequality `RealRowsFit` failed for `31` dimensions at every ratio that was
-  tried from `72` down to `0.9`, there by a factor above `1000`, so another argument is needed.
-  Whether such a limit can answer a seen question wrongly is not known. In a small search at this
-  decay and the width `128` three runs had not settled after `600` steps; two had no wrong seen
-  question by then and one had `368` of `451663`.
+* The decay `0.01` at the recorded `ε`, that of the runs that hide pairs whole. There `count · ε / decay`
+  is at most `0.91` and not `85`, and the inequality `RealRowsFit` of this proof fails for `31`
+  dimensions, on a grid by a factor above `1000`. So another argument is needed, or a wrong limit.
+* The width. At `2` the statement is false for some seen sets, at both decays (`TwoUnits`). A numerical
+  search for wrong limits is in `experiments/capri_milli_convergence/tracks/real-factors.md`: at the
+  modulus `7` and the decay `0.01` it finds them at the widths `2` and `3`, and none at `4`, `5`, `6` and
+  `8`.
 * A random half of the triples at the width `128`. There two pairs with one quotient are seen with
   different summands, and their codes need not be equal.
 * The hidden questions, a value of the bound on the rate, minibatches, and `97` free logits with the
@@ -102,8 +107,11 @@ theorem realRunAnswers_recorded (asked : Set (ZMod 97 × ZMod 97)) (many : 8855 
 /-- **Any set of questions and any width: the run ends at right answers or at codes of a rank above
 `width - 31`.** The constants are those of `realRunAnswers_of_kinds`.
 
-Not promised: which of the two comes. Small singular values that are not zero count in the rank, so
-the second kind need not be rare. -/
+Not promised: which of the two comes, or that the answers are wrong in the second case. For a width of
+at most `30` the second case always holds, and the theorem says no more than that the run converges. For
+the random half of the triples at the width `128` no bound of the rank is proved. In the search of
+`tracks/real-factors.md` at the modulus `7` the codes of such a half came to a rank of `3` to `7` at the
+widths `10` and `16`; before they settled it was `15` or `16` at the width `16`. -/
 theorem exists_rateBound_real_answers_or_rank (Ω : Set Question) {count eps decay : ℝ}
     (count_pos : 0 < count) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
     (ratio : 85 * decay ≤ count * eps) (decay_le : decay ≤ 1 / 1000)

@@ -20,7 +20,7 @@ there are at most `97` different codes, and their rank is at most `97` (`rank_co
 
 Only the identity of a limit is used, not the second-order form. For a set of questions in which
 pairs with the same quotient are seen with different summands, such as a random half of all
-questions, nothing is said here: there the codes may be all different.
+questions, the bound is the number of all pairs and says nothing: there the codes may be all different.
 -/
 
 @[expose] public section
@@ -149,7 +149,8 @@ theorem rank_le_of_same_rows {kind : Type*} [Fintype kind] (kindOf : pair → ki
   exact (rank_mul_le_left _ _).trans (rank_le_card_width _)
 
 /-- **The codes have at most as many dimensions as there are kinds of pairs.** The kind of a pair
-says its labels and the summands it is seen with. -/
+says its labels and the summands it is seen with. `RealLimit` is the identity for the summed loss: for the
+mean over `count` questions `eps` is `count` times the `ε` of AdamW. -/
 theorem rank_code_le {kind : Type*} [Fintype kind] (kindOf : pair → kind) (eps_pos : 0 < eps)
     (decay_pos : 0 < decay) (limit : RealLimit seen table eps decay readout code)
     (sameSeen : ∀ first second, kindOf first = kindOf second → ∀ column,

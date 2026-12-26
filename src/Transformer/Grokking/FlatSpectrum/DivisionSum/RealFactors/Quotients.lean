@@ -51,8 +51,9 @@ least the number of the kinds and `31`. If `85 · decay ≤ count · ε`, `decay
 `count · ε · decay ≤ 10⁻⁵`, then full-batch AdamW with a small rate converges from almost every
 start of a box to two real matrices that answer every seen question.
 
-Not promised: the hidden questions; a value of the bound on the rate; that the width is needed. The
-wave `ψ(a / b + c)` is given with the loss. -/
+Not promised: the hidden questions; a value of the bound on the rate; that a width this large is needed.
+Some width above the `2` units that hold the table is: at `2` the statement is false for some sets
+(`not_realRunAnswers_two_units`). The wave `ψ(a / b + c)` is given with the loss. -/
 theorem realRunAnswers_of_kinds (Ω : Set Question) {kind : Type*} [Fintype kind]
     (kindOf : Pair → kind)
     (sameQuotient : ∀ first second, kindOf first = kindOf second →

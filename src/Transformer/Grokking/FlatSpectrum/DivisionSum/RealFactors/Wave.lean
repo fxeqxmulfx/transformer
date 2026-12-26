@@ -13,8 +13,10 @@ Source: the task `(a / b + c) mod 97` of `experiments/capri_milli_v3/README.md`;
 `realOutput` is the output, `realWaveLoss` the loss, and `RealRunAnswers` is what the theorems of
 `Recorded` say about the runs of AdamW. The definitions are written out in the real numbers of the
 model, and `realWaveLoss_eq` says that the loss is that of `Model` for the table `waveTable`.
-`realOutput_two_units` has the table itself with two units, so the width `128` is what the proof about
-the limits needs and not what the table needs.
+`realOutput_two_units` has the table itself with two units, so the table does not need the width `128` of
+`Recorded`. The width `2` is too small for the theorem all the same: for some seen sets there are
+second-order limits at it that answer seen questions wrongly (`TwoUnits`). From which width below `128` on it
+holds is not known.
 -/
 
 @[expose] public section
