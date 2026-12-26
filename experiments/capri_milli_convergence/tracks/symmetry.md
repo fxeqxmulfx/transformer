@@ -144,3 +144,28 @@ target/release/capri-milli-mixed why symmetry read RULE:SEED... RULE:SEED=WEIGHT
 ```
 
 Runs in `runs/why/symmetry/RULE/sSEED`, readings and the times of the plain runs beside them. Shared code: `Recipe::resume` in `src/recipe.rs`, a new method that nothing else calls.
+
+## Design after the review (written before its runs)
+
+The review of `b9397a29d` ran three rules of its own, and its main objections hold on our own count of its logs: *latin-quotient* (`x = 0` for `a = 0`, else a random Latin square of order 96 of `(a, b)`; then `+ c`: of the division only the group
+is gone) stands about twice as long as plain, where *random-quotient* stands half as long, so the random quotient's lead is no effect of the missing group; and *average* (`⌊(x + c) / 2⌋`) gets 70 to 82% of the hidden pairs without being a group's table.
+
+**Two marks, fixed elsewhere before.** `exit` is the first report with 10% of the other held-out triples right; a run adds *by a rule* if the loss on the hidden pairs is below 6.0 there, else *by rote*. The track `roads` set this mark on the ten recorded seeds and committed
+it before it read the cohort; none of the rules here had been read by it. It replaces "`P10` at most 1,000 updates after `H`". Applied to the logs that are there, before any new run: by a rule are 6 of 42 plain runs, 6 of 6 logarithm, 0 of 6 renamed, 6 of 6 random-quotient, 6 of 6
+random-dihedral, 5 of the 5 latin-quotient runs that have an exit, 3 of 3 average, 0 of 12 with a Latin square in the second step.
+
+At most 300,000 updates, in this order; a later stage gets what the earlier ones leave.
+
+1. **zero-kept**, seeds 100 to 105: `x = 0` for `a = 0`, else random and balanced over 1 to 96, then `+ c`. Up to the exit or 12,000 updates (at most 72,000). It differs from random-quotient only in the row of the numerator 0, and from latin-quotient only in that
+   `a` alone and `b` alone tell something of `x` (chi-square of `x` against either 1 per degree of freedom, against 0).
+   *Prediction:* what one token tells is what shortens the standstill: `L` ≤ 11,000 in 6 of 6 and before the plain control in at least 5 of 6; all with an exit go by a rule. If it is the row of 0, `L` > 12,000 in at least 4 of 6.
+2. **latin-quotient** 100 to 105 on from the 40,000 updates of the review's runs, to 90% of the hidden pairs or 65,000 updates (at most 150,000, some 65,000 expected).
+   *Prediction:* 90% of the hidden pairs in at least 5 of 6, 4,000 to 21,000 updates after `S`, as with a random quotient; the sixth run, which has not left yet, leaves by a rule. If at most 3 of 6 have 90%, "the group of the first step is not needed" stays unshown.
+3. **The end of the training.** All runs of the fast rules were stopped at 90% of the hidden pairs, and 90% is not the end: at the peak rate the six plain runs that add by a rule need 94,250 to 301,000 updates more for 99% (one had not got there), those by rote, once
+   they switch, 1,250 to 17,000. All ten recorded runs come to 99.9 to 100% in the cooldown at the latest. So copies of random-quotient 100, logarithm 100, random-quotient 101, logarithm 101, random-quotient 102, logarithm 102, in this order, go on from their 90%
+   with the recipe's cooldown, a half cosine to rate 0, begun at once and 20,000 updates long in place of 44,105.
+   *Prediction:* on the whole table at least 99% of the hidden triples right in every one, at least 99.9% in all but one. This asks whether such a network ends at right answers when the rate falls, not what 441,047 updates would do.
+4. **Is fast still fast at 99%?** With what is left random-quotient 101, the earliest at 90%, goes on at the peak rate. *Prediction:* no 99% by 60,000 updates.
+
+On the processor, no training: the basis of `x` at `b` in all 42 plain runs at 150,000 or 160,000 (*prediction, from the review's 13 readings:* six waves hold at least 0.7 in the 6 that add by a rule and at most 0.5 in at least 33 of the other 36); the scores of the Latin runs only on hidden
+pairs with two symbols left or more; whether quadrangles of seen pairs fix the hidden answers of every rule with a group behind it, the dihedral one too, when nothing is known but that it is a group.
