@@ -169,3 +169,41 @@ target/release/capri-milli-mixed why warmup times LOG...
 target/release/capri-milli-mixed why warmup state OUT.jsonl DIR:UPDATE...
 target/release/capri-milli-mixed why warmup alone SEED PAIRS...
 ```
+
+## After the review: the design of the last runs (written before them)
+
+The review ran the plain recipe with a warmup of 60,000 updates: with 500 pairs hidden 0 of 2 leave by 40,000, with none 0 of 3 by 60,000,
+and all five learn by rote. I have read its logs with `why warmup times` and get its numbers. So the sentence "the warmup does not matter"
+falls. Three questions are left: where between 4,410 and 60,000 this begins, whether what decides is the state that the first 10,000 updates
+leave or the steps after them, and whether learning by rote is an end.
+
+*By rote* from here on is a mark that `times` sets: two reports in a row with a held-out loss above 4.8 and under 3% of the held-out triples
+right. It is no verdict. Of the 1,895 logs of runs recorded so far, those that left after the mark had been as high as 5.00 before
+(`small-model`'s decay 0.005, seed 102: 4.99 at 37,750, out at 42,000), the highest of the cohort had 4.81 (seed 115). The five long
+warmups are at 5.03 to 5.08.
+
+A reading before the design (`readings/long-warmup.jsonl`): in the long warmup the matrices grow with the rate, 0.12 at 10,000, 0.25 at 20,000
+and 0.67 at 60,000, so the relative step from 10,000 on is 0.013 to 0.015, the 0.015 at which the plain recipe settles. What it lacks is
+the start of the plain recipe, whose relative step is 0.038 at 2,000 and 0.030 at 5,000. In that start the rows grow alike and 50 to 60% of
+the first block's units at `c` go off; in the long warmup no unit goes off by 60,000. So a low step *now* does not explain its rote,
+and I expect the state at 10,000 to decide.
+
+All arms: SiLU, rate and decay 0.01, `--hold 0.1 1`, seeds 100, 101, 102.
+
+| Arm | From | Schedule | Limit | Predicted |
+| --- | --- | --- | ---: | --- |
+| `long-hidden`, seed 102 alone, as the review's 100 and 101 | the start, 500 hidden | warmup 60,000 | 20,000 | by rote by 20,000 |
+| `long-in-full` | the long warmup at 10,000, 500 hidden, its matrices whose scale the scores do not see (table, Q, K, V, Out, Down) at the sizes of the cohort's | the cohort's from 10,000 on | 30,000 | by rote on ≥ 2 of 3, ≤ 1 leaves |
+| `full-in-long` | the cohort at 10,000, those matrices at the sizes of the long warmup's | warmup 60,000 | 35,000 | ≥ 2 of 3 leave, ≤ 1 by rote |
+| `warmup-20000` | the start, 500 hidden | warmup 20,000 | 40,000 | ≥ 2 of 3 leave |
+| `long-in-full-none` | the long warmup at 10,000, none hidden, at the sizes of `none-hidden` | `none-hidden`'s | 25,000 | ≥ 2 of 3 go below a loss of 4.50, so do not stand |
+| `rote-in-full` | the long warmup at 40,000, 500 hidden, seeds 100, 101, as it is | the cohort's | 70,000 | ≥ 1 of 2 leaves |
+
+- If the schedule after 10,000 decides and not the state, the second and third come out the other way round. With the sizes taken over, the steps
+  relative to these matrices are those of the run whose schedule it is. Up cannot be brought to another size without a change of
+  the scores: in `long-in-full` it starts at 0.12 under the full rate, so its steps are large at first, and in `full-in-long`
+  small. That pushes each arm toward its schedule's outcome. So the outcome of the state is evidence for the state; the other is not clean evidence for the
+  schedule.
+- Both arms restart with new moments, and the uncut runs are the controls: cohort 3 of 3 leave, long warmup 3 of 3 by rote if seed 102 is.
+- The fifth asks the same of the standing: `none-hidden` stood on 3 of 3 of these seeds with rows alike and units off.
+- Order: as in the table. A run is started only if its limit fits into what is left of 300,000 updates; so the last arms may have fewer seeds.
