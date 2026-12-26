@@ -23,10 +23,10 @@ the height `96 / 97`.
 * `exists_height`: with real weights some layer of any height up to `96 / 97` costs less than one
   clock and `7.08` more for each unit that the height lacks.
 
-So the bounds from below and the price of this construction fall as the clock grows. That the least
-price at a height falls all the way is not said, and nothing is said of training. The numbers are
-for a lead of `1` at every seen pair, so a height read off a network has to be divided by its least
-lead there, and a network is no layer of product units.
+So the bounds from below and the price of this construction fall as the clock grows. That the prices
+themselves fall is in `HeightFalls.lean`, and nothing is said of training. The numbers are for a
+lead of `1` at every seen pair, so a height read off a network has to be divided by its least lead
+there, and a network is no layer of product units.
 -/
 
 @[expose] public section

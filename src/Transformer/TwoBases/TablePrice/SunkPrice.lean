@@ -117,15 +117,20 @@ lemma Layer.IsReal.times {layer : Layer G} (real : layer.IsReal) (value : ℝ) :
 variable [AddCommGroup G] [Fintype G]
 
 omit [AddCommGroup G] in
-lemma Layer.price_times (layer : Layer G) {value : ℝ} (nonneg : 0 ≤ value) :
-    (layer.times value).price = value * layer.price := by
-  have unit : ∀ j, size (fun q => (value : ℂ) * layer.out j q) = value * size (layer.out j) :=
+lemma Layer.price_times_abs (layer : Layer G) (value : ℝ) :
+    (layer.times value).price = |value| * layer.price := by
+  have unit : ∀ j, size (fun q => (value : ℂ) * layer.out j q) = |value| * size (layer.out j) :=
     fun j => by
-      simp only [size, norm_mul, Complex.norm_real, Real.norm_of_nonneg nonneg, mul_pow, ← mul_sum]
-      rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq nonneg]
+      simp only [size, norm_mul, Complex.norm_real, Real.norm_eq_abs, mul_pow, ← mul_sum]
+      rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (abs_nonneg _)]
   rw [price, price, mul_sum]
   refine sum_congr rfl fun j _ => ?_
   exact (congrArg (size (layer.left j) * size (layer.right j) * ·) (unit j)).trans (by ring)
+
+omit [AddCommGroup G] in
+lemma Layer.price_times (layer : Layer G) {value : ℝ} (nonneg : 0 ≤ value) :
+    (layer.times value).price = value * layer.price := by
+  rw [layer.price_times_abs, abs_of_nonneg nonneg]
 
 variable [DecidableEq G]
 

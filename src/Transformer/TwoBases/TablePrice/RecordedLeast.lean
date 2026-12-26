@@ -134,9 +134,9 @@ theorem recorded_wrong_everywhere (seed : Fin 10) :
     obtain ⟨candidate, other, wins⟩ := wrong pair outside
     exact recorded_wrong_winner_dearer leads other wins
   · have : Nontrivial (ZMod 97) := ⟨0, 1, by decide⟩
-    obtain ⟨layer, -, leads, wrong, -, price⟩ := exists_wrong_winner_of (clock := clockLayer univ)
-      (lead := 1 / 200) (fun x c q => by rw [scores_clockLayer, ite_eq_left (mem_univ c)])
-      (recordedSeen seed) (most := 5) (by rw [hidden, ZMod.card]; norm_num) (by norm_num)
+    obtain ⟨layer, -, leads, wrong, -, price⟩ := exists_wrong_winner_of scores_clockLayer_univ
+      (lead := 1 / 200) (recordedSeen seed) (most := 5)
+      (by rw [hidden, ZMod.card]; norm_num) (by norm_num)
     refine ⟨layer, leads, fun pair outside => ?_, ?_⟩
     · obtain ⟨candidate, -, value⟩ := wrong pair outside
       exact ⟨candidate, by linarith⟩

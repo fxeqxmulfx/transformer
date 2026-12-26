@@ -1,11 +1,10 @@
 module
 
-public import Transformer.TwoBases.TablePrice.ClockHeight
 public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
+public import Transformer.TwoBases.TablePrice.HeightFalls
 public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
-public import Transformer.TwoBases.TablePrice.RecordedLeast
 public import Transformer.TwoBases.TablePrice.RecordedPairTerm
 public import Transformer.TwoBases.TablePrice.RecordedReal
 public import Transformer.TwoBases.TablePrice.WrongWinnerPrice
@@ -62,7 +61,11 @@ would be the cheaper ones, by at least 2.6 percent.
   layer that leads at the seen pairs and has less than `0.95` of it is dearer than the clock
   (`recorded_low_height_dearer`). The bounds from below fall as this height grows
   (`recorded_height_le`), and for each height some layer costs less than
-  `1 + 7.08 (96 / 97 - height)` clocks (`exists_height`).
+  `1 + 7.08 (96 / 97 - height)` clocks (`exists_height`, `exists_height_price`). The prices fall
+  too, up to the height of the clock: to each layer that leads at the seen pairs there is a cheaper
+  one at any greater height (`recorded_height_falls`), with real weights if the first has at most
+  `0.95` (`recorded_height_falls_real`). From the height of the clock on, the least price is in
+  proportion to the height (`isLeast_price_of_height`, `isLeast_real_price_of_height`).
 * **Lifts that sum to nothing.** A layer that takes from the hidden answers what it gives the seen
   ones, and leads at the seen pairs, costs more than `2.94` clocks with real weights and more than
   `4.17` with complex ones (`recorded_sunk_price`). Some layer does that for less than `8.01`
