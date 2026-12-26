@@ -22,11 +22,16 @@ the height `96 / 97`.
   clock.
 * `exists_height`: with real weights some layer of any height up to `96 / 97` costs less than one
   clock and `7.08` more for each unit that the height lacks.
+* `Layer.Leads.hidden_lift_le`: such a layer has a height below `0.937` only by hidden answers under
+  the mean candidate. The recorded networks with most hidden pairs wrong have theirs near it. When
+  their mean lift of the seen answers is brought to `96 / 97`, their heights are `0.93` to `0.95`,
+  and lower ones are not like them.
 
-So the bounds from below and the price of this construction fall as the clock grows. That the least
-price at a height falls all the way is not said, and nothing is said of training. The numbers are
-for a lead of `1` at every seen pair, so a height read off a network has to be divided by its least
-lead there, and a network is no layer of product units.
+So the bounds from below and the price of this construction fall as the clock grows. That the prices
+themselves fall is in `HeightFalls.lean`, and nothing is said of training. The numbers are for a
+lead of `1` at every seen pair, which no recorded network with most hidden pairs wrong has.
+`SeenLift.lean` has bounds for the lifts of the seen answers alone. A network is no layer of product
+units.
 -/
 
 @[expose] public section
@@ -83,10 +88,27 @@ theorem recorded_low_height_dearer {seed : Fin 10} (leads : layer.Leads (recorde
   have h := (recorded_height_le (height := (∑ pair, layer.lift pair) / 9409) leads (by ring)).2 real
   linarith [price_realClock_lt]
 
-/-- **A layer of any height up to that of the clock**, with real weights: the clock less a part of
-its scores at the hidden pairs, which may be any 500. It leads by `1` at the seen pairs and costs
-less than one clock and `7.08` more for each unit that the height lacks. That no layer of the height
-does it for less is not said. -/
+/-- **How a layer that leads at the seen pairs comes to a small height**: by its hidden answers. If
+it leads by `1` at 8,909 seen pairs, whichever they are, the 500 hidden answers are lifted by at
+most `18.82 · height - 17.63` on the mean.
+
+So below the height `0.937` they stand under the mean candidate on the mean, and at the height
+`1 / 2` by more than `8`. A layer with half a clock, the lead at all seen pairs and hidden answers
+near the mean candidate does not exist. -/
+theorem Layer.Leads.hidden_lift_le {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909)
+    (leads : layer.Leads seen) (value : ∑ pair, layer.lift pair = 9409 * height) :
+    ∑ pair ∈ seenᶜ, layer.lift pair ≤ 9409 * height - 96 / 97 * 8909 := by
+  have lifted := leads.card_mul_le_sum_lift
+  rw [count, cast_card_97] at lifted
+  rw [← sum_add_sum_compl seen] at value
+  norm_num at lifted
+  linarith
+
+/-- **A layer of any height up to that of the clock**, with real weights: the clock less a multiple
+of its scores at the hidden pairs, which may be any 500. Below the height `0.937` the multiple is
+greater than `1` and turns the hidden answers down. The layer leads by `1` at the seen pairs and
+costs less than one clock and `7.08` more for each unit that the height lacks. That no layer of the
+height does it for less is not said. -/
 theorem exists_height {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909)
     (low : height < 96 / 97) : ∃ layer : Layer (ZMod 97), layer.IsReal ∧ layer.Leads seen ∧
       ∑ pair, layer.lift pair = 9409 * height ∧
@@ -103,7 +125,13 @@ theorem exists_height {seen : Finset (ZMod 97 × ZMod 97)} (count : #seen = 8909
   push_cast
   linarith
 
-/-! The witnesses: a layer with half a clock, and the table of the seen pairs. -/
+/-! The witnesses: a layer of the height `1 / 2`, whose hidden answers are turned down. -/
+
+example : ∃ layer : Layer (ZMod 97), layer.Leads (recordedSeen 4) ∧
+    ∑ pair ∈ (recordedSeen 4)ᶜ, layer.lift pair < 500 * -8 := by
+  obtain ⟨layer, -, leads, value, -⟩ := exists_height (height := 1 / 2) (recorded_card 4)
+    (by norm_num)
+  exact ⟨layer, leads, (leads.hidden_lift_le (recorded_card 4) value).trans_lt (by norm_num)⟩
 
 example : ∃ layer : Layer (ZMod 97), layer.IsReal ∧ layer.Leads (recordedSeen 4) ∧
     145 / 100 * (96 / 97 * 8909) - 45 / 100 * (9409 * (1 / 2)) ≤ 654 / 100 * layer.price ∧

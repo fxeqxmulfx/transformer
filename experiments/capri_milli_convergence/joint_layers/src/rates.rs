@@ -31,11 +31,11 @@ fn loss_floor(prime: usize, decay: f64) -> f64 {
 }
 
 /// Below this loss every answer is right. The theorem is about the prime 97.
-fn right_level(prime: usize, decay: f64) -> f64 {
+pub fn right_level(prime: usize, decay: f64) -> f64 {
     0.25 + decay * (3.0 * prime as f64 * cheapest_square(prime) - 0.36)
 }
 
-fn bend_of(mean: f64, error: f64, decay: f64) -> f64 {
+pub fn bend_of(mean: f64, error: f64, decay: f64) -> f64 {
     6.0 * mean.powi(5) + 5.0 * (2.0 * error).sqrt() * mean * mean + decay
 }
 
@@ -69,11 +69,13 @@ fn largest_row(table: &Matrix) -> f64 {
 }
 
 /// `seenSize`, squared.
-fn seen_square(weights: &Weights) -> f64 {
+pub fn seen_square(weights: &Weights) -> f64 {
     let [numerators, denominators, writes, reads, summands, outs] = weights;
-    [numerators, writes, reads, summands].map(stretch_square).iter().sum::<f64>()
-        + largest_row(denominators)
-        + largest_row(outs)
+    let stretches = std::thread::scope(|scope| {
+        let tables = [numerators, writes, reads, summands];
+        tables.map(|table| scope.spawn(move || stretch_square(table))).map(|one| one.join().unwrap())
+    });
+    stretches.iter().sum::<f64>() + largest_row(denominators) + largest_row(outs)
 }
 
 fn seen_rate(weights: &Weights, value: f64, gradient: &Weights, decay: f64) -> f64 {

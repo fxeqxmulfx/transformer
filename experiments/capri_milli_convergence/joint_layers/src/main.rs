@@ -1,19 +1,28 @@
 //! Where gradient descent on both layers at once ends.
 //!
-//!     joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...
+//!     joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|real|table SEED...
 //!
 //! Every weight is drawn from a complex normal law, so that the square of each of the six functions of a unit is `SIZE²` on
-//! average. With `random` that is the start. With `table` the draws are added to the network of the theorems of `JointMain`:
-//! one wave in the first unit of the second layer, and a unit of the first layer for each denominator. Each step goes against
-//! the gradient of the loss on all questions; its rate is halved until the loss falls by at least half of the rate times the
+//! average. With `random` that is the start, with `real` its weights are real. With `table` the draws are added to the
+//! network of the theorems of `JointMain`: one wave in the first unit of the second layer, and a unit of the first layer for
+//! each denominator. Each step goes against the gradient of the loss on all questions; its rate is halved until the loss falls by at least half of the rate times the
 //! squared gradient, and grows by a tenth after each step.
 //!
 //! `joint-layers rates` and `joint-layers allowed` print the rates that the theorems allow beside those that a run takes, see
 //! `rates.rs`.
+//!
+//! `joint-layers adam` trains with AdamW on drawn batches. See `adam.rs`.
+//!
+//! `joint-layers half` asks whether a network with half of the waves is a local minimum, see `half.rs`.
+//!
+//! `joint-layers served` prints for trained networks what the theorems on the excess of a first layer say, see `served.rs`.
 
+mod adam;
+mod half;
 mod matrix;
 mod network;
 mod rates;
+mod served;
 
 use matrix::Matrix;
 use network::{Residues, Weights, count_right, loss, square};
@@ -54,6 +63,16 @@ pub fn start(prime: usize, first_width: usize, second_width: usize, size: f64, s
         draw(second_width, prime),
         draw(second_width, prime),
     ]
+}
+
+/// The same with real weights of the same mean squares.
+pub fn real_start(prime: usize, first_width: usize, second_width: usize, size: f64, seed: u64) -> Weights {
+    let mut weights = start(prime, first_width, second_width, size, seed);
+    for part in &mut weights {
+        part.real.iter_mut().for_each(|value| *value *= 2f64.sqrt());
+        part.imaginary.fill(0.0);
+    }
+    weights
 }
 
 /// Adds the first wave with a table of all denominators. The product of the six scales of a line is `√prime`.
@@ -153,10 +172,19 @@ fn described(mut shares: Vec<(f64, usize)>) -> String {
     )
 }
 
-fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps: usize, table: bool, seed: u64) {
+fn run(
+    residues: &Residues,
+    widths: (usize, usize),
+    decay: f64,
+    size: f64,
+    steps: usize,
+    kind: &str,
+    seed: u64,
+) -> Weights {
     let prime = residues.prime;
-    let mut weights = start(prime, widths.0, widths.1, size, seed);
-    if table {
+    let draw = if kind == "real" { real_start } else { start };
+    let mut weights = draw(prime, widths.0, widths.1, size, seed);
+    if kind == "table" {
         add_table(residues, &mut weights);
     }
     let (mut value, mut error, mut gradient) = loss(residues, &weights, decay);
@@ -203,17 +231,56 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
     if prime < 40 && !mixed.is_empty() {
         println!("seed {seed} mixed units of the first layer:{mixed}");
     }
+    weights
+}
+
+fn adam(arguments: &[String], guarded: bool) {
+    let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
+    let number = |index: usize| arguments[index].parse::<f64>().expect("a number");
+    let residues = Residues::new(whole(0));
+    let plan = adam::Plan {
+        widths: (whole(1), whole(2)),
+        decay: number(3),
+        size: number(4),
+        steps: whole(5),
+        rate: number(6),
+        wear: number(7),
+        batch: whole(8),
+        guarded,
+    };
+    std::thread::scope(|scope| {
+        for seed in &arguments[9..] {
+            let seed = seed.parse().expect("a seed");
+            let (residues, plan) = (&residues, &plan);
+            scope.spawn(move || adam::run(residues, plan, seed));
+        }
+    });
 }
 
 fn main() {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.first().is_some_and(|first| first == "rates" || first == "allowed") {
+    if arguments.first().is_some_and(|first| first == "adam" || first == "guarded") && arguments.len() >= 11 {
+        return adam(&arguments[1..], arguments[0] == "guarded");
+    }
+    if let Some(["half", kind @ ("squares" | "constant"), prime, decay, turns, seeds]) =
+        arguments.iter().map(String::as_str).collect::<Vec<_>>().get(..6)
+    {
+        let whole = |word: &str| word.parse::<usize>().expect("a whole number");
+        let decay = decay.parse().expect("a number");
+        return half::run(*kind == "constant", whole(prime), decay, whole(turns), whole(seeds) as u64);
+    }
+    if arguments.first().is_some_and(|first| ["rates", "allowed", "served", "served-real"].contains(&first.as_str())) {
         let first = arguments.remove(0);
         arguments.insert(arguments.len().min(6), first);
     }
-    if arguments.len() < 8 || !["random", "table", "rates", "allowed"].contains(&arguments[6].as_str()) {
-        eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
+    if arguments.len() < 8
+        || !["random", "real", "table", "rates", "allowed", "served", "served-real"].contains(&arguments[6].as_str())
+    {
+        eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|real|table SEED...");
         eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers served|served-real PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers half squares|constant PRIME DECAY TURNS SEEDS");
+        eprintln!("joint-layers adam|guarded PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS RATE WEAR BATCH SEED...");
         std::process::exit(2);
     }
     let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
@@ -229,7 +296,18 @@ fn main() {
                 word @ ("rates" | "allowed") => {
                     rates::run(residues, widths, number(3), number(4), whole(5), seed, word == "allowed")
                 }
-                start => run(residues, widths, number(3), number(4), whole(5), start == "table", seed),
+                word @ ("served" | "served-real") => {
+                    let real = word == "served-real";
+                    let kind = if real { "real" } else { "random" };
+                    let weights = run(residues, widths, number(3), number(4), whole(5), kind, seed);
+                    match served::read(residues, &weights) {
+                        Some(reading) => println!("seed {seed} served: {}", reading.describe(real)),
+                        None => println!("seed {seed} served: the scores have half of no wave"),
+                    }
+                }
+                kind => {
+                    run(residues, widths, number(3), number(4), whole(5), kind, seed);
+                }
             });
         }
     });

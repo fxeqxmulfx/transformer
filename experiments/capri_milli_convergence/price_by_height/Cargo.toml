@@ -1,0 +1,13 @@
+[package]
+name = "price-by-height"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+stays-right = { path = "../stays_right" }
+
+[profile.test]
+opt-level = 3

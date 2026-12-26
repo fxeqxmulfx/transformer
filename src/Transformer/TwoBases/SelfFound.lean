@@ -1,10 +1,18 @@
 module
 
+public import Transformer.TwoBases.SelfFound.AdamFirst
+public import Transformer.TwoBases.SelfFound.BatchReturns
+public import Transformer.TwoBases.SelfFound.BatchStaysNumbers
+public import Transformer.TwoBases.SelfFound.BatchSurelyStart
 public import Transformer.TwoBases.SelfFound.DynamicsDirichletRace
 public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
 public import Transformer.TwoBases.SelfFound.EndsExplicit
 public import Transformer.TwoBases.SelfFound.EndsMain
+public import Transformer.TwoBases.SelfFound.EndsServedEnds
+public import Transformer.TwoBases.SelfFound.EndsServedLines
+public import Transformer.TwoBases.SelfFound.EndsServedSampleLayer
+public import Transformer.TwoBases.SelfFound.EndsServedTables
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance
 public import Transformer.TwoBases.SelfFound.ForcedReal
 public import Transformer.TwoBases.SelfFound.JointCharacters
@@ -13,6 +21,7 @@ public import Transformer.TwoBases.SelfFound.JointMain
 public import Transformer.TwoBases.SelfFound.JointRateSharp
 public import Transformer.TwoBases.SelfFound.JointRateSharpest
 public import Transformer.TwoBases.SelfFound.JointSmallest
+public import Transformer.TwoBases.SelfFound.JointStepCost
 public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
 public import Transformer.TwoBases.SelfFound.JointWatchConverge
@@ -170,6 +179,36 @@ least 97 units in each layer some network is below it (`exists_lt_rightLevel`). 
 answers stay right at every later step that is allowed (`stays_right`, `safe_run_stays_right`). That
 a run gets below `rightLevel` is not proved.
 
+What do drawn batches change? With them a step can go where the loss rises. For gradient descent on
+batches of `n` questions, drawn from all with replacement, there is an explicit rate for the loss at
+the start, the weight decay, `n` and a number `rise`, and a time, by which the rates of all steps
+together are measured. With no rate above this one, and for this time, the loss is at every step at
+most `rise` above that of the start, with probability at least `1 - exp (-n / 2)`. These are
+`3613056 * n ^ 2` steps or more (`drawn_run_rises_little`). For the first `4516320` steps at this
+rate no luck is needed at a decay of at most `3 / 4`: the run cannot go far enough
+(`drawn_run_rises_little_surely`). All answers stay right for some time when the loss starts far
+enough below `rightLevel` (`drawn_run_right_for_a_time`), and for ever when the squared rates have a
+small sum (`stays_right_ever_with_batches_of_2048`). The rates are far below those of any training,
+`10 ^ (-21)` near the floor of the loss at the decay `1 / 100`. At a constant rate the answers
+cannot be kept right for ever in this way: if its product with the decay is below `2`, almost every
+sequence of batches brings the loss back above every level below `903263 / 2` again and again
+(`ae_drawn_run_returns`), though not in the time of any training.
+
+And AdamW? The moments and the weight decay choose where a step goes before its rate comes in. If
+the loss falls to first order there, the step is safe at every small enough rate
+(`adam_step_falls`). If it rises, every small enough rate raises the loss (`adam_step_rises`). It
+falls when the first moment, with the pull of the decay, is not further from the gradient on all
+questions than `0` is, in the measure of AdamW (`HasFreshMoments`), and then the step is safe if the
+rate times the bend is at most a mean of the roots of the second moment (`isSafeStep_adam`,
+`adam_run_stays_right`). On all questions, from a start where the loss has enough slope, this holds
+for as many updates as one likes, at a rate that depends on their number (`adam_run_falls`). Moments
+need not be fresh, even without batches: for every first rate up to `1 / 100` there is a network
+with six weights from which the first update of AdamW goes too far and the second raises the loss,
+at every rate up to twice the first one (`second_update_raises`). Any step at all raises the loss by
+at most `stepCost`, a number computed from the weights, the gradient and the step
+(`jointLoss_add_le`). How often these conditions hold in runs of this network under AdamW with
+batches is counted in `experiments/capri_milli_convergence/tracks/optimizer-steps.md`.
+
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,
 `jointLoss_basisNetwork`). Nor just any more waves, but waves whose ratios generate the nonzero
@@ -194,6 +233,9 @@ reasons are an exact fit with the fewest units and the least weight decay, from 
   (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
 * **From the start of a run to `rightLevel`.** What is proved for both layers at once is what
   follows when the loss of a run is that low. That it gets there, and after how many steps, is open.
+* **Why the loss falls at the rates that are used.** The theorems on batches and on AdamW ask for
+  far smaller rates than a training has. In the runs that were measured most steps of AdamW go down
+  to first order, and nearly all are too long for the theorems.
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
   of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the
   functions is small, so no rates that are chosen before the starts do for almost every start
@@ -208,9 +250,11 @@ reasons are an exact fit with the fewest units and the least weight decay, from 
 * **Hidden questions.** The best layer for the sums answers hidden pairs as well, and `HiddenPairs` says
   how many may be hidden, for three measures of the best: the least cost, the least weight decay and the
   largest margin at a given cost. The `500` pairs of each of the ten recorded seeds are covered for all three.
-  All this is for complex weights. The largest margin at a given weight decay is not covered. That is what a
-  cross-entropy with a penalty on the squares of the weights asks for as the coefficient of the penalty goes to
-  zero. That training ends at a best layer when pairs are hidden is not proved.
+  All this is for complex weights. The largest margin at a given weight decay is what a cross-entropy with a
+  penalty on the squares of the weights asks for as the coefficient of the penalty goes to zero. With every pair
+  seen a clock has it (`LeadsByDecay`), and with hidden pairs that is open for complex weights. For real weights
+  and one hidden pair modulo 7 no clock has it. That training ends at a best layer when pairs are hidden is not
+  proved.
 * **Real weights, and the trained architecture** with its attention and feed-forward blocks.
 
 ## What was measured in real networks

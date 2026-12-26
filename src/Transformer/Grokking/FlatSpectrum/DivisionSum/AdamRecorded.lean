@@ -40,12 +40,12 @@ What this leaves open.
 * It is about the *seen* questions. `AdamWideHidden` is about the others, at widths that are not
   computed.
 * The width counts complex numbers. A row of `U` or `V` has `128` of them, `256` real numbers, where
-  the programs have the width `128` in real numbers. Real factors of that width are another model,
-  and it is not covered.
+  the programs have the width `128` in real numbers. A product of two real matrices of that width is
+  another model: see `RealFactors`, for the decay `10⁻⁴` and sets given by `a / b` and `c`.
 * The target is the wave `ψ(a / b + c)` at one fixed frequency, one complex number for a question,
   and the answer is read off as the nearest of its `97` values. The programs have `97` free logits
   and the cross-entropy, and a network that is not a product of two matrices. Only `ε`, the decay
-  and the number of the questions are theirs.
+  and the number of the questions are theirs. `FreeLogits` has free logits, for other constants.
 * The rate is below a bound that is chosen after the box of the starts and is not computed; the
   batch is all of `Ω`; every number is decayed.
 -/

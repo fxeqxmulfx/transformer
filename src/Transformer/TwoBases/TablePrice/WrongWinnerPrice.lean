@@ -1,6 +1,7 @@
 module
 
-public import Transformer.TwoBases.TablePrice.RecordedReal
+public import Transformer.TwoBases.TablePrice.PairWeightsWinners
+public import Transformer.TwoBases.TablePrice.RealLeast
 public import Transformer.TwoBases.TablePrice.WrongWinner
 
 /-!
@@ -15,14 +16,16 @@ the three sizes.
   `1.34`.
 * `strict_wrong_winner_price`: a wrong candidate that wins at each hidden pair, by little, for less
   than `1.17` clocks as well.
-* `recorded_wrong_winner`: so on a recorded split the least price of leading by `1` at the seen
-  pairs and being wrong at each hidden one lies between `0.988` and `1.17` clocks. On which side of
-  one clock it lies is open.
+* `recorded_wrong_winner`: on a recorded split some such layer costs less than `1.17` clocks and
+  each more than `0.994`. The second number is the bound for leading at the seen pairs and uses no
+  wrong winner. Whether one of them costs a clock or less is open. With complex weights, against the
+  complex clock, none does (`RecordedLeast.lean`).
 
 `RecordedReal.lean` puts a layer above the clock that does not lift the hidden answers on the mean.
-The layers here lift them, so it says nothing of them. Nor can other weights on the pairs alone.
-They see the lifts only, and a wrong winner bounds no lift from above, so what they prove of these
-layers holds of the clock as well. A bound above one clock has to use the wrong candidates.
+The layers here lift them, so it says nothing of them. Nor can other weights on the pairs alone put
+all layers with a wrong winner at every hidden pair above the clock: whatever the weights are, for
+some such layer they prove less than one clock (`pair_weights_miss_wrong_winners`). A bound above
+one clock has to use the wrong candidates.
 -/
 
 @[expose] public section
@@ -75,12 +78,12 @@ theorem strict_wrong_winner_price {seen : Finset (ZMod 97 × ZMod 97)} (count : 
   exact ⟨candidate, by linarith⟩
 
 /-- **What is known on a recorded split of the price of being wrong at each hidden pair**, with real
-weights and a lead of `1` at the seen pairs: every such layer costs more than `0.988` clocks, and
+weights and a lead of `1` at the seen pairs: every such layer costs more than `0.994` clocks, and
 some such layer less than `1.17`. The first half asks nothing of the hidden pairs. Whether being
 wrong there costs more than a clock is open. -/
 theorem recorded_wrong_winner (seed : Fin 10) :
     (∀ layer : Layer (ZMod 97), layer.IsReal → layer.Leads (recordedSeen seed) →
-      988 / 1000 * (realClockLayer (ZMod 97)).price < layer.price) ∧
+      994 / 1000 * (realClockLayer (ZMod 97)).price < layer.price) ∧
     ∃ layer : Layer (ZMod 97), layer.IsReal ∧ layer.Leads (recordedSeen seed) ∧
       (∀ pair ∉ recordedSeen seed, ∃ wrong,
         (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re <

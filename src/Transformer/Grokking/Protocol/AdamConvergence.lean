@@ -95,7 +95,11 @@ These differ, or were not said, the largest difference first.
   number for a question, with the squared distance as its error, and the answer is read off that
   wave as the nearest of its `97` values. The programs have the cross-entropy over `97` free logits.
   So these theorems show completion of a given wave from the seen questions, not that training
-  chooses waves.
+  chooses waves. `DivisionSum.FreeLogits` has two models with free logits. In a product of two real
+  matrices with a row of the readout for each summand and residue, the seen questions are answered at a
+  very small decay, if a question is seen or not according to `a / b` and `c`. For logits that are sums
+  of products of a number for the pair, one for the summand and one for the residue, there are
+  second-order limits with wrong answers at every width.
 * `Partial*`, `Region*` and `Rate*` name Capri-Milli's program and have the warmup of openai/grok;
   the program has `t / warmup`. For the program's warmup these are proved: convergence
   (`CapriMilli.V3.scheduledAdamW_converges`), that right answers are kept
@@ -120,8 +124,11 @@ These differ, or were not said, the largest difference first.
   At the decay `0.01` and a smaller width a run ends at such answers or at a `V` whose rank is above
   `width - 31`. Whether the answers can be wrong in the second case is open. So are the unseen
   questions at all these widths, and the decay `1` and the summed loss at `128`.
-* The widths of `DivisionSum.Adam*` count complex numbers. The programs have the width `128` in real
-  numbers, and no theorem here is about real factors of that width.
+* The widths of `DivisionSum.Adam*` count complex numbers, and the programs have the width `128` in
+  real numbers. For a product of two real matrices of that width there is `DivisionSum.RealFactors`:
+  right answers to every seen question at the decay `10⁻⁴`, if a question is seen or not according to
+  `a / b` and `c`. For the decay `0.01` this is open. At the real width `2` it is false for some of these
+  sets, at both decays.
 * No bound on the rate is computed. So all these theorems are about other runs than the recorded
   ones.
 * "Almost every start" is for the Lebesgue measure on all coordinates. The programs start some

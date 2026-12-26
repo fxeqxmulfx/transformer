@@ -5,10 +5,12 @@ public import Transformer.TwoBases.Clocks
 public import Transformer.TwoBases.ConditionHiddenQuestions
 public import Transformer.TwoBases.ConditionShareLimits
 public import Transformer.TwoBases.ConditionSharp
+public import Transformer.TwoBases.Cooldown
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
 public import Transformer.TwoBases.HiddenPairs
 public import Transformer.TwoBases.HiddenScale
+public import Transformer.TwoBases.LeadsByDecay
 public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
@@ -36,11 +38,13 @@ public import Transformer.TwoBases.SelfFedWallShare
 public import Transformer.TwoBases.SelfFedWallWait
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Standstill
+public import Transformer.TwoBases.TableAtRest
 public import Transformer.TwoBases.TablePrice
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
 public import Transformer.TwoBases.TakeoverLogistic
 public import Transformer.TwoBases.TakeoverPace
+public import Transformer.TwoBases.TwoRoads
 public import Transformer.TwoBases.Valley
 public import Transformer.TwoBases.WeightSize
 
@@ -67,8 +71,9 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
   pair gives every other, and the part of the scores that is no clock takes from the hidden pairs
   what it gives the seen ones.
 * `TakeoverLaw`, `Takeover`, `TakeoverLogistic`: in a model of two numbers, a clock and a table that
-  share a seen pair's margin, the table never falls without a decay that pulls on both and dies with
-  it. The network keeps to this only before its switch, and its weight decay is no such pull.
+  share a seen pair's margin, each of units of two factors, the table never falls without a decay that
+  pulls on both and dies with it. The network keeps to this only before its switch, and its weight
+  decay is no such pull.
 * `HiddenScale`, `HiddenDecay`: on the weights whose scale the scores do not see, AdamW's decay is a
   growing rate, whatever the others do.
 * `WeightSize`: without the decay such weights grow on a line, and with it they come to rest.
@@ -76,6 +81,11 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `Pace`: so the decay sets how fast training goes, not where; without it the same road takes
   `(e^(rest · t) − 1) / rest` updates in place of `t`.
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
+* `TableAtRest`: the same two numbers for units of three factors. There a clock beside a table has to
+  pass a least share of the lead, or it dies, and at the coefficient `0.01` of the decay both die. The
+  recorded seeds that keep the table show no such share. If all weights of a layer may move, the
+  plain table is a strict saddle under the squared error, and so is the layer that it comes to under
+  the cross-entropy when the hidden pairs, if any, have a symmetry.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
 * `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that
@@ -113,15 +123,20 @@ distance `d` from the answer, and the rest that it leaves:
 That the best layer of product units for the seen pairs answers the hidden ones, how many may be hidden,
 and where it fails, is in `HiddenPairs`.
 
+Which layer has the least weight decay when it only has to lead, as the cross-entropy asks, is in
+`LeadsByDecay`: with every pair seen and complex weights a clock. With real weights and one pair hidden modulo 7
+a layer is cheaper than every real clock and wrong at that pair.
+
 Whether the clock is the cheaper of the two roads, by the size of the weights:
 
 * `TablePrice`: the least size at which a layer leads by `1` at the seen pairs. On the recorded
   splits, by the product of the three sizes, the cheapest layer of product units that is silent at
   the hidden pairs costs more than the clock, by 0.8 to 38 percent with real weights and by 3.6 to
-  53 percent with complex ones. For the plain weight decay, and for a layer with a wrong winner at
-  each hidden pair, the order is open. With free weights for each pair the silent scores are the
-  cheaper ones. The table that the experiment takes out of the scores is not among these layers: by
-  itself it is wrong at some seen pair of every recorded split.
+  53 percent with complex ones. With complex weights the clock is the cheapest of all layers that
+  lead at the seen pairs of these splits, so a wrong winner at a hidden pair costs more. With real
+  weights that is open, and so is the order for the plain weight decay. With free weights for each
+  pair the silent scores are the cheaper ones. The table that the experiment takes out of the scores
+  is not among these layers: by itself it is wrong at some seen pair of every recorded split.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.
@@ -130,6 +145,13 @@ What tells the standstill at 2/97 of the answers from progress, and how long gra
 product network stays there, is in `Standstill`. How long AdamW waits, in a model of one mode whose
 slope is small beside the noise of the batches, is in `AdaptiveStandstill`. With the numbers fitted to
 them the recorded networks do not follow that model at other decays and batches.
+
+What the falling rate of the last updates does near a minimum, in a model that keeps the noise of the
+batches, is in `Cooldown`.
+
+Which half of `(a / b) + c` a run learns by rote, the sums `(x, c)` or the divisions `(a, b)`, is the
+question of `TwoRoads`: a network of units of both kinds, what each road costs, how steep it is, which
+one grows first and where each half-learnt state rests.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.

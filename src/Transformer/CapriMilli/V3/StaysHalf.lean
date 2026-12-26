@@ -39,8 +39,8 @@ Every file of the recipe is in the box, with `bound = 128` and starts below `50`
 
 So that run is no case of these theorems. It has drawn batches and rounded arithmetic, and a rate
 far above the `rateBound` that the proof gives (`StaysMemory`); which of the three matters was not
-tested. Why the last networks are right, after a cooldown in which the rate falls to `0`, is not
-explained.
+tested. These theorems do not say why the last networks are right, after a cooldown in which
+the rate falls to `0`. `Transformer.TwoBases.Cooldown` has a model of that.
 -/
 
 @[expose] public section

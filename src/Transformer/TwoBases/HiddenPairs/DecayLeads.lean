@@ -21,8 +21,8 @@ at each hidden pair that turns its answer round.
 
 **What it does not say.** That the layer of least weight decay among those that lead at the seen pairs is
 wrong at a hidden one. This layer has more than the least: the theorem says so too, by a clock that leads
-everywhere with less. Which layer is the least for leads is open, even with every pair seen
-(`TablePrice.DecayNumbers`), so what it does at hidden pairs is open too.
+everywhere with less. With every pair seen some clock is the least for leads (`LeadsByDecay.LeastClock`). With
+pairs hidden the least layer is not known, and what it does at them is open modulo 97.
 -/
 
 @[expose] public section

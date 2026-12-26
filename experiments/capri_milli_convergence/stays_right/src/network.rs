@@ -9,7 +9,7 @@ const HEAD: usize = WIDTH / HEADS;
 const BANDS: usize = HEAD / 2;
 const LAYERS: usize = 4;
 /// The questions of a pack, which go through the third position together.
-const LANES: usize = 8;
+pub const LANES: usize = 8;
 const ROW_EPSILON: f64 = 1e-5;
 const HEAD_EPSILON: f64 = 1.0 / 8_388_608.0;
 /// No corrected direction of AdamW with `β = (0.9, 0.98)` is larger (`native_original_direction_ceiling`).
@@ -17,8 +17,8 @@ const LARGEST_DIRECTION: f64 = 1.7;
 const DECAYED: usize = PRIME * WIDTH + LAYERS * 6 * WIDTH * WIDTH;
 pub const PARAMETERS: usize = DECAYED + LAYERS * HEADS + BANDS;
 
-type Lanes = [f64; LANES];
-type Rows = Vec<Lanes>;
+pub type Lanes = [f64; LANES];
+pub type Rows = Vec<Lanes>;
 
 /// The numbers of a weight file.
 pub struct Weights(pub Vec<f64>);
@@ -120,7 +120,7 @@ fn add_scaled(stream: &mut [Lanes], write: &[Lanes]) {
 
 /// The normalized and turned keys and the values of one position in each block, the same in all lanes.
 #[derive(Clone)]
-struct Seen {
+pub struct Seen {
     keys: Vec<Rows>,
     values: Vec<Rows>,
 }
@@ -171,7 +171,7 @@ impl<'a> Network<'a> {
     }
 
     /// The last stream of a position whose tokens are `tokens`, after the positions `before`, and what later ones see of it.
-    fn position(&self, tokens: &[usize; LANES], before: &[&Seen]) -> (Rows, Seen) {
+    pub fn position(&self, tokens: &[usize; LANES], before: &[&Seen]) -> (Rows, Seen) {
         let position = before.len();
         let mut stream: Rows =
             (0..WIDTH).map(|channel| std::array::from_fn(|lane| self.table[tokens[lane]][channel])).collect();
@@ -229,7 +229,7 @@ impl<'a> Network<'a> {
     }
 
     /// The 97 scores at the last position of up to eight questions `(a, b, c)` with the same `a` and `b`.
-    fn scores(&self, summands: &[usize; LANES], before: &[&Seen]) -> Vec<Lanes> {
+    pub fn scores(&self, summands: &[usize; LANES], before: &[&Seen]) -> Vec<Lanes> {
         let (stream, _) = self.position(summands, before);
         let score = |row: &Vec<f64>| {
             let mut sum = [0.0; LANES];

@@ -85,6 +85,12 @@ fn total(functions: &Matrix) -> Matrix {
     })
 }
 
+/// What each unit of the first layer has of the quotient: its values added over all `a` and `b` with this quotient.
+pub fn made(numerators: &Matrix, denominators: &Matrix) -> Matrix {
+    let (zero, rest) = split(numerators);
+    joined(&zero.entrywise(&total(denominators)), &correlation(denominators, &rest))
+}
+
 /// The loss, the error in it, and the gradient.
 pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, Weights) {
     let [numerators, denominators, writes, reads, summands, outs] = weights;
@@ -103,7 +109,7 @@ pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, We
     let asked = Matrix::from(additive.rows, prime, |row, place| additive.at(row, residues.residue(place)));
     // What the first layer has of the quotient.
     let (numerator_zero, numerator_rest) = split(numerators);
-    let made = joined(&numerator_zero.entrywise(&total(denominators)), &correlation(denominators, &numerator_rest));
+    let made = made(numerators, denominators);
     let asked_first = bond.turned(false).times(&asked);
     let made_second = bond.times(&made);
     let shared = pairing((&made.real, &made.imaginary), (&asked_first.real, &asked_first.imaginary)).0;
@@ -155,13 +161,25 @@ pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, We
     (error + 0.5 * decay * square(weights), error, gradient)
 }
 
-/// How many questions give the right answer the strictly largest real part.
+/// How many questions give the right answer the strictly largest real part, counted by four threads.
 pub fn count_right(residues: &Residues, weights: &Weights) -> usize {
+    let numerators: Vec<usize> = (0..residues.prime).collect();
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = numerators
+            .chunks(residues.prime.div_ceil(4))
+            .map(|part| scope.spawn(move || count_right_of(residues, weights, part)))
+            .collect();
+        parts.into_iter().map(|part| part.join().unwrap()).sum()
+    })
+}
+
+/// The same for the questions with these numerators.
+fn count_right_of(residues: &Residues, weights: &Weights, chosen: &[usize]) -> usize {
     let [numerators, denominators, writes, reads, summands, outs] = weights;
     let prime = residues.prime;
     let bond = reads.times(&writes.turned(false));
     let mut right = 0;
-    for numerator in 0..prime {
+    for &numerator in chosen {
         for denominator in 0..prime - 1 {
             let products: Vec<(f64, f64)> = (0..numerators.rows)
                 .map(|unit| {

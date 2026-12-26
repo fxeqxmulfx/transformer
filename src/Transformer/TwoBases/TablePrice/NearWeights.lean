@@ -11,7 +11,8 @@ small error. What a layer lifts is then paid as if the hidden weights were `-sun
 error times `√|G|` in the factor of the price.
 
 * `sum_mul_lift_le`: what any weights get out of the lifts of a layer, by their largest square.
-* `Layer.Leads.weight_le_price_add`: the bound.
+* `seen_weight_le_price_add`: the bound for the lifts of the seen answers, for any layer.
+* `Layer.Leads.weight_le_price_add`: the bound for a layer that leads by `1` at the seen pairs.
 -/
 
 @[expose] public section
@@ -31,6 +32,14 @@ lemma sum_re_weighedPairing (layer : Layer G) (weight : G × G → ℝ) :
   rw [Complex.re_sum, Complex.re_sum] at h
   simp only [Complex.re_ofReal_mul] at h
   exact h
+
+/-- What one unit gets out of the weighed pairs, by the lifts that it gives alone. -/
+lemma re_weighedPairing_eq_sum_lift (weight : G × G → ℝ) (left right out : G → ℂ) :
+    (weighedPairing weight left right (centered out)).re = ∑ pair, weight pair *
+      (Layer.ofUnits (k := Unit) (fun _ => left) (fun _ => right) fun _ => out).lift pair := by
+  rw [← sum_re_weighedPairing]
+  exact ((Equiv.sum_comp (Fintype.equivFin Unit).symm fun _ =>
+    (weighedPairing weight left right (centered out)).re).trans (by simp)).symm
 
 /-- Weights of absolute value at most `most` get at most `√|G|` times it times the price out of
 the lifts of a layer. -/
@@ -58,14 +67,23 @@ lemma sum_lift_mem_le (layer : Layer G) (some : Finset (G × G)) :
     fun pair => by split_ifs <;> simp
   simpa only [ite_mul, one_mul, zero_mul, sum_ite_mem, univ_inter, mul_one] using h
 
-/-- **What a layer that leads at the seen pairs pays, by weights that are nearly `-sunk` at the
-hidden ones.** `units` sums up that no unit gets more than `bound` times its sizes out of the
-weights. -/
-theorem Layer.Leads.weight_le_price_add (leads : layer.Leads seen) {weight : G × G → ℝ}
-    {sunk error bound : ℝ} (error_nonneg : 0 ≤ error) (nonneg : ∀ pair ∈ seen, 0 ≤ weight pair)
-    (near : ∀ pair ∉ seen, |weight pair + sunk| ≤ error)
+omit [DecidableEq G] in
+/-- What a layer that leads by `1` lifts the seen answers by, each with its weight. -/
+lemma Layer.Leads.weight_le_sum_seen (leads : layer.Leads seen) {weight : G × G → ℝ}
+    (nonneg : ∀ pair ∈ seen, 0 ≤ weight pair) : (1 - 1 / (Fintype.card G : ℝ)) *
+      ∑ pair ∈ seen, weight pair ≤ ∑ pair ∈ seen, weight pair * layer.lift pair := by
+  rw [mul_sum]
+  refine sum_le_sum fun pair member => ?_
+  rw [mul_comm]
+  exact mul_le_mul_of_nonneg_left (leads.le_lift member) (nonneg pair member)
+
+/-- **What any layer pays for its lifts, by weights that are nearly `-sunk` at the hidden pairs.**
+`units` sums up that no unit gets more than `bound` times its sizes out of the weights. The layer
+need not lead at a single pair. -/
+theorem seen_weight_le_price_add (layer : Layer G) {weight : G × G → ℝ} {sunk error bound : ℝ}
+    (error_nonneg : 0 ≤ error) (near : ∀ pair ∉ seen, |weight pair + sunk| ≤ error)
     (units : ∑ pair, weight pair * layer.lift pair ≤ bound * layer.price) :
-    (1 - 1 / (Fintype.card G : ℝ)) * (∑ pair, weight pair + (sunk - error) * #seenᶜ) ≤
+    ∑ pair ∈ seen, weight pair * layer.lift pair ≤
       (bound + √(Fintype.card G : ℝ) * error) * layer.price +
         sunk * ∑ pair ∈ seenᶜ, layer.lift pair := by
   set wrong : G × G → ℝ := fun pair => if pair ∈ seen then 0 else -(weight pair + sunk)
@@ -88,25 +106,39 @@ theorem Layer.Leads.weight_le_price_add (leads : layer.Leads seen) {weight : G �
     refine sum_congr rfl fun pair member => ?_
     rw [on_hidden pair member]
     ring
-  have hidden_weights : ∑ pair ∈ seenᶜ, weight pair ≤ -(sunk - error) * #seenᶜ := by
-    refine (sum_le_card_nsmul seenᶜ weight (-(sunk - error)) fun pair member => ?_).trans_eq
-      (by rw [nsmul_eq_mul, mul_comm])
-    linarith [(abs_le.mp (near pair (mem_compl.mp member))).2]
-  have seen_lifts : (1 - 1 / (Fintype.card G : ℝ)) * ∑ pair ∈ seen, weight pair ≤
-      ∑ pair ∈ seen, weight pair * layer.lift pair := by
-    rw [mul_sum]
-    refine sum_le_sum fun pair member => ?_
-    rw [mul_comm]
-    exact mul_le_mul_of_nonneg_left (leads.le_lift member) (nonneg pair member)
+  rw [← sum_add_sum_compl seen, hidden_lifts] at units
+  linarith
+
+omit [AddCommGroup G] in
+/-- What weights that are nearly `-sunk` at the hidden pairs sum to at the seen ones. -/
+lemma abs_sum_seen_weight_sub_le {weight : G × G → ℝ} {sunk error : ℝ}
+    (near : ∀ pair ∉ seen, |weight pair + sunk| ≤ error) :
+    |∑ pair ∈ seen, weight pair - (∑ pair, weight pair + sunk * #seenᶜ)| ≤ error * #seenᶜ := by
+  have total := sum_add_sum_compl seen weight
+  have same : ∑ pair ∈ seen, weight pair - (∑ pair, weight pair + sunk * #seenᶜ) =
+      -∑ pair ∈ seenᶜ, (weight pair + sunk) := by
+    rw [sum_add_distrib, sum_const, nsmul_eq_mul]
+    linarith
+  rw [same, abs_neg]
+  refine (abs_sum_le_sum_abs _ _).trans ((sum_le_card_nsmul _ _ error fun pair member =>
+    near pair (mem_compl.mp member)).trans_eq ?_)
+  rw [nsmul_eq_mul, mul_comm]
+
+/-- **What a layer that leads at the seen pairs pays, by weights that are nearly `-sunk` at the
+hidden ones.** -/
+theorem Layer.Leads.weight_le_price_add (leads : layer.Leads seen) {weight : G × G → ℝ}
+    {sunk error bound : ℝ} (error_nonneg : 0 ≤ error) (nonneg : ∀ pair ∈ seen, 0 ≤ weight pair)
+    (near : ∀ pair ∉ seen, |weight pair + sunk| ≤ error)
+    (units : ∑ pair, weight pair * layer.lift pair ≤ bound * layer.price) :
+    (1 - 1 / (Fintype.card G : ℝ)) * (∑ pair, weight pair + (sunk - error) * #seenᶜ) ≤
+      (bound + √(Fintype.card G : ℝ) * error) * layer.price +
+        sunk * ∑ pair ∈ seenᶜ, layer.lift pair := by
   have least : (0 : ℝ) ≤ 1 - 1 / (Fintype.card G : ℝ) := by
     rw [sub_nonneg, div_le_one (by exact_mod_cast Fintype.card_pos)]
     exact_mod_cast Fintype.card_pos
-  have total := sum_add_sum_compl seen weight
-  have more : (1 - 1 / (Fintype.card G : ℝ)) * (∑ pair, weight pair + (sunk - error) * #seenᶜ) ≤
-      (1 - 1 / (Fintype.card G : ℝ)) * ∑ pair ∈ seen, weight pair :=
-    mul_le_mul_of_nonneg_left (by linarith) least
-  rw [← sum_add_sum_compl seen, hidden_lifts] at units
-  linarith
+  refine (mul_le_mul_of_nonneg_left ?_ least).trans ((leads.weight_le_sum_seen nonneg).trans
+    (seen_weight_le_price_add layer error_nonneg near units))
+  linarith [(abs_le.mp (abs_sum_seen_weight_sub_le near)).1]
 
 /-- With the pair `(0, 0)` hidden from the clock modulo 5: the weights are `1` and `-1` there. -/
 example := (leads_clockLayer (univ : Finset (ZMod 5)) |> fun leads =>

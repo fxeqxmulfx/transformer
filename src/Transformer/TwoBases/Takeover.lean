@@ -13,7 +13,9 @@ pair, `0 ≤ β < α`, under gradient flow with weight decay.
 * `IsTakeover.clock_le`: if the pull falls under `decay / (2 α)` at large margins, the clock stays
   bounded.
 * `IsTakeover.table_le`: so the table falls at least as fast as `exp (−decay (1 − β / α) t)`.
-* `IsTakeover.table_tendsto_zero`: it dies, whatever its start.
+* `IsTakeover.table_tendsto_zero`: it dies, whatever its start. This is so for units of two factors.
+  With three, as in a product unit, a clock that starts below a least share dies, and the table may
+  stand (`TableAtRest/RaceEnds.lean`, `RaceWinner.lean`). At a large decay both die (`RaceDies.lean`).
 * `IsTakeover.exists_clock_ge`: if the pull is above `decay / (2 α)` at small margins, the clock
   stays above a positive bound.
 

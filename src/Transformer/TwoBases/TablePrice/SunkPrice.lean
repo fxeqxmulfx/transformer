@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.TablePrice.LayerMix
 public import Transformer.TwoBases.TablePrice.SunkAnswers
 
 /-!
@@ -96,49 +97,7 @@ theorem recorded_sunk_price {seed : Fin 10} {layer : Layer (ZMod 97)}
   norm_num at lifted
   constructor <;> linarith
 
-variable {G : Type*}
-
-/-- A layer with what it writes multiplied by a number. -/
-noncomputable def Layer.times (layer : Layer G) (value : ℝ) : Layer G where
-  width := layer.width
-  left := layer.left
-  right := layer.right
-  out j q := value * layer.out j q
-
-lemma Layer.scores_times (layer : Layer G) (value : ℝ) (x c q : G) :
-    (layer.times value).scores x c q = value * layer.scores x c q := by
-  simp only [scores, unitScores, times, mul_sum]
-  exact sum_congr rfl fun j _ => by ring
-
-lemma Layer.IsReal.times {layer : Layer G} (real : layer.IsReal) (value : ℝ) :
-    (layer.times value).IsReal := fun j x =>
-  ⟨(real j x).1, (real j x).2.1, by simp [Layer.times, (real j x).2.2]⟩
-
-variable [AddCommGroup G] [Fintype G]
-
-omit [AddCommGroup G] in
-lemma Layer.price_times (layer : Layer G) {value : ℝ} (nonneg : 0 ≤ value) :
-    (layer.times value).price = value * layer.price := by
-  have unit : ∀ j, size (fun q => (value : ℂ) * layer.out j q) = value * size (layer.out j) :=
-    fun j => by
-      simp only [size, norm_mul, Complex.norm_real, Real.norm_of_nonneg nonneg, mul_pow, ← mul_sum]
-      rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq nonneg]
-  rw [price, price, mul_sum]
-  refine sum_congr rfl fun j _ => ?_
-  exact (congrArg (size (layer.left j) * size (layer.right j) * ·) (unit j)).trans (by ring)
-
-variable [DecidableEq G]
-
-/-- The lift of an answer whose label, less its mean, the scores are a multiple of. -/
-lemma Layer.lift_of_scores {layer : Layer G} {pair : G × G} {gain : ℝ}
-    (value : ∀ q, layer.scores pair.1 pair.2 q =
-      gain * centered (Pi.single (pair.1 + pair.2) 1) q) :
-    layer.lift pair = gain * (1 - 1 / (Fintype.card G : ℝ)) := by
-  have same : centered (layer.scores pair.1 pair.2) (pair.1 + pair.2) =
-      gain * centered (Pi.single (pair.1 + pair.2) 1) (pair.1 + pair.2) := by
-    rw [centered, sum_congr rfl fun q _ => value q, ← mul_sum, sum_centered, value]
-    simp
-  rw [Layer.lift, same, Complex.re_ofReal_mul, re_centered_single, ite_eq_left rfl]
+variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
 /-- The clock, less `gain` times the table of the hidden pairs. -/
 lemma exists_less_table (odd : Odd (Fintype.card G)) (seen : Finset (G × G)) {gain : ℝ}

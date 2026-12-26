@@ -14,9 +14,9 @@ some candidate is the answer of few hidden pairs. That is cheaper than the units
 
 * `raiseLayer hidden first second`: raises the candidate `first` at the hidden pairs, and `second`
   at those where `first` is the answer.
-* `exists_wrong_winner`: some layer with real weights leads by `1` at the seen pairs, and at each
-  hidden pair a wrong candidate stands `lead` above the answer, which with `lead = 0` is a tie. The
-  answer is lifted all the same.
+* `exists_wrong_winner_of`: out of any clock, some layer that leads by `1` at the seen pairs, while
+  at each hidden pair a wrong candidate stands `lead` above the answer, which with `lead = 0` is a
+  tie. The answer is lifted all the same. `exists_wrong_winner` takes the clock with real weights.
 
 `WrongWinnerPrice.lean` has the numbers for 500 hidden pairs.
 -/
@@ -119,17 +119,19 @@ lemma exists_few_hidden (hidden : Finset (G × G)) {most : ℕ}
     smul_eq_mul] at h
   omega
 
-/-- **A wrong winner at each hidden pair**, for a root of the hidden pairs more than the clock. The
-layer leads by `1` at the seen pairs, and at each hidden pair a wrong candidate leads the answer by
-`lead`. The answer stands above the mean candidate by `1 - (2 + lead) / |G|` all the same. -/
-theorem exists_wrong_winner [Nontrivial G] (seen : Finset (G × G))
+/-- **A wrong winner at each hidden pair, out of any clock** that writes the label of the answer
+less its mean, for a root of the hidden pairs more than that clock. The layer leads by `1` at the
+seen pairs, and at each hidden pair a wrong candidate leads the answer by `lead`. The answer stands
+above the mean candidate by `1 - (2 + lead) / |G|` all the same. -/
+theorem exists_wrong_winner_of [Nontrivial G] {clock : Layer G}
+    (label : ∀ x c q, clock.scores x c q = centered (Pi.single (x + c) 1) q) (seen : Finset (G × G))
     {most : ℕ} (small : #seenᶜ < Fintype.card G * (most + 1)) {lead : ℝ} (nonneg : 0 ≤ lead) :
-    ∃ layer : Layer G, layer.IsReal ∧ layer.Leads seen ∧
+    ∃ layer : Layer G, (clock.IsReal → layer.IsReal) ∧ layer.Leads seen ∧
       (∀ pair ∉ seen, ∃ wrong ≠ pair.1 + pair.2,
         (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re + lead =
           (layer.scores pair.1 pair.2 wrong).re) ∧
       (∀ pair ∉ seen, layer.lift pair = 1 - (2 + lead) / Fintype.card G) ∧
-      layer.price ≤ (realClockLayer G).price +
+      layer.price ≤ clock.price +
         (1 + lead) * (√(Fintype.card G * #seenᶜ : ℝ) + most) := by
   obtain ⟨first, few⟩ := exists_few_hidden seenᶜ small
   obtain ⟨second, other⟩ := exists_ne first
@@ -139,14 +141,14 @@ theorem exists_wrong_winner [Nontrivial G] (seen : Finset (G × G))
     · rw [same]
       exact other
     · exact Ne.symm same
-  set layer := (realClockLayer G).less ((raiseLayer seenᶜ first second).times (1 + lead))
+  set layer := clock.less ((raiseLayer seenᶜ first second).times (1 + lead))
   have value : ∀ (pair : G × G) q, layer.scores pair.1 pair.2 q =
       centered (Pi.single (pair.1 + pair.2) 1) q + if pair ∈ seen then 0 else
         ((1 + lead : ℝ) : ℂ) * if q = raised first second (pair.1 + pair.2) then 1 else 0 :=
     fun pair q => by
-      rw [Layer.scores_less, Layer.scores_times, scores_realClockLayer, scores_raiseLayer]
+      rw [Layer.scores_less, Layer.scores_times, label, scores_raiseLayer]
       by_cases member : pair ∈ seen <;> simp [member]
-  refine ⟨layer, isReal_realClockLayer.less ((isReal_raiseLayer _ _ _).times _), ?_, ?_, ?_, ?_⟩
+  refine ⟨layer, fun real => real.less ((isReal_raiseLayer _ _ _).times _), ?_, ?_, ?_, ?_⟩
   · intro pair member answer wrong
     simp only [value, ite_eq_left member, add_zero, re_centered_single, ite_true,
       ite_eq_right wrong]
@@ -167,6 +169,19 @@ theorem exists_wrong_winner [Nontrivial G] (seen : Finset (G × G))
   · rw [Layer.price_less, Layer.price_times _ (by linarith)]
     exact add_le_add le_rfl (mul_le_mul_of_nonneg_left ((price_raiseLayer_le _ _ _).trans
       (add_le_add le_rfl (by exact_mod_cast few))) (by linarith))
+
+/-- **The same with real weights**, out of the clock with real weights. -/
+theorem exists_wrong_winner [Nontrivial G] (seen : Finset (G × G))
+    {most : ℕ} (small : #seenᶜ < Fintype.card G * (most + 1)) {lead : ℝ} (nonneg : 0 ≤ lead) :
+    ∃ layer : Layer G, layer.IsReal ∧ layer.Leads seen ∧
+      (∀ pair ∉ seen, ∃ wrong ≠ pair.1 + pair.2,
+        (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re + lead =
+          (layer.scores pair.1 pair.2 wrong).re) ∧
+      (∀ pair ∉ seen, layer.lift pair = 1 - (2 + lead) / Fintype.card G) ∧
+      layer.price ≤ (realClockLayer G).price +
+        (1 + lead) * (√(Fintype.card G * #seenᶜ : ℝ) + most) :=
+  let ⟨layer, real, rest⟩ := exists_wrong_winner_of scores_realClockLayer seen small nonneg
+  ⟨layer, real isReal_realClockLayer, rest⟩
 
 /-- With 2 of the 25 pairs modulo 5 hidden, 3 answers have none of them. -/
 example : ∃ layer : Layer (ZMod 5), layer.IsReal ∧ layer.Leads {(0, 0), (1, 1)}ᶜ ∧

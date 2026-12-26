@@ -1,5 +1,11 @@
 # Why does training on (a / b + c) mod 97 end at right answers?
 
+**TL;DR.** On the usual training split, a network often finds a partial rule for division, learns a table of seen sums,
+and only later learns a rule for addition that works on hidden pairs. Interventions shortened each of those waits.
+The first still has several possible exits, and 11 of 32 seeds kept their table through the 160,000-update observation
+window. The Lean results explain specific mechanisms in smaller models. A convergence proof for the recorded
+transformer and training recipe remains open.
+
 ## Question
 
 The network of [`capri_milli_mixed`](../capri_milli_mixed) is told nothing but answers of `q = (a / b + c) mod 97` on half
@@ -16,9 +22,71 @@ get there, what sets the times, and when does it fail?
 | --- | --- | --- |
 | `cohort/s100` to `s131` | 100–131 | the seed alone; rate 0.01, decay 0.01, 500 hidden pairs, stopped at 160,000 of 441,047 updates |
 
-## What it found
+## What ends the standstill?
 
-The tracks are under way.
+Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,
+compared with a median of 17,000 updates on the original task. Planting a useful multiplicative character of `x`
+also brings the exit forward. At update 7,500, an implant of size 0.001 brought the exit within 1,250 updates in
+five of six seeds. An equal-sized control brought none of six out within 1,500 updates. Yet all eight runs in
+a separate intervention still left when the characters in the embedding table were capped near chance size.
+The characters are one way the network can make progress, and early answers sometimes need only the square class
+of `x`. [Standstill](tracks/standstill.md) · [Division first](tracks/division-first.md) · [Characters](tracks/characters.md)
 
-- [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
-  ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
+With 500 whole pairs hidden, all five tested seeds left with a warmup of 1,000 updates. That rejects the prediction
+that the short warmup alone accounts for the stalled runs. At 60,000 warmup updates, all six tested runs began
+memorising individual triples. Changing batch size can also prolong the standstill or move a run into memorisation.
+The effect of batch noise on whether the final switch occurs remains open.
+[Warmup](tracks/warmup.md) · [Batch noise](tracks/batch-noise.md) · [Foretelling](tracks/foretelling.md)
+
+## What makes a table give way to a rule?
+
+In 30 of the 32 cohort seeds, the network learned division by a rule and memorised sums of `x` and `c`.
+The other two used a rule for addition and memorised divisions. Planting additive waves in the embedding
+table produced the second route in five of six seeds, compared with zero of six controls. Swapping the training
+triples shortly before the exit blocked that route in 12 of 12 continuations that took it when the triples were kept.
+[Two routes](tracks/roads.md) · [Additive waves](tracks/clock-waves.md)
+
+The additive rule writes scores as a function of the difference between a candidate answer and `x + c`. With
+a random Latin square in place of addition, none of 12 runs surpassed 0.6% on the hidden pairs. The layout of the
+training set matters too. At the same counts of triples and pairs, keeping whole columns for 24 values of `c`
+produced an addition rule in all three tested seeds. Scattering those pairs produced memorisation through update
+15,000 in all three controls. [Symmetry](tracks/symmetry.md) · [Training set](tracks/data-size.md)
+
+What changes if we transplant layers from further along in training? In seven seeds approaching a switch,
+transplanting feed-forward layers 1–3 from 20,000 updates later cut the wait from 25,750–32,750 to
+8,750–15,250 updates. Eleven cohort seeds kept a table through update 160,000, and age alone did little for
+those seeds. When the clock was held at a fixed size and its contribution was removed from the loss, the
+table still changed at about half its usual pace across five seeds. With the network's own clock held at zero,
+the mean pace was close to zero across eight seeds. The weights that implement the rule matter even while
+the loss sees no direct contribution from it.
+[Table development](tracks/table-ripening.md) · [Feedback](tracks/feedback-loop.md) · [Basis change](tracks/basis-change.md)
+
+In a separate intervention, multiplying weight decay by four shortened the wait to 28% of the control wait
+across six seeds. Without decay, none of five seeds switched in a window 1.4 times the control wait. The settled
+clock had lower training loss than the preceding table in all 19 compared seeds. Across seeds, the more expensive
+table switched earlier in only a quarter of comparable pairs. At a fixed parameter count, a wider two-block network
+could learn the task. In the narrower two-block follow-up, one of five seeds crossed 10% on hidden pairs by
+update 106,000. [Small model](tracks/small-model.md) · [Solution cost](tracks/solution-price.md) · [Depth](tracks/depth.md)
+
+## What the proofs cover
+
+The proofs use product-unit or optimizer models with explicit assumptions. In one product layer, an
+additive clock minimises weight decay among complex layers with a unit lead on every pair. Hiding a whole row
+instead forces a least-cost layer to assign zero scores there. On the recorded splits, the clock is optimal
+and every optimum answers all hidden pairs correctly under a per-unit size bound. The unrestricted minimum
+for those splits is still open. Related theorems cover the effect of the clock's share on cost and local
+stability near a table. [Decay and leads](tracks/leads-by-decay.md) · [Cost by clock share](tracks/price-by-height.md) ·
+[Table stability](../../src/Transformer/TwoBases/TableAtRest.lean) · [The two routes](../../src/Transformer/TwoBases/TwoRoads.lean)
+
+Other results describe which characters a product unit can carry, which simplified real factorisations
+converge, and when small optimizer steps preserve correct answers. At the measured rate of 0.01 only two or
+three of 4,096 AdamW steps per tested seed met the step certificate. Lowering the rate tenfold after update
+400,000 reduced the mean number of wrong answers after a further 1,000 updates from 1,281 to 2.0, out of
+41,058 scored seen triples per seed. The existing noise model misses the timing of those last errors.
+[Units and waves](tracks/units-and-waves.md) · [Real factors](tracks/real-factors.md) ·
+[Optimizer steps](tracks/optimizer-steps.md) · [Stability of correct answers](tracks/stays-right.md) ·
+[Cooldown](tracks/cooldown.md)
+
+The remaining question is what determines the pace of the additive rule in the real network. That pace
+varies enough for some seeds to switch and others to keep their table for the full observation window,
+even under the same schedule.
