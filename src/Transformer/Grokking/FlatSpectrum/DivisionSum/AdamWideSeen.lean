@@ -15,8 +15,8 @@ and of the README of `experiments/capri_milli_v3`; the task `(a / b + c) mod 97`
 `Learnable.exists_adamW_answers_mean` needs `decay < threshold · (count · ε)` with a threshold that
 is not computed, so it does not say whether a recorded decay is allowed. For a model wider than
 `9409 = 9312 + 97` no such condition is needed (`AnswersWide`). For every set `Ω` of seen questions
-and the mean over `count` of them, at every small rate almost every start has a run that converges
-to factors that answer all questions of `Ω`:
+and the loss over them divided by `count`, almost every start of a box has at every rate below some
+bound a run that converges to factors that answer all questions of `Ω`:
 
 * if `wideSlope (count · ε) decay 2328 share 0 (width - 9409) < sin (π / 97)` for some `share > 0`
   (`meanRunAnswers_seen`), and that holds at every large width when
@@ -140,13 +140,14 @@ lemma wideSlope_one_le {strength decay least most room far : ℝ} (least_pos : 0
   linarith
 
 /-- **At the recorded `ε = 10⁻⁸` and decays `10⁻⁴` and `0.01` a wide model answers every seen
-question.** The loss is the mean over `count` questions, between `451632`, the size of the half
-splits of `experiments/capri_milli_v3`, and `903264`; the set `Ω` is any. The width is above `9409`
-for the decay `10⁻⁴` and at least `100000` for the decay `0.01`.
+question.** The loss is half the sum of the squared errors over any set `Ω`, divided by a number
+`count` between `451632`, the size of the half splits of `experiments/capri_milli_v3`, and `903264`;
+it is half the mean over `Ω` when `Ω` has `count` questions. The width is above `9409` for the decay
+`10⁻⁴` and at least `100000` for the decay `0.01`.
 
-Not promised: that these widths are needed, and they are not (`meanRunAnswers_seen_recorded_narrow`);
-the unseen questions; the recorded rate, which is not compared with the bound; the network and the
-loss of the programs. -/
+Not promised: that these widths are needed, and they are not
+(`meanRunAnswers_seen_recorded_narrow`); the unseen questions; the recorded rate, which is not
+compared with the bound; the network and the loss of the programs. -/
 theorem meanRunAnswers_seen_recorded (Ω : Set Question) {count : ℝ} (half_le : 451632 ≤ count)
     (count_le : count ≤ 903264) {k : Type u} [Fintype k] :
     (9409 < Fintype.card k → MeanRunAnswers Ω Ω count (1 / 10 ^ 8) (1 / 10 ^ 4) k) ∧

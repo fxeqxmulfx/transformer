@@ -32,11 +32,13 @@ of `experiments/capri_milli_v3` (decay `0.01`); the task `(a / b + c) mod 97`.
 
 What this says is that the hypotheses of the second-order theorem fail with the summed loss at the
 recorded constants, and with a mean at the decay `1`. It does not say that the trained model then
-answers wrongly. On the seen questions it does not: at the recorded `ε`, with the mean and the decay
-`0.01` or `10⁻⁴`, they are answered at the complex width `128` (`AdamRecorded`). On the unseen ones
-nothing is known at that width; those with the answer `0` are answered from some width on
-(`AdamWideZero`), and in a model wider than `9409` the condition `decay < threshold · ε` is not
-needed.
+answers wrongly. In these cases nothing is proved about the answers at the complex width `128`.
+In a model wider than `9409` the condition `decay < threshold · ε` is not needed (`AdamWideSeen`,
+`AdamWideHidden`).
+
+For the mean with the decay `0.01` or `10⁻⁴`, which the bound `31` does not exclude, the seen
+questions are answered at the complex width `128` (`AdamRecorded`). About the unseen ones nothing is
+known at that width; those with the answer `0` are answered from some width on (`AdamWideZero`).
 -/
 
 @[expose] public section

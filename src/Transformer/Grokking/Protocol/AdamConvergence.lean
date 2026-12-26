@@ -52,8 +52,9 @@ real arithmetic with a constant rate after the warmup, unless a file says otherw
   (`FlatSpectrum.DivisionSum.AdamAnswers`). `AnswersWide*`: in a model wider than `m + n` the decay
   need not be small against `ε` (`FlatSpectrum.DivisionSum.AdamWideSeen`, `AdamWideHidden`,
   `AdamWideZero`). `AnswersSpread` to `AnswersSeen`: for a table of phases `left i · right c` the
-  seen cells are fitted from the width `n + count` on, when `count` and `ε / decay` satisfy an
-  inequality between real numbers (`exists_errors_le`; `FlatSpectrum.DivisionSum.AdamRecorded`).
+  seen cells are fitted when `V` has `count` vectors in its kernel, as every `V` has from the width
+  `n + count` on, and `count` and `ε / decay` satisfy an inequality between real numbers
+  (`exists_errors_le`; `FlatSpectrum.DivisionSum.AdamRecorded`).
 
 **A second reading.** The statements listed here, and no others, were compared, term by term, with
 the text of `CustomAdamW.step`, `_scheduler_lr`, `configure_optimizers`, `_step` and
@@ -114,9 +115,11 @@ These differ, or were not said, the largest difference first.
   least half of the questions AdamW then answers every seen question, with decay `10⁻⁴` at each such
   width and with `0.01` from the width `100000` on. For the unseen questions the width is not
   computed.
-* At the width `128`, `ε = 10⁻⁸`, the same means and the decays `0.01` and `10⁻⁴` AdamW answers every
-  seen question (`DivisionSum.AdamRecorded`), and for `10⁻⁴` from the width `98` on. The widths `98`
-  to `127` at the decay `0.01` stay open, and so do the unseen questions at all these widths.
+* At the complex width `128`, `ε = 10⁻⁸`, the same means and the decays `0.01` and `10⁻⁴` AdamW
+  answers every seen question (`DivisionSum.AdamRecorded`), and for `10⁻⁴` from the width `98` on.
+  At the decay `0.01` and a smaller width a run ends at such answers or at a `V` whose rank is above
+  `width - 31`. Whether the answers can be wrong in the second case is open. So are the unseen
+  questions at all these widths, and the decay `1` and the summed loss at `128`.
 * The widths of `DivisionSum.Adam*` count complex numbers. The programs have the width `128` in real
   numbers, and no theorem here is about real factors of that width.
 * No bound on the rate is computed. So all these theorems are about other runs than the recorded
