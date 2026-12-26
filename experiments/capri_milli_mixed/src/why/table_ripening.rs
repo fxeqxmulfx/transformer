@@ -21,8 +21,12 @@
 //! directory `OUT` under the first's update.
 //!
 //! `why table-ripening weights DIR:UPDATE...`: the cosines of the weights of these models, group by group, and of the units of the first two.
+//!
+//! `why table-ripening foretell UPDATE KNOWN [READ.jsonl TRAIN.log]...`: the rank correlation of each reading at `UPDATE` with the wait from there to
+//! the switch, over the runs with `KNOWN` of the pairs trained on right by then (`foretell.rs`).
 
 mod decode;
+mod foretell;
 mod forge;
 mod forward;
 mod holders;
@@ -70,7 +74,8 @@ pub fn run(args: &[String]) -> Result<()> {
                  forge OUT.f32 KEYS TABLE [take BLOCKS TABLE | powers BLOCKS TABLE | times BLOCKS FACTOR | even STRENGTH SEED | clock MODEL MODEL | \
                  quotient W:V,W:V... SIZE]... | \
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
-                 graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP...";
+                 graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
+                 foretell UPDATE KNOWN [READ.jsonl TRAIN.log]...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -115,6 +120,9 @@ pub fn run(args: &[String]) -> Result<()> {
             refit(&on, update.parse()?, Path::new(out), tables)
         }
         ("graft", [out, stock, scion, names]) => weights::graft(Path::new(out), stock, scion, names),
+        ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
+            foretell::foretell(update.parse()?, known.parse()?, pairs)
+        }
         ("weights", names) if names.len() > 1 => weights::weights(names),
         _ => Err(usage.into()),
     }
