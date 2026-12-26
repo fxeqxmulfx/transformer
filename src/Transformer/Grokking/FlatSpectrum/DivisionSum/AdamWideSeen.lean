@@ -33,7 +33,9 @@ What this leaves open.
 * The target is the wave `ψ(a / b + c)` at one fixed frequency, one complex number for a question,
   and the answer is read off as the nearest of its `97` values. The programs have `97` free logits
   and the cross-entropy. So the wave is given here and not found.
-* No width of a program is near `9409`, and below that width nothing is known at these constants.
+* No width of a program is near `9409`. That bound is one of this argument: `AdamRecorded` has the
+  same conclusion from the width `98` on for the decay `10⁻⁴` and from `128` on for `0.01`, by a
+  proof that uses that the table is `ψ(a / b) ψ(c)`.
 * The rate is below a bound that is not computed; the batch is all of `Ω`; every number is decayed.
 -/
 
@@ -142,8 +144,9 @@ question.** The loss is the mean over `count` questions, between `451632`, the s
 splits of `experiments/capri_milli_v3`, and `903264`; the set `Ω` is any. The width is above `9409`
 for the decay `10⁻⁴` and at least `100000` for the decay `0.01`.
 
-Not promised: the same at the width `128` of the programs; the unseen questions; the recorded rate,
-which is not compared with the bound; the network and the loss of the programs. -/
+Not promised: that these widths are needed, and they are not (`meanRunAnswers_seen_recorded_narrow`);
+the unseen questions; the recorded rate, which is not compared with the bound; the network and the
+loss of the programs. -/
 theorem meanRunAnswers_seen_recorded (Ω : Set Question) {count : ℝ} (half_le : 451632 ≤ count)
     (count_le : count ≤ 903264) {k : Type u} [Fintype k] :
     (9409 < Fintype.card k → MeanRunAnswers Ω Ω count (1 / 10 ^ 8) (1 / 10 ^ 4) k) ∧
