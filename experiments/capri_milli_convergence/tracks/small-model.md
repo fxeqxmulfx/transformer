@@ -160,3 +160,5 @@ and at 10 and 17 none of 12 leaves in 6,000. A fall, a least time and a wall, as
   0.045, 0.06, 0.08, as the control. Each median within a factor 1.3 of batch 4's of the same seeds, scaled. If the batch did not matter, they would be 2 and 4 times above it.
 - **N7**, `p` = 47, 12 products, batch 16. With the noise of a wave, `p^1.5 / (0.7 √batch)`, the same curve lies at 0.47 times the `rate · decay`: rates 0.0206, 0.0309, 0.0411, 0.0548 give 1,660, 1,800, 2,530,
   never (12,800). Within a factor 1.6; a weaker guess, as the number of tries and the least useful size change with `p`.
+- **A6**, before its run: A2's control (`p` = 11, AdamW, rate 0.01, batch 64, starts 0.1, 12 seeds) with decay 0 in place of 0.02: at most 3 of 12 have half of the hidden pairs right by 20,000 updates;
+  with decay 0.02 all 12 had by 3,000.
