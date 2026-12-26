@@ -8,7 +8,9 @@
 //! `N loss / log 2` and the penalty `N ε Σ h / log 2`; the seen triples that are wrong; and the largest gain, offset and
 //! decayed number. With `EVERY` above `1` only every `EVERY`-th numerator `a` is read, and the loss and the wrong triples are
 //! lower bounds. Then come the pairs of files `first < later` for which the condition holds, and how often loss and penalty
-//! together rose from one file to the next.
+//! together rose from one file to the next. For a file with a loss below one triple it also prints how far the penalty may
+//! fall, how fast it can fall at most (`V3.seedPenaltySpeed`), and the quotient: the sum of the rates of later updates for
+//! which `V3.activationRun_right_while_rates` has all seen triples right, at small rates.
 
 mod network;
 mod task;
@@ -62,6 +64,14 @@ fn read_run(run: &Path, threads: usize, every: usize) -> Outcome<()> {
             reading.largest_decayed
         );
         points.push((update, reading.loss_in_triples, penalty));
+        if reading.loss_in_triples < 1.0 && decay > 0.0 {
+            let room = (1.0 - reading.loss_in_triples) * std::f64::consts::LN_2 / (HALF as f64 * EPSILON);
+            let speed = weights.penalty_speed(decay);
+            let (whole, longest) = (weights.penalty(decay), room / speed);
+            println!(
+                "#   Σ h = {whole:.1} may fall by {room:.1}, by at most {speed:.1} per unit of the summed rates: {longest:.4}"
+            );
+        }
     }
     let word = if every == 1 { "holds" } else { "is not excluded" };
     let below: Vec<usize> = points.iter().filter(|point| point.1 < 1.0).map(|point| point.0).collect();

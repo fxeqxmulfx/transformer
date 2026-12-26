@@ -12,6 +12,11 @@ or an offset or a gain passes a bound. Here `h(x) = −|x| − log(1 − decay |
 theorem is for rates below a bound that is not computed, and for updates that see all seen triples. Over which stretches of
 the recorded runs does the condition hold? And do their answers stay right?
 
+The bound of the rates that the proof gives is small. It is at most `ε (1 − √0.98) / 8 = 1.26 · 10⁻¹¹`, some `8 · 10⁸` times
+below the rate 0.01 (`V3/StaysMemory`). At such rates the 441,047 updates of a training add up to `5.5 · 10⁻⁶`, and no number
+of the network moves by more than `1.5 · 10⁻⁵`. So the proof does not reach the recorded runs. What can be asked of them is
+whether the inequality holds in them too.
+
 [`stays_right`](../stays_right) reads the weight files in binary64 on the processor and computes the loss over all seen
 triples, which it makes from the seed as `Divide::hiding` does. Nothing is trained.
 
@@ -46,6 +51,10 @@ fall from the end of the training on before the condition fails.
 
 - **The condition holds over no stretch between two files.** The loss is below one triple in 3 of the 100 files, each the last
   of its run, and nothing is recorded after it. For these three the theorem speaks of a training that would go on from there.
+- **How long the theorem would reach from there.** Σ h falls by at most `seedPenaltySpeed` for each unit of the summed rates
+  (`V3/StaysRates`). For the seeds 2, 5 and 7 this speed is 2,092, 2,256 and 2,281 at the end. So all seen triples stay right,
+  at small rates on the whole half, until the rates have added up to 0.034, 0.060 and 0.039. The rates of a whole training add
+  up to 4,168. The bound has every number shrink as fast as AdamW can make it, so the true time may be longer.
 - **Before the end the answers do not stay right.** In all 80 files after 50,000 to 400,000 updates some seen triples are
   wrong, 5 to 346,950 of them. Only the last of these files is from the cooldown, 3,058 updates into it.
 
@@ -85,10 +94,12 @@ after 300,000 updates. This is the only place in all files read where the condit
 | 441,047 | 4.817 | 0.241 | 0 |
 
 - **There the condition holds and the answers are lost.** The penalty rose, so the theorem would allow no wrong triple after
-  350,000 and 400,000 updates. Loss and penalty together are 0.976 after 300,000, below one triple, so even the stricter
-  condition of `activationRun_keeps_right` holds. The gains and offsets of the files of this run are below 6, so there is no
-  sign of an escape. No theorem is contradicted: this training has the rate 0.003, drawn batches and rounded arithmetic. But
-  it shows that the theorem does not carry over to the training as it was run.
+  350,000 and 400,000 updates. The gains and offsets of the files of this run are below 6, so there is no sign of an escape. No
+  theorem is contradicted: this training has the rate 0.003, drawn batches and rounded arithmetic. But it shows that the
+  theorem does not carry over to the training as it was run.
+- Loss and penalty together are 0.976 after 300,000 updates, below one triple. So a new run from this file, with empty
+  moments, would meet the stricter condition of `activationRun_keeps_right`. Whether the recorded run met it there cannot be
+  read: that energy has the memory of the past steps besides, which is in no weight file.
 - Nine of the ten seeds have all seen triples right at the end; seed 5 has 3,084 wrong. The nine have losses of 1.70 to
   109.6 there, above one triple.
 
@@ -102,8 +113,12 @@ Without decay the penalty is 0 and the theorems, which ask for a positive decay,
   396,942 to 441,047, only the state after 400,000 and the last one are there. So the stretch in which the ten seeds come to
   keep their answers cannot be read.
 - For the three seeds that meet the condition at their end, the theorem speaks of a new run from these weights: moments that
-  begin at 0, the whole seen half in each update, real arithmetic and rates below a number that is not computed.
+  begin at 0, the whole seen half in each update, real arithmetic and rates that are `10⁸` times smaller.
+- That weights with the seeds' decay can meet the condition for 451,632 triples is known from these measurements alone. In
+  Lean there is a case with 9,312 triples (`V3/StaysIdle`), and one with all triples and a decay below a bound that is not
+  computed (`V3/StaysStart`).
 - The rows are measurements in binary64 of weights that were trained in FP32 and BF16. They are not proved in Lean.
-- The condition goes through the mean loss alone, and there it cannot be loosened by much: `exists_wrong_near_threshold` has
-  9,121 seen triples, a loss within a fiftieth of `log 2 / N` and one wrong answer. So nothing follows from the loss alone
-  for the seven seeds that end at 4.5 to 4.9 triples, although all their answers are right.
+- Seven seeds end at a loss of 4.5 to 4.9 triples, and the theorems do not cover them, although all their answers are right.
+  Whether some other argument from the loss alone could, is open. For a set of 9,121 triples it could not:
+  `exists_wrong_near_threshold` has weights with a loss within a fiftieth of `log 2 / N` there and one wrong answer, a tie of
+  two classes. Nothing of this kind is proved for the seen half of a seed.

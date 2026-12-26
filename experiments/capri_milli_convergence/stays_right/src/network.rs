@@ -12,6 +12,8 @@ const LAYERS: usize = 4;
 const LANES: usize = 8;
 const ROW_EPSILON: f64 = 1e-5;
 const HEAD_EPSILON: f64 = 1.0 / 8_388_608.0;
+/// No corrected direction of AdamW with `β = (0.9, 0.98)` is larger (`native_original_direction_ceiling`).
+const LARGEST_DIRECTION: f64 = 1.7;
 const DECAYED: usize = PRIME * WIDTH + LAYERS * 6 * WIDTH * WIDTH;
 pub const PARAMETERS: usize = DECAYED + LAYERS * HEADS + BANDS;
 
@@ -61,6 +63,13 @@ impl Weights {
             return 0.0;
         }
         self.0[..DECAYED].iter().map(|number| -number.abs() - (-decay * number.abs()).ln_1p() / decay).sum()
+    }
+
+    /// `V3.seedPenaltySpeed`: how much the penalty `Σ h` can fall while the rates of the updates add up to `1`. It is the sum
+    /// of the slopes `decay |x| / (1 - decay |x|)` times `decay |x| + 1.7`.
+    pub fn penalty_speed(&self, decay: f64) -> f64 {
+        let scaled = self.0[..DECAYED].iter().map(|number| decay * number.abs());
+        scaled.map(|scaled| scaled / (1.0 - scaled) * (scaled + LARGEST_DIRECTION)).sum()
     }
 }
 
