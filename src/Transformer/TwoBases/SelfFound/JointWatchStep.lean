@@ -24,11 +24,13 @@ in its direction, beside how long it is and how much the loss can bend there.
 * `norm_le_of_isSafeStep`: a bound of the length of a safe step, whatever its direction.
 
 **What this does not say.** That the steps of an optimizer other than gradient descent are safe. A
-step that raises the loss on all questions never is, and with batches or momentum there can be such
-steps. And a safe step is short: its length times the bend is at most twice the size of the
-gradient. In the notes `experiments/capri_milli_convergence/tracks/joint-certificate.md` this is set
-beside the first step of AdamW, which is far longer at usual rates. Whoever checks a step needs the
-gradient on all questions, not only that of a batch.
+step that raises the loss on all questions never is, and AdamW has such steps, even without batches
+(`second_update_raises` in `AdamStale`). `AdamSafe` has a condition on its moments and its rate, and
+`BatchStaysAny` what holds for batches. And a safe step is short: its length times the bend is at
+most twice the size of the gradient. In the notes
+`experiments/capri_milli_convergence/tracks/joint-certificate.md` this is set beside the first step
+of AdamW, which is far longer at usual rates. Whoever checks a step needs the gradient on all
+questions, not only that of a batch.
 -/
 
 @[expose] public section
