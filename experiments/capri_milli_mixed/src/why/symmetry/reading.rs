@@ -158,25 +158,30 @@ fn quotient_at_b(table: &Table, at_b: &[Vec<Vec<f32>>], blocks: usize) -> [f64; 
     [explained / variance, waves, characters]
 }
 
-/// The share right of the hidden triples when only the symbols count that the row and the column of the pair lack among the
-/// pairs seen, and what a guess among those symbols gives.
-fn among_the_left(table: &Table, scores: &[f32], hidden: &[[u32; 4]]) -> (f64, f64) {
+/// Of the hidden triples whose row and column of pairs lack two symbols or more among the pairs seen: how many there are, the share
+/// right when only those symbols count, and what a guess among them gives. Where one symbol is left there is nothing to choose.
+fn among_the_left(table: &Table, scores: &[f32], hidden: &[[u32; 4]]) -> (usize, f64, f64) {
     let mut open = vec![false; P * P];
     hidden.iter().for_each(|row| open[table.cell(row)] = true);
-    let (mut right, mut chance) = (0.0, 0.0);
+    let (mut count, mut right, mut chance) = (0, 0.0, 0.0);
     for row in hidden {
         let symbols = left(&table.answer, &open, table.cell(row));
+        if symbols.len() < 2 {
+            continue;
+        }
+        count += 1;
         let own = &scores[place(row) * P..][..P];
         let best = symbols.iter().copied().max_by(|&a, &b| own[a].total_cmp(&own[b]));
         right += f64::from(u8::from(best == Some(row[3] as usize)));
-        chance += 1.0 / symbols.len().max(1) as f64;
+        chance += 1.0 / symbols.len() as f64;
     }
-    (right / hidden.len() as f64, chance / hidden.len() as f64)
+    let each = 1.0 / count.max(1) as f64;
+    (count, right * each, chance * each)
 }
 
 pub fn read(args: &[String]) -> Result<()> {
     println!(
-        "run | update | right: seen, other held-out, hidden | hidden among the symbols left, a guess | shares: of (x, c, q), simple, spike, shape, foreign shape | x at b after blocks 1, 2, 3: share, six waves, six characters"
+        "run | update | right: seen, other held-out, hidden | hidden with two symbols left or more: count, right among them, a guess | shares: of (x, c, q), simple, spike, shape, foreign shape | x at b after blocks 1, 2, 3: share, six waves, six characters"
     );
     for name in args {
         let (run, file) = name.split_once('=').map_or((name.as_str(), None), |(run, file)| (run, Some(file)));
@@ -195,12 +200,12 @@ pub fn read(args: &[String]) -> Result<()> {
             hits as f64 / rows.len() as f64
         };
         let others = &data.held[..data.held.len() - data.hidden.len()];
-        let (left, guess) = among_the_left(&table, &scores, &data.hidden);
+        let (open, left, guess) = among_the_left(&table, &scores, &data.hidden);
         let of = shares(&table, &scores, seed);
         let at_b =
             [1, 2, 3].map(|blocks| quotient_at_b(&table, &at_b, blocks).map(|share| format!("{share:.3}")).join(" "));
         println!(
-            "{name} | {update} | {:.4}, {:.4}, {:.4} | {left:.4}, {guess:.4} | {:.3}, {:.3}, {:.3}, {:.3}, {:.4} | {}",
+            "{name} | {update} | {:.4}, {:.4}, {:.4} | {open}, {left:.4}, {guess:.4} | {:.3}, {:.3}, {:.3}, {:.3}, {:.4} | {}",
             right(&data.seen),
             right(others),
             right(&data.hidden),

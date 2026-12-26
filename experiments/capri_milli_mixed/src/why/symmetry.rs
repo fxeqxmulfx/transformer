@@ -3,9 +3,11 @@
 //!
 //! `why symmetry rules SEED...` checks the rules of the seeds: whether the seen pairs fix the hidden ones, and how strongly
 //! each couples one function of each token ([`coupling`]).
-//! `why symmetry train [--minutes M] [--cap N] [--stop-hidden A] [--stop-standing N] RULE:SEED...` trains one run after
-//! another in `runs/why/symmetry/RULE/sSEED`, goes on where a run was left, and stops for good at the cap, at the
-//! first report above `A` on the hidden pairs, or at `--stop-standing` if no report has passed 4% yet ([`training`]).
+//! `why symmetry train [--minutes M] [--cap N] [--stop-hidden A] [--stop-held A] [--stop-standing N] [--into NAME [--cool N]]
+//! RULE:SEED...` trains one run after another in `runs/why/symmetry/RULE/sSEED`, goes on where a run was left, and stops for good
+//! at the cap, at the first report above `A` on the hidden pairs or on the other held-out triples, or at `--stop-standing` if no
+//! report has passed 4% yet ([`training`]). With `--into` a copy of the run goes on in the directory `NAME` under it, and with `--cool`
+//! that copy has the recipe's cooldown from there on, over `N` updates, and ends with it.
 //! `why symmetry read RULE:SEED[=FILE]...` reads the last state of each run, or a file of weights, on the whole
 //! table and on the processor ([`reading`]), and
 //! `why symmetry times RULE:SEED|LOG...` prints the first reports above the accuracies of the notes.
@@ -17,7 +19,8 @@ mod rules;
 mod training;
 
 use crate::Result;
-use rules::{RULES, Rule, Table, eliminated};
+use crate::data::Random;
+use rules::{RULES, Rule, Table, closed, eliminated, told_by_one};
 
 /// How many pairs `(x, c)` every run hides whole.
 const HIDDEN: usize = 500;
@@ -63,7 +66,7 @@ fn check(args: &[String]) -> Result<()> {
     let seeds: Vec<u64> = args.iter().map(|seed| seed.parse()).collect::<std::result::Result<_, _>>()?;
     let runs: Vec<(Rule, u64)> = RULES.iter().flat_map(|&rule| seeds.iter().map(move |&seed| (rule, seed))).collect();
     println!(
-        "rule seed | least seen triples of a pair (a, b) | least seen cells of a row, a column | hidden pairs fixed by row and column at once, in turn, symbols left | most right from c alone | coupling: largest, median climb"
+        "rule seed | least seen triples of a pair (a, b) | least seen cells of a row, a column | hidden pairs fixed by row and column at once, in turn, symbols left | most right from c alone | coupling: largest, median climb | x told by a alone, by b alone | hidden pairs with a quadrangle, share it gives right"
     );
     let lines = side_by_side(&runs, |&(rule, seed)| {
         let table = Table::new(rule, seed);
@@ -88,10 +91,12 @@ fn check(args: &[String]) -> Result<()> {
             counts.into_iter().max().unwrap_or(0)
         };
         let from_shift = (0..97).map(commonest).sum::<usize>() as f64 / (97.0 * 97.0);
+        let [by_numerator, by_denominator] = told_by_one(&table.quotient);
+        let closing = closed(&table.answer, &hidden, &mut Random(seed));
         let mut climbs = coupling::climbs(&table, 200, seed);
         climbs.sort_by(f64::total_cmp);
         format!(
-            "{} {seed} | {} | {}, {} | {}, {}, {:.2} | {from_shift:.4} | {:.2}, {:.2}",
+            "{} {seed} | {} | {}, {} | {}, {}, {:.2} | {from_shift:.4} | {:.2}, {:.2} | {by_numerator:.3}, {by_denominator:.3} | {}, {:.3}",
             rule.name(),
             least(&of_pairs),
             least(&rows),
@@ -101,6 +106,8 @@ fn check(args: &[String]) -> Result<()> {
             fixed.candidates,
             climbs[climbs.len() - 1],
             climbs[climbs.len() / 2],
+            closing.found,
+            closing.right,
         )
     });
     lines.iter().for_each(|line| println!("{line}"));

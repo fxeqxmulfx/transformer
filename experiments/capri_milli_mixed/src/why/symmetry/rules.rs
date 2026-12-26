@@ -30,9 +30,19 @@ pub enum Rule {
     RandomLatin,
     /// The random quotient into the dihedral group.
     RandomDihedral,
+    /// `square(a, b) + c`, `square` 0 for `a = 0` and a random Latin square of order 96 on the rest: of `a / b` only the group
+    /// is gone, as 0 stays and neither `a` nor `b` tells anything of `x` alone.
+    LatinQuotient,
+    /// `random(a, b) + c`, 0 for `a = 0` and each of the 96 others taken by 96 of the other pairs: the random quotient with the
+    /// numerator 0 of `a / b`.
+    ZeroKept,
+    /// `⌊(x + c) / 2⌋` of whole numbers, `x` the random quotient: no Latin square, but a function of the sum.
+    Average,
+    /// `x² + x c + c²`, `x` the random quotient: no Latin square, and no function of a sum.
+    Quadratic,
 }
 
-pub const RULES: [Rule; 9] = [
+pub const RULES: [Rule; 13] = [
     Rule::Plain,
     Rule::Renamed,
     Rule::Logarithm,
@@ -42,6 +52,10 @@ pub const RULES: [Rule; 9] = [
     Rule::RandomFunction,
     Rule::RandomLatin,
     Rule::RandomDihedral,
+    Rule::LatinQuotient,
+    Rule::ZeroKept,
+    Rule::Average,
+    Rule::Quadratic,
 ];
 
 impl Rule {
@@ -56,12 +70,19 @@ impl Rule {
             Rule::RandomFunction => "random-function",
             Rule::RandomLatin => "random-latin",
             Rule::RandomDihedral => "random-dihedral",
+            Rule::LatinQuotient => "latin-quotient",
+            Rule::ZeroKept => "zero-kept",
+            Rule::Average => "average",
+            Rule::Quadratic => "quadratic",
         }
     }
 
-    /// Whether `x` is a random function of `(a, b)` in place of `a / b`.
+    /// Whether `x` is a random function of `(a, b)` in place of `a / b`, the numerator 0 like the others.
     pub fn has_random_quotient(self) -> bool {
-        matches!(self, Rule::RandomQuotient | Rule::RandomLatin | Rule::RandomDihedral)
+        matches!(
+            self,
+            Rule::RandomQuotient | Rule::RandomLatin | Rule::RandomDihedral | Rule::Average | Rule::Quadratic
+        )
     }
 
     pub fn is_dihedral(self) -> bool {
@@ -119,9 +140,22 @@ impl Table {
             let mut values = values.into_iter();
             quotient.iter_mut().filter(|x| **x < P).for_each(|x| *x = values.next().unwrap());
         }
+        // The quotients of the 96 numerators and denominators that are not 0, less 1.
+        let inner = match rule {
+            Rule::LatinQuotient => latin(&mut random, P - 1),
+            Rule::ZeroKept => {
+                let mut values: Vec<usize> = (0..(P - 1) * (P - 1)).map(|at| at % (P - 1)).collect();
+                random.shuffle(&mut values);
+                values
+            }
+            _ => Vec::new(),
+        };
+        for (at, value) in inner.into_iter().enumerate() {
+            quotient[(at / (P - 1) + 1) * P + at % (P - 1) + 1] = value + 1;
+        }
         let own: Vec<usize> = (0..P).collect();
         let names = match rule {
-            Rule::Plain | Rule::RandomQuotient => Some([own.clone(), own]),
+            Rule::Plain | Rule::RandomQuotient | Rule::LatinQuotient | Rule::ZeroKept => Some([own.clone(), own]),
             Rule::Renamed => Some([permutation(&mut random, P), own]),
             Rule::Logarithm => {
                 let mut log = logs();
@@ -132,11 +166,15 @@ impl Table {
                 let mut name = || [vec![DIHEDRAL], permutation(&mut random, DIHEDRAL)].concat();
                 Some([name(), name()])
             }
-            Rule::Latin | Rule::RandomLatin | Rule::RandomFunction => None,
+            Rule::Latin | Rule::RandomLatin | Rule::RandomFunction | Rule::Average | Rule::Quadratic => None,
         };
         let answer = match rule {
-            Rule::Latin | Rule::RandomLatin => latin(&mut random),
+            Rule::Latin | Rule::RandomLatin => latin(&mut random, P),
             Rule::RandomFunction => permutation(&mut random, P * P).into_iter().map(|at| at % P).collect(),
+            Rule::Average => (0..P * P).map(|at| (at / P + at % P) / 2).collect(),
+            Rule::Quadratic => {
+                (0..P * P).map(|at| (at / P, at % P)).map(|(x, c)| (x * x + x * c + c * c) % P).collect()
+            }
             _ => {
                 let [left, right] = names.as_ref().unwrap();
                 let mut number = vec![0; P];
@@ -190,14 +228,14 @@ impl Table {
     }
 }
 
-/// A random Latin square of order 97 by the moves of Jacobson and Matthews (J. Combin. Des. 4, 1996), whose stationary law is
-/// uniform: 3 million of them from the addition table, more than three times the 912,673 cells of its cube, then on to the
-/// next proper square.
-fn latin(random: &mut Random) -> Vec<usize> {
-    let at = |row: usize, column: usize, symbol: usize| (row * P + column) * P + symbol;
-    let mut cube = vec![0i8; P * P * P];
-    for row in 0..P {
-        (0..P).for_each(|column| cube[at(row, column, (row + column) % P)] = 1);
+/// A random Latin square of `order`, 97 or 96, by the moves of Jacobson and Matthews (J. Combin. Des. 4, 1996), whose stationary
+/// law is uniform: 3 million of them from the addition table, more than three times the 912,673 cells of the cube of order 97,
+/// then on to the next proper square.
+fn latin(random: &mut Random, order: usize) -> Vec<usize> {
+    let at = |row: usize, column: usize, symbol: usize| (row * order + column) * order + symbol;
+    let mut cube = vec![0i8; order * order * order];
+    for row in 0..order {
+        (0..order).for_each(|column| cube[at(row, column, (row + column) % order)] = 1);
     }
     // The cell of value −1 of an improper square.
     let mut improper = None::<[usize; 3]>;
@@ -206,7 +244,7 @@ fn latin(random: &mut Random) -> Vec<usize> {
         moves += 1;
         let [row, column, symbol] = improper.unwrap_or_else(|| {
             loop {
-                let cell = [random.below(P), random.below(P), random.below(P)];
+                let cell = [random.below(order), random.below(order), random.below(order)];
                 if cube[at(cell[0], cell[1], cell[2])] == 0 {
                     return cell;
                 }
@@ -214,7 +252,7 @@ fn latin(random: &mut Random) -> Vec<usize> {
         });
         // One of the ones of a line, of which an improper square has two through its cell.
         let mut one = |line: &dyn Fn(usize) -> usize| {
-            let ones: Vec<usize> = (0..P).filter(|&place| cube[line(place)] == 1).collect();
+            let ones: Vec<usize> = (0..order).filter(|&place| cube[line(place)] == 1).collect();
             ones[random.below(ones.len())]
         };
         let other_row = one(&|place| at(place, column, symbol));
@@ -230,12 +268,12 @@ fn latin(random: &mut Random) -> Vec<usize> {
         let far = [other_row, other_column, other_symbol];
         improper = (cube[at(far[0], far[1], far[2])] < 0).then_some(far);
     }
-    (0..P * P).map(|cell| (0..P).find(|&symbol| cube[cell * P + symbol] == 1).unwrap()).collect()
+    (0..order * order).map(|cell| (0..order).find(|&symbol| cube[cell * order + symbol] == 1).unwrap()).collect()
 }
 
 /// Of the pairs hidden, how many the seen pairs fix if all that is known of the rule is that it is a Latin square: `now`, one
-/// symbol is left by its row and column, `propagated`, after each such one is filled in and the others looked at again, and
-/// `candidates`, the mean number of symbols that a hidden pair's row and column leave before that.
+/// symbol is left by its row and column and is the answer, `propagated`, after each such one is filled in and the others looked at
+/// again, and `candidates`, the mean number of symbols that a hidden pair's row and column leave before that.
 pub struct Elimination {
     pub now: usize,
     pub propagated: usize,
@@ -253,10 +291,13 @@ pub fn left(answer: &[usize], open: &[bool], cell: usize) -> Vec<usize> {
 pub fn eliminated(answer: &[usize], hidden: &[usize]) -> Elimination {
     let mut open = vec![false; P * P];
     hidden.iter().for_each(|&cell| open[cell] = true);
+    // In a rule that is no Latin square the one symbol left can be a wrong one, which fixes nothing.
+    let known = |open: &[bool], cell: usize| left(answer, open, cell) == [answer[cell]];
     let counts: Vec<usize> = hidden.iter().map(|&cell| left(answer, &open, cell).len()).collect();
+    let now = hidden.iter().filter(|&&cell| known(&open, cell)).count();
     let mut waiting = hidden.to_vec();
     loop {
-        let fixed: Vec<usize> = waiting.iter().copied().filter(|&cell| left(answer, &open, cell).len() == 1).collect();
+        let fixed: Vec<usize> = waiting.iter().copied().filter(|&cell| known(&open, cell)).collect();
         if fixed.is_empty() {
             break;
         }
@@ -264,10 +305,74 @@ pub fn eliminated(answer: &[usize], hidden: &[usize]) -> Elimination {
         waiting.retain(|cell| open[*cell]);
     }
     Elimination {
-        now: counts.iter().filter(|&&count| count == 1).count(),
+        now,
         propagated: hidden.len() - waiting.len(),
         candidates: counts.iter().sum::<usize>() as f64 / hidden.len() as f64,
     }
+}
+
+/// How far `x` hangs on one of `a` and `b` alone, the numerator 0 left out: the chi-square of the table of `x` against the
+/// numerator, and against the denominator, per degree of freedom. 0 if each of them goes with every `x` alike, about 1 if at random.
+pub fn told_by_one(quotient: &[usize]) -> [f64; 2] {
+    let pairs = || (1..P).flat_map(|a| (1..P).map(move |b| [a, b]));
+    let mut of_quotient = [0.0; P];
+    pairs().for_each(|[a, b]| of_quotient[quotient[a * P + b]] += 1.0);
+    [0, 1].map(|side| {
+        let mut counts = vec![0.0; P * P];
+        pairs().for_each(|pair| counts[pair[side] * P + quotient[pair[0] * P + pair[1]]] += 1.0);
+        let apart = |cell: usize| {
+            let expected = of_quotient[cell % P] / (P - 1) as f64;
+            if expected > 0.0 { (counts[cell] - expected).powi(2) / expected } else { 0.0 }
+        };
+        let taken = of_quotient.iter().filter(|&&count| count > 0.0).count();
+        (P..P * P).map(apart).sum::<f64>() / ((P - 2) * (taken - 1)) as f64
+    })
+}
+
+/// What the seen pairs fix of the hidden ones if all that is known of the rule is that a group stands behind it, not which nor by
+/// what names. If the rows `t` and `r` in the columns `d` and `c` agree with the rows `u` and `s` in the columns `f` and `e` in three
+/// of the four places, they do in the fourth.
+pub struct Closing {
+    /// How many hidden pairs have a quadrangle, its other seven places seen, among 2,000 drawn.
+    pub found: usize,
+    /// The share of those whose answer the first such quadrangle gives.
+    pub right: f64,
+}
+
+/// Lines of one answer alone, as those of 0 in the dihedral rule, are no part of the group and are taken as known.
+pub fn closed(answer: &[usize], hidden: &[usize], random: &mut Random) -> Closing {
+    let mut open = vec![false; P * P];
+    hidden.iter().for_each(|&cell| open[cell] = true);
+    let seen = |row: usize, column: usize| (!open[row * P + column]).then(|| answer[row * P + column]);
+    // The one answer of a line, if it has only one.
+    let alone = |line: Vec<usize>| line.iter().all(|&symbol| symbol == line[0]).then(|| line[0]);
+    let rows: Vec<Option<usize>> =
+        (0..P).map(|row| alone((0..P).filter_map(|column| seen(row, column)).collect())).collect();
+    let columns: Vec<Option<usize>> =
+        (0..P).map(|column| alone((0..P).filter_map(|row| seen(row, column)).collect())).collect();
+    // The seen place of a symbol in a row and in a column.
+    let (mut in_row, mut in_column) = (vec![None; P * P], vec![None; P * P]);
+    for (cell, &symbol) in answer.iter().enumerate().filter(|&(cell, _)| !open[cell]) {
+        in_row[cell / P * P + symbol] = Some(cell % P);
+        in_column[cell % P * P + symbol] = Some(cell / P);
+    }
+    let mut one = |t: usize, d: usize| {
+        rows[t].or(columns[d]).or_else(|| {
+            (0..2_000).find_map(|_| {
+                let [r, c, s] = [random.below(P), random.below(P), random.below(P)];
+                if r == s || rows[r].is_some() || rows[s].is_some() || columns[c].is_some() {
+                    return None;
+                }
+                let e = in_row[s * P + seen(r, c)?]?;
+                let f = in_row[s * P + seen(r, d)?]?;
+                let u = in_column[e * P + seen(t, c)?]?;
+                seen(u, f)
+            })
+        })
+    };
+    let given: Vec<bool> = hidden.iter().filter_map(|&cell| Some(one(cell / P, cell % P)? == answer[cell])).collect();
+    let right = given.iter().filter(|&&right| right).count() as f64 / given.len().max(1) as f64;
+    Closing { found: given.len(), right }
 }
 
 /// The share of random quadrangles that close: rows `r` and `s` agree in the columns `c`, `e` and in `d`, `f`; do `t` and
@@ -304,16 +409,78 @@ mod tests {
         })
     }
 
+    /// The rules are those that the recorded runs were trained on: the digests are of the program of the first nine at `b9397a29d` and
+    /// of the review's for the last four.
+    #[test]
+    fn the_rules_stay_as_they_were_drawn() {
+        let recorded = [
+            0x8324_6a52_2b64_74d4_u64,
+            0x8952_a3fb_a788_070c,
+            0x4dda_f4ab_26a2_34d4,
+            0x4861_9a31_dd78_22a8,
+            0x1bab_0f9f_2a30_4eec,
+            0x55ec_d30c_8829_53ee,
+            0xdae5_753f_98cc_4ebc,
+            0x3d4c_ae6a_dc63_4f1c,
+            0x82bd_0518_2b8a_6edc,
+            0xb14f_4e09_9db6_1f5c,
+            0x6899_9b75_7eb6_6f56,
+            0xb70c_96aa_70c2_7dd0,
+            0xa25b_9738_b26d_b298,
+        ];
+        for (rule, recorded) in RULES.into_iter().zip(recorded) {
+            let table = Table::new(rule, 100);
+            let numbers = table.quotient.iter().chain(&table.answer);
+            let digest = numbers.fold(0xcbf2_9ce4_8422_2325_u64, |digest, &number| {
+                (digest ^ number as u64).wrapping_mul(0x100_0000_01b3)
+            });
+            assert_eq!(digest, recorded, "{rule:?} {digest:#x}");
+        }
+    }
+
+    /// Of `a / b` and of a Latin square neither token alone tells anything of `x`, of a random function each does; the rules
+    /// that keep the numerator 0 have `x = 0` there and nowhere else.
+    #[test]
+    fn what_one_token_tells_of_the_quotient() {
+        for rule in RULES {
+            let table = Table::new(rule, 100);
+            let told = told_by_one(&table.quotient);
+            let random = rule.has_random_quotient() || rule == Rule::ZeroKept;
+            assert!(
+                told.iter().all(|&told| if random { (told - 1.0).abs() < 0.06 } else { told == 0.0 }),
+                "{rule:?} {told:?}"
+            );
+            let mut zeros = (0..P * P).filter(|&at| table.quotient[at] == 0);
+            assert_eq!(zeros.all(|at| at < P), !rule.has_random_quotient(), "{rule:?}");
+        }
+    }
+
+    /// Where a group stands behind the rule quadrangles of seen pairs give the hidden answers, and give them right; in a random
+    /// square the fourth place is no better than a guess.
+    #[test]
+    fn quadrangles_fix_the_hidden_pairs_of_a_group() {
+        for rule in [Rule::Plain, Rule::Renamed, Rule::Dihedral, Rule::Latin] {
+            let table = Table::new(rule, 100);
+            let mut hidden: Vec<usize> = table.halves(100, 500).hidden.iter().map(|row| table.cell(row)).collect();
+            hidden.sort_unstable();
+            hidden.dedup();
+            let Closing { found, right } = closed(&table.answer, &hidden, &mut Random(3));
+            assert_eq!(found, 500, "{rule:?}");
+            assert!(if table.names.is_some() { right == 1.0 } else { right < 0.05 }, "{rule:?}: {right}");
+        }
+    }
+
     /// Each rule has the symmetry it is named for and no other: which are Latin squares, and in which quadrangles close.
     #[test]
     fn the_rules_are_what_they_are_called() {
         for rule in RULES {
             let table = Table::new(rule, 100);
-            let square = !(rule.is_dihedral() || rule == Rule::RandomFunction);
+            let square =
+                !(rule.is_dihedral() || matches!(rule, Rule::RandomFunction | Rule::Average | Rule::Quadratic));
             assert_eq!(is_latin(&table.answer), square, "{rule:?}");
             let mut taken = [0; P];
             table.quotient.iter().filter(|&&x| x < P).for_each(|&x| taken[x] += 1);
-            assert!(taken.iter().all(|&count| count == P - 1));
+            assert!(taken.iter().all(|&count| count == P - 1), "{rule:?}");
             if square {
                 let closed = quadrangles(&table.answer, &mut Random(1));
                 // Of three equal choices of 97, r = s, r = t or c = d, a quadrangle closes in any square.
@@ -365,7 +532,7 @@ mod tests {
                 (crate::data::HALF, crate::data::HALF, 48_000)
             );
             assert!(data.seen.iter().all(|row| hidden[table.cell(row)] == 0));
-            if !rule.has_random_quotient() {
+            if table.quotient == Table::new(Rule::Plain, 100).quotient {
                 assert!(data.seen.iter().zip(&recorded.seen).all(|(row, other)| row[..3] == other[..3]));
             }
         }
