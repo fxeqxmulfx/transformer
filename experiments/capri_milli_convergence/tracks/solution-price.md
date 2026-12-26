@@ -124,3 +124,25 @@ cargo test --release solution_price                                             
 ```
 
 `train` from `runs/why/cohort/s100` at 0 with `K` = 97 gives the bits of the cohort's own weights at update 1,000.
+
+## After the review: design and predictions
+
+Written on 2026-12-26 after the review and before any run named here. Known by then: the review's runs (seeds 106, 108, 112, 119: `K` = 6, as many pairs scattered over all `c`, as many triples of
+all pairs) and the logs, read anew. All runs: the recipe, moments at 0, `added` on up to 1,024 whole pairs in every report. Means leave the first 500 updates out. At most 300,000 updates.
+
+| | Runs | Question |
+| --- | --- | --- |
+| A | from `V` of seeds 3, 6, 9, 100, 6,000 updates each: 6 values of `c`; `pairs-of:6`; `triples-of:6` | Is it the pairs, the triples or the values of `c` that hold a clock? What does the clock pay on as many triples as the table that replaces it? |
+| B | from the same `V`, `pairs-of:6` with steps of 0.5 and 0.25 times the size, 8,000 and 16,000 updates | Is the clock taken away by the noise of the steps or by the slope of the loss? |
+| C | 2,000 updates more from `U` and `V` of the seven seeds at 97, and from the ends of both starts at `K` = 12 (3, 6, 9, 100) | How much of a price is the adding's, on 1,024 pairs and six snapshots in place of 64 and one? |
+| D | 2,000 updates more from the dear clocks: 1, 2, 5 (200,000), 7 (400,000), 115, 122, 123 (160,000); 7 and 123 cooled and blurred, the review's five read again | Where does a dear clock pay? |
+
+Track `roads` found that seeds 115 and 122 learn the division by rote, as a table of the pairs `(a, b)`, and the adding as a clock. So a dear clock may be a cheap adding beside a dear division.
+
+19. A: in the last 2,000 updates `pairs-of:6` has under 10% of the hidden pairs right, `triples-of:6` over 98%, 4 of 4 each; `K` = 6 has more right than `pairs-of:6`, 4 of 4.
+20. A: over the last 2,000 updates the training loss of `pairs-of:6`, where the clock is gone, is between 1/1.5 and 1.5 times that of `triples-of:6`, where it stands, 4 of 4. The clock is lost at no gain in price.
+21. B: with `T(F)` the updates until the hidden pairs are under half right, the exponent `ln(T(0.25) / T(1)) / ln 4`, in the mean of four seeds, is between 1.5 and 2.5. A slope alone gives 1, noise 2.
+22. C at 97: `added` is at least 5 times larger in the table than in the clock, 7 of 7, and in the table less than half of the loss of the whole pairs, 5 of 7. The rest, which is there because the division errs, is also at
+    least twice as large in the table, 7 of 7: the table's dearness is mostly that it stands the division's errors worse.
+23. C at 12: the ratio of the two starts' loss, table over clock, has no direction: above 1 in 1 to 3 of 4 seeds, and within 1.5 in the geometric mean.
+24. D: `added` is under a tenth of the dear clocks' loss, 7 of 7; 7 and 123 survive a blur of less than 0.139, the least of the cheap clocks.
