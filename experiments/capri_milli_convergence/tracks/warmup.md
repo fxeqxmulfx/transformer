@@ -168,3 +168,13 @@ seeds that left did so within 37,750; and `turned` runs only if `apart` leaves, 
 second way out should be open from the same three standing weights: rate 0.003 in place of 0.01, no pair hidden, everything else as in
 `continued`. Their matrices keep their size of about 0.65 for a while, so the relative step falls from 0.015 to 0.0045 at once. Predicted: at least
 2 of 3 leave by 100,000.
+
+## What stage 2c gave, and the design of stage 2e before its runs
+
+`numerator` 0 of 3 leave; `numerator-answer` 3 of 3, at 34.5, 23 and 27 thousand. Both as predicted. The rows share 0.94–0.95 at update 5,000 in both arms;
+in `numerator-answer` the table comes apart later, once the scores depend on `a`.
+
+**`hidden-100`.** From the three standing weights again, as `switched`, with 100 pairs `(x, c)` hidden in place of 500: 0.016 nats from `c`, three
+times what the random half gives by chance and a quarter of what 500 give. To 100,000. My guess is that the edge of the signal rises with the relative step; the
+recorded runs put it above 0.059 at a step of 0.045 and below 0.059 at 0.024, so at 0.015 a line through 0 puts it at 0.020 to 0.037.
+Predicted: at most 1 of 3 leaves. It is close to a coin toss.
