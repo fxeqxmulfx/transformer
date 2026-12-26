@@ -115,9 +115,9 @@ and where it fails, is in `HiddenPairs`.
 Whether the clock is the cheaper of the two roads, by the size of the weights:
 
 * `TablePrice`: the least size at which a layer leads by `1` at the seen pairs. On the recorded
-  splits the cheapest layer of product units with complex weights that is silent at the hidden pairs
-  costs more than the clock, by 3.6 to 53 percent. With free weights for each pair the scores of the
-  table are the cheaper ones. For product units with real weights the order is open.
+  splits the cheapest layer of product units that is silent at the hidden pairs costs more than the
+  clock, by 0.8 to 38 percent with real weights and by 3.6 to 53 percent with complex ones. With
+  free weights for each pair the scores of the table are the cheaper ones.
 
 That a network of product units finds the characters and the waves itself, from plain labels, is in
 `SelfFound`.

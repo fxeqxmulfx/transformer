@@ -2,7 +2,11 @@ module
 
 public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
+public import Transformer.TwoBases.TablePrice.RealWitnesses
 public import Transformer.TwoBases.TablePrice.Recorded
+public import Transformer.TwoBases.TablePrice.RecordedReal
+public import Transformer.TwoBases.TablePrice.SunkPrice
+public import Transformer.TwoBases.TablePrice.WrongWinner
 
 /-!
 # Is the clock the cheaper solution of `(a / b + c) mod 97`?
@@ -19,11 +23,11 @@ sizes and not about training: none says that a run ends at a least one, and the 
 with its attention, softmax and RMSNorm, is not among the models.
 
 **In short.** It depends on how the pair is made, and the difference may be small. If a unit must
-multiply something it reads of `x` by something it reads of `c`, and the weights are complex, then
-on each of the ten recorded splits the cheapest layer that is silent at the 500 hidden pairs costs
-between `1.036` and `1.53` clocks. If a network could hold free weights for each pair, the scores of
-the table would be the cheaper ones, by at least 2.6 percent. With real weights, as in the network,
-the first comparison is open.
+multiply something it reads of `x` by something it reads of `c`, then on each of the ten recorded
+splits the clock is the cheaper one. The cheapest layer that is silent at the 500 hidden pairs costs
+between `1.008` and `1.38` clocks with real weights, as in the network, and between `1.036` and
+`1.53` with complex ones. If a network could hold free weights for each pair, the scores of the
+table would be the cheaper ones, by at least 2.6 percent.
 
 ## The recorded splits, by the product of the three sizes (`Layer.price`)
 
@@ -33,8 +37,18 @@ the first comparison is open.
 * **So a layer no dearer than the clock knows something of the hidden pairs**: it lifts their
   answers by more than `3 / 5` on the mean, where the clock lifts them by `96 / 97`
   (`recorded_hidden_lift`). That each hidden answer then wins is not shown.
-* With real weights the cheapest silent layer costs between `0.946` and `1.38` clocks with real
-  weights (`recorded_real_silent_price`, `recorded_same_scores`), so the order is open.
+* With real weights a layer that leads at the seen pairs and lifts the hidden answers by nothing on
+  the mean costs more than `1.008` clocks with real weights (`recorded_real_dearer`), and some layer
+  with the scores of a table less than `1.38`. One that is no dearer than the clock lifts the hidden
+  answers by more than `0.32` on the mean (`recorded_real_hidden_lift`). Whatever it does there, a
+  layer that leads at the seen pairs costs more than `0.988` clocks (`recorded_real_least`).
+* **A table as the experiment has it is not silent but wrong at the hidden pairs.** It is a term of
+  the scores whose lifts sum to nothing over all pairs. A layer with such scores that leads at the
+  seen pairs costs more than `2.94` clocks with real weights and more than `4.17` with complex ones
+  (`recorded_sunk_price`), and some layer does it for less than `8.01` (`exists_sunk`).
+* **Being wrong is another matter when it only means that a wrong candidate wins.** The answer may
+  then be lifted all the same, and a wrong winner at each hidden pair is had for less than `1.17`
+  clocks with real weights (`wrong_winner_price`). Whether it costs more than one is open.
 
 ## One unit for each pair
 
@@ -95,6 +109,12 @@ pairs for its sizes.
   unit gets is sorted by the shift between two pairs with one answer (`Shifts`), and at each shift
   the hidden pairs are even enough over the rows and columns (`EvenTable`, `Flips`), which the
   kernel counts (`Masks`, `Tally`, `Splits`).
+* With real weights a hidden pair has the weight `-9 / 20`, and the seen ones have weights near `1`
+  such that all lines sum to the same (`SplitWeights`, `Splits.Weights`). What a unit gets is sorted
+  by characters: a real function has at most half of its square at one, and of what is left of the
+  weights it gets little (`Faint`, `WavePart`, `RealShares`, `RealBound`, `RealRoom`). For that the
+  kernel squares matrices of 97 rows (`PackedPower`), and sums the products of rows at each lag
+  (`PackedLags`).
 * For few hidden pairs the weights that certify the clock are zero there and are balanced over the
   three lines through each hidden pair (`Balance`), and a unit that mixes characters loses by it
   (`Mixed`, `Along`, `UnitBound`, `Certificate`).
