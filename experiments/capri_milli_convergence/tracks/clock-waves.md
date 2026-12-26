@@ -11,7 +11,7 @@ hidden pairs come before 90% of the other held-out triples, else it *has a table
 - **How many.** 7.8 ± 0.3 waves win; 8.4 ± 0.3 in the 23 runs with a table stage, 5.7 ± 0.4 in the 6 that leave by a rule.
 - **Which: some are favoured in every seed** (reading). From update 20,000 on the mean standings of the 48 waves over the 32 cohort runs are uneven (p = 0.0002 to 0.0012). 4, 7, 35, 25, 11 and 28 stand high, 2, 10, 1, 16, 37 and 27 low. The effect is moderate: the other runs tell a run's
   winners by 0.62 ± 0.02 (19 cohort runs, their clocks at 40,000), 0.5 by chance.
-- **What favours them: at first the network cannot tell `x` from `1 / x`.** At `c` the tokens `a` and `b` stand alike, and what it first knows of `x = a / b` there is the same for both: 0.97 of the variance (median of 32 runs), 0.505 by chance. Some waves fit such functions better
+- **What favours them: at first the network mostly cannot tell `x` from `1 / x`.** At `c` the tokens `a` and `b` stand alike, and what it first knows of `x = a / b` there is the same for both: 0.97 of the variance over `x` (median of 32 runs, under 0.75 in 7), 0.505 by chance. Some waves fit such functions better
   than others, by a sum of the arithmetic of 97 without a free number. Its rank correlation with the clock's mean standings was foretold to be 0.30 or more, and is **0.67**. *Cause:* call every denominator by its inverse, with all else the seed's own, and `x` becomes a product. Then the share is 0.53, and a run's
   correlation with the sum is −0.05 ± 0.05, where the same 7 seeds have 0.24 ± 0.05. The sum is not all of it: a part of the favour is left that we cannot name.
 - **When.** Slowly, in the table stage. How well the clock tells the later winners from the rest: 0.51 at the start, 0.66 when the run leaves the standstill, 0.87 at 90% of the held-out triples, 0.93 at the switch. The first rows, as they are drawn, have no say.
@@ -27,7 +27,7 @@ One table names `a`, `b`, `c` and `q`. New names `(α a, β b, γ c, κ q)` keep
 - as soon as `b` has rows of its own (`α = γ = κ`, `β = 1`), or `a` has (`β = γ = κ`, `α = κ²`);
 - with one table, if the quotient enters the sum under a random name or is a random function of `(a, b)`, drawn anew for every seed.
 
-There no wave can be favoured, as the first weights, halves, hidden pairs and batches are drawn evenly. So what favours a wave needs both: numerators and denominators that share rows, and the true quotient. A test by random multiples of a run's waves is a test against "all waves alike", which may be false, and no exact one.
+There no wave can be favoured, as the first weights, halves, hidden pairs and batches are drawn evenly. So what favours a wave needs both: numerators and denominators that share rows, and a rule that the arithmetic fixes. A test by random multiples of a run's waves is a test against "all waves alike", which may be false, and no exact one.
 
 **Checked** on runs that the track `symmetry` left, 6 seeds each of its rules *renamed*, *latin-quotient* and *random-quotient*: rows of the last state against the plain favourites (cohort, rows at 40,000).
 
