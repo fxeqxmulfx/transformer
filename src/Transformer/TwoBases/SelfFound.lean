@@ -3,6 +3,7 @@ module
 public import Transformer.TwoBases.SelfFound.DynamicsDirichletRace
 public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
+public import Transformer.TwoBases.SelfFound.EndsExplicit
 public import Transformer.TwoBases.SelfFound.EndsQuiet
 public import Transformer.TwoBases.SelfFound.EndsRest
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance
