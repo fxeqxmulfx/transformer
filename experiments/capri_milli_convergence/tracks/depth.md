@@ -87,3 +87,11 @@ gets to 99%, where I expected one: the best has 82%. With two blocks and one att
 **What is left of the budget**, counted in card time, goes to the runs from the start. The 40,000 plain updates of all five smaller networks, as designed, and the
 30,000 heated ones of `two` and `three` alone; `one`, `two-wide` and `narrow` are judged by what they are at 40,000 against the cohort there. After `whole` I expect less
 than at first: of the heated, 10% of the hidden pairs in 0 of 5 for `two` and in at most 2 of 5 for `three`. The first predictions stand beside it.
+
+**Where the quotient is**, seen while the runs waited. `why depth probe` asks after each write how often `x` is found from the stream by the nearest of 97 means (chance 1%).
+In the ten recorded networks at 350,000 it splits the seeds as the cut of `A4` does. In seeds 1, 2, 5 and 7 `x` is found at `c` in at most 3.4% before `A4` and at least 97% after it, and
+without `A4` at most 1.5% of the hidden pairs are right; in the other six it is found in at least 72% before `A4`, and at least 18% are right without it.
+
+At 40,000 none of the cohort's seeds 100 to 104 has `x` at `b` (at most 2.4%); it is at `c` alone. At 160,000 the best read at `b` over the writes is 57, 94, 6 and 95% in the seeds 100, 106, 107 and 108, which have
+switched, and 1.3 and 4.5% in the seeds 101 and 104, which have not. **A prediction from these six, before the other 26 are read:** with the bound at 5%, at least 80% of
+the switched seeds are above it and at least 80% of the others below. If so, a network that divides at `c` alone keeps its table, and one that divides at `b` first switches.
