@@ -6,8 +6,8 @@ public import Transformer.TwoBases.SelfFound.EndsServed
 # Without the product the waves say nothing of the characters
 
 Source: the question what the waves of an end say of the characters in its first layer
-(`EndsServed`), for units that are no product of a function of `a` and one of `b`. Those of the
-trained transformer (`experiments/capri_milli_convergence/tracks/units-and-waves.md`) are none.
+(`EndsServed`), for units that are no product of a function of `a` and one of `b`. Most of those of
+the trained transformer (`experiments/capri_milli_convergence/tracks/units-and-waves.md`) are none.
 
 * `tableService`, `tableHolding`: the service and the holdings of any function of `a` and `b`. For a
   product they are `service` and `holding` (`tableService_product`, `tableHolding_product`).

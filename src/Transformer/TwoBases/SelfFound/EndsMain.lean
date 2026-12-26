@@ -32,7 +32,7 @@ which loss must each living unit of the first layer be near one Dirichlet charac
   all of them are characters. So this construction gives nothing below `228144`.
 * `characters_of_low_loss` (`EndsExplicit`): at widths of exactly `97` and `97` and a tiny weight
   decay an explicit level does ask for one character in each unit, a multiple of the weight decay.
-* `characters_of_shared` (`EndsServedEnds`): each unit of the explicit networks `sharedNetwork`,
+* `characters_of_shared` (`EndsServedLines`): each unit of the explicit networks `sharedNetwork`,
   near which the runs above end, holds only characters that agree at all ratios of the waves. This
   is by their construction.
 * `exists_class_of_service` (`EndsServed`): in any network of this kind a unit whose mean service of

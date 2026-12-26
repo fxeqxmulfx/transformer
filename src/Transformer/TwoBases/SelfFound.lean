@@ -6,6 +6,7 @@ public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
 public import Transformer.TwoBases.SelfFound.EndsExplicit
 public import Transformer.TwoBases.SelfFound.EndsMain
 public import Transformer.TwoBases.SelfFound.EndsServedEnds
+public import Transformer.TwoBases.SelfFound.EndsServedLines
 public import Transformer.TwoBases.SelfFound.EndsServedSampleLayer
 public import Transformer.TwoBases.SelfFound.EndsServedTables
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance

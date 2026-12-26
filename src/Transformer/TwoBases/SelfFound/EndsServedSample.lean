@@ -44,6 +44,16 @@ lemma sum_sampleWaves {M : Type*} [AddCommMonoid M] (value : (ZMod 97)ˣ → M) 
   rw [sampleWaves, sum_insert (by decide), sum_insert (by decide), sum_insert (by decide),
     sum_singleton]
 
+/-- The waves come with their mirror images. -/
+lemma conj_sum_sampleWaves (c : ZMod 97) :
+    ∑ r ∈ sampleWaves, conj (waveAt r c) = ∑ r ∈ sampleWaves, waveAt r c := by
+  have mirror (r : (ZMod 97)ˣ) : conj (waveAt r c) = waveAt (-r) c := by
+    rw [waveAt_apply, waveAt_apply, Units.val_neg, neg_mul, AddChar.map_neg_eq_conj]
+  simp only [sum_sampleWaves, mirror]
+  rw [show -six = six ^ 7 by decide, show -six ^ 5 = six ^ 11 by decide,
+    show -six ^ 7 = six by decide, show -six ^ 11 = six ^ 5 by decide]
+  ring
+
 lemma character_six_pow (character : MulChar (ZMod 97) ℂ) (power : ℕ) :
     character ((six ^ power : (ZMod 97)ˣ) : ZMod 97) = character (six : ZMod 97) ^ power := by
   rw [Units.val_pow_eq_pow_val, map_pow]

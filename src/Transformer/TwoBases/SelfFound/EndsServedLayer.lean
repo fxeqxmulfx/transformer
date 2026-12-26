@@ -29,15 +29,15 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum
 
 attribute [local instance] fact97 fintypeCharacter
 
-variable {k l : Type*} [Fintype k] {waves : Finset (ZMod 97)ˣ} (reader : waves ↪ l)
+variable {k l : Type*} [Fintype k] [Fintype l] {waves : Finset (ZMod 97)ˣ}
   (weights : AllWeights k l)
 
 omit [Fintype k] in
 /-- What lies outside of the best class of one unit, by what the unit lacks in service. -/
 lemma exists_rest_le_lack (nonempty : waves.Nonempty) (j : k) :
-    ∃ character, pathSize reader weights j *
+    ∃ character, pathSize waves weights j *
       (1 - characterShare (denominators weights j) (agreeing waves character)) ≤
-        4 / (1 - blur waves) * (pathSize reader weights j *
+        4 / (1 - blur waves) * (pathSize waves weights j *
           (1 - √(meanService waves (numerators weights j) (denominators weights j)))) := by
   have room : 0 < 1 - blur waves := sub_pos.mpr blur_lt_one
   by_cases empty : denominators weights j = 0
@@ -53,16 +53,17 @@ lemma exists_rest_le_lack (nonempty : waves.Nonempty) (j : k) :
     refine div_le_div_of_nonneg_right ?_ room.le
     nlinarith [Real.sqrt_nonneg served]
   rw [mul_left_comm]
-  exact mul_le_mul_of_nonneg_left (by linarith) (pathSize_nonneg reader weights j)
+  exact mul_le_mul_of_nonneg_left (by linarith) (pathSize_nonneg waves weights j)
 
-/-- **What the weights of a first layer say of its characters.** Take any weights and readers of a
-nonempty set of waves. Then there is a character for each unit of the first layer such that the
+/-- **What the weights of a first layer say of its characters.** Take any weights of both layers and
+any nonempty set of waves. Then there is a character for each unit of the first layer such that the
 following holds. Let `rest` of a unit be the share of the square of its denominators that lies in
 characters that differ from its character at some ratio of the waves. The sum of the `rest`s, each
 times the path size of its unit, is at most `4 * excess / (1 - blur)`.
 
-The excess, the path sizes and the blur are computed from the weights and the set of the waves.
-Nothing is assumed of the training or of how well a unit serves the waves.
+The path sizes are computed from the weights, the excess from them and the scores, the blur from the
+set of the waves. Nothing is assumed of the training, of the units of the second layer, or of how
+well a unit serves the waves.
 
 **What it does not say.** It is empty unless the excess is small beside the path sizes. That is
 proved for the ends of `EndsServedEnds` alone and not for what training finds. For real weights the
@@ -70,14 +71,14 @@ excess is not small if the waves tell the characters of the units from their con
 (`meanService_le_of_told`); `real_pairs_of_layer` is for those. The network is the one that
 multiplies its inputs. -/
 theorem characters_of_layer (nonempty : waves.Nonempty) :
-    ∃ character : k → MulChar (ZMod 97) ℂ, ∑ j, pathSize reader weights j *
+    ∃ character : k → MulChar (ZMod 97) ℂ, ∑ j, pathSize waves weights j *
       (1 - characterShare (denominators weights j) (agreeing waves (character j))) ≤
-        4 * excess reader weights / (1 - blur waves) := by
+        4 * excess waves weights / (1 - blur waves) := by
   have room : 0 < 1 - blur waves := sub_pos.mpr blur_lt_one
-  choose character rest using exists_rest_le_lack reader weights nonempty
+  choose character rest using exists_rest_le_lack weights nonempty
   refine ⟨character, (sum_le_sum fun j _ => rest j).trans ?_⟩
   rw [← mul_sum, mul_div_right_comm]
-  exact mul_le_mul_of_nonneg_left (sum_lack_le_excess reader weights nonempty) (by positivity)
+  exact mul_le_mul_of_nonneg_left (sum_lack_le_excess weights nonempty) (by positivity)
 
 /-- **One unit.** Characters that agree at all ratios of the waves hold all of the square of the
 denominators of a unit with a path size but the share `4 * excess / (pathSize * (1 - blur))`.
@@ -86,13 +87,13 @@ denominators of a unit with a path size but the share `4 * excess / (pathSize * 
 it can hold anything. The limits of `characters_of_layer` hold here too: for real weights this is
 empty if the waves tell all characters of the unit from their conjugates. -/
 theorem characters_of_small_excess (nonempty : waves.Nonempty) {j : k}
-    (living : 0 < pathSize reader weights j) :
-    ∃ character, 1 - 4 * excess reader weights / (pathSize reader weights j * (1 - blur waves)) ≤
+    (living : 0 < pathSize waves weights j) :
+    ∃ character, 1 - 4 * excess waves weights / (pathSize waves weights j * (1 - blur waves)) ≤
       characterShare (denominators weights j) (agreeing waves character) := by
   have room : 0 < 1 - blur waves := sub_pos.mpr blur_lt_one
-  obtain ⟨character, rest⟩ := characters_of_layer reader weights nonempty
+  obtain ⟨character, rest⟩ := characters_of_layer weights nonempty
   refine ⟨character j, ?_⟩
-  have one := (single_le_sum (fun j _ => mul_nonneg (pathSize_nonneg reader weights j)
+  have one := (single_le_sum (fun j _ => mul_nonneg (pathSize_nonneg waves weights j)
     (sub_nonneg.mpr (characterShare_le_one (denominator := denominators weights j)
       (agreeing waves (character j))))) (mem_univ j)).trans rest
   rw [← le_div_iff₀' living, div_div, mul_comm (1 - blur waves)] at one
@@ -102,13 +103,13 @@ theorem characters_of_small_excess (nonempty : waves.Nonempty) {j : k}
 
 **What it does not say.** For real weights the excess is not `0` if the waves tell the characters of
 a unit with a path size from their conjugates. -/
-theorem characters_of_no_excess (nonempty : waves.Nonempty) (least : excess reader weights = 0)
-    {j : k} (living : 0 < pathSize reader weights j) {character another : MulChar (ZMod 97) ℂ}
+theorem characters_of_no_excess (nonempty : waves.Nonempty) (least : excess waves weights = 0)
+    {j : k} (living : 0 < pathSize waves weights j) {character another : MulChar (ZMod 97) ℂ}
     (share : characterPart (denominators weights j) character ≠ 0)
     (also : characterPart (denominators weights j) another ≠ 0) :
     AgreeOn waves character another := by
-  have one := ((single_le_sum (fun j _ => lack_nonneg reader weights j) (mem_univ j)).trans
-    (sum_lack_le_excess reader weights nonempty)).trans_eq least
+  have one := ((single_le_sum (fun j _ => lack_nonneg weights j) (mem_univ j)).trans
+    (sum_lack_le_excess weights nonempty)).trans_eq least
   have full := nonpos_of_mul_nonpos_right one living
   exact agree_of_full_service nonempty (Real.one_le_sqrt.mp (by linarith)) share also
 
