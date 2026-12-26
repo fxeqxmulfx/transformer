@@ -18,4 +18,7 @@ get there, what sets the times, and when does it fail?
 
 ## What it found
 
-Nothing yet: the tracks are under way.
+The tracks are under way.
+
+- [`stays-right`](tracks/stays-right.md): the theorems that keep right answers right do not explain these runs. Three of the
+  ten seeds meet their condition, after the last update. In the one run that meets it earlier, answers were lost afterwards.
