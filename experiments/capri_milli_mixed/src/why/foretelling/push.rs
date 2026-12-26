@@ -1,7 +1,7 @@
 //! A character of the table's rows made larger or smaller by hand, noise as large in its place, and what that does to the time of the first character.
 
 use super::decided::reports_of;
-use super::features::{excess, excesses};
+use super::features::{AT_RANDOM, excess, excesses};
 use super::fits::mean;
 use super::growth::{rows_of, slope};
 use super::lines;
@@ -22,6 +22,9 @@ const ORDER: usize = P - 1;
 const DRAWS: usize = 2000;
 /// A character is seen to grow from this much above its share at random, as in `growth.rs`.
 const SEEN_FROM: f64 = 0.006;
+/// Below this rate, a thousand updates, a character has all but stopped growing and its rate foretells nothing. Set after the runs: 48 is at 0.09 and
+/// -0.08 in two seeds, the others at 0.42 to 0.83.
+const STOPPED: f64 = 0.2;
 
 /// Which character is changed.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -179,8 +182,17 @@ struct Arms {
     first: [Option<usize>; 5],
     /// How fast the character grows in the arm with noise.
     rate: Option<f64>,
+    /// The share of the character in the first three arms: when it was changed and at each report after.
+    shares: [Vec<f64>; 3],
     /// `ln` of the factor of the larger over that of the smaller.
     apart: f64,
+}
+
+impl Arms {
+    /// The rate, unless the character has all but stopped growing.
+    fn growing(&self) -> Option<f64> {
+        self.rate.filter(|&rate| rate >= STOPPED)
+    }
 }
 
 /// The arm of a record of [`Push::applied`].
@@ -213,6 +225,7 @@ fn arms(runs: &Path, files: &[String]) -> Result<Vec<Arms>> {
                     times: [None; 5],
                     first: [None; 5],
                     rate: None,
+                    shares: Default::default(),
                     apart: 0.0,
                 });
                 all.len() - 1
@@ -224,6 +237,10 @@ fn arms(runs: &Path, files: &[String]) -> Result<Vec<Arms>> {
         one.first[which] = rows.last().map(|row| excess(row).1);
         if which != 4 {
             (one.character, one.before) = (character as usize, push["before"].as_f64().unwrap_or(f64::NAN));
+        }
+        if let Some(shares) = one.shares.get_mut(which) {
+            let after = push["after"].as_f64().unwrap_or(f64::NAN);
+            *shares = std::iter::once(after).chain(rows.iter().map(|row| row[character as usize - 1])).collect();
         }
         match which {
             0 => one.apart += factor.ln(),
@@ -254,7 +271,7 @@ pub fn pushed(runs: &Path, files: &[String]) -> Result<()> {
         "the first character, thousands of updates: the run; {}, each with the leading character then; the rate a thousand",
         NAMES.join(", ")
     );
-    let foretold = |one: &Arms| one.rate.map(|rate| 2000.0 * one.apart / rate);
+    let foretold = |one: &Arms| one.growing().map(|rate| 2000.0 * one.apart / rate);
     for one in &all {
         let shown: String = one
             .times
@@ -306,8 +323,7 @@ pub fn pushed(runs: &Path, files: &[String]) -> Result<()> {
     let both: Vec<(f64, f64)> = all
         .iter()
         .filter_map(|arms| {
-            // A rate near 0, of a character that has stopped growing, foretells nothing.
-            let wait = foretold(arms).filter(|wait| (0.0..20_000.0).contains(wait))?;
+            let wait = foretold(arms)?;
             Some((arms.times[1]? - arms.times[0]?, wait))
         })
         .collect();
@@ -321,7 +337,42 @@ pub fn pushed(runs: &Path, files: &[String]) -> Result<()> {
             mean(&seen) / middle
         );
     }
+    returned(&all);
+    let changed = |arms: &&Arms| arms.first[3].is_some() && arms.first[3] != arms.first[4];
+    let apart = |arms: &Arms| Some(arms.times[3]? - arms.times[4]?);
+    show("the same, another one leading", all.iter().filter(changed).filter_map(apart).collect());
     Ok(())
+}
+
+/// How the change of a share goes back: `ln` of the share of the larger over that of the smaller, in the mean; and how far apart the excesses that are left
+/// 1,000 updates later stand, in updates, at the rate of the arm with noise.
+fn returned(all: &[Arms]) {
+    let both: Vec<&Arms> = all.iter().filter(|arms| !arms.shares[0].is_empty() && !arms.shares[1].is_empty()).collect();
+    if both.is_empty() {
+        return;
+    }
+    let ratio = |at: usize| -> Vec<f64> {
+        let of = |arms: &&Arms| Some((arms.shares[0].get(at)? / arms.shares[1].get(at)?).ln());
+        both.iter().filter_map(of).collect()
+    };
+    let shown: String =
+        [0, 1, 2, 4, 8].iter().map(|&at| format!("  {:.2} after {}", mean(&ratio(at)), at * crate::EVERY)).collect();
+    println!("  ln of the larger share over the smaller, in the mean:{shown}");
+    let left = |arms: &&Arms| {
+        let random = if 2 * arms.character == ORDER { AT_RANDOM / 2.0 } else { AT_RANDOM };
+        let excess = |arm: usize| Some((arms.shares[arm].get(4)? - random).max(SEEN_FROM / 5.0));
+        let lead = 1000.0 * (excess(0)? / excess(1)?).ln() / arms.growing()?;
+        Some((lead, arms.times[1]? - arms.times[0]?))
+    };
+    let (told, seen): (Vec<f64>, Vec<f64>) = both.iter().filter_map(left).unzip();
+    if told.len() > 2 {
+        let (middle, [low, high]) = drawn(&told);
+        println!(
+            "  smaller less larger by what is left after 1,000 updates {middle:.0} [{low:.0}, {high:.0}], found {:.0} in those {} seeds",
+            mean(&seen),
+            told.len()
+        );
+    }
 }
 
 #[cfg(test)]

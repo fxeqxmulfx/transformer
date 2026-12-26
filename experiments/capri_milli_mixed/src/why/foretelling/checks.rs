@@ -16,16 +16,15 @@ const HALVES: usize = 300;
 /// The share of the variance of the made-up time that the readings tell.
 const TOLD: f64 = 0.9;
 
-/// The middle and the 2.5th and 97.5th percentiles.
-fn middle(mut values: Vec<f64>) -> [f64; 3] {
-    values.sort_by(f64::total_cmp);
-    [0.5, 0.025, 0.975].map(|share| values[((values.len() - 1) as f64 * share) as usize])
+/// The value that a share `share` of the sorted values lie below.
+fn percentile(sorted: &[f64], share: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * share) as usize]
 }
 
-/// The `R²` of the ridge fitted to one half of the seeds, drawn at random, on the other, `HALVES` times.
-fn halves(rows: &[Vec<f64>], targets: impl Fn(&mut Random) -> Vec<f64>) -> [f64; 3] {
+/// The `R²` of the ridge fitted to one half of the seeds, drawn at random, on the other, `HALVES` times, in order.
+fn halves(rows: &[Vec<f64>], targets: impl Fn(&mut Random) -> Vec<f64>) -> Vec<f64> {
     let mut random = Random(0x68616c766573);
-    let scores = (0..HALVES)
+    let mut scores: Vec<f64> = (0..HALVES)
         .map(|_| {
             let targets = targets(&mut random);
             let mut order: Vec<usize> = (0..rows.len()).collect();
@@ -39,7 +38,8 @@ fn halves(rows: &[Vec<f64>], targets: impl Fn(&mut Random) -> Vec<f64>) -> [f64;
             explained(&asked.iter().map(|row| model.foretold(row)).collect::<Vec<_>>(), &truth, mean(&aims))
         })
         .collect();
-    middle(scores)
+    scores.sort_by(f64::total_cmp);
+    scores
 }
 
 /// Targets of variance 1 of which [`TOLD`] is a direction of the readings drawn at random and the rest is noise.
@@ -79,6 +79,7 @@ pub fn random_halves(readings: &Path, runs: &Path, event: Awaited, update: usize
     };
     let (first, second) = (columns("100-115")?, columns("116-131")?);
     println!("{event:?} at {update} by the ridge on {} readings, {chosen:?}:", kept.len());
+    let mut of_the_design = None;
     for (name, (known, targets), (asked, truth)) in
         [("the design's split", &first, &second), ("exchanged", &second, &first)]
     {
@@ -89,11 +90,18 @@ pub fn random_halves(readings: &Path, runs: &Path, event: Awaited, update: usize
             "  {name:20} R² {explained:5.2} [{low:5.2}, {high:5.2}], chance {chance:5.2}, ranks {ranks:5.2}, {} seeds asked",
             told.len()
         );
+        of_the_design.get_or_insert(explained);
     }
     let rows = [first.0, second.0].concat();
     let targets = [first.1, second.1].concat();
-    let show = |name: &str, [middle, low, high]: [f64; 3]| {
-        println!("  {name:20} R² {middle:5.2} in the middle, [{low:5.2}, {high:5.2}]");
+    let show = |name: &str, scores: Vec<f64>| {
+        let below = scores.iter().filter(|&&score| Some(score) <= of_the_design).count() as f64 / HALVES as f64;
+        println!(
+            "  {name:20} R² {:5.2} in the middle, [{:5.2}, {:5.2}]; {below:.2} at or below the design's",
+            percentile(&scores, 0.5),
+            percentile(&scores, 0.025),
+            percentile(&scores, 0.975)
+        );
     };
     show("random halves", halves(&rows, |_| targets.clone()));
     show("a made-up time", halves(&rows, |random| made_up(&rows, random)));
@@ -157,8 +165,9 @@ mod tests {
         let mut random = Random(5);
         let rows: Vec<Vec<f64>> =
             (0..32).map(|_| random.normals(4, 1.0).into_iter().map(f64::from).collect()).collect();
-        assert!(halves(&rows, |random| made_up(&rows, random))[0] > 0.6);
-        assert!(halves(&rows, |random| random.normals(32, 1.0).into_iter().map(f64::from).collect())[0] < 0.1);
+        assert!(percentile(&halves(&rows, |random| made_up(&rows, random)), 0.5) > 0.6);
+        let noise = halves(&rows, |random| random.normals(32, 1.0).into_iter().map(f64::from).collect());
+        assert!(percentile(&noise, 0.5) < 0.1);
     }
 
     #[test]
