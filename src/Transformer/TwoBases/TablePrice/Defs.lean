@@ -162,4 +162,37 @@ example : let layer : Layer (ZMod 1) := .ofUnits (k := Unit) (fun _ => 1) (fun _
     ⟨fun _ => 1, fun x c q => by simp [Layer.scores_ofUnits]⟩,
     fun _ _ => by simp [Layer.ofUnits]⟩
 
+section Pairs
+
+variable {G : Type*} [DecidableEq G]
+
+/-- The weight `1` on every seen pair. -/
+def onSeen (seen : Finset (G × G)) (pair : G × G) : ℝ := if pair ∈ seen then 1 else 0
+
+lemma sum_onSeen [Fintype G] (seen : Finset (G × G)) : ∑ pair, onSeen seen pair = #seen := by
+  simp [onSeen]
+
+lemma onSeen_nonneg (seen : Finset (G × G)) (pair : G × G) : 0 ≤ onSeen seen pair := by
+  unfold onSeen
+  split_ifs <;> norm_num
+
+lemma onSeen_sq_le (seen : Finset (G × G)) (pair : G × G) : onSeen seen pair ^ 2 ≤ 1 := by
+  unfold onSeen
+  split_ifs <;> norm_num
+
+lemma onSeen_hidden (seen : Finset (G × G)) : ∀ pair ∉ seen, onSeen seen pair = 0 :=
+  fun _ outside => ite_eq_right outside
+
+/-- The size of a label is one. -/
+lemma size_single [Fintype G] (x : G) : size (Pi.single x 1 : G → ℂ) = 1 := by
+  rw [size, Fintype.sum_eq_single x fun y other => by simp [other]]
+  simp
+
+/-- The distance from the answer is zero at the answer. -/
+lemma sub_sub_eq_zero {H : Type*} [AddCommGroup H] {first second answer : H} :
+    answer - first - second = 0 ↔ answer = first + second := by
+  rw [sub_sub, sub_eq_zero]
+
+end Pairs
+
 end Transformer.TwoBases.TablePrice

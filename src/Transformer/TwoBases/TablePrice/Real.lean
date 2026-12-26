@@ -114,4 +114,7 @@ theorem Layer.Leads.real_price_ge {layer : Layer G} (leads : layer.Leads univ) (
   field_simp
   linear_combination 2 * (Fintype.card G - 1 : ℝ) * square
 
+example := norm_weighedPairing_one_real_le (G := ZMod 5) (by rw [ZMod.card]; decide) (left := 1)
+  (right := 1) (fun _ => rfl) (transform_centered_zero (Pi.single 0 1))
+
 end Transformer.TwoBases.TablePrice

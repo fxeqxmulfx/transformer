@@ -35,11 +35,6 @@ lemma re_centered_single (answer candidate : G) :
     Complex.ofReal_re, one_div]
   split_ifs <;> simp
 
-/-- The distance from the answer is zero at the answer. -/
-lemma sub_sub_eq_zero {H : Type*} [AddCommGroup H] {first second answer : H} :
-    answer - first - second = 0 ↔ answer = first + second := by
-  rw [sub_sub, sub_eq_zero]
-
 /-! ## The table -/
 
 /-- One unit for each seen pair: it reads the pair and writes the answer, less the mean. -/
@@ -85,11 +80,6 @@ lemma leads_tableLayer (seen : Finset (G × G)) : (tableLayer seen).Leads seen :
     simp only [scores_tableLayer, Prod.mk.eta, member, ite_true, re_centered_single, wrong,
       ite_false]
     linarith
-
-omit [AddCommGroup G] in
-lemma size_single (x : G) : size (Pi.single x 1 : G → ℂ) = 1 := by
-  rw [size, Fintype.sum_eq_single x fun y other => by simp [other]]
-  simp
 
 /-- **The table costs `√(1 - 1 / |G|)` for each seen pair.** -/
 theorem price_tableLayer (seen : Finset (G × G)) :

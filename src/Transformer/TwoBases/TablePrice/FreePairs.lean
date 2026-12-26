@@ -16,7 +16,8 @@ pair and a column for each candidate (`nuclearNorm_isLeast`).
 * `clock_le_nuclearNorm`: a clock that leads by `1` at some pair has at least `(|G| - 1) √|G|`, as
   with product units.
 
-`FreeTable.lean` has the table that is cheaper.
+`freeTable` is the table, the label less its mean at the seen pairs and zero at the hidden ones.
+`FreeTable.lean` has its price.
 -/
 
 @[expose] public section
@@ -133,5 +134,36 @@ theorem clock_le_nuclearNorm {clock : G → ℂ}
     have sums := (mem_filter.mp hone).2.trans (mem_filter.mp htwo).2.symm
     exact add_left_cancel (a := one.1) (by rw [sums, same])
   rwa [card_univ, Fintype.card_prod, Nat.cast_mul] at h
+
+/-- The table with free pairs: the label less its mean at the seen pairs, and zero at the hidden
+ones. -/
+noncomputable def freeTable (seen : Finset (G × G)) : Matrix (G × G) G ℂ :=
+  Matrix.of fun pair answer =>
+    if pair ∈ seen then centered (Pi.single (pair.1 + pair.2) 1) answer else 0
+
+lemma matrixLeads_freeTable (seen : Finset (G × G)) : MatrixLeads (freeTable seen) seen :=
+  fun pair member answer wrong => by
+    simp only [freeTable, Matrix.of_apply, member, ite_true, re_centered_single, wrong, ite_false]
+    linarith
+
+omit [AddCommGroup G] in
+/-- Labels less their means multiply to one of them. -/
+lemma sum_centered_single_mul [Nonempty G] (first second : G) :
+    ∑ i, centered (Pi.single first 1 : G → ℂ) i * star (centered (Pi.single second 1 : G → ℂ) i) =
+      centered (Pi.single first 1) second := by
+  have card_ne : (Fintype.card G : ℂ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  have zero : ∑ i, centered (Pi.single first 1 : G → ℂ) i = 0 := by
+    simp [centered_single, card_ne]
+  have term : ∀ i, centered (Pi.single first 1 : G → ℂ) i *
+      star (centered (Pi.single second 1 : G → ℂ) i) =
+        (if i = second then centered (Pi.single first 1) i else 0) -
+          centered (Pi.single first 1) i * (Fintype.card G : ℂ)⁻¹ := fun i => by
+    rw [centered_single second]
+    split_ifs <;> simp [mul_sub]
+  rw [sum_congr rfl fun i _ => term i, sum_sub_distrib, ← sum_mul, zero, zero_mul, sub_zero,
+    sum_ite_eq', ite_eq_left (mem_univ second)]
+
+example := card_le_nuclearNorm (matrixLeads_freeTable (univ : Finset (ZMod 5 × ZMod 5)))
+  (most := 25) fun _ => card_le_univ _
 
 end Transformer.TwoBases.TablePrice

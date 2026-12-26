@@ -10,12 +10,15 @@ Source: `experiments/capri_milli_convergence/task.md`, hypothesis E, for the sum
 all weights of a layer of product units.
 
 * `isLeast_decay_table`: a table that leads by `1` at `n` seen pairs needs
-  `3 (1 - 1 / |G|) ^ (1/3) · n` at least, with real weights or complex ones.
+  `3 (1 - 1 / |G|) ^ (1/3) · n` at least, and one with real weights attains it
+  (`exists_table_decay_eq`).
 * `exists_clock_decay_eq`: some clock that leads by `1` at every pair has the weight decay
   `3 (|G| - 1) |G| ^ (1/3)`, and `exists_real_clock_decay_eq`: some clock with real weights has
-  twice that. These are bounds from above only: fewer and louder waves can need less.
+  twice that. These are bounds from above only: fewer and louder waves need less
+  (`FewWaves.lean`).
 * `le_decay_of_isClock`: every clock that leads by `1` at some pair needs at least
-  `3 ((|G| - 1) √|G|) ^ (2/3)`.
+  `3 ((|G| - 1) √|G|) ^ (2/3)`, and with real weights `3 ((|G| - 1) √(2 |G|)) ^ (2/3)`
+  (`le_decay_of_isClock_of_isReal`).
 -/
 
 @[expose] public section
@@ -69,16 +72,23 @@ theorem Layer.Leads.table_rootSum_ge {layer : Layer G} (leads : layer.Leads seen
             (by norm_num) (by norm_num))
     _ ≤ _ := Layer.sum_pairs_le pairs (fun j => Real.rpow_nonneg (layer.unitPrice_nonneg j) _) seen
 
+/-- A table with real weights and equal sizes in each unit. -/
+theorem exists_table_decay_eq (seen : Finset (G × G)) :
+    ∃ layer : Layer G, layer.Leads seen ∧ layer.IsTable ∧ layer.IsReal ∧
+      layer.decay = 3 * ((1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) * #seen) := by
+  obtain ⟨other, same, table, real, decay⟩ := (tableLayer seen).exists_balanced
+  refine ⟨other, fun pair member answer wrong => ?_, table (isTable_tableLayer seen),
+    real (isReal_tableLayer seen), by rw [decay, rootSum_tableLayer]⟩
+  rw [same, same]
+  exact leads_tableLayer seen pair member answer wrong
+
 /-- **The least weight decay of a table** that leads by `1` at the seen pairs. -/
 theorem isLeast_decay_table (seen : Finset (G × G)) :
     IsLeast (Layer.decay '' {layer : Layer G | layer.Leads seen ∧ layer.IsTable})
       (3 * ((1 - 1 / (Fintype.card G : ℝ)) ^ (1 / 3 : ℝ) * #seen)) := by
   constructor
-  · obtain ⟨other, same, table, -, decay⟩ := (tableLayer seen).exists_balanced
-    refine ⟨other, ⟨fun pair member answer wrong => ?_, table (isTable_tableLayer seen)⟩, ?_⟩
-    · rw [same, same]
-      exact leads_tableLayer seen pair member answer wrong
-    · rw [decay, rootSum_tableLayer]
+  · obtain ⟨layer, leads, table, -, decay⟩ := exists_table_decay_eq seen
+    exact ⟨layer, ⟨leads, table⟩, decay⟩
   · rintro _ ⟨layer, ⟨leads, table⟩, rfl⟩
     exact le_trans (by linarith [leads.table_rootSum_ge table]) layer.rootSum_le_decay
 
@@ -142,15 +152,31 @@ theorem exists_real_clock_decay_eq (odd : Odd (Fintype.card G)) :
   push_cast
   ring
 
+omit [AddCommGroup G] [DecidableEq G] in
+/-- What a price costs at least in the plain weight decay: all of it in one unit. -/
+lemma three_mul_rpow_le_decay {layer : Layer G} {bound : ℝ} (nonneg : 0 ≤ bound)
+    (le : bound ≤ layer.price) : 3 * bound ^ (2 / 3 : ℝ) ≤ layer.decay := by
+  have power := Real.rpow_le_rpow nonneg le (show (0 : ℝ) ≤ 2 / 3 by norm_num)
+  linarith [layer.price_rpow_le_rootSum, layer.rootSum_le_decay]
+
+/-- The clock pays for `|G| - 1` answers. -/
+lemma card_sub_one_nonneg (G : Type*) [AddCommGroup G] [Fintype G] :
+    (0 : ℝ) ≤ Fintype.card G - 1 :=
+  sub_nonneg.mpr (by exact_mod_cast Fintype.card_pos)
+
 /-- **What every clock pays in the plain weight decay**, if it leads by `1` at some pair. -/
 theorem le_decay_of_isClock (nonempty : seen.Nonempty) {layer : Layer G} (leads : layer.Leads seen)
     (clock : layer.IsClock) :
-    3 * ((Fintype.card G - 1) * √(Fintype.card G : ℝ)) ^ (2 / 3 : ℝ) ≤ layer.decay := by
-  have card_one : (1 : ℝ) ≤ Fintype.card G := by exact_mod_cast Fintype.card_pos
-  have price := (isLeast_clock nonempty).2 ⟨layer, ⟨leads, clock⟩, rfl⟩
-  have power := Real.rpow_le_rpow (mul_nonneg (by linarith) (Real.sqrt_nonneg _)) price
-    (show (0 : ℝ) ≤ 2 / 3 by norm_num)
-  linarith [layer.price_rpow_le_rootSum, layer.rootSum_le_decay]
+    3 * ((Fintype.card G - 1) * √(Fintype.card G : ℝ)) ^ (2 / 3 : ℝ) ≤ layer.decay :=
+  three_mul_rpow_le_decay (mul_nonneg (card_sub_one_nonneg G) (Real.sqrt_nonneg _))
+    ((isLeast_clock nonempty).2 ⟨layer, ⟨leads, clock⟩, rfl⟩)
+
+/-- **What every clock with real weights pays in the plain weight decay.** -/
+theorem le_decay_of_isClock_of_isReal (odd : Odd (Fintype.card G)) (nonempty : seen.Nonempty)
+    {layer : Layer G} (leads : layer.Leads seen) (clock : layer.IsClock) (real : layer.IsReal) :
+    3 * ((Fintype.card G - 1) * √(2 * Fintype.card G : ℝ)) ^ (2 / 3 : ℝ) ≤ layer.decay :=
+  three_mul_rpow_le_decay (mul_nonneg (card_sub_one_nonneg G) (Real.sqrt_nonneg _))
+    ((isLeast_real_clock odd nonempty).2 ⟨layer, ⟨leads, clock, real⟩, rfl⟩)
 
 example := isLeast_decay_table (univ : Finset (ZMod 5 × ZMod 5))
 
@@ -158,5 +184,11 @@ example := exists_real_clock_decay_eq (G := ZMod 5) (by rw [ZMod.card]; decide)
 
 example := le_decay_of_isClock (G := ZMod 5) univ_nonempty (leads_realClockLayer univ)
   isClock_realClockLayer
+
+example := le_decay_of_isClock_of_isReal (G := ZMod 5) (by rw [ZMod.card]; decide) univ_nonempty
+  (leads_realClockLayer univ) isClock_realClockLayer isReal_realClockLayer
+
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).table_rootSum_ge
+  (isTable_tableLayer univ)
 
 end Transformer.TwoBases.TablePrice

@@ -1,8 +1,8 @@
 module
 
+public import Transformer.TwoBases.TablePrice.DecayNumbers
 public import Transformer.TwoBases.TablePrice.FewHidden
 public import Transformer.TwoBases.TablePrice.FreeTable
-public import Transformer.TwoBases.TablePrice.Numbers
 
 /-!
 # Is the clock the cheaper solution of `(a / b + c) mod 97`?
@@ -24,8 +24,10 @@ are seen.
 
 ## Product units, by the product of the three sizes (`Layer.price`)
 
-* A table costs exactly `√(96 / 97) · n` (`isLeast_table`), a clock exactly `96 √97` whatever `n`
-  is (`isLeast_clock`). So the order turns between 950 and 951 pairs (`price_turns`).
+The weights are complex numbers unless real ones are named.
+
+* A table costs exactly `√(96 / 97) · n` (`isLeast_table`), a clock exactly `96 √97` for any
+  `n ≥ 1` (`isLeast_clock`). So the order turns between 950 and 951 pairs (`price_turns`).
 * With real weights a table costs the same and a clock `√2` times as much (`isLeast_real_clock`),
   and the order turns between 1,344 and 1,345 pairs (`real_price_turns`).
 * On the recorded split, 8,909 seen pairs, a table costs more than 9 clocks, and every layer whose
@@ -37,17 +39,22 @@ are seen.
   one `c` or with one answer, at most 2 of the 97 pairs are hidden, no layer that leads at the seen
   pairs is cheaper than the clock, and each one as cheap is a clock and leads at the hidden pairs
   too (`isLeast_of_few_hidden`, `isClock_of_few_hidden`). A random split of 500 hidden pairs has
-  more than 2 on some lines, so the recorded split is not covered.
-* **Fewer values of `c`.** With every `x` and only some summands seen, the clock that reads those
-  summands is the cheapest of all layers, for any number of them (`isLeast_of_summands`). So for
-  the least size the second sentence of the hypothesis is false.
+  more than 2 on some lines, so the recorded split is not covered, and the same with real weights is
+  open.
+* **Fewer values of `c`.** With every `x` and only some values of `c` seen, a table is cheaper than
+  a clock up to 9 values and dearer from 10 on (`summands_turn`), so against the whole clock the
+  second sentence of the hypothesis is right. But nothing asks a layer to answer for the values of
+  `c` it never sees, and the clock cut to the seen ones is cheaper than every table for any number
+  of them, and the cheapest of all layers (`isLeast_of_summands`). So a table never wins on size
+  there. What is lost is only the answer at the other values of `c`.
 
 ## Product units, by the plain weight decay (`Layer.decay`)
 
-The sum of all squares favours few loud units. A table needs `3 (96 / 97) ^ (1/3) · n`
-(`isLeast_decay_table`). Up to 96 pairs it is the cheaper one, and from 443 pairs on the clock of
-all 96 waves is, or from 886 on the one with real weights (`decay_turns`). Between these numbers
-the order is open, for the clock of the least weight decay is not known.
+The sum of all squares favours few loud units, so a clock does well with few waves. A table needs
+`3 (96 / 97) ^ (1/3) · n` (`isLeast_decay_table`). It is the cheaper one up to 96 pairs, and from
+231 pairs on a clock of the eight waves `8 ^ i mod 97` is (`decay_turns`, `eightWaves_gap`). With
+real weights the numbers are 121 and 419 (`real_decay_turns`). Between them the order is open, for
+the clock of the least weight decay is not known, and other layers than these two are not compared.
 
 ## Free weights for every pair, by the nuclear norm (`FreePairs`, `FreeTable`)
 
@@ -61,5 +68,5 @@ clock at least `96 √97`, so the order never turns before the last pair is seen
 By duality (`Pairing`): each seen pair gets a weight, and a unit gets only so much out of the
 weighed pairs for its sizes. For few hidden pairs the weights that certify the clock are found by
 balancing them over the three lines through each hidden pair (`Balance`), and a unit that mixes
-characters loses by it (`Mixed`, `Along`, `Certificate`).
+characters loses by it (`Mixed`, `Along`, `UnitBound`, `Certificate`).
 -/

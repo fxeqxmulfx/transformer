@@ -158,4 +158,25 @@ theorem clock_price_lt_of_reads {layer : Layer G} (leads : layer.Leads seen) {co
         exact card_gt
     _ ≤ _ := h
 
+/-! The witnesses: the table of all pairs of remainders modulo 5, and the clock. -/
+
+example := isLeast_clock (G := ZMod 5) (singleton_nonempty (0, 0))
+
+example := (isClock_clockLayer (G := ZMod 5)).leads_univ (singleton_nonempty (0, 0)) fun pair _ =>
+  leads_clockLayer univ pair (by simp)
+
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).card_le_of_reads
+  (isTable_tableLayer univ).readsAtMost_one
+
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).card_le_of_lines (most := 25)
+  fun _ => card_le_univ _
+
+example := clock_price_lt_of_reads (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5)))
+  (isTable_tableLayer univ).readsAtMost_one (by rw [ZMod.card]; norm_num) (by
+    rw [card_univ, Fintype.card_prod, ZMod.card]
+    norm_num)
+
+example := (leads_tableLayer (univ : Finset (ZMod 5 × ZMod 5))).weight_le_sum
+  (weight := fun _ => 1) (fun _ => zero_le_one) fun pair outside => (outside (mem_univ pair)).elim
+
 end Transformer.TwoBases.TablePrice

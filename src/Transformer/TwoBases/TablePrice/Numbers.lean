@@ -1,18 +1,19 @@
 module
 
-public import Transformer.TwoBases.TablePrice.DecayTurn
+public import Transformer.TwoBases.TablePrice.RealClock
 
 /-!
-# The numbers for `(a / b + c) mod 97`
+# The numbers for `(a / b + c) mod 97`, by the product of the sizes
 
 Source: `experiments/capri_milli_convergence/task.md`, hypothesis E. The pairs `(x, c)`,
 `x = a / b`, are the 9,409 pairs of remainders modulo 97, and in the runs of the page 500 of them
-are hidden, so 8,909 are seen. The layers are those of product units.
+are hidden, so 8,909 are seen. The layers are those of product units;
+the plain weight decay is in `DecayNumbers.lean`.
 
 * `price_turns`: up to 950 seen pairs a table is cheaper than every clock, from 951 on a clock is
   cheaper than every table. `real_price_turns`: with real weights the numbers are 1,344 and 1,345.
-* `decay_turns`: in the plain weight decay a table is the cheaper one up to 96 pairs, and some clock
-  from 443 on, with real weights from 886 on. Between these numbers the order is open.
+* `summands_turn`: with every `x` and few values of `c` a table is cheaper than a clock up to 9
+  values, but never cheaper than the clock cut to the seen values.
 * `recorded_pairs`: on 8,909 seen pairs every table costs more than 9 times the clock, every layer
   whose units read at most 86 values of `x` or of `c` costs more than the clock, and no layer at all
   costs less than `8909 / 9409` of it.
@@ -73,53 +74,6 @@ theorem real_price_turns (nonempty : seen.Nonempty) :
     exact lt_of_lt_of_le ((clock_price_lt_iff nontrivial #seen 2).mpr
       (by rw [ZMod.card]; nlinarith)) ((isLeast_table seen).2 ⟨table, ⟨leads, is_table⟩, rfl⟩)
 
-/-- **The order in the plain weight decay**: up to 96 pairs some table needs less than every clock,
-from 443 on some clock needs less than every table, and from 886 on some clock with real weights.
-What happens between is not settled here, as the least weight decay of a clock is not known. -/
-theorem decay_turns (nonempty : seen.Nonempty) :
-    (#seen ≤ 96 → ∃ table : Layer (ZMod 97), table.Leads seen ∧ table.IsTable ∧
-      ∀ clock : Layer (ZMod 97), clock.Leads seen → clock.IsClock → table.decay < clock.decay) ∧
-    (443 ≤ #seen → ∃ clock : Layer (ZMod 97), clock.Leads univ ∧ clock.IsClock ∧
-      ∀ table : Layer (ZMod 97), table.Leads seen → table.IsTable → clock.decay < table.decay) ∧
-    (886 ≤ #seen → ∃ clock : Layer (ZMod 97), clock.Leads univ ∧ clock.IsClock ∧ clock.IsReal ∧
-      ∀ table : Layer (ZMod 97), table.Leads seen → table.IsTable → clock.decay < table.decay) := by
-  have card : (Fintype.card (ZMod 97) : ℝ) = 97 := by rw [ZMod.card]; norm_num
-  have table_cube : ((1 - 1 / 97 : ℝ) ^ (1 / 3 : ℝ) * #seen) ^ 3 = 96 / 97 * (#seen : ℝ) ^ 3 := by
-    rw [mul_pow, rpow_third_cube (by norm_num)]
-    norm_num
-  have clock_cube : (96 * (97 : ℝ) ^ (1 / 3 : ℝ)) ^ 3 = 96 ^ 3 * 97 := by
-    rw [mul_pow, rpow_third_cube (by norm_num)]
-  have table_ge : ∀ table : Layer (ZMod 97), table.Leads seen → table.IsTable →
-      3 * ((1 - 1 / 97 : ℝ) ^ (1 / 3 : ℝ) * #seen) ≤ table.decay := fun table leads is_table => by
-    simpa only [card] using (isLeast_decay_table seen).2 ⟨table, ⟨leads, is_table⟩, rfl⟩
-  refine ⟨fun few => ?_, fun many => ?_, fun many => ?_⟩
-  · obtain ⟨table, ⟨leads, is_table⟩, decay⟩ := (isLeast_decay_table seen).1
-    refine ⟨table, leads, is_table, fun clock leads is_clock => ?_⟩
-    refine lt_of_lt_of_le ?_ (le_decay_of_isClock nonempty leads is_clock)
-    have few_cube : (#seen : ℝ) ^ 3 ≤ 96 ^ 3 := by gcongr; exact_mod_cast few
-    rw [decay, card]
-    refine mul_lt_mul_of_pos_left (lt_of_pow_lt_pow_left₀ 3 (by positivity) ?_) (by norm_num)
-    rw [table_cube, show (97 - 1 : ℝ) = 96 by norm_num, rpow_two_thirds_cube (by positivity),
-      mul_pow, Real.sq_sqrt (by norm_num)]
-    linarith
-  · obtain ⟨clock, leads, is_clock, decay⟩ := exists_clock_decay_eq (ZMod 97)
-    refine ⟨clock, leads, is_clock, fun table leads is_table =>
-      lt_of_lt_of_le ?_ (table_ge table leads is_table)⟩
-    have many_cube : (443 : ℝ) ^ 3 ≤ (#seen : ℝ) ^ 3 := by gcongr; exact_mod_cast many
-    rw [decay, card, show (97 - 1 : ℝ) = 96 by norm_num]
-    refine mul_lt_mul_of_pos_left (lt_of_pow_lt_pow_left₀ 3 (by positivity) ?_) (by norm_num)
-    rw [table_cube, clock_cube]
-    linarith
-  · obtain ⟨clock, leads, is_clock, real, decay⟩ := exists_real_clock_decay_eq odd_card
-    refine ⟨clock, leads, is_clock, real, fun table leads is_table =>
-      lt_of_lt_of_le ?_ (table_ge table leads is_table)⟩
-    have many_cube : (886 : ℝ) ^ 3 ≤ (#seen : ℝ) ^ 3 := by gcongr; exact_mod_cast many
-    rw [decay, card, show 6 * ((97 - 1) * (97 : ℝ) ^ (1 / 3 : ℝ)) =
-      3 * (2 * (96 * (97 : ℝ) ^ (1 / 3 : ℝ))) by ring]
-    refine mul_lt_mul_of_pos_left (lt_of_pow_lt_pow_left₀ 3 (by positivity) ?_) (by norm_num)
-    rw [table_cube, mul_pow, clock_cube]
-    linarith
-
 /-- **The recorded split, with 8,909 of the 9,409 pairs seen.** A table costs more than 9 times the
 clock. A layer whose units read at most 86 of the 97 values of `x`, or of `c`, costs more than the
 clock. And no layer that leads by `1` at the seen pairs costs less than `8909 / 9409` of the clock,
@@ -147,6 +101,30 @@ theorem recorded_pairs (count : #seen = 8909) {layer : Layer (ZMod 97)} (leads :
     rw [card]
     linear_combination (8909 / 9409 * 96 : ℝ) * root
 
+/-- **Every `x` seen, and few values of `c`.** A table is cheaper than a clock up to 9 values of
+`c`, and dearer from 10 on, if the clock has to be a function of `q - x - c` for every `c`. But no
+more is asked of a layer than the seen values, and the clock cut to those is cheaper than every
+table for any number of them. It is the cheapest layer of all (`isLeast_of_summands`). -/
+theorem summands_turn {summands : Finset (ZMod 97)} (nonempty : summands.Nonempty) :
+    (#summands ≤ 9 → ∀ clock : Layer (ZMod 97), clock.Leads (univ ×ˢ summands) → clock.IsClock →
+      (tableLayer (univ ×ˢ summands)).price < clock.price) ∧
+    (10 ≤ #summands → ∀ table : Layer (ZMod 97), table.Leads (univ ×ˢ summands) → table.IsTable →
+      (clockLayer (univ : Finset (ZMod 97))).price < table.price) ∧
+    ∀ table : Layer (ZMod 97), table.Leads (univ ×ˢ summands) → table.IsTable →
+      (clockLayer summands).price < table.price := by
+  have pairs : #((univ : Finset (ZMod 97)) ×ˢ summands) = 97 * #summands := by
+    rw [card_product, card_univ, ZMod.card]
+  have turns := price_turns (univ_nonempty.product nonempty)
+  refine ⟨fun few => turns.1 (by omega), fun many => turns.2 (by omega),
+    fun table leads is_table => ?_⟩
+  have one : (1 : ℝ) ≤ #summands := by exact_mod_cast nonempty.card_pos
+  refine lt_of_lt_of_le ?_ ((isLeast_table _).2 ⟨table, ⟨leads, is_table⟩, rfl⟩)
+  rw [price_clockLayer, pairs, ZMod.card]
+  refine lt_of_pow_lt_pow_left₀ 2 (by positivity) ?_
+  rw [mul_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by norm_num)]
+  push_cast
+  nlinarith
+
 /-! The witnesses: tables and clocks of the pairs with small `c`, of any number up to `9409`. -/
 
 /-- Some set of pairs has any number of them up to `9409`. -/
@@ -166,5 +144,13 @@ example : ∃ seen : Finset (ZMod 97 × ZMod 97),
     9 * (clockLayer (univ : Finset (ZMod 97))).price < (tableLayer seen).price := by
   obtain ⟨seen, card⟩ := exists_seen (count := 8909) (by norm_num)
   exact ⟨seen, (recorded_pairs card (leads_tableLayer seen)).1 (isTable_tableLayer seen)⟩
+
+example := (summands_turn (singleton_nonempty (0 : ZMod 97))).2.2 _ (leads_tableLayer _)
+  (isTable_tableLayer _)
+
+example := (isLeast_real_of_all_seen (G := ZMod 97) odd_card).2
+  ⟨_, ⟨leads_realClockLayer univ, isReal_realClockLayer⟩, rfl⟩
+
+example := isLeast_real_clock (G := ZMod 97) odd_card (singleton_nonempty (0, 0))
 
 end Transformer.TwoBases.TablePrice

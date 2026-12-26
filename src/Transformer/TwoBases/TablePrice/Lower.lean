@@ -26,27 +26,6 @@ open Transformer.TwoBases.SelfFound
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
-/-- The weight `1` on every seen pair. -/
-def onSeen (seen : Finset (G × G)) (pair : G × G) : ℝ := if pair ∈ seen then 1 else 0
-
-omit [AddCommGroup G] in
-lemma sum_onSeen (seen : Finset (G × G)) : ∑ pair, onSeen seen pair = #seen := by
-  simp [onSeen]
-
-omit [AddCommGroup G] [Fintype G] in
-lemma onSeen_nonneg (seen : Finset (G × G)) (pair : G × G) : 0 ≤ onSeen seen pair := by
-  unfold onSeen
-  split_ifs <;> norm_num
-
-omit [AddCommGroup G] [Fintype G] in
-lemma onSeen_sq_le (seen : Finset (G × G)) (pair : G × G) : onSeen seen pair ^ 2 ≤ 1 := by
-  unfold onSeen
-  split_ifs <;> norm_num
-
-omit [AddCommGroup G] [Fintype G] in
-lemma onSeen_hidden (seen : Finset (G × G)) : ∀ pair ∉ seen, onSeen seen pair = 0 :=
-  fun _ outside => ite_eq_right outside
-
 namespace Layer
 
 variable {layer : Layer G} {seen : Finset (G × G)}

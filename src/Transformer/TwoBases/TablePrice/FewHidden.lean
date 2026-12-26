@@ -122,6 +122,8 @@ lemma fewHidden_but_two :
     fun c => two _ fun _ _ same => (Prod.mk.inj same).1,
     fun answer => two _ fun _ _ same => (Prod.mk.inj same).1⟩
 
+example := exists_extra fewHidden_but_two (by rw [ZMod.card])
+
 example := isLeast_of_few_hidden fewHidden_but_two (by rw [ZMod.card])
 
 example : (clockLayer (univ : Finset (ZMod 97))).Leads univ :=
