@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.BatchStaysLow
+public import Transformer.TwoBases.SelfFound.BatchStaysFew
 
 /-!
 # Right answers and drawn batches
@@ -14,14 +14,11 @@ Here the batches are drawn from all `903264`, for the loss is over all of them.
 * `drawn_run_stays_right`: from a loss below `level < rightLevel decay` gradient descent on drawn
   batches keeps all answers right for a number of steps, up to a small probability. The bend and the
   noise come from `lateBend` and from how far `upper` is above `lossFloor`.
-* `stays_right_with_batches_of_2048`: with numbers. At the weight decay `1 / 100`, from a loss of at
-  most `1 / 100` above `lossFloor`, with `2048` windows and rates of at most `10 ^ (-21)`, all
-  answers are right at each of `2 * 10 ^ 23` steps with probability at least `1 - exp (-1000)`.
+* `drawn_run_stays_right_ever`: for ever, if the squared rates have a finite sum.
+* `drawn_run_few_steps_right`: for the first `4 * count ^ 2` steps, with rates of at most
+  `lateDrawnRate` and probability at least `1 - exp (-count / 2)`.
 
-**How small this rate is.** The rates of the recorded runs of the transformer are `10 ^ 19` times
-larger. The number of steps makes up for it: these rates add up to `200`, twice the time in which
-the weight decay alone takes a weight down by the factor `e`. That is why the statement is not
-about a run that stands still. But no training has so many steps.
+`BatchStaysNumbers` puts in the numbers of the recorded runs. The rates are then below `10 ^ (-20)`.
 
 **What this does not say**: anything about AdamW, about rounding, or about the transformer. And it
 starts where all answers are right already.
@@ -121,5 +118,48 @@ theorem drawn_run_stays_right_ever (decay_pos : 0 < decay) (decay_le : decay ≤
     (late_bounds decay_pos (by linarith) excess_pos medium) most_pos slow room rates_mem squares
       start).trans (measure_mono fun _ low time =>
         picksFirst_of_lt_rightLevel decay_pos.le decay_le ((low time).trans_lt below))
+
+/-- **A rate for batches near the floor of the loss.** -/
+noncomputable def lateDrawnRate (count : ℕ) (decay excess rise : ℝ) : ℝ :=
+  batchRate count (lateBend decay excess) (lateSteep decay excess) rise
+
+/-- **All answers stay right for `4 * count ^ 2` steps with drawn batches and one small rate**, with
+probability at least `1 - exp (-count / 2)`. The loss at the start is at least `rise` below
+`rightLevel`, and `2 * rise` below `lossFloor decay + excess`.
+
+**What it does not say**: that a run gets there, or that a rate in use is this small. -/
+theorem drawn_run_few_steps_right (decay_pos : 0 < decay) (decay_le : decay ≤ 2 / 3)
+    (excess_pos : 0 < excess) (medium : lossFloor decay + excess ≤ 1164) (count_pos : 0 < count)
+    {rise : ℝ} (rise_pos : 0 < rise) {start : AllWeights k l}
+    (inside : jointLoss decay start + 2 * rise ≤ lossFloor decay + excess)
+    (below : jointLoss decay start + rise < rightLevel decay) {rates : ℕ → ℝ} {last : ℕ}
+    (last_le : last ≤ 4 * count ^ 2) (rates_mem : ∀ time < last,
+      0 ≤ rates time ∧ rates time ≤ lateDrawnRate count decay excess rise) :
+    1 - ENNReal.ofReal (Real.exp (-(count / 2))) ≤ drawsLaw Question count {draws | ∀ time ≤ last,
+      ∀ question, PicksFirst (drawnRun (batchStep decay rates) start draws time) question
+        (answer question)} :=
+  (drawn_run_few_steps decay_pos count_pos (late_floor_pos decay_pos (by linarith) excess_pos)
+    (bendsAtMost_lateBend decay_pos (by linarith) excess_pos medium) (lateBend_pos decay_pos _)
+    (late_bounds decay_pos (by linarith) excess_pos medium) rise_pos inside last_le rates_mem).trans
+      (measure_mono fun _ low time early =>
+        picksFirst_of_lt_rightLevel decay_pos.le decay_le ((low time early).trans_lt below))
+
+/-- Batches of `2048` questions for `16777216` steps, at the weight decay `1 / 100`, from a network
+with a loss of at most `1 / 100` above the floor. -/
+example : ∃ start : AllWeights (Fin 97) (Fin 97), 1 - ENNReal.ofReal (Real.exp (-1024)) ≤
+    drawsLaw Question 2048 {draws | ∀ time ≤ 16777216, ∀ question, PicksFirst (drawnRun
+      (batchStep (1 / 100) fun _ => lateDrawnRate 2048 (1 / 100) (1 / 5) (9 / 100)) start draws
+        time) question (answer question)} := by
+  obtain ⟨start, low⟩ := exists_low_start
+  have h := drawn_run_few_steps_right (count := 2048) (decay := 1 / 100) (excess := 1 / 5)
+    (rise := 9 / 100) (rates := fun _ => lateDrawnRate 2048 (1 / 100) (1 / 5) (9 / 100))
+    (last := 16777216) (start := start) (by norm_num) (by norm_num) (by norm_num)
+    (by unfold lossFloor; linarith [cheapestSquare_mem.2]) (by norm_num) (by norm_num)
+    (by linarith) (by unfold rightLevel; unfold lossFloor at low; linarith) (by norm_num)
+    fun _ _ => ⟨(batchRate_pos (by norm_num) (lateBend_pos (by norm_num) _) (steepest_pos
+      (by norm_num) (late_floor_pos (by norm_num) (by norm_num) (by norm_num)))
+        (by norm_num)).le, le_rfl⟩
+  rw [show -(((2048 : ℕ) : ℝ) / 2) = -1024 by norm_num] at h
+  exact ⟨start, h⟩
 
 end Transformer.TwoBases.SelfFound
