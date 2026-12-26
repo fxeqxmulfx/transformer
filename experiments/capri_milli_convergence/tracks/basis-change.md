@@ -188,3 +188,7 @@ Wave networks: 2, 5, 7, 115, 122.
     table away, so the dealt one is no control. The control of the same size is the table added once more, `+i` against `−i`: it disturbs block 4 as much and leaves it all of its table. For networks 106, 107 and 8 too, 10,000
     updates: half of the hidden pairs in none of the six by the time the additive arm has it in all, and in none of these three by 10,000.
 40. The own table kept and that of a random pair added (networks 0, 100, 108, 10,000 updates): half of the hidden pairs later than in the additive arm and earlier than with nothing changed, in 3 of 3: noise on the table makes it worth less.
+41. *Written after the first runs of 36, 39 and 40* (network 0 with its table twice: 2.6% of the hidden pairs at 15,000; with a dealt one added to its own: half after 2,500). Taking the table out, or dealing one
+    over it, also throws the network back (54% of the seen triples right at 250 updates), the table twice does not. So the harm alone might bring the clock. Control: more harm and the table left in the front, block 4
+    drawn anew and every weight trained, 6,000 updates, six networks: half of the hidden pairs in none by the time the additive arm has it, and in at most 1 of 6 by 6,000. To stay in the budget the dealt arm of 35 runs
+    5,000 updates in networks 107, 108 and 8.
