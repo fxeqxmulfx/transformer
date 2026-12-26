@@ -13,6 +13,7 @@
 
 use crate::model::P;
 use std::f64::consts::TAU;
+use std::ops::Range;
 
 /// The frequencies of a function of the distance, each with its mirror.
 pub const FREQUENCIES: usize = P / 2;
@@ -20,12 +21,24 @@ pub const FREQUENCIES: usize = P / 2;
 /// A function of the distance from the answer.
 pub type Profile = [f64; P];
 
+/// `[cosine, sine]` of each 97th of a turn.
+fn turns() -> &'static [[f64; 2]; P] {
+    static TURNS: std::sync::OnceLock<[[f64; 2]; P]> = std::sync::OnceLock::new();
+    TURNS.get_or_init(|| {
+        std::array::from_fn(|step| {
+            let (sine, cosine) = (TAU * step as f64 / P as f64).sin_cos();
+            [cosine, sine]
+        })
+    })
+}
+
 /// The amplitudes `[cosine, sine]` of `profile` at each frequency from 1 to 48.
 pub fn amplitudes(profile: &Profile) -> Vec<[f64; 2]> {
+    let turns = turns();
     let at = |frequency: usize| {
         let mut sums = [0.0; 2];
         for (distance, value) in profile.iter().enumerate() {
-            let (sine, cosine) = (TAU * (frequency * distance % P) as f64 / P as f64).sin_cos();
+            let [cosine, sine] = turns[frequency * distance % P];
             sums[0] += value * cosine * 2.0 / P as f64;
             sums[1] += value * sine * 2.0 / P as f64;
         }
@@ -43,10 +56,7 @@ pub struct Waves {
 
 impl Waves {
     pub fn new(frequencies: Vec<usize>) -> Self {
-        let turn = |at: usize| {
-            let (sine, cosine) = (TAU * (frequencies[at / P] * (at % P) % P) as f64 / P as f64).sin_cos();
-            [cosine, sine]
-        };
+        let turn = |at: usize| turns()[frequencies[at / P] * (at % P) % P];
         let turns = (0..frequencies.len() * P).map(turn).collect();
         Self { frequencies, turns }
     }
@@ -101,11 +111,11 @@ pub fn size(profile: &Profile) -> f64 {
 /// The rows of `scores` from their answers on: entry `d` of a row is the score at the distance `d`, less the row's mean.
 pub fn turned(scores: &[f32], answers: &[u32]) -> Vec<f32> {
     let mut out = vec![0.0; scores.len()];
-    for ((out, row), &answer) in out.chunks_mut(P).zip(scores.chunks(P)).zip(answers) {
+    for ((out, row), &answer) in out.as_chunks_mut::<P>().0.iter_mut().zip(scores.chunks(P)).zip(answers) {
         let (before, after) = row.split_at(answer as usize);
         out[..after.len()].copy_from_slice(after);
         out[after.len()..].copy_from_slice(before);
-        let mean = out.iter().sum::<f32>() / P as f32;
+        let mean = sum(out) / P as f32;
         out.iter_mut().for_each(|value| *value -= mean);
     }
     out
@@ -122,16 +132,21 @@ pub fn turned_back(rows: &[f32], answers: &[u32]) -> Vec<f32> {
     out
 }
 
-/// The mean of the rows.
-pub fn profile(rows: &[f32]) -> Profile {
+/// The sum of the rows.
+fn summed(rows: &[f32]) -> Profile {
     let mut sums = [0f64; P];
     for some in rows.chunks(64 * P) {
         let mut part = [0f32; P];
-        some.chunks(P).for_each(|row| part.iter_mut().zip(row).for_each(|(sum, value)| *sum += value));
+        some.as_chunks::<P>().0.iter().for_each(|row| part.iter_mut().zip(row).for_each(|(sum, value)| *sum += value));
         sums.iter_mut().zip(part).for_each(|(sum, one)| *sum += f64::from(one));
     }
+    sums
+}
+
+/// The mean of the rows.
+pub fn profile(rows: &[f32]) -> Profile {
     let count = (rows.len() / P) as f64;
-    sums.map(|sum| sum / count)
+    summed(rows).map(|sum| sum / count)
 }
 
 /// `e^x` for `x ≤ 0` to a few parts in 10⁷, in a form that vectorizes: `2^n` from the bits times a polynomial.
@@ -143,25 +158,40 @@ fn exponential(x: f32) -> f32 {
     let shifted = turns + 12_582_912.0;
     let whole = shifted - 12_582_912.0;
     let rest = (turns - whole) * std::f32::consts::LN_2;
+    // The integer is in the low bits, past those of 1.5 · 2²³.
+    let power = shifted.to_bits().wrapping_sub(0x4b40_0000 - 127) << 23;
     let series = 1.0
         + rest * (1.0 + rest * (0.5 + rest * (1.0 / 6.0 + rest * (1.0 / 24.0 + rest * (1.0 / 120.0 + rest / 720.0)))));
-    series * f32::from_bits((whole as i32 + 127).cast_unsigned() << 23)
+    series * f32::from_bits(power)
+}
+
+/// Eight sums and eight tops side by side, which vectorize where one does not.
+#[inline(always)]
+fn sum(row: &[f32; P]) -> f32 {
+    let (eights, rest) = row.as_chunks::<8>();
+    let mut sums = [0f32; 8];
+    eights.iter().for_each(|eight| (0..8).for_each(|at| sums[at] += eight[at]));
+    sums.iter().sum::<f32>() + rest.iter().sum::<f32>()
+}
+
+#[inline(always)]
+fn top(row: &[f32; P]) -> f32 {
+    let (eights, rest) = row.as_chunks::<8>();
+    let mut tops = [f32::NEG_INFINITY; 8];
+    eights
+        .iter()
+        .for_each(|eight| (0..8).for_each(|at| tops[at] = if eight[at] > tops[at] { eight[at] } else { tops[at] }));
+    tops.iter().chain(rest).copied().fold(f32::NEG_INFINITY, f32::max)
 }
 
 /// `softmax(row + offset) − onehot` of a row of [`turned`], into `out`, and its loss.
 #[inline(always)]
 fn residual(row: &[f32; P], offset: &[f32; P], out: &mut [f32; P]) -> f32 {
-    let mut top = f32::NEG_INFINITY;
-    for at in 0..P {
-        out[at] = row[at] + offset[at];
-        top = if out[at] > top { out[at] } else { top };
-    }
+    (0..P).for_each(|at| out[at] = row[at] + offset[at]);
+    let top = top(out);
     let answer = out[0];
-    let mut sum = 0.0;
-    for value in out.iter_mut() {
-        *value = exponential(*value - top);
-        sum += *value;
-    }
+    out.iter_mut().for_each(|value| *value = exponential(*value - top));
+    let sum = sum(out);
     let scale = 1.0 / sum;
     out.iter_mut().for_each(|value| *value *= scale);
     out[0] -= 1.0;
@@ -188,6 +218,9 @@ pub enum Shown {
     /// The network's clock, and beside it what [`Shown::Clock`] would add to it, but with the candidates of
     /// each answer shuffled: a change of the scores of the same size that is no clock.
     Shuffled(Profile),
+    /// The network's clock, and beside it these numbers on shuffled candidates: a change of a size that does not hang on
+    /// the network.
+    Beside(Profile),
     /// The clock as it is, which a spring of this strength pulls to this clock.
     Held(Profile, f64),
     /// The clock as it is and the answer's score higher by this number: less work and no clock.
@@ -220,41 +253,72 @@ fn narrow(profile: &Profile) -> [f32; P] {
     profile.map(|value| value as f32)
 }
 
+/// `work` on the two halves of `windows` windows, side by side.
+fn in_halves<T: Send>(windows: usize, work: impl Fn(Range<usize>) -> T + Sync) -> [T; 2] {
+    let middle = (windows / 2).next_multiple_of(64).min(windows);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| work(0..middle));
+        let second = work(middle..windows);
+        [first.join().unwrap(), second]
+    })
+}
+
+/// The mean of the rows of two halves, of the sums of each.
+fn joined(windows: usize, [one, other]: [&Profile; 2]) -> Profile {
+    std::array::from_fn(|at| (one[at] + other[at]) / windows as f64)
+}
+
 /// The gradient of a batch of `scores`, `windows × 97` by candidate, of the right `answers`, under `shown`.
 pub fn cut(waves: &Waves, shown: &Shown, shuffles: &[usize], scores: &[f32], answers: &[u32]) -> Cut {
-    let rows = turned(scores, answers);
-    let clock = waves.clock(&profile(&rows));
-    let windows = answers.len() as f64;
-    let none = [0f32; P];
-    let (own, own_loss) = residuals(&rows, |_| &none);
+    let windows = answers.len();
+    let turned = in_halves(windows, |half| {
+        let rows = turned(&scores[half.start * P..half.end * P], &answers[half]);
+        let sums = summed(&rows);
+        (rows, sums)
+    });
+    let clock = waves.clock(&joined(windows, [&turned[0].1, &turned[1].1]));
     let change = |to: &Profile| -> Profile { std::array::from_fn(|at| to[at] - clock[at]) };
-    let split = |offsets: &[[f32; P]]| {
-        let of = |window: usize| if offsets.len() == 1 { &offsets[0] } else { &offsets[answers[window] as usize] };
-        let (mut out, loss) = residuals(&rows, of);
-        let (own_mean, shown_mean) = (profile(&own), profile(&out));
-        let back = narrow(&waves.projected(&std::array::from_fn(|at| own_mean[at] - shown_mean[at])));
-        out.chunks_mut(P).for_each(|row| row.iter_mut().zip(back).for_each(|(value, back)| *value += back));
-        (out, loss)
+    let on_shuffled = |offset: Profile| -> Vec<[f32; P]> {
+        let offset = narrow(&offset);
+        shuffles.chunks(P).map(|order| std::array::from_fn(|at| offset[order[at]])).collect()
     };
-    let (mut out, loss) = match shown {
-        Shown::Own => (own.clone(), own_loss),
-        Shown::Clock(to) => split(&[narrow(&change(to))]),
-        Shown::Lead(lead) => split(&[std::array::from_fn(|at| if at == 0 { *lead as f32 } else { 0.0 })]),
-        Shown::Shuffled(to) => {
-            let change = narrow(&change(to));
-            let offsets: Vec<[f32; P]> =
-                shuffles.chunks(P).map(|order| std::array::from_fn(|at| change[order[at]])).collect();
-            split(&offsets)
-        }
-        Shown::Held(to, strength) => {
-            let pull = narrow(&change(to).map(|value| -strength * value));
-            let mut out = own.clone();
-            out.chunks_mut(P).for_each(|row| row.iter_mut().zip(pull).for_each(|(value, pull)| *value += pull));
-            (out, own_loss)
-        }
+    // The offsets that the clock's own push does not see: none, one for all rows, or one for each answer.
+    let offsets = match shown {
+        Shown::Own | Shown::Held(..) => Vec::new(),
+        Shown::Clock(to) => vec![narrow(&change(to))],
+        Shown::Lead(lead) => vec![std::array::from_fn(|at| if at == 0 { *lead as f32 } else { 0.0 })],
+        Shown::Shuffled(to) => on_shuffled(change(to)),
+        Shown::Beside(numbers) => on_shuffled(*numbers),
     };
-    out.iter_mut().for_each(|value| *value /= windows as f32);
-    Cut { cotangents: turned_back(&out, answers), losses: [own_loss / windows, loss / windows], clock }
+    let residuals = in_halves(windows, |half| {
+        let rows = &turned[usize::from(half.start > 0)].0;
+        let (own, own_loss) = residuals(rows, |_| &[0f32; P]);
+        if offsets.is_empty() {
+            return (own, [own_loss, own_loss], [0.0; P]);
+        }
+        let of = |window: usize| {
+            if offsets.len() == 1 { &offsets[0] } else { &offsets[answers[half.start + window] as usize] }
+        };
+        let (out, loss) = residuals(rows, of);
+        let (own_sums, sums) = (summed(&own), summed(&out));
+        (out, [own_loss, loss], std::array::from_fn(|at| own_sums[at] - sums[at]))
+    });
+    let push = match shown {
+        Shown::Held(to, strength) => change(to).map(|value| -strength * value),
+        _ => waves.projected(&joined(windows, [&residuals[0].2, &residuals[1].2])),
+    };
+    let push = narrow(&push);
+    let scale = 1.0 / windows as f32;
+    let cotangents = in_halves(windows, |half| {
+        let mut out = residuals[usize::from(half.start > 0)].0.clone();
+        out.as_chunks_mut::<P>()
+            .0
+            .iter_mut()
+            .for_each(|row| (0..P).for_each(|at| row[at] = (row[at] + push[at]) * scale));
+        turned_back(&out, &answers[half])
+    });
+    let loss = |at: usize| (residuals[0].1[at] + residuals[1].1[at]) / windows as f64;
+    Cut { cotangents: cotangents.concat(), losses: [loss(0), loss(1)], clock }
 }
 
 #[cfg(test)]
@@ -364,6 +428,22 @@ mod tests {
         let moves: Vec<f32> = blind.cotangents.iter().zip(&other.cotangents).map(|(a, b)| a - b).collect();
         let rows = turned(&moves, &answers);
         assert!(rows.chunks(P).all(|row| apart(row, &rows[..P]) < 1e-7));
+    }
+
+    /// `cargo test --release feedback_loop -- --ignored --nocapture`: the time of a batch on one thread.
+    #[test]
+    #[ignore]
+    fn time_of_a_cut() {
+        let (waves, clock) = known();
+        let (scores, answers) = scores(2048, &clock, 3.0, 2.0);
+        let orders = shuffles(1);
+        for (name, shown) in
+            [("own", Shown::Own), ("clock", Shown::Clock([0.0; P])), ("shuffled", Shown::Shuffled([0.0; P]))]
+        {
+            let start = std::time::Instant::now();
+            let sum: f32 = (0..200).map(|_| cut(&waves, &shown, &orders, &scores, &answers).cotangents[5]).sum();
+            println!("{name}: {:.3} ms, {sum}", start.elapsed().as_secs_f64() * 5.0);
+        }
     }
 
     /// The shuffled offset has the size of the clock's in every row, and its mean over the answers is small.

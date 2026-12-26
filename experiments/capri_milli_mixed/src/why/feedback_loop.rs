@@ -12,6 +12,7 @@
 //! - `own`: nothing is changed. `own:0:0` is plain training, and `own:0:N` runs `N` updates through this file's loss, a check.
 //! - `clock`: all but the clock sees a clock of `SIZE` times the reference; 0 takes the clock out of its loss.
 //! - `shuffled`: the scores that it sees are changed by the same numbers, on shuffled candidates.
+//! - `beside`: it sees the clock as it is and `SIZE` times the reference beside it, on shuffled candidates, whatever the clock does.
 //! - `held`: a spring in the loss holds the network's clock itself at `SIZE` times the reference.
 //! - `lead`: it sees the answer's score higher by `SIZE`.
 //!
@@ -65,7 +66,9 @@ impl Condition {
             return Err(format!("why feedback-loop: {text} is not KIND:SIZE:LENGTH").into());
         };
         let condition = Self { kind: kind.into(), size: size.parse()?, length: length.parse()? };
-        if !["own", "clock", "shuffled", "held", "lead"].contains(&kind) || !condition.length.is_multiple_of(CHUNK) {
+        if !["own", "clock", "shuffled", "beside", "held", "lead"].contains(&kind)
+            || !condition.length.is_multiple_of(CHUNK)
+        {
             return Err(format!("why feedback-loop: no condition {text}").into());
         }
         Ok(condition)
@@ -76,6 +79,7 @@ impl Condition {
         match self.kind.as_str() {
             "clock" => Shown::Clock(clock),
             "shuffled" => Shown::Shuffled(clock),
+            "beside" => Shown::Beside(clock),
             "held" => Shown::Held(clock, SPRING),
             "lead" => Shown::Lead(self.size),
             _ => Shown::Own,
