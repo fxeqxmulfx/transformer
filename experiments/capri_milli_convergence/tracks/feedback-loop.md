@@ -105,3 +105,16 @@ clock, `ρ₁`, both read after 4,000 updates without one. The rate without the 
 models G holds, above 0.65 it is refuted, in between the loop does a part. I expect `ρ₁` = 0.8, `ρ₀` = 0.3 and so 0.4. Seed 8 has no save at 110,000 and is left out of `ρ₁`.
 
 To stay in the budget `held:0:24000` goes to seeds 106, 107 and 119 only, and the natural run of order 1001 to seeds 8, 106 and 107 (in these it is 100 to 900 off the saved run).
+
+## Is it the table that did not ripen? Added after `held:0` was complete for 4,000 and 12,000
+
+The waits after `held:0`: from `U` for 4,000 updates 25,186, 20,450, 20,408, 24,040, 19,239 (seeds 106, 107, 111, 112, 119), for 12,000 updates 22,178, 21,656, 19,048, 24,623, 18,860, and from `U + 10,000` for 4,000
+updates 12,489, 9,235, 9,777, 13,770, 9,592. So `ρ₀` is 0.07 on the mean and `ρ₁` 1.09: by the rule G holds. One other reading is left. The spring takes the clock out of the *scores*. What makes its waves may live on in the lower
+blocks, more of it in an older model, and die slowly under the spring. Then the wait would show the remains of the clock, and the table could ripen unseen.
+
+**The test:** the table alone, moved by hand into the model of `U`, as in *What ripens slowly*: `cause refit DIR U OUT table OTHER:UPDATE` trains the model of `U` for 10,000 updates to give its own scores with the
+table of another model, and then the plain wait is read. Seeds 106, 107 and 111, each with its own table (the control), the table of the run itself at `U + 10,000`, which aged with the clock, and the table of the end of `held:0:12000`, which aged 12,000 without.
+
+**Predictions.** With the table of `U + 10,000` the wait is shorter than the control's by 6,000 or more. If G holds, the table that aged without a clock shortens it by less than a third of that; if the table ripened unseen, by more than two thirds. I expect G to hold.
+
+To pay for it `held:0:24000` is dropped, whose question is answered.
