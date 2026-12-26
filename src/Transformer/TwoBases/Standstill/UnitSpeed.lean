@@ -22,7 +22,7 @@ length; this is the simplest rule that does not see the size of the slope.
 So for these starts the flatness of the loss alone makes no long wait. From other starts nothing is
 said, and nothing of AdamW itself. What could hold AdamW there is a slope that is small beside its
 own noise: then the running size is that of the noise, and the step is again in proportion to the
-slope. That is an argument, and nothing here proves it.
+slope. Nothing here proves that. `TwoBases.AdaptiveStandstill` has the wait in a model of one mode.
 -/
 
 @[expose] public section
