@@ -102,6 +102,34 @@ What follows from them:
    `table-shuffled` (8 seeds of 8, 1/256 by chance), and `then-wrong` against `then-random`.
 4. So a plain run waits for a character to grow in the table, which only pays once `c` multiplies the character of `a` by that of `b`. This last sentence joins the causes above to the reading of the table; it was not tested by itself.
 
+## Fourth stage, after the review: design and predictions (written before its runs)
+
+Checked first, on the review's own logs and weights and on those of the tracks `symmetry`, `characters` and `standstill`. What bears on the design:
+
+- With a table of `(a, b)` without a rule in the place of `a / b` in the answer (`symmetry`, *random-quotient*, seeds 100 to 105) the exit comes at 8,250 to 9,250, 0.35 to 0.77 of the plain run's. So part of the
+  standstill is there without any division.
+- With the table held at its first rows 2 of 6 seeds leave (review). Holding the rows also keeps them from everything else they do: in a plain run the 97 rows become alike in the warmup, the part of their mean square that is not common to all falls from 0.99
+  to 0.08 at update 5,000 (seeds 112 to 115), and grows again slowly.
+- A character planted *during* the standstill does not end it. In `characters` one was brought to 16 to 19% of the rows' centered power at update 10,000: exits 1,000 to 14,500 updates later, against 1,250 to 18,750 with noise of the same size,
+  6 seeds. In seed 101 its share is back at 2.6% after 2,500 updates. In `standstill` 8% at 7,500 does as little. The same 16% in the *first* table gives an exit at 3,250 to 3,500. My claim that the characters are what a plain run lacks does not follow from the second without the
+  first. But 16% of the power of rows that are alike is 2% of their mean square, and of the first table's it is 16%, so the doses differ too.
+
+**G. The learned table in a plain run.** Seeds 112 to 115. At update 5,000 the weights of the plain run (cohort), its table replaced by the one that the review's `then-wrong` had learned by then, moments 0, plain windows, to 12,000. The control has the same rows dealt to the numbers in another order.
+The same tables with all other weights at their first values are the review's `kept-table` (1,250 to 2,250 updates to the exit) and `kept-dealt` (none within 7,000), so the four arms are a table of two by two: rows in order or not, the rest at its start or in the standstill.
+
+- *Foretold:* in order, the exit comes within 5,000 updates in at least 3 of 4; dealt, within 7,000 in at most 1 of 4. Then the characters are enough whatever the rest is, if they are large enough, and what the standstill lacks is them.
+- If rows in order need more than 5,000 in at least 3 of 4, the gift works on a network at its start only, and the headline falls.
+
+**H. Characters kept small.** The plain recipe from the cohort's weights at 7,500, moments 0. Every 50 updates each of the 48 characters that has more than 2.6% of the centered power of the 96 nonzero rows (48 itself: 1.3%), the most that rows without order give, is brought back to that. Everything else in the table may move.
+The control of the same seed loses the very same parts at the same updates, each from the row of another number. Seeds: all eight of the cohort whose plain exit lies between 12,500 and 14,750 (100, 103, 106, 109, 112, 116, 126, 130), chosen by the plain runs alone so that the runs are short. To 22,500, or 500 updates after the exit.
+
+- *Foretold:* the control leaves in 8 of 8, 4,000 to 9,000 updates after 7,500 in the median. The capped run waits longer than its control in at least 7 of 8 (by chance 9 in 256), and at least 4 of 8 have not left by 22,500.
+- Of the capped runs that leave, at least 3 in 4 do it by the square class of `x` alone or by an additive wave from `b`, read 500 updates after the exit.
+- If the characters in the table only follow what `c` does, the ratio of the waits is between 0.8 and 1.25 in the median.
+
+**I. Additive waves in the first table, again.** In 3 of the 4 runs of `table-waves` `x` came to `c` from `b` as an additive wave, against 2 of 28 plain runs. That comparison was chosen after the data were seen. Four fresh seeds, 112, 113, 114 and 118, to 20,000, if the budget of
+300,000 updates leaves room. *Foretold:* an additive wave from `b` (`F` ≥ 0.5 and a wave the best readout at `b`) in at least 3 of 4.
+
 ## Mistakes on the way
 
 - `product-first`, `a b` in the place of `a`, was to be the control of `clear-first` and left at 2,000 (4 seeds, 1,750 to 2,250). `a b` is a square modulo 97 exactly when `a / b` is, so it shows one bit of the quotient in
