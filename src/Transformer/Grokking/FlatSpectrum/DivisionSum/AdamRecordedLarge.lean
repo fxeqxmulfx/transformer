@@ -12,10 +12,10 @@ The statements are not there.
 The second case of `RowsFit` at a ratio `ε / decay` of at least `9 / 20`: a row of an energy
 `middle ≥ 2` with `31` vectors in the kernel of `V`. The row is left as it is. With `root² = middle`
 
-* it sends at most `root³ / 8` to the kernel (`escape_le_cube`), and what this costs is at most
-  `root³` times a polynomial of the third degree (`escape_mul_cost_le`);
-* its reading `r` is above `ratio · middle`, because `r ≥ ratio · middle + r² / 97`, by a factor that
-  grows to `2` where the energy ends (`reading_sq_ge`).
+* it sends at most `root³ / 8` to the kernel (`escape_le_cube` of `AdamRecordedRows`), and what this
+  costs is at most `root³` times a polynomial of the third degree (`escape_mul_cost_le`);
+* its reading `r` is above `ratio · middle`, because `r ≥ ratio · middle + r² / 97`, by a factor
+  that grows to `2` where the energy ends (`reading_sq_ge`).
 
 What remains is an inequality in `root` between `√2` and `7.35`, proved on three pieces.
 -/
@@ -81,21 +81,6 @@ lemma polynomial_le_high {root : ℝ} (lower : 59 / 10 ≤ root) (upper : root �
   have second := sq_nonneg shift
   ring_nf
   linarith
-
-/-- What a row of the energy `root²` sends to the kernel is at most `root³ / 8`. -/
-lemma escape_le_cube {root peak high escape : ℝ} (root_pos : 0 < root) (peak_nonneg : 0 ≤ peak)
-    (escape_nonneg : 0 ≤ escape) (above : root ^ 2 + peak ^ 2 ≤ high)
-    (quarter : escape * high ≤ (root ^ 2) ^ 2 * peak / 4) : escape ≤ root ^ 3 / 8 := by
-  have cube_pos := pow_pos root_pos 3
-  have square_pos := pow_pos root_pos 2
-  rcases peak_nonneg.eq_or_lt with zero | positive
-  · rw [← zero] at above quarter
-    have : escape * root ^ 2 ≤ 0 := by nlinarith [mul_le_mul_of_nonneg_left above escape_nonneg]
-    have : escape ≤ 0 := nonpos_of_mul_nonpos_left this square_pos
-    linarith
-  · refine le_of_mul_le_mul_right ?_ (mul_pos root_pos positive)
-    have twice : 2 * (root * peak) ≤ high := by nlinarith [sq_nonneg (root - peak)]
-    nlinarith [mul_le_mul_of_nonneg_left twice escape_nonneg]
 
 /-- What a row sends to the kernel, times the cost of the frame at `share = 4 / root`. -/
 lemma escape_mul_cost_le {root peak high escape : ℝ} (root_pos : 0 < root) (peak_nonneg : 0 ≤ peak)
@@ -183,6 +168,12 @@ lemma reading_sq_ge {ratio reading errors middle : ℝ} (ratio_ge : 9 / 20 ≤ r
   rw [← mul_pow]
   refine pow_le_pow_left₀ (mul_nonneg ratio_pos.le (by linarith)) ?_ 2
   nlinarith [sq_nonneg (reading - 97 / 4)]
+
+example := polynomial_le_low (root := 2) (by norm_num) (by norm_num)
+
+example := polynomial_le_middle (root := 5) (by norm_num) (by norm_num)
+
+example := polynomial_le_high (root := 7) (by norm_num) (by norm_num)
 
 /-- The energy `4` of a row, with the largest single energy `1` and the reading `3`. -/
 example := escape_mul_cost_le (root := 2) (peak := 1) (high := 5) (escape := 1 / 2) (by norm_num)

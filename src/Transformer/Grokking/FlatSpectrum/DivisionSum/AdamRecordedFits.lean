@@ -11,15 +11,13 @@ The statements are not there.
 
 `rowsFit_of_half_ratio` is the second case of `AdamRecordedRows`: `RowsFit` for `97` columns, `31`
 vectors and a ratio `ε / decay` of at least `9 / 20`. The mean over `count` questions at `ε = 10⁻⁸`
-and decay `0.01` has the ratio `count / 10⁶`, which is `0.4516…` for the `451632` questions of a half
-split. The complex width `128 = 97 + 31` has `31` such vectors.
+and decay `0.01` has the ratio `count / 10⁶`, which is `0.4516…` for the `451632` questions of a
+half split. The complex width `128 = 97 + 31` has `31` such vectors.
 
-With `20` vectors or fewer the same inequality is false at the ratio of the half split
-(`not_rowsFit_of_le_twenty`), so this argument does not come below the width `118` there. Between `21`
-and `30` vectors nothing is said.
-
-`largest_lt_of_large_ratio` and `largest_lt_of_half_ratio` read the last inequality of
-`exists_errors_le` at these constants: the errors on the seen questions are below `sin (π / 97)`.
+With `20` vectors or fewer the same inequality is false at the ratio `0.451632` of the half split
+(`not_rowsFit_of_le_twenty`), so below the width `118` this argument does not have every `V` there.
+For `21` to `30` vectors nothing is proved there, and at the larger ratios of a mean over more
+questions nothing is proved about fewer than `31` vectors either way.
 -/
 
 @[expose] public section
@@ -87,8 +85,8 @@ lemma plain_of_two_le_middle {ratio reading errors middle peak high escape : ℝ
     · exact plain_of_floor ratio_ge root_pos upper level_le moved (sq_nonneg _)
         (far (by nlinarith)) (polynomial_le_high third upper)
 
-/-- **At a ratio `ε / decay` of at least `9 / 20` `31` vectors are enough**: the decay `0.01` with the
-mean over at least `450000` questions, at the width `128 = 97 + 31`. -/
+/-- **At a ratio `ε / decay` of at least `9 / 20` `31` vectors are enough**: the decay `0.01` with
+the mean over at least `450000` questions, at the width `128 = 97 + 31`. -/
 theorem rowsFit_of_half_ratio {ratio : ℝ} (ratio_ge : 9 / 20 ≤ ratio) :
     RowsFit 97 31 ratio (1 / 20) := by
   intro reading errors middle peak high escape reading_nonneg errors_nonneg peak_nonneg
@@ -100,11 +98,12 @@ theorem rowsFit_of_half_ratio {ratio : ℝ} (ratio_ge : 9 / 20 ≤ ratio) :
       split cauchy above below quarter cubic large
     exact ⟨share, share_pos, Or.inl fits⟩
 
-/-- **With `20` vectors or fewer the argument fails at the decay `0.01`**: at the ratio
-`0.451632` of the half split `RowsFit` is false for every `count ≤ 20` and every `gain ≥ 0`. A row with
-the energy `3.5` and the largest single energy `2` breaks both cases.
+/-- **With `20` vectors or fewer the argument fails at the decay `0.01`**: at the ratio `0.451632`
+of the half split `RowsFit` is false for every `count ≤ 20` and every `gain ≥ 0`. A row with the
+energy `3.5` and the largest single energy `2` breaks both cases.
 
-This is about `RowsFit`, and so about this way to widths up to `117`. It does not say that a limit of
+This is about `RowsFit`, and so about this way to widths up to `117` with the mean over half of the
+questions; at the ratio of a mean over more of them nothing is said. It does not say that a limit of
 such a width answers a seen question wrongly: no factors with such a row are given. -/
 theorem not_rowsFit_of_le_twenty {count gain : ℝ} (count_pos : 0 < count) (count_le : count ≤ 20)
     (gain_nonneg : 0 ≤ gain) : ¬ RowsFit 97 count (451632 / 10 ^ 6) gain := by
@@ -136,56 +135,14 @@ theorem not_rowsFit_of_le_twenty {count gain : ℝ} (count_pos : 0 < count) (cou
   · norm_num at second extra
     nlinarith
 
-/-- The last inequality of `exists_errors_le` with one vector, for a ratio of at least `45`. -/
-lemma largest_lt_of_large_ratio {unit decay largest : ℝ} (unit_pos : 0 < unit)
-    (decay_pos : 0 < decay) (ratio : 45 * decay ≤ unit) (decay_le : decay ≤ 1 / 50)
-    (strength_le : unit * decay ≤ 1 / 400)
-    (closed : 4 * largest ≤ 7 * (8 * 97 * decay / (27 * (1 / 10) * unit) + 1) *
-      (4 * 9312 * decay ^ 4 * largest + (2 + 201 / 50) * (unit * decay) ^ 2)) :
-    largest < (3237 / 100000) ^ 2 := by
-  by_contra! large
-  have quotient : 8 * 97 * decay / (27 * (1 / 10) * unit) ≤ 6388 / 1000 := by
-    rw [div_le_iff₀ (by positivity)]
-    linarith
-  have strength : (unit * decay) ^ 2 ≤ (1 / 400) ^ 2 :=
-    pow_le_pow_left₀ (by positivity) strength_le 2
-  have fourth : decay ^ 4 ≤ (1 / 50) ^ 4 := pow_le_pow_left₀ decay_pos.le decay_le 4
-  have largest_nonneg : 0 ≤ largest := (by positivity : (0 : ℝ) ≤ (3237 / 100000) ^ 2).trans large
-  have inner : 4 * 9312 * decay ^ 4 * largest + (2 + 201 / 50) * (unit * decay) ^ 2 ≤
-      4 * 9312 * (1 / 50) ^ 4 * largest + (2 + 201 / 50) * (1 / 400) ^ 2 := by gcongr
-  have bounded := closed.trans (mul_le_mul (mul_le_mul_of_nonneg_left (add_le_add_left quotient 1)
-    (by norm_num)) inner (by positivity) (by norm_num))
-  norm_num at bounded large
-  linarith
+/-- The energy `4` of a row at the ratio `1 / 2`, with the reading `2`. -/
+example := plain_of_floor (ratio := 1 / 2) (reading := 2) (root := 2) (escape := 1 / 2)
+  (level := 200) (floor := 16) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num)
 
-/-- The same with `31` vectors at the decay `0.01` and the mean over `10⁶ · share` questions. -/
-lemma largest_lt_of_half_ratio {share largest : ℝ} (lower : 451632 / 10 ^ 6 ≤ share)
-    (upper : share ≤ 903264 / 10 ^ 6)
-    (closed : 4 * 31 ^ 2 * largest ≤
-      3953 * (8 * 97 * (1 / 100) / (27 * (1 / 20) * (share / 100)) + 1) *
-        (4 * 9312 * (1 / 100) ^ 4 * largest +
-          (2 + 201 / 50 * 31) * (share / 100 * (1 / 100)) ^ 2)) :
-    largest < (3237 / 100000) ^ 2 := by
-  have share_pos : 0 < share := by linarith
-  by_contra! large
-  have cleared := mul_le_mul_of_nonneg_left closed share_pos.le
-  have value : share * (3953 * (8 * 97 * (1 / 100) / (27 * (1 / 20) * (share / 100)) + 1) *
-      (4 * 9312 * (1 / 100) ^ 4 * largest +
-        (2 + 201 / 50 * 31) * (share / 100 * (1 / 100)) ^ 2)) =
-      3953 * (15520 / 27 + share) * (4 * 9312 * (1 / 100) ^ 4 * largest +
-        (2 + 201 / 50 * 31) * (share / 10 ^ 4) ^ 2) := by
-    field_simp
-    ring
-  rw [value] at cleared
-  have factor : 3953 * (15520 / 27 + share) ≤ 2276000 := by linarith
-  have largest_nonneg : 0 ≤ largest := (by positivity : (0 : ℝ) ≤ (3237 / 100000) ^ 2).trans large
-  have bounded := cleared.trans (mul_le_mul_of_nonneg_right factor (by positivity))
-  have ends : 0 ≤ (share - 451632 / 10 ^ 6) * (903264 / 10 ^ 6 - share) :=
-    mul_nonneg (by linarith) (by linarith)
-  have grown : (3237 / 100000) ^ 2 * (3844 * share - 848) ≤ largest * (3844 * share - 848) :=
-    mul_le_mul_of_nonneg_right large (by linarith)
-  norm_num at bounded grown ends
-  nlinarith
+example := plain_of_two_le_middle (ratio := 1 / 2) (reading := 3) (errors := 1) (middle := 4)
+  (peak := 1) (high := 5) (escape := 1 / 2) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
 
 /-- The ratio of the mean over the `451632` questions of a half split at `ε = 10⁻⁸` and decay
 `0.01`. -/

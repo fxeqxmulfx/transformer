@@ -14,12 +14,12 @@ the task `(a / b + c) mod 97`, whose table has `97` columns. The statements are 
 
 * `rowsFit_of_large_ratio`: at a ratio of at least `45` one vector in the kernel of `V` is enough.
   The energy of a row is then at most `97 / (4 · 45) < 0.54`, so no weight is near the wall.
-* `rowsFit_of_half_ratio`: at a ratio of at least `9 / 20` `31` vectors are enough. The energy of a row
-  goes up to `54`, and weights near the wall are possible. A row of an energy up to `2` is rescaled,
-  a row of a larger energy is left as it is.
+* `rowsFit_of_half_ratio`: at a ratio of at least `9 / 20` `31` vectors are enough. The energy of a
+  row goes up to `54`, and weights near the wall are possible. A row of an energy up to `2` is
+  rescaled, a row of a larger energy is left as it is.
 
-With `count` between `451632` and `903264` the first case has the decay `10⁻⁴` and the second one the
-decay `0.01`.
+With `count` between `451632` and `903264` the first case has the decay `10⁻⁴` and the second one
+the decay `0.01`.
 -/
 
 @[expose] public section
@@ -44,6 +44,21 @@ lemma escape_le_sq {middle peak high escape : ℝ} (peak_nonneg : 0 ≤ peak)
   · refine le_of_mul_le_mul_right ?_ positive
     nlinarith [mul_le_mul_of_nonneg_left (by nlinarith [sq_nonneg peak] : middle ≤ high)
       escape_nonneg]
+
+/-- What a row of the energy `root²` sends to the kernel is at most `root³ / 8`. -/
+lemma escape_le_cube {root peak high escape : ℝ} (root_pos : 0 < root) (peak_nonneg : 0 ≤ peak)
+    (escape_nonneg : 0 ≤ escape) (above : root ^ 2 + peak ^ 2 ≤ high)
+    (quarter : escape * high ≤ (root ^ 2) ^ 2 * peak / 4) : escape ≤ root ^ 3 / 8 := by
+  have cube_pos := pow_pos root_pos 3
+  have square_pos := pow_pos root_pos 2
+  rcases peak_nonneg.eq_or_lt with zero | positive
+  · rw [← zero] at above quarter
+    have : escape * root ^ 2 ≤ 0 := by nlinarith [mul_le_mul_of_nonneg_left above escape_nonneg]
+    have : escape ≤ 0 := nonpos_of_mul_nonpos_left this square_pos
+    linarith
+  · refine le_of_mul_le_mul_right ?_ (mul_pos root_pos positive)
+    have twice : 2 * (root * peak) ≤ high := by nlinarith [sq_nonneg (root - peak)]
+    nlinarith [mul_le_mul_of_nonneg_left twice escape_nonneg]
 
 /-- **At a ratio `ε / decay` of at least `45` one vector is enough**: the decay `10⁻⁴` with the mean
 over at least `450000` questions. -/
@@ -129,5 +144,8 @@ example := rescaled_of_middle_le_two (ratio := 1 / 2) (reading := 1) (errors := 
   (peak := 1 / 2) (high := 5 / 4) (escape := 1 / 10) (by norm_num) (by norm_num) (by norm_num)
   (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
   (by norm_num) (by norm_num)
+
+example := escape_le_cube (root := 2) (peak := 1) (high := 5) (escape := 1 / 2) (by norm_num)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num)
 
 end Transformer.Grokking.FlatSpectrum.DivisionSum
