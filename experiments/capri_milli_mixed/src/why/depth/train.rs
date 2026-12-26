@@ -195,11 +195,11 @@ fn one(cuda: &Cuda, args: &[String]) -> Result<()> {
     }
     let last = report(&mut model, update, half)?;
     writeln!(log, "final{}", last.line(0.0, start.elapsed().as_secs_f64()))?;
-    // What was cut is still 0; of a shorter network the parts were cut before the blocks went, so it is asked of its zeros.
-    let zero = |weights: &[f32]| weights[..shape.gains()].iter().filter(|&&weight| weight == 0.0).count();
-    let (before, after) = (zero(&weights), zero(&model.weights()?));
-    if after < before {
-        return Err(format!("{}: {before} weights were cut, {after} are still 0", options.label).into());
+    // What was cut is still 0. A first weight may be 0 by its draw too, so the places are those that a cut of ones leaves at 0.
+    let (kept, _) = parts::cut(&vec![1.0; whole.parameters()], whole, &options.without)?;
+    let grown = kept.iter().zip(&model.weights()?).filter(|&(&kept, &weight)| kept == 0.0 && weight != 0.0).count();
+    if grown > 0 {
+        return Err(format!("{}: {grown} weights that were cut are not 0", options.label).into());
     }
     #[rustfmt::skip]
     let result = format!(
