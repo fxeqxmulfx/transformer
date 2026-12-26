@@ -3,25 +3,27 @@ module
 public import Transformer.TwoBases.TwoRoads.FreeDivisions
 
 /-!
-# A memory of whole divisions favours the other road, once it has more than half of them
+# Beside a memory of whole divisions one sine can be steeper than the uncut Legendre unit
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: "That the table of divisions is made
 from the memory of triples stays a guess."
 
-`Memory` has a memory that leaves the same share everywhere, and it gives neither road an advantage.
-Here is a memory that does favour the other road: it knows whole divisions `a / b`, with every `c`,
-and leaves the set `free` of the divisions to the two roads. Let it leave `count` of the 96
-divisions of each nonzero quotient.
+`Memory` has a memory that leaves the same share everywhere, and both gains shrink by it. Here the
+memory knows whole divisions `a / b`, with every `c`, and leaves the set `free` of the divisions to
+the two roads. Let it leave `count` of the 96 divisions of each nonzero quotient.
 
 * `legendre_pull_free`: the unit of the Legendre symbol has the pull `count / 96 · √9312`.
 * `sine_pull_free`: the unit of one sine, with its table cut to the free divisions, has the pull
-  `√(count / 96) · √4656`. A table can gather all its size at the free places, two rows can not.
-* `sine_steeper_iff`: so the sine is the steeper one if and only if less than half of the divisions
-  are free.
+  `√(count / 96) · √4656`. A table can gather all its size at the free places.
+* `sine_steeper_iff`: so the sine is the steeper one of these two units if and only if less than
+  half of the divisions are free.
 
-**What this does not say.** These are the units that are steepest without a memory. With one other
-rows may be steeper in the common road, for a set of free divisions that two rows can find. And the
-memory of the runs is of single triples, drawn at random: it holds no whole divisions.
+**What this does not say.** It does not say that such a memory favours the other road. The Legendre
+unit here keeps the rows that it has without a memory. In the example below the free divisions are
+those by 24 denominators, and there a unit of the common road with its row of `b` cut to these 24 is
+again `√2` times as steep as the sine (`CutRows`). Whether some set of free divisions favours the
+other road over every unit of the common one is open. And the memory of the runs is of single
+triples, drawn at random: it holds no whole divisions.
 -/
 
 @[expose] public section
@@ -149,8 +151,9 @@ lemma count_free (denominators : Finset (ZMod 97)ˣ) (quotient : ZMod 97) :
     change quotient * (pair.2 : ZMod 97) = pair.1
     rw [← (mem_filter.1 member).2, div_mul_cancel₀ _ pair.2.ne_zero]
 
-/-- A memory of the divisions by 72 of the 96 denominators: a quarter of the Legendre symbol's pull
-is left and half of that of the sine, which is now the steeper one. -/
+/-- A memory of the divisions by 72 of the 96 denominators: a quarter of the pull of the uncut
+Legendre unit is left and half of that of the sine, which is the steeper one of these two. A unit of
+the common road with a cut row is steeper than both, see the example of `CutRows`. -/
 example : ∃ free : Finset Pair,
     ⟪leftScores (allButFree free), commonScores (legendreWeights (0 : Fin 2))⟫_ℝ = √9312 / 4 ∧
       ⟪leftScores (allButFree free), otherScores (oneUnit (0 : Fin 2) (freeDivisions 4 free 24)

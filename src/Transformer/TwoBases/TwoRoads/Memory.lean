@@ -3,7 +3,7 @@ module
 public import Transformer.TwoBases.TwoRoads.Race
 
 /-!
-# A memory of single triples, as a term that takes away a share of what is left to learn
+# A memory that takes away a share of what is left to learn
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`. The network learns some triples by
 rote while the score stands still. With others in their place 0 of 12 runs add by a rule, on the
@@ -14,17 +14,19 @@ The memory is a third term beside the two roads. It has learnt a share of what t
 standstill misses at each question, and leaves the rest to the roads (`leftScores`).
 
 * `line_common_even`, `line_other_even`: if it leaves the same share everywhere, the steepest line
-  of each road is still one, and its gain has lost that share. The common road stays `√2` steeper.
+  of each road is still one, and both gains shrink by that share. The Legendre line stays `√2` times
+  as steep as that of a sine.
 * `mean_leftScores`: if it is a random one that leaves each question to the roads with one and the
-  same chance, the same is true on average for the pull on any weights.
+  same chance, the pull on any fixed scores shrinks so on average.
 
-So in this network a memory that takes no notice of `a`, `b` and `c` slows both roads by one factor
-and gives the other road no advantage: taking away what is left to learn does not explain the runs.
-`DivisionMemory` has a memory of whole divisions, which does favour the other road. A head start
-does so too (`other_alone`).
+This never helps the other road. With a weight decay it can even cost that road its growth while the
+common one still grows (`EvenMemory`), and that is against the direction of the runs. So taking away
+an even share of what is left to learn does not explain them.
 
 **What this does not say.** The memory stands still here and has no weights of its own. That it
-takes part in the building of either table is not in this model.
+takes part in the building of either table is not in this model. For a random memory only the mean
+over the draws is shown, for scores that do not depend on the draw: which line is the steepest one
+for a single draw is not.
 -/
 
 @[expose] public section
