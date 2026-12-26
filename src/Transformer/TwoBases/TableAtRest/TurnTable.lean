@@ -108,6 +108,17 @@ lemma exists_box {seen : Finset (G × G)} (few : 4 * #seenᶜ < Fintype.card (G 
     (outside fun pair => (pair.1 + step, pair.2 - step))
   omega
 
+/-- In a group of odd order the two pairs that cross a box have different answers. -/
+lemma box_answers_ne {G : Type*} [AddCommGroup G] [Fintype G] (odd : Odd (Fintype.card G)) {step : G}
+    (moves : step ≠ 0) (x c : G) : x + (c - step) ≠ x + step + c := fun same => moves (by
+  have twice : step + step = 0 := by
+    have h : x + step + c - (x + (c - step)) = 0 := sub_eq_zero.mpr same.symm
+    rwa [show x + step + c - (x + (c - step)) = step + step by abel] at h
+  obtain ⟨half, half_eq⟩ := odd
+  have all := card_nsmul_eq_zero (x := step)
+  rwa [half_eq, add_nsmul, one_nsmul, mul_comm, mul_nsmul, two_nsmul, ← nsmul_add, twice,
+    nsmul_zero, zero_add] at all)
+
 /-- **A table of one unit for each seen pair is no local minimum of loss plus decay.** The group has
 odd order, fewer than a quarter of the pairs are hidden, and the unit of a pair writes one value at
 its answer and another elsewhere, not both zero. What the units read may be anything that depends on
@@ -125,20 +136,13 @@ theorem pairTable_not_isLocalMin [Nontrivial G] (odd : Odd (Fintype.card G))
   intro rest
   obtain ⟨step, moves⟩ := exists_ne (0 : G)
   obtain ⟨x, c, one, two, three, four⟩ := exists_box few step
-  have twice : step + step ≠ 0 := fun zero => moves (by
-    obtain ⟨half, half_eq⟩ := odd
-    have all := card_nsmul_eq_zero (x := step)
-    rwa [half_eq, add_nsmul, one_nsmul, mul_comm, mul_nsmul, two_nsmul, ← nsmul_add, zero,
-      nsmul_zero, zero_add] at all)
   have zero := fun candidate => out_add_out_eq_zero (first := ⟨_, one⟩) (second := ⟨_, two⟩)
     (third := ⟨_, three⟩) (fourth := ⟨_, four⟩) smooth decays rest
     (fun same => moves (by simpa using congrArg (fun pair : seen => pair.1.1) same))
     (by simp only [pairTable]; rw [show x + step + (c - step) = x + c by abel]) rfl rfl rfl rfl
     candidate
   simp only [pairTable, peak] at zero
-  have differ : x + (c - step) ≠ x + step + c := fun same => twice (by
-    have h : x + step + c - (x + (c - step)) = 0 := sub_eq_zero.mpr same.symm
-    rwa [show x + step + c - (x + (c - step)) = step + step by abel] at h)
+  have differ := box_answers_ne odd moves x c
   have at_answer := zero (x + (c - step))
   rw [ite_eq_left rfl, ite_eq_right differ] at at_answer
   -- A third candidate, which is the answer of neither.
