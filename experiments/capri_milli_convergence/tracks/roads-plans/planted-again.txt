@@ -1,0 +1,3 @@
+# planted-others-107 and -110 of planted-control.txt, on all triples in place of the others: the same weights and moments, but no memory can grow again.
+planted-all-107 start=runs/why/clock-waves/runs/start-strong-s107@15000 split=107 order=107 data=all stop=told limit=27000 save=end
+planted-all-110 start=runs/why/clock-waves/runs/start-strong-s110@15000 split=110 order=110 data=all stop=told limit=27000 save=end

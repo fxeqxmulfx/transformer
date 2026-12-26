@@ -209,3 +209,10 @@ six runs left alone have 5. So the waves alone do not do it either. Two things b
 
 34. `planted-half`, from the same weights of 10,000 with the moments at 0, on the half: 4 of 6 or more by a rule.
 35. From 15,000, where `s102`, `s104`, `s107` and `s110` still stand (`s103` has left): on the triples that they know 4 of 4 by a rule, on as many others at most 1 of 4.
+
+### The last runs
+
+Written after `planted-control` (71,500 updates): 34 held, 5 of 6 by a rule. **35 failed** on the others: `s102`, `s104` and `s110` leave by a rule and `s107` is on that road at 24,000 (8.5% right, hidden loss 4.61). In `s102` and `s104` the exit had begun
+within 250 updates of the swap. `s107` and `s110` went back to the plain standstill and left 8,500 to 9,000 updates later, when the memory of the *new* triples had grown to 0.27 and 0.18. Is it that memory, or only the time? `planted-again`, 24,000 updates:
+
+36. The same two from the same weights of 15,000 on all triples, where no memory grows: neither has left by a rule at 27,000.
