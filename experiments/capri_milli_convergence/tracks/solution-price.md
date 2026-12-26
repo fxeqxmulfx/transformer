@@ -56,3 +56,25 @@ seen in any run so far.
 
 **What would break E.** A table that is dearer at rest and is not left, or a clock that is dearer and is not left, over a time in which the
 other move is seen; or an order of the prices that turns at one `K` and a choice of training that turns at another.
+
+### A second design, written after seed 6 of the first and before any run of this one
+
+Seen: from the refits of seed 6 the pure clock is lost at `K` = 6 and 3 (hidden pairs 3% right after 6,000 updates), half lost at 12, and
+kept at 24 and 97; the pure table leaves at 97 only. The training loss of the two starts falls together at small `K`: 0.0137 and 0.0138 at
+update 2,000 of `K` = 6. So the table is not seen to be cheaper there, and the refitted clock is not at rest when it is lost: at `K` = 97 its
+loss still falls from 0.045 to 0.007 over 8,000 updates. Two guesses now stand against each other:
+
+- **The price turns** (E): at small `K` the clock pays more, and training goes down to the table.
+- **The hold is lost**: at small `K` the two pay the same, and the steps wander over all networks that are right on the seen pairs, of
+  which few are clocks. The hidden pairs are then forgotten because nothing seen asks for them.
+
+The clock of training itself, `V`, is at rest from the first update, so its price can be read before it goes. Runs from `V` with `K` = 24, 12, 6
+and 3 for 10,000 updates, and from `U` with `K` = 6 for as long, of seeds 3, 6, 9 and 100. At `K` = 6 the clock's price is the mean training loss of
+the reports up to the last at which its hidden pairs are at least 80% right, at least two of them, the table's that of the same updates and
+of the updates 6,000 to 20,000 of the first design's runs from the pure table. Predictions:
+
+9. `V` loses the hidden pairs at `K` = 6 and 3 in all four seeds (under 50% within 10,000 updates) and keeps 90% at 24.
+10. The hold is lost and the price does not turn: at `K` = 6 the clock's price is at most 1.25 times the table's at rest, in at least 3 of 4 seeds.
+11. Under the blur too: at `K` = 6, both cooled, `B(0.03)` of the clock is within a factor of 1.5 of that of the table that has trained 20,000 updates on
+    those pairs.
+12. From the pure table at `K` = 24 the hidden pairs do come right if given 80,000 updates and not 20,000, in 2 of 2 seeds.
