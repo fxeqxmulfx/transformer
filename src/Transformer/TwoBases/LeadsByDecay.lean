@@ -1,8 +1,8 @@
 module
 
 public import Transformer.TwoBases.LeadsByDecay.Hidden
-public import Transformer.TwoBases.LeadsByDecay.RealClocks
-public import Transformer.TwoBases.LeadsByDecay.SevenWrong
+public import Transformer.TwoBases.LeadsByDecay.RealRatio
+public import Transformer.TwoBases.LeadsByDecay.SevenEntropy
 
 /-!
 # The least weight decay of a layer that has to lead
@@ -25,6 +25,8 @@ layer of product units has the least weight decay then, and is it right at the h
   weights.
 * `RealClocks`: this is what it costs, and with every pair seen no real layer is cheaper than all real clocks by
   more than this factor.
+* `RealRatio`: with every pair seen the least clock with real weights costs exactly `6 ^ (1/3) = 1.817` times the
+  least layer with complex ones.
 
 **Modulo 7.**
 * `SevenNumbers`, `SevenWaves`, `Seven`: the least weight decay with every pair seen is `27.33` with complex
@@ -32,9 +34,11 @@ layer of product units has the least weight decay then, and is it right at the h
 * `SevenWrong`: **with real weights and the one pair `(0, 0)` hidden a layer of weight decay `49.55` leads at the
   other 48 pairs and gives a wrong answer at the hidden one.** So weight decay alone does not make a clock, and
   it does not make the hidden answers right.
+* `SevenEntropy`: the same for the cross-entropy at the seen pairs with a penalty on the weights, for every small
+  enough coefficient. Some layer that is wrong at the hidden pair has a smaller value than all real clocks.
 
-**What stays open.** Whether the least layer for the 8909 seen pairs of a recorded run is a clock: the search says
-so for complex weights, no proof is given, and which waves a least clock modulo 97 has is not known. Also
-whether with real weights and every pair seen some layer is cheaper than the clocks. And all of this is about
-the best layers, not about where training ends.
+**What stays open.** Whether the least layer for the 8909 seen pairs of a recorded run is a clock, and right at the
+hidden pairs: the searches found only such layers there, and no proof is given. Which waves a least clock modulo
+97 has. Whether with real weights and every pair seen some layer is cheaper than the clocks. And all of this is
+about the best layers, not about where training ends.
 -/

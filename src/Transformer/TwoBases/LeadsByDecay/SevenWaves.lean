@@ -9,12 +9,8 @@ public import Mathlib.Analysis.SpecialFunctions.Complex.CircleAddChar
 
 Source: `experiments/capri_milli_mixed/README.md`, § *Weight decay and the hidden pairs*. What `Seven` needs of
 the characters modulo 7: their real parts to four digits (`isSevenWeights`), and what it means for the volumes
-of the waves of a layer that it leads at every pair.
-
-* `one_le_sum_volumes`, for any finite group: `1 ≤ ∑ Re volume · (1 - Re character distance)` at every distance
-  that is not zero.
-* `three_le_sum_pairs`: modulo 7 the three pairs of opposite waves have together, in the `2/3`-powers, at least
-  the volume `2/7` each.
+of the waves of a layer that it leads at every pair (`three_le_sum_pairs`): the three pairs of opposite waves have
+together, in the `2/3`-powers, at least the volume `2/7` each.
 -/
 
 @[expose] public section
@@ -25,23 +21,6 @@ open Finset
 open scoped ComplexConjugate
 open Transformer.TwoBases.SelfFound
 open Transformer.TwoBases.TablePrice
-
-/-- **What leads ask of the volumes of the waves**, by the mean over a distance and its opposite. -/
-lemma one_le_sum_volumes {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G] {layer : Layer G}
-    (leads : layer.Leads univ) {distance : G} (other : distance ≠ 0) :
-    1 ≤ ∑ character : AddChar G ℂ, (volumeOf layer character).re * (1 - (character distance).re) := by
-  have at_distance (distance : G) (other : distance ≠ 0) :
-      (∑ character : AddChar G ℂ, volumeOf layer character * character distance).re + 1 ≤
-        (∑ character : AddChar G ℂ, volumeOf layer character).re := by
-    have h := leads_iff_scoresByDistance.mp (leads_byWaves leads) (0, 0) (mem_univ _) distance other
-    simpa only [scoresByDistance, scores_byWaves_eq_volumes, add_zero, sub_zero, AddChar.map_zero_eq_one,
-      mul_one] using h
-  have here := at_distance distance other
-  have opposite := at_distance (-distance) (neg_ne_zero.mpr other)
-  simp only [AddChar.map_neg_eq_conj, Complex.re_sum, Complex.mul_re, Complex.conj_re, Complex.conj_im,
-    sum_sub_distrib, mul_neg, sum_neg_distrib] at here opposite
-  simp only [mul_sub, mul_one, sum_sub_distrib]
-  linarith
 
 /-- The real part of the first wave modulo 7. -/
 noncomputable def turn (step : ZMod 7) : ℝ := (ZMod.stdAddChar step : ℂ).re

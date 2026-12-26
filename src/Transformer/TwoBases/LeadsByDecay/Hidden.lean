@@ -26,9 +26,9 @@ the clock made louder by the cube root leads by `1`.
 seen pairs is right at the hidden ones. In the searches of
 `experiments/capri_milli_convergence/tracks/leads-by-decay.md` no layer with complex weights was cheaper than the
 best clock found with up to 12 of 25 pairs hidden at random modulo 5, 20 of 49 modulo 7 and 60 of 121 modulo 11;
-with 14 of 25 and with 25 of 49 one was, and it was wrong at hidden pairs. For the runs the theorem leaves the
-least layer a room of 3.6 percent below the clocks, in which it may be right or wrong. With real weights a
-cheaper layer that is wrong is proved to exist modulo 7 (`SevenWrong`).
+with 14 of 25 and with 25 of 49 cheaper ones were found, one of the four wrong at hidden pairs. For the runs the
+theorem leaves the least layer a room of 3.6 percent below the clocks, in which it may be right or wrong. With
+real weights a cheaper layer that is wrong is proved to exist modulo 7 (`SevenWrong`).
 -/
 
 @[expose] public section

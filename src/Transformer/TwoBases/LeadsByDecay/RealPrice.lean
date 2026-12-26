@@ -11,6 +11,7 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Weight decay and the hidd
 runs have real weights. By `sum_volumes_le_decay` every layer pays `3 |G| ∑ |volume| ^ (2/3)` for the volumes
 of its waves.
 
+* `one_le_sum_volumes`: what leads of `1` ask of these volumes.
 * `sum_volumes_real_le_decay`: **a clock with real weights pays `3 ^ (1/3)` times as much**, for the waves that
   are not constant, if the order of the group is odd. `ThreeUnits` has the reason: a real unit writes three
   waves more, which a clock must not have.
@@ -30,6 +31,32 @@ open Transformer.TwoBases.SelfFound
 open Transformer.TwoBases.TablePrice
 
 variable {G : Type*} [AddCommGroup G] [Fintype G]
+
+/-- **What leads ask of the volumes of the waves**, by the mean over a distance and its opposite. -/
+lemma one_le_sum_volumes [DecidableEq G] {layer : Layer G}
+    (leads : layer.Leads univ) {distance : G} (other : distance ≠ 0) :
+    1 ≤ ∑ character : AddChar G ℂ, (volumeOf layer character).re * (1 - (character distance).re) := by
+  have at_distance (distance : G) (other : distance ≠ 0) :
+      (∑ character : AddChar G ℂ, volumeOf layer character * character distance).re + 1 ≤
+        (∑ character : AddChar G ℂ, volumeOf layer character).re := by
+    have h := leads_iff_scoresByDistance.mp (leads_byWaves leads) (0, 0) (mem_univ _) distance other
+    simpa only [scoresByDistance, scores_byWaves_eq_volumes, add_zero, sub_zero, AddChar.map_zero_eq_one,
+      mul_one] using h
+  have here := at_distance distance other
+  have opposite := at_distance (-distance) (neg_ne_zero.mpr other)
+  simp only [AddChar.map_neg_eq_conj, Complex.re_sum, Complex.mul_re, Complex.conj_re, Complex.conj_im,
+    sum_sub_distrib, mul_neg, sum_neg_distrib] at here opposite
+  simp only [mul_sub, mul_one, sum_sub_distrib]
+  linarith
+
+/-- For real weights the volumes of opposite waves are conjugate. -/
+lemma volumeOf_neg_of_real {layer : Layer G} (real : layer.IsReal) (character : AddChar G ℂ) :
+    volumeOf layer (-character) = conj (volumeOf layer character) := by
+  rw [volumeOf, volumeOf, map_sum]
+  refine sum_congr rfl fun unit _ => ?_
+  simp only [unitVolume, map_mul, map_inv₀, map_natCast,
+    ← transform_neg_of_real (fun x => (real unit x).1), ← transform_neg_of_real (fun x => (real unit x).2.1),
+    ← transform_neg_of_real (fun x => (real unit x).2.2)]
 
 /-- What the units have together at three characters is read off the scores. -/
 lemma sum_transforms (layer : Layer G) (first second third : AddChar G ℂ) :

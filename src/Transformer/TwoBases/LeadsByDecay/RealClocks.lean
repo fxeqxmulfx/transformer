@@ -128,14 +128,7 @@ group is odd. It is not said that the factor is needed, nor that the layer itsel
 theorem exists_real_clock_le [DecidableEq G] (odd : Odd (Fintype.card G)) {layer : Layer G}
     (real : layer.IsReal) (leads : layer.Leads univ) : ∃ clock : Layer G, clock.IsClock ∧ clock.IsReal ∧
       clock.Leads univ ∧ clock.decay ≤ (3 : ℝ) ^ (1 / 3 : ℝ) * layer.decay := by
-  have opposite (character : AddChar G ℂ) :
-      volumeOf layer (-character) = conj (volumeOf layer character) := by
-    rw [volumeOf, volumeOf, map_sum]
-    refine sum_congr rfl fun unit _ => ?_
-    simp only [unitVolume, map_mul, map_inv₀, map_natCast,
-      ← transform_neg_of_real (fun x => (real unit x).1), ← transform_neg_of_real (fun x => (real unit x).2.1),
-      ← transform_neg_of_real (fun x => (real unit x).2.2)]
-  obtain ⟨clock, is_clock, clock_real, scores, decay⟩ := exists_real_clock_decay odd opposite
+  obtain ⟨clock, is_clock, clock_real, scores, decay⟩ := exists_real_clock_decay odd (volumeOf_neg_of_real real)
   refine ⟨clock, is_clock, clock_real, fun pair _ answer wrong => ?_, ?_⟩
   · have h := leads_byWaves leads pair (mem_univ _) answer wrong
     have constant (x c q : G) : ((byWaves layer).scores x c q).re =

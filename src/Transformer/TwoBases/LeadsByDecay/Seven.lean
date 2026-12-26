@@ -58,13 +58,7 @@ theorem real_clock_decay_ge_seven {layer : Layer (ZMod 7)} (clock : layer.IsCloc
     126 * ((3 : ℝ) ^ (1 / 3 : ℝ) * (1 / 7 : ℝ) ^ (2 / 3 : ℝ)) ≤ layer.decay := by
   have odd : Odd (Fintype.card (ZMod 7)) := by rw [ZMod.card]; decide
   refine le_trans ?_ (sum_volumes_real_le_decay odd clock real)
-  have opposite (character : AddChar (ZMod 7) ℂ) :
-      volumeOf layer (-character) = conj (volumeOf layer character) := by
-    rw [volumeOf, volumeOf, map_sum]
-    refine sum_congr rfl fun unit _ => ?_
-    simp only [unitVolume, map_mul, map_inv₀, map_natCast,
-      ← transform_neg_of_real (fun x => (real unit x).1), ← transform_neg_of_real (fun x => (real unit x).2.1),
-      ← transform_neg_of_real (fun x => (real unit x).2.2)]
+  have opposite := volumeOf_neg_of_real real
   have pair (character : AddChar (ZMod 7) ℂ) :
       |7 / 2 * ((volumeOf layer character).re + (volumeOf layer (-character)).re)| ^ (2 / 3 : ℝ) ≤
         (7 : ℝ) ^ (2 / 3 : ℝ) * ‖volumeOf layer character‖ ^ (2 / 3 : ℝ) := by
