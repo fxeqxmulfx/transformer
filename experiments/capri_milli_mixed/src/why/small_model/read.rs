@@ -67,13 +67,19 @@ fn shown(value: Option<f64>) -> String {
     value.map_or("-".to_string(), |value| format!("{value}"))
 }
 
+/// A folder of runs and the seeds asked for: of `FOLDER/sFIRST-LAST` those from the first to the last, of any other name all.
+fn seeds_of(name: &str) -> (&str, std::ops::RangeInclusive<u64>) {
+    let range = name.rsplit_once("/s").and_then(|(folder, seeds)| {
+        let (first, last) = seeds.split_once('-')?;
+        Some((folder, first.parse().ok()?..=last.parse().ok()?))
+    });
+    range.unwrap_or((name, 0..=u64::MAX))
+}
+
 /// `exits FOLDER...`: of the runs `FOLDER/sSEED/train.log`, or of `FOLDER/sFIRST-LAST` those seeds alone, the first reports of [`Exit`] and their medians.
 pub fn exits(args: &[String]) -> Result<()> {
     for folder in args {
-        let (folder, seeds) = match folder.rsplit_once("/s").map(|(before, seeds)| (before, seeds.split_once('-'))) {
-            Some((before, Some((first, last)))) => (before, first.parse()?..=last.parse()?),
-            _ => (folder.as_str(), 0..=u64::MAX),
-        };
+        let (folder, seeds) = seeds_of(folder);
         let mut runs: Vec<(u64, PathBuf)> = std::fs::read_dir(folder)?
             .filter_map(|entry| {
                 let path = entry.ok()?.path();
@@ -102,6 +108,9 @@ pub fn exits(args: &[String]) -> Result<()> {
         let of = |name: &str, value: &dyn Fn(&Exit) -> Option<f64>| {
             let values: Vec<Option<f64>> = exits.iter().map(value).collect();
             let there = values.iter().flatten();
+            if there.clone().count() == 0 {
+                return format!("{name} 0 of {count}");
+            }
             let (least, most) = there.clone().fold((f64::INFINITY, 0.0f64), |(l, m), &v| (l.min(v), m.max(v)));
             format!("{name} {} ({least} to {most}, {} of {count})", shown(median(&values)), there.count())
         };
@@ -140,7 +149,13 @@ pub fn read(args: &[String]) -> Result<()> {
                 rest.split([',', ' ']).next().unwrap_or("?").to_string()
             };
             let named = ["prime", "batch", "rate", "decay", "updates"].map(|name| format!("{name} {}", field(name)));
-            println!("{file}: {}, {} seeds", named.join(" "), runs.len());
+            let mut seeds: Vec<u64> = runs.iter().filter_map(|run| run["seed"].as_u64()).collect();
+            seeds.sort_unstable();
+            seeds.dedup();
+            println!("{file}: {}, {} seeds", named.join(" "), seeds.len());
+            if seeds.len() < runs.len() {
+                println!("  WARNING: {} lines of {} seeds, a seed counts more than once", runs.len(), seeds.len());
+            }
             let of = |name: String, values: Vec<Option<f64>>| {
                 let there: Vec<f64> = values.iter().flatten().copied().collect();
                 if there.is_empty() {
@@ -184,6 +199,12 @@ mod tests {
         assert_eq!(exit(log), there);
         let rote = exit("  250  train 4  seen 3.9 acc 0.10  held-out 5.1 acc 0.02  pairs 8.0 acc 0.00  1 s\n");
         assert!(rote.rote && rote.loss.is_none() && rote.tenth.is_none());
+    }
+
+    #[test]
+    fn a_folder_may_name_its_seeds() {
+        assert_eq!(seeds_of("runs/cohort/s100-107"), ("runs/cohort", 100..=107));
+        assert_eq!(seeds_of("runs/switch-decay0.04"), ("runs/switch-decay0.04", 0..=u64::MAX));
     }
 
     #[test]
