@@ -9,10 +9,10 @@ public import Transformer.TwoBases.SelfFound.SpeedPull
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 fast, on the tables of `TrainingTables`.
 
-No unit can lower the squared error against such a table by more than `mass / 2`. `missing` is what
-is left of this amount. `IsLed` collects what is known when at most a quarter is missing: the three
-sizes have a product of the right order, the agreement of the three functions with the table is at
-least `√(3 / 4)`, and one character holds at least this share of each function
+No unit can lower half the squared error against such a table by more than `mass / 2`. `missing` is
+what is left of this amount. `IsLed` collects what is known when at most a quarter is missing: the
+three sizes have a product of the right order, the agreement of the three functions with the table
+is at least `√(3 / 4)`, and one character holds at least this share of each function
 (`isLed_of_missing`).
 -/
 

@@ -22,10 +22,10 @@ training keeps the answers right.
 
 **What is not said.** How large `enough` is. The part after the crossings is written down in
 `EnoughForBoth`, the crossings are not. The number has to depend on the start, and no
-formula that is continuous in the start gives it, at rates of `1 / 100000001` or less
+formula gives it that is continuous in the start wherever the rates fit
 (`no_continuous_number_of_steps` of `SpeedBlindNetwork`). Nothing is said about units that take
 different numbers of steps, beyond `right_after_enough_steps`. And a null set of starts is left out.
-It is not empty (`blindStart_never_right`).
+It is not empty (`exists_blind_start`).
 -/
 
 @[expose] public section

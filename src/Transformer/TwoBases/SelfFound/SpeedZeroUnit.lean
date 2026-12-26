@@ -27,7 +27,7 @@ def zeroUnit : ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97) :=
   (Pi.single 0 1, fun _ => 1, Pi.single 0 1)
 
 /-- The characters of the denominators. -/
-noncomputable def denominators (character : MulChar (ZMod 97) ℂ) (denominator : (ZMod 97)ˣ) : ℂ :=
+noncomputable def divisorWave (character : MulChar (ZMod 97) ℂ) (denominator : (ZMod 97)ˣ) : ℂ :=
   conj (character (denominator : ZMod 97))
 
 /-- The part of the division at the numerator `0`: one dimension, with the trivial character. -/
@@ -38,7 +38,7 @@ lemma zeroUnit_ne : zeroUnit.1 ≠ 0 := by simp [zeroUnit]
 
 lemma isParts_zero : IsParts zeroPart := isParts_single zeroUnit_ne 1
 
-lemma isOrthogonal_denominators : IsOrthogonal denominators 96 := isOrthogonal_denominator
+lemma isOrthogonal_divisorWave : IsOrthogonal divisorWave 96 := isOrthogonal_denominator
 
 lemma lineOf_zeroUnit : lineOf zeroUnit.1 = Matrix.single 0 0 1 := by
   ext a c
@@ -53,14 +53,14 @@ lemma sum_trace_zero : ∑ character, (zeroPart character).trace = (1 : ℕ) := 
   simp [Matrix.trace]
 
 lemma formTable_zero (first : ZMod 97) (second : (ZMod 97)ˣ) (answer : ZMod 97) :
-    formTable denominators zeroPart first second answer =
+    formTable divisorWave zeroPart first second answer =
       if first = 0 ∧ answer = 0 then 1 else 0 := by
   rw [formTable, sum_eq_single 1 (fun character _ other => by
     rw [zeroPart, Pi.single_eq_of_ne other]; simp) (by simp), zeroPart, Pi.single_eq_same,
-    lineOf_zeroUnit, denominators, MulChar.one_apply_coe, map_one, one_mul, Matrix.single_apply]
+    lineOf_zeroUnit, divisorWave, MulChar.one_apply_coe, map_one, one_mul, Matrix.single_apply]
   simp only [eq_comm]
 
-lemma singleWave_zero : SingleWave denominators zeroPart 1 zeroUnit where
+lemma singleWave_zero : SingleWave divisorWave zeroPart 1 zeroUnit where
   within := by
     rw [zeroPart, Pi.single_eq_same, lineOf_zeroUnit]
     ext place
@@ -68,7 +68,7 @@ lemma singleWave_zero : SingleWave denominators zeroPart 1 zeroUnit where
   nonzero := zeroUnit_ne
   right := ⟨1, one_ne_zero, by
     funext denominator
-    simp [zeroUnit, denominators, MulChar.one_apply_coe]⟩
+    simp [zeroUnit, divisorWave, MulChar.one_apply_coe]⟩
   out := ⟨1, one_ne_zero, by simp [zeroUnit]⟩
 
 lemma card_denominators : Fintype.card (ZMod 97)ˣ = 96 := by
@@ -93,7 +93,7 @@ lemma totalSize_zeroUnit : totalSize zeroUnit = 98 := by
 
 /-- The unit is at rest. -/
 lemma rest_zeroUnit :
-    dataGradient numeratorInput (formData numeratorInput denominators zeroPart) zeroUnit = 0 := by
+    dataGradient numeratorInput (formData numeratorInput divisorWave zeroPart) zeroUnit = 0 := by
   obtain ⟨one, two, three⟩ := size_zeroUnit
   have count : Nat.totient 97 = 96 := Nat.totient_prime (by decide)
   rw [dataGradient_formData isOrthogonal_numeratorInput, unitGradient, one, two, three]
@@ -104,8 +104,8 @@ lemma rest_zeroUnit :
   · by_cases zero : place = 0 <;>
       simp [pullAnswer, formTable_zero, zeroUnit, Pi.single_apply, zero, count]
 
-lemma missing_zeroUnit : missing denominators zeroPart 96 zeroUnit = 0 :=
-  missing_eq_zero isOrthogonal_denominators isOrthogonal_numeratorInput isParts_zero singleWave_zero
+lemma missing_zeroUnit : missing divisorWave zeroPart 96 zeroUnit = 0 :=
+  missing_eq_zero isOrthogonal_divisorWave isOrthogonal_numeratorInput isParts_zero singleWave_zero
     rest_zeroUnit
 
 lemma layerNumbers_one : LayerNumbers (1 : ℝ) 96 :=
@@ -116,7 +116,7 @@ lemma isOrthogonal_numerators : IsOrthogonal (fun i d => numeratorInput d i) (1 
 
 /-- The run of the unit is constant. -/
 lemma iterate_zeroUnit (rate : ℝ) (step : ℕ) : (dataDescend rate numeratorInput
-    (formData numeratorInput denominators zeroPart))^[step] zeroUnit = zeroUnit :=
+    (formData numeratorInput divisorWave zeroPart))^[step] zeroUnit = zeroUnit :=
   Function.iterate_fixed (by rw [dataDescend, rest_zeroUnit, smul_zero, sub_zero]) step
 
 lemma within_zeroUnit : Within (reachOf 98 5) (vectorsOf zeroUnit) := by
@@ -130,7 +130,7 @@ lemma within_zeroUnit : Within (reachOf 98 5) (vectorsOf zeroUnit) := by
   linarith
 
 lemma isNear_zero : IsNear numeratorInput numeratorInput
-    (formData numeratorInput denominators zeroPart) (formData numeratorInput denominators zeroPart)
+    (formData numeratorInput divisorWave zeroPart) (formData numeratorInput divisorWave zeroPart)
       0 0 :=
   ⟨by rw [sub_self]; simp [featureSize], by rw [sub_self]; exact norm_le_zero_iff.mpr rfl⟩
 

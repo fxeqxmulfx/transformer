@@ -9,10 +9,13 @@ public import Transformer.TwoBases.SelfFound.SpeedCount
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 many steps are needed, for the layers of `DescentLayer` with `descendFor`.
 
-`EnoughSteps` is a condition on the actual run of a layer. Every unit has at some step, its
-crossing, lowered the squared error of the layer by a fixed amount, more than three quarters of
-what one unit can win. After it the unit takes a number of steps that is written down in the sizes
-of the starts and the rates. Both parts can be read off from the run and its start.
+`EnoughSteps` is a condition on the actual run of a layer. For every unit there is a step, its
+crossing, at which the squared error of the layer is a fixed amount below what it was before the
+unit was added, more than three quarters of what one unit can win. The comparison is with the
+weights of the unit at zero, not with its start: from there the error may fall as far while nothing
+is won (`blindFirst_falls` of `SpeedBlindSecond`). After the crossing the unit takes a number of
+steps that is written down in the sizes of the starts and the rates. Both parts can be read off
+from the run and its start.
 
 `leftOnData_near`: then the layer leaves less than `growthOf reach ^ width` times the small number
 that it began with. No condition on the waves, on which characters are found or on the differences
@@ -45,7 +48,8 @@ structure EnoughSteps {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fin
   start_le : ∀ j, totalSize (start j) ≤ total
   /-- Every rate is small against the start of its unit. -/
   small : ∀ j, 64 * gain * (totalSize (start j) + 5) ^ 2 ≤ number j + 1
-  /-- At its crossing every unit has lowered the error by `2 / 5` of `gain * mass`. -/
+  /-- At its crossing the error of the layer with the unit is `2 / 5` of `gain * mass` or more below
+  the error of the layer without it, that is with the weights of this unit at zero. -/
   crossed : ∀ j, dataError features
       (leftOnData features labels (descendFor number stop start) j.castSucc)
       (stoppedRun features labels number stop start j (crossing j)) + 2 / 5 * (gain * mass) ≤

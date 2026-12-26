@@ -14,9 +14,9 @@ many steps are needed, for the layers of `DescentLayer`.
 `layer_late`: let the runs of all units on the exact residuals converge to single characters, as
 `ae_layer_by_every_rate` proves for almost every start. Let now every unit take the same number
 `step` of steps, with features that become exact faster than `1 / step`. Then every unit has a
-crossing, a number of steps that does not grow with `step`, after which it has lowered the error by
-the amount that `EnoughSteps` asks for. And what the layer leaves of the labels goes to zero faster
-than `1 / step`.
+crossing, a number of steps that does not grow with `step`, after which the error is below the error
+without the unit by the amount that `EnoughSteps` asks for. And what the layer leaves of the labels
+goes to zero faster than `1 / step`.
 -/
 
 @[expose] public section

@@ -3,16 +3,20 @@ module
 public import Transformer.TwoBases.SelfFound.SpeedMissing
 
 /-!
-# A unit that has won three quarters is not flat until it has won everything
+# The parts of the gradient of a unit that has a leading character
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 fast, on the tables of `TrainingTables`.
 
-`mass_mul_missing_le`: as long as at most a quarter is missing, the squared length of the gradient
-is at least `mass / (32 * reach ^ 2)` times what is missing, when the three functions are at most
-`reach` in size. So from then on gradient descent takes a fixed share of the rest in every step. At
-a mixture of two equal characters the gradient is zero and exactly half is missing, so without a
-condition of this kind no such bound holds.
+These are the parts of the proof that a unit is not flat before it has won everything
+(`mass_mul_missing_le` of `SpeedGap`).
+
+* `gradient_split`: the squared length of the gradient of one function, as the sum of what turns the
+  function and what changes its size.
+* `IsShare.sum_others_mul_le` and `sum_others_scaled`: what two divisions of a whole into shares
+  leave beside the leading character.
+* `IsLed.turning_first`: how the function of the first input turns when the unit has a leading
+  character. The other two functions are in `SpeedTurn`.
 -/
 
 @[expose] public section

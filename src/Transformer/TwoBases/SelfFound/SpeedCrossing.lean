@@ -8,10 +8,12 @@ public import Transformer.TwoBases.SelfFound.SpeedSlight
 Source: the question whether product units find the two bases of `a / b + c` by themselves, here how
 many steps are needed.
 
-`missing_le_of_fall`: a unit that has lowered the error on its data by `2 / 5` of
-`featureMass * mass` has at most a quarter missing. No unit can lower the error by more than half of
-this product. The error is the one of the actual training, with features and a residual that are
-only near the exact ones, so the condition can be read off from a run.
+`missing_le_of_fall`: a unit with which the error on the data is `2 / 5` of `featureMass * mass`
+below the error without it has at most a quarter missing. On exact data no unit can lower the error
+by more than half of this product. The error is the one of the actual training, with features and a
+residual that are only near the exact ones, so the condition can be read off from a run. The error
+without the unit is half the squared size of the residual that the units before it left. It is not
+the error at the start of the unit, which may be higher.
 -/
 
 @[expose] public section
@@ -35,8 +37,9 @@ variable (parts : IsParts part) (waves : IsOrthogonal wave mass)
 
 include parts waves orthogonal numbers total_nonneg near slight
 
-/-- **A unit that has lowered its error by `2 / 5` of `featureMass * mass` has at most a quarter
-missing.** No unit can lower the error by more than half of this product. -/
+/-- **A unit with which the error is `2 / 5` of `featureMass * mass` below the error without it has
+at most a quarter missing.** On exact data no unit can lower the error by more than half of this
+product. -/
 lemma missing_le_of_fall (fall : dataError other residual unit ≤
     1 / 2 * ‖tensorOf residual‖ ^ 2 - 2 / 5 * (featureMass * mass)) :
     missing wave part mass unit ≤ mass / 8 := by

@@ -9,34 +9,45 @@ public import Transformer.TwoBases.SelfFound.SpeedLeft
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, here how many steps are needed, for the training of `Main`.
 
-No number of steps works for almost every start (`no_steps_for_almost_every_start` of
-`SpeedBlindNetwork`), for a run may stay near a saddle for as long as one likes. But the time near
-the saddles can be seen in the run: it ends when the squared error has fallen by a fixed amount.
+No numbers of steps are enough for almost every start that the rates fit
+(`no_steps_for_almost_every_start` of `SpeedBlindNetwork`): there are starts near which a run waits
+for as long as one likes. But the run itself shows when the wait of a unit is over. Compare half the
+squared error of the layer with what it was before this unit was added, that is with the weights of
+the unit at zero. Call it the crossing of the unit when the error is a fixed amount below that.
 `right_after_enough_steps` says how many steps are enough from then on. Let `total` bound the sum of
-the three squared sizes of every unit at its start, and `W` stand for `total + 5`. Let every unit of
-the first layer take
+the three squared sizes of every unit at its start, and `W` stand for `total + 5`. Let every rate
+`1 / (number + 1)` be small against its unit: `number + 1` is at least `64 * (own + 5) ^ 2`, and
+`96` times as much in the second layer, where `own` is the sum for this unit. Let every unit of the
+first layer take
 
 `600 * W ^ 2 * (number + 1)` steps
 
-or more after half the squared error of its layer has fallen by `38.4`, and every unit of the second
-layer
+or more after half the squared error of its layer is `38.4` below that without the unit, and every
+unit of the second layer
 
 `600 * W ^ 2 * (number + 1) / 96` steps
 
-or more after half the squared error of its layer has fallen by `3724.8`, where `1 / (number + 1)`
-is its rate. One factor `W` may be replaced by the same number for the unit alone. Then the right
-answer has the strictly largest score at every one of the `903264` questions. When what the unit
-reads is exact, it can lower half the squared error by at most `48` in the first layer and by `4656`
-in the second, so the crossing is at four fifths of the way.
+or more after half the squared error of its layer is `3724.8` below that without the unit. One
+factor `W` may be replaced by `own + 5`. Then the right answer has the strictly largest score at
+every one of the `903264` questions. When what the unit reads is exact, it can lower half the
+squared error by at most `48` in the first layer and by `4656` in the second, so the crossing is at
+four fifths of the way.
 
 **What is said.** The numbers of steps are lower bounds: every longer training does as well, unit by
 unit, as long as the units after it cross in the training as it then runs. The condition is about
-numbers that anybody who trains the network sees: the starts, the rates and the errors. It names no
-wave, and it asks nothing about the differences of the sizes.
+numbers that anybody who trains the network can read off: the starts, the rates and the errors. It
+names no wave, and it asks nothing about the differences of the sizes.
 
-**What is not said.** When a unit crosses. That almost every run does, at rates that fit the start,
-is `ae_enough_steps` of `SpeedLateNetwork`. The number `600` is not the best one. It pays for the
-worst case, in which every unit multiplies the errors of all units before it.
+**What is not said.** The amounts are not to be measured from the error at the first step of the
+unit. A unit may start far above the error without it, fall by more than `38.4` and have won nothing
+(`blindFirst_falls` of `SpeedBlindSecond`). Nor is it said when a unit crosses. That almost every
+run does, at rates that fit the start, is `ae_enough_steps` of `SpeedLateNetwork`.
+
+**How large the count is.** When every unit has the squared sizes `1`, `2` and `3` and the largest
+rate that `RatesFit` allows, `W` is `11` and the count is `600 * 11 ^ 2 * 7744`, that is
+`562214400` steps for every unit after its crossing, in both layers. So the theorem says that a
+bound exists that can be written down. It is no estimate for a real run. The number `600` pays for
+the worst case, in which every unit multiplies the errors of all units before it.
 -/
 
 @[expose] public section
@@ -48,7 +59,7 @@ open scoped ComplexConjugate
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
 /-- **Every unit of both layers has had enough steps**, by the run itself: `crossing` is a step at
-which the unit has lowered the error of its layer enough. -/
+which the error of the layer is far enough below the error without the unit. -/
 structure EnoughForBoth (total : ℝ) (number crossing stop : (Fin 97 → ℕ) × (Fin 97 → ℕ))
     (start : ProductNetwork) : Prop where
   /-- In the first layer, on the questions with `c = 0`. -/
@@ -90,7 +101,9 @@ lemma featureSize_firstOutput (find : Fin 97 → (ZMod 97 → ZMod 97 → ℂ) �
   rw [featureSize, ← Real.sqrt_sq (norm_nonneg (tensorOf _)), norm_tensorOf_sq]
   simp only [entry, Fintype.sum_prod_type]
 
-/-- **After enough steps the right answer has the largest score at all `903264` questions.** -/
+/-- **After enough steps the right answer has the largest score at all `903264` questions.** The
+steps of a unit are counted from its crossing, where the error of its layer is `38.4` or `3724.8`
+below the error without this unit. -/
 theorem right_after_enough_steps {total : ℝ} {number crossing stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)}
     {start : ProductNetwork} (enough : EnoughForBoth total number crossing stop start) :
     (descentNetworkFor number stop start).RightFirst := by
