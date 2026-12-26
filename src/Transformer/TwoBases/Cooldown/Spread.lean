@@ -13,11 +13,11 @@ has the runs.
 
 At a constant rate it rests near `kick ^ 2 * rate / (2 * pull)`. Under a rate that falls:
 
-* `rest_le_meanSquare`: it is never below the rest of the rate of the last update. So a lower rate is
-  needed for a smaller spread.
-* `meanSquare_le_of_slow`: it is at most a little more than the rest of the next rate as long as an
-  update lowers the rate by at most the share `slack * pull * rate`. So a rate that falls slowly
-  enough is all that is needed.
+* `rest_le_meanSquare`: if it begins at the rest of the first rate or above, it is never below the rest of
+  the rate of the last update. So a lower rate is needed for a smaller spread.
+* `meanSquare_le_of_slow`: if it begins at most a little above the rest of the first rate, it is at most a
+  little above that of the next rate as long as an update lowers the rate by at most the share
+  `slack * pull * rate`. So a rate that falls slowly enough is all that is needed.
 * `le_meanSquare_of_sum`, `meanSquare_le_add_sum`: whatever the rates are, what the rates that are
   left can still take away and add.
 -/

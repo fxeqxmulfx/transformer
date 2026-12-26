@@ -153,15 +153,16 @@ example := isBowlRun_coins.mean_sq_le_rest abs_coinPlace_zero (by norm_num) (by 
   (by norm_num) (by norm_num) coin_start_mem.2 (time := 9000) (by norm_num)
 
 example : ∫ faces, coinPlace 10000 faces ^ 2 ∂allCoins ≤
-    5 * (1 ^ 2 * (1 / 100) * (1000 / (10000 : ℕ)) ^ 2 / 10) :=
+    5 * (1 ^ 2 * (1 / 100) * (1000 / (10000 : ℕ)) ^ 2 / 10) +
+      Real.exp (-(10 * (1 / 100) * ((10000 : ℕ) - 1))) * ∫ faces, coinPlace 0 faces ^ 2 ∂allCoins :=
   isBowlRun_coins.mean_sq_end_le abs_coinPlace_zero (by norm_num) (by norm_num) (by norm_num)
     (by norm_num) (by norm_num) coin_pull_mem coin_kick_mem (by norm_num) (by norm_num) (by norm_num)
-    (by norm_num) coin_start_mem.2
+    (by norm_num)
 
-example : 1 / 4 * ((10 / 11) ^ 2 * (1 / 100) * (500 / (10000 : ℕ)) ^ 2 / 80) ≤
+example : 1 / 5 * ((10 / 11) ^ 2 * (1 / 100) * (500 / (10000 : ℕ)) ^ 2 / 80) ≤
     ∫ faces, coinPlace 10000 faces ^ 2 ∂allCoins :=
   isBowlRun_coins.le_mean_sq_end abs_coinPlace_zero (by norm_num) (by norm_num) (by norm_num)
-    (by norm_num) coin_pull_mem coin_kick_mem (by norm_num) (by norm_num) (by norm_num) coin_start_mem.1
+    (by norm_num) coin_pull_mem coin_kick_mem (by norm_num) (by norm_num) (by norm_num)
 
 /-- The chance to be farther than any `margin` after any update. -/
 example (margin : ℝ) (margin_nonneg : 0 ≤ margin) (time : ℕ) :

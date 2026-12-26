@@ -9,15 +9,15 @@ Source: `experiments/capri_milli_convergence/tracks/cooldown.md`, *The end of th
 `stall` be the number with `stall ^ 3 * (pull * peak) = length ^ 2`, for a cooldown of `length` updates
 from the rate `peak` and a pull `pull`.
 
-* `le_meanSquare_end_of_stall`, `meanSquare_end_le_of_stall`: **the last mean square is between a
-  quarter of and five times** `kick ^ 2 * peak * (stall / length) ^ 2 / pull`. So it is of the size that
-  belongs to the rate `stall` updates before the end. The last rates, which go to `0`, do not count.
-
+* `le_meanSquare_end_of_stall`, `meanSquare_end_le_of_stall`: if it begins between the rest of the first
+  rate and about twice that, **the last mean square is between a quarter of and five times**
+  `kick ^ 2 * peak * (stall / length) ^ 2 / pull`. So it is of the size that belongs to the rate `stall`
+  updates before the end. The last rates, which go to `0`, do not count.
 * `half_le_meanSquare_end`: **a cooldown that is too short does little**. If `pull * peak * length` is at
   most `3 / 10`, at least half of the mean square is still there at its end.
 
-At one peak and one pull the number of the first point goes as `length ^ (-2 / 3)`. So by the formula a cooldown eight
-times as long leaves a quarter of the mean square, and half of the spread.
+At one peak and one pull the number of the first point goes as `length ^ (-2 / 3)`: for a cooldown eight times
+as long it is a quarter. `Start` has the bounds for every start.
 -/
 
 @[expose] public section
@@ -129,8 +129,10 @@ theorem meanSquare_end_le_of_stall (peak_pos : 0 < peak) (pull_pos : 0 < pull)
     _ ≤ _ := by linarith
 
 /-- **A cooldown that is too short for the pull does not lower the spread by much**: at least half of the
-mean square stays, whatever it is at the start. By the two theorems above the spread has fallen to about
-the size of the rate `stall` updates before the end once `pull * peak * length` is at least `125`. -/
+mean square stays, whatever it is at the start and whatever the kick is. The two theorems above speak of the
+other side: `5 * stall ≤ length` says that `pull * peak * length` is at least `125`. They also ask for
+`100 ≤ stall`, the upper one for `pull * peak ≤ 3 / 10`, and both for a start near the rest of the first
+rate; `Start` does without the last. -/
 theorem half_le_meanSquare_end (peak_nonneg : 0 ≤ peak) (pull_nonneg : 0 ≤ pull)
     (length_pos : 0 < length) (start_nonneg : 0 ≤ start) (short : pull * peak * length ≤ 3 / 10) :
     start / 2 ≤ meanSquare (cooling peak length) pull kick start length := by

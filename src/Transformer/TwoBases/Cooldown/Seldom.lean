@@ -12,7 +12,8 @@ triple with the margin `margin` at the minimum is answered wrong only if the wei
 * `mean_cosh_le_of_growth`: the mean of `cosh (slope * place)` is at most that of a normal draw whose
   variance is `meanSquare`, for the weakest pull and the largest kick times the tail of the noise.
 * `IsBowlRun.far_le`: so the chance to be `margin` away is at most
-  `2 * exp (- margin ^ 2 / (2 * meanSquare))`.
+  `2 * exp (- margin ^ 2 / (2 * meanSquare))`, with a `meanSquare` that begins at the
+  square of the farthest start.
 
 This is a bound from above, and for noise whose tail is no heavier than that of a normal draw. The
 margins of a recorded network, taken together, have a heavier tail than that (the source). `Normal` has
@@ -110,9 +111,10 @@ include run
 
 /-- **AdamW near a minimum is seldom far from it.** `lowPull` is a pull that `decay + bend / root` has
 at least, `highKick` a kick that `spread / √batch / root` has at most, and `meanSquare` the number of
-`Spread` for both, with the tail of the noise. As the rate falls this number falls with it, and the
-chance goes down as its inverse in the exponent. The last hypothesis is needed only for a `limit` of the
-tail that is finite: `IsFreshNoise.hasTail` has none. -/
+`Spread` for both, with the tail of the noise. It begins at `start ^ 2`, where `start` is a distance that no
+start exceeds, and not at the mean square of the start; `Start` says how much of that is left. As the
+rate falls this number falls with it, and the bound goes down as its inverse in the exponent. The last
+hypothesis is needed only for a `limit` of the tail that is finite: `IsFreshNoise.hasTail` has none. -/
 theorem far_le (tails : HasTail μ past limit tail noise) {lowPull highPull highKick margin : ℝ}
     (start_le : ∀ ω, |place 0 ω| ≤ start) (rate_nonneg : ∀ time, 0 ≤ rate time)
     (no_overshoot : ∀ time, rate time * highPull ≤ 1) (lowPull_nonneg : 0 ≤ lowPull)

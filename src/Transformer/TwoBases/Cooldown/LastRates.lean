@@ -13,6 +13,9 @@ follow. Here `left` is any number of last updates.
   updates before the end and what these updates add, if a place can follow the rate until then.
 * `le_meanSquare_end`: it is at least the rest of that rate times the share that these updates leave.
 
+The first asks that the mean square begins at most at about twice the rest of the first rate, the second that
+it begins at that rest or above.
+
 `Stall` chooses `left`.
 -/
 
