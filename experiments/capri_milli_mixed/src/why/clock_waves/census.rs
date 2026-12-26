@@ -170,7 +170,7 @@ pub fn census(args: &[String]) -> Result<()> {
             show(times[2]), 100.0 * right, reading.shape / (reading.shape + reading.table), won.len(), names.join(" "));
         won.sort_unstable();
         if let (true, Some(time)) = (right >= 0.9, times[0]) {
-            done.push((readings, won, time));
+            done.push((readings, won, time, reports));
         }
     }
     let sets: Vec<Vec<usize>> = done.iter().map(|one| one.1.clone()).collect();
@@ -209,7 +209,7 @@ pub fn census(args: &[String]) -> Result<()> {
     }
     let times: Vec<f64> = done.iter().map(|one| one.2 as f64).collect();
     println!("number of winners against the time of 10% of the hidden pairs: rank correlation {:.2} over {}", rank_correlation(&sizes, &times), sizes.len());
-    let spread: Vec<f64> = done.iter().map(|(readings, _, _)| {
+    let spread: Vec<f64> = done.iter().map(|(readings, _, _, _)| {
         let last = readings.last_key_value().unwrap().1;
         1.0 / last.clock.iter().map(|share| share * share).sum::<f64>()
     }).collect();
@@ -236,6 +236,19 @@ pub fn census(args: &[String]) -> Result<()> {
     for (&update, _) in updates.iter().filter(|(_, count)| **count >= done.len().min(3)) {
         let picked: Vec<(&Reading, &Vec<usize>)> = done.iter().filter_map(|one| Some((one.0.get(&update)?, &one.1))).collect();
         line(update.to_string(), &picked);
+    }
+    // The last readings at or before the stages of each run.
+    for (name, share, of_pairs) in [("exit", 0.1, false), ("90% held", 0.9, false), ("10% pairs", 0.1, true), ("90% pairs", 0.9, true)] {
+        let picked: Vec<(&Reading, &Vec<usize>)> = done
+            .iter()
+            .filter_map(|one| {
+                let time = one.3.iter().find(|report| (if of_pairs { report.2 } else { report.1 }) >= share)?.0;
+                Some((one.0.range(1..=time).next_back()?.1, &one.1))
+            })
+            .collect();
+        if picked.len() > 1 {
+            line(name.to_string(), &picked);
+        }
     }
     // The start's rows by an exact test: the winners' sets multiplied at random.
     let starts: Vec<(&Reading, &Vec<usize>)> = done.iter().filter_map(|one| Some((one.0.get(&0)?, &one.1))).collect();
