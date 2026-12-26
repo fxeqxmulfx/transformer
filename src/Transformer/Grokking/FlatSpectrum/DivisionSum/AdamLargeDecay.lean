@@ -19,7 +19,9 @@ It follows that a threshold that makes `Learnable.exists_adamW_answers` true is 
 (`threshold_lt_of_run_answers`). Its second condition `decay < threshold · ε` then reads
 `decay < 9.52 · 10⁻⁶` at the programs' `ε = 10⁻⁸`. So with half the sum of the squared errors as the
 loss that theorem cannot speak of any recorded decay, `1`, `0.01` or `10⁻⁴`, whatever its threshold
-is.
+is. No program has that loss: both take a mean, `count · ε` then stands for `ε`, and the bound `952`
+excludes none of the three decays at the mean over `451632` questions or more
+(`952 · 451632 · 10⁻⁸ = 4.29…`).
 -/
 
 @[expose] public section
@@ -121,8 +123,9 @@ for the width `98`, some `0 ≤ β₁, β₂ < 1` and some warmup, whenever `ε 
 start of the box has a run that converges to factors that answer all questions. Then
 `threshold < 952`. This holds for every `Ω`, learnable or not.
 
-Not promised: that a threshold near `952` has the property. The one in the proof of
-`Learnable.exists_second_order_answers` is at most `1 / (320 · 903264) < 3.5 · 10⁻⁹`. -/
+Not promised: that a threshold near `952` has the property. The one that the proof of
+`Learnable.exists_second_order_answers` takes is at most `1 / (320 · 903264) < 3.5 · 10⁻⁹`; this
+number is read off the proof and is not a theorem. -/
 theorem threshold_lt_of_run_answers {Ω : Set Question} {threshold beta1 beta2 : ℝ}
     (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2)
     (beta2_lt : beta2 < 1) (warmup : ℕ)
@@ -140,8 +143,9 @@ theorem threshold_lt_of_run_answers {Ω : Set Question} {threshold beta1 beta2 :
   obtain ⟨rateBound, rateBound_pos, ends⟩ := trained 1 951 one_pos (by norm_num) (by linarith)
     (by linarith) (1 / 952) (by norm_num)
   obtain ⟨rate, rate_pos, rate_lt⟩ := exists_between rateBound_pos
-  obtain ⟨start, near, run⟩ := (Measure.dense_of_ae (ends rate rate_pos rate_lt)).inter_open_nonempty
-    (Metric.ball 0 (1 / 952)) Metric.isOpen_ball ⟨0, Metric.mem_ball_self (by norm_num)⟩
+  obtain ⟨start, near, run⟩ := (Measure.dense_of_ae
+    (ends rate rate_pos rate_lt)).inter_open_nonempty (Metric.ball 0 (1 / 952))
+      Metric.isOpen_ball ⟨0, Metric.mem_ball_self (by norm_num)⟩
   obtain ⟨U, V, tends, answers⟩ := run fun position => by
     have total := mem_ball_zero_iff.1 near
     exact (norm_le_pi_norm start position).trans total.le
@@ -153,13 +157,22 @@ theorem threshold_lt_of_run_answers {Ω : Set Question} {threshold beta1 beta2 :
   rw [Matrix.zero_mul] at wrong
   exact not_answers_zero _ wrong
 
-/-- The run from the zero factors at `ε = 1` and decay `951`, all questions seen, width `128`. -/
-example := eq_zero_of_tendsto_adamRun_of_large_decay (k := Fin 128) (Ω := Set.univ)
-  (hyper := ⟨1 / 1000, 10, 9 / 10, 49 / 50, 1, 951⟩) (start := pairCoords 0 0)
-  (by norm_num [Hyper.Regular]) (by norm_num) (by norm_num)
-  (tendsto_adamRun_of_decay_mul_eq (by norm_num [Hyper.Regular]) fun position => by
-    rw [pairField_pairCoords, Matrix.mul_zero, Matrix.mul_zero, pairCoords_zero]
-    simp)
+/-- All questions seen, width `128`, `ε = 1`, decay `951` and the start with all coordinates
+`1 / 952`: at some rate the run converges, and its limit is `0`. -/
+example : ∃ rate > (0 : ℝ), ∃ (U : Matrix Pair (Fin 128) ℂ) (V : Matrix (ZMod 97) (Fin 128) ℂ),
+    Tendsto (fun step => (adamRun ⟨rate, 10, 9 / 10, 49 / 50, 1, 951⟩ (fun _ => pairField fun X =>
+      mask Set.univ (X - answerKernel)) (fun _ => 1 / 952) step).params) atTop
+      (𝓝 (pairCoords U V)) ∧ U = 0 ∧ V = 0 := by
+  obtain ⟨rateBound, rateBound_pos, converges⟩ := AdamConvergence.adamW_converges_on_divisionSum
+    Set.univ (k := Fin 128) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (decay := 951) 10
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos (by norm_num)
+    (fun _ => 1 / 952) fun _ => by norm_num
+  obtain ⟨rate, rate_pos, rate_lt⟩ := exists_between rateBound_pos
+  obtain ⟨U, V, tends, -⟩ := converges rate rate_pos rate_lt
+  exact ⟨rate, rate_pos, U, V, tends, eq_zero_of_tendsto_adamRun_of_large_decay
+    (hyper := ⟨rate, 10, 9 / 10, 49 / 50, 1, 951⟩)
+    ⟨rate_pos.ne', by norm_num, by norm_num, by norm_num, by norm_num, one_pos⟩ (by norm_num)
+    (by norm_num) tends⟩
 
 /-- The start with all coordinates `1 / 952`. -/
 example := exists_rateBound_tendsto_zero Set.univ (k := Fin 128) (beta1 := 9 / 10)
