@@ -3,12 +3,13 @@
 //!     joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...
 //!
 //! With `rates` the run is that of `joint-layers` from a random start. With `allowed` it takes `seenRate` at every step, from
-//! the same start, and the program stops if the loss ever rises by more than rounding. At the steps that are powers of two, at the first step below
-//! `rightLevel` and at the last one it prints
+//! the same start, and the program stops if the loss ever rises by more than `1e-9 (1 + loss)`, which is left to rounding.
+//! At the steps that are powers of two, at the first step below `rightLevel` and at the last one it prints
 //!
 //! * `from loss`: `largestRate` of `JointRate.lean`, from the loss and the decay alone;
-//! * `late`: `lateRate` of `JointWatch.lean`, from how far the loss is above `leastLoss`;
+//! * `late`: `lateRate` of `JointWatch.lean`, from how far the loss is above `lossFloor`;
 //! * `seen`: `seenRate` of `JointWatchSeen.lean`, from the loss, the size of the gradient and six numbers of the tables;
+//! * `safe length`: no change of the weights that is longer, in any direction, is an `IsSafeStep` of `JointWatchStep.lean`;
 //! * `stable`: `2` over the largest second derivative of the loss, up to which a constant rate is stable near an end;
 //! * `taken`: the least and the largest rate taken since the last line, and `time`, the sum of all rates taken.
 //!
@@ -24,13 +25,14 @@ fn cheapest_square(prime: usize) -> f64 {
     ((prime * (prime - 1)) as f64).powf(1.0 / 6.0)
 }
 
-fn least_loss(prime: usize, decay: f64) -> f64 {
-    decay * (3.0 * prime as f64 * cheapest_square(prime) - decay / 2.0)
+/// No loss is below this. The theorem is about the prime 97.
+fn loss_floor(prime: usize, decay: f64) -> f64 {
+    decay * (3.0 * prime as f64 * cheapest_square(prime) - decay / 8.0)
 }
 
 /// Below this loss every answer is right. The theorem is about the prime 97.
 fn right_level(prime: usize, decay: f64) -> f64 {
-    0.25 + decay * (3.0 * prime as f64 * cheapest_square(prime) - 2.0 / 3.0)
+    0.25 + decay * (3.0 * prime as f64 * cheapest_square(prime) - 0.36)
 }
 
 fn bend_of(mean: f64, error: f64, decay: f64) -> f64 {
@@ -42,7 +44,7 @@ fn rate_from_loss(value: f64, decay: f64) -> f64 {
 }
 
 fn late_rate(prime: usize, value: f64, decay: f64) -> f64 {
-    let excess = (value - least_loss(prime, decay)).max(0.0);
+    let excess = (value - loss_floor(prime, decay)).max(0.0);
     let mean = ((2.0 * excess / decay).sqrt() + (6.0 * cheapest_square(prime)).sqrt()).powi(2) / 6.0;
     2.0 / bend_of(mean, ((2.0 * excess).sqrt() + decay).powi(2) / 2.0, decay)
 }
@@ -77,6 +79,11 @@ fn seen_square(weights: &Weights) -> f64 {
 fn seen_rate(weights: &Weights, value: f64, gradient: &Weights, decay: f64) -> f64 {
     let size = seen_square(weights).sqrt() + 0.05;
     (2.0 / bend_of(size * size / 6.0, value, decay)).min(1.0 / (1.0 + 20.0 * square(gradient).sqrt()))
+}
+
+/// No safe step is longer: `norm_le_of_isSafeStep`, with the bend at the weights in place of the one on the way.
+fn safe_length(weights: &Weights, value: f64, gradient: &Weights, decay: f64) -> f64 {
+    2.0 * square(gradient).sqrt() / bend_of(seen_square(weights) / 6.0, value, decay)
 }
 
 fn moved(weights: &Weights, factor: f64, direction: &Weights) -> Weights {
@@ -116,12 +123,13 @@ pub fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, s
             let taken = if step == 0 { "none".to_string() } else { format!("{least:.1e} to {most:.1e}") };
             println!(
                 "seed {seed} step {step} time {time:.3} loss {value:.4} error {error:.4} right {} seen square {:.2} \
-                 from loss {:.1e} late {:.1e} seen {:.2e} stable {:.2e} taken {taken}{}",
+                 from loss {:.1e} late {:.1e} seen {:.2e} safe length {:.1e} stable {:.2e} taken {taken}{}",
                 count_right(residues, &weights),
                 seen_square(&weights),
                 rate_from_loss(value, decay),
                 late_rate(prime, value, decay),
                 seen_rate(&weights, value, &gradient, decay),
+                safe_length(&weights, value, &gradient, decay),
                 2.0 / largest_bend(residues, &weights, decay, &mut direction, 40),
                 if value < level { ", below rightLevel" } else { "" }
             );
@@ -155,7 +163,8 @@ pub fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, s
 mod tests {
     use super::*;
 
-    /// The bound of `bend_le_seen` holds, and a step with `seenRate` lowers the loss as `falls_at_seenRate` says.
+    /// The bound of `bend_le_seen` holds, and steps with half of `seenRate` and with all of it lower the loss
+    /// by as much as `falls_at_seenRate` says, which is nothing for all of it if the bend is what limits the rate.
     #[test]
     fn the_seen_rate_is_below_the_stable_one_and_lowers_the_loss() {
         let residues = Residues::new(7);
@@ -169,8 +178,14 @@ mod tests {
                 assert!(bend <= bend_of(seen_square(&weights) / 6.0, error, decay));
                 let rate = seen_rate(&weights, value, &gradient, decay);
                 assert!(rate_from_loss(value, decay) < rate);
+                let size = seen_square(&weights).sqrt() + 0.05;
+                let bend = bend_of(size * size / 6.0, value, decay);
+                for taken in [0.5 * rate, rate] {
+                    let fall = taken * (1.0 - taken * bend / 2.0) * square(&gradient);
+                    let next = loss(&residues, &moved(&weights, -taken, &gradient), decay).0;
+                    assert!(next < value && next <= value - fall + 1e-12 * (1.0 + value));
+                }
                 weights = moved(&weights, -rate, &gradient);
-                assert!(loss(&residues, &weights, decay).0 < value);
             }
         }
     }
