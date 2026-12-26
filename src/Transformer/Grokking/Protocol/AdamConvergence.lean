@@ -46,13 +46,32 @@ real arithmetic with a constant rate after the warmup, unless a file says otherw
   every rate below a bound, almost every start of a box has a run that ends at a point where
   `loss + ε Σ h` bends down nowhere by more than a margin chosen before the rate
   (`adamW_converges_to_second_order`, and `adamW_converges_to_second_derivative` with the second
-  derivative written out). For a product of two matrices and a very small decay such a point answers
-  every question of `a / b + c` modulo `97` (`FlatSpectrum.DivisionSum.AdamAnswers`).
+  derivative written out). For a product of two matrices, the wave `ψ(a / b + c)` as the target and
+  a very small decay such a point answers every question of `a / b + c` modulo `97`
+  (`FlatSpectrum.DivisionSum.AdamAnswers`). `AnswersWide*`: in a model wider than `m + n` the decay
+  need not be small against `ε` (`FlatSpectrum.DivisionSum.AdamWideSeen`, `AdamWideHidden`,
+  `AdamWideZero`).
 
-**A second reading.** The definitions and the main statements of these files and of `AdamAnswers`,
-`AdamNearTable` and `AdamZeroStart` were compared, term by term, with the text of
-`CustomAdamW.step`, `_scheduler_lr`, `configure_optimizers`, `_step` and `calculate_batchsize` of
-openai/grok, and of `adamw`, `finish_backward`, `wsd`, `Layout` and `initial` of Capri-Milli.
+**A second reading.** The statements listed here, and no others, were compared, term by term, with
+the text of `CustomAdamW.step`, `_scheduler_lr`, `configure_optimizers`, `_step` and
+`calculate_batchsize` of openai/grok, and of `adamw`, `finish_backward`, `wsd`, `Layout` and
+`initial` of Capri-Milli.
+
+* The updates: `Hyper.rateAt`, `Hyper.source`, `adamStep`, `adamRun`; `partialAdamStep`,
+  `partialAdamRun`; `programRate`, `programStep`, `programRun`, `trainedHyper` and `programField` of
+  `CapriMilli.V3.Training`.
+* Convergence: `adamW_converges`, `partialAdamW_converges`; `adamW_converges_to_second_order`,
+  `adamW_converges_to_second_derivative`, `hasDerivAt_deriv_penalizedLoss`; `adamRun_rescaled`,
+  `adamRun_div_params`.
+* Regions and rates: `exists_starts_run_mem`, `initialLaw_run_mem_pos`, the example of
+  `RegionNetwork`; `programRun_add`, `ae_milli_window`, `ae_milli_trained`.
+* Batches: `ae_questionSlopes_eq_of_tendsto`, `ae_logits_eq_zero_of_tendsto`,
+  `ae_not_tendsto_of_loss_lt`; `tendsto_adamRun_linearFields`, `limit_not_critical`.
+* `FlatSpectrum.DivisionSum`: the theorems of `AdamAnswers`, `AdamNearTable`, `AdamZeroStart`,
+  `AdamMeanLoss`, `AdamConstants` and `AdamLargeDecay`.
+
+The other theorems of the folder, among them most of `Descent*`, `Rate*` and `Region*` and the
+budget of `MinibatchBudget`, were not compared in this way.
 
 These agree, in real arithmetic, where the programs compute in FP32 and Capri-Milli also in BF16.
 
@@ -66,17 +85,33 @@ These agree, in real arithmetic, where the programs compute in FP32 and Capri-Mi
   `Main`, `Answers*`); the table and the matrices in Capri-Milli, which also caps the gradient of
   the offsets (`Partial*`, `Region*`, `Minibatch*`).
 
-These differ, or were not said.
+These differ, or were not said, the largest difference first.
 
+* In `DivisionSum.Adam*` the target is the wave `ψ(a / b + c)` at one fixed frequency: one complex
+  number for a question, with the squared distance as its error, and the answer is read off that
+  wave as the nearest of its `97` values. The programs have the cross-entropy over `97` free logits.
+  So these theorems show completion of a given wave from the seen questions, not that training
+  chooses waves.
 * `Partial*`, `Region*` and `Rate*` name Capri-Milli's program and have the warmup of openai/grok;
-  the program has `t / warmup`. `CapriMilli.V3.scheduledAdamW_converges` covers the program's.
-* The programs take the mean of the loss and `AdamAnswers` half the sum. The unit of the loss
-  matters to AdamW, because it is the unit of `ε` (`AnswersUnits`); `DivisionSum.AdamMeanLoss` has
-  the mean.
-* `AdamAnswers` asks for a decay that is small against `ε` and does not say how small. At
-  `ε = 10⁻⁸` none of the recorded decays `1`, `0.01` and `10⁻⁴` is, with any threshold if the loss is
-  the sum, and with the threshold of the proof if it is the mean (`DivisionSum.AdamConstants`). No
-  bound on the rate is computed. So the theorems of that file are about other runs than the recorded
+  the program has `t / warmup`. For the program's warmup these are proved: convergence
+  (`CapriMilli.V3.scheduledAdamW_converges`), that right answers are kept
+  (`CapriMilli.V3.exists_rateBound_right_schedule`), and, on the full table, failure with positive
+  probability (`CapriMilli.Wide.program_fails_with_positive_probability`). That a run ends at right
+  answers with positive probability (`Region*`, `CapriMilli.V3.ExistsTraining`) is not restated for
+  it.
+* The programs take the mean of the loss, openai/grok over the questions and the two tokens right of
+  `=`, and `AdamAnswers` half the sum. The unit of the loss matters to AdamW, because it is the unit
+  of `ε` (`AnswersUnits`); `DivisionSum.AdamMeanLoss` has the mean.
+* `AdamAnswers` asks for a decay that is small against `ε` and does not say how small. With the sum
+  as the loss none of the recorded decays `1`, `0.01` and `10⁻⁴` is at `ε = 10⁻⁸`, whatever the
+  threshold. With the mean this is not known: the proved bounds on the threshold do not exclude
+  `0.01` and `10⁻⁴`, and the threshold inside the proof excludes them by a reading that is not a
+  theorem (`DivisionSum.AdamConstants`).
+* In a model wider than `9409` that condition is not needed. At `ε = 10⁻⁸` and the mean over at
+  least half of the questions AdamW then answers every seen question, with decay `10⁻⁴` at each such
+  width and with `0.01` from the width `100000` on. For the unseen questions the width is not
+  computed. The programs have the width `128`, for which the recorded constants stay open.
+* No bound on the rate is computed. So all these theorems are about other runs than the recorded
   ones.
 * "Almost every start" is for the Lebesgue measure on all coordinates. The programs start some
   numbers from fixed values, the gains `1` and the offsets or biases `0`; such starts are a null

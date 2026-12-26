@@ -29,8 +29,9 @@ measure on all coordinates: starts of which some coordinates are fixed, such as 
 the biases `0` of LayerNorm, are a null set, and nothing is said about them. Every coordinate is
 decayed, which is so in openai/grok (`configure_optimizers` has one group of all parameters) and not
 in Capri-Milli. The loss is analytic, which that of a network with ReLU, the default of openai/grok,
-is not. Every update sees one loss; openai/grok draws `min(512, half)` questions unless `batchsize`
-is `-1`.
+is not. Every update sees one loss. In openai/grok that is so for `batchsize = -1`; its default `0`
+draws `min(512, half)` questions, a value in `(0, 1)` that fraction of the set and a value above `1`
+so many (`calculate_batchsize`).
 -/
 
 @[expose] public section

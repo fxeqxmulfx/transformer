@@ -6,8 +6,9 @@ public import Transformer.Grokking.Protocol.Adam
 # The unit of the loss and `ε`
 
 Source: openai/grok at 3d64b1d8, `grok/training.py`: `CustomAdamW.step`, which adds `eps` to the
-root of the corrected second moment, and `_step`, whose loss is the mean over the batch
-(`reduction="mean"`); `cross_entropy` of `experiments/capri_milli_v2/capri_milli_v2.cu`, which
+root of the corrected second moment, and `_step`, whose loss is the mean over the questions of the
+batch and over the tokens right of `=`, the answer and the end token (`F.cross_entropy` with
+`reduction="mean"`); `cross_entropy` of `experiments/capri_milli_v2/capri_milli_v2.cu`, which
 divides by the number of scored rows. The theorem is not in these files.
 
 Without `ε` AdamW does not see the unit of the loss. With `ε > 0` it does: a loss multiplied by
@@ -15,7 +16,8 @@ Without `ε` AdamW does not see the unit of the loss. With `ε > 0` it does: a l
 (`adamRun_rescaled`). So a theorem about AdamW on a sum over `N` questions becomes one about the
 mean over them if `N ε` is written for `ε`, and every condition that contains `ε` changes by the
 factor `N`. This matters for the theorems of `FlatSpectrum.DivisionSum.AdamAnswers`, whose loss is
-half a sum and whose programs take a mean.
+half a sum and whose programs take a mean. For openai/grok `N` is twice the number of questions,
+because each has two such tokens; Capri-Milli scores one row for a question.
 
 The rule fails for Capri-Milli's offsets: `finish_backward` divides their gradient by `max(‖·‖, 1)`,
 and this `1` has the unit of the gradient. So it is stated for `adamRun` and not for the runs with a
