@@ -10,9 +10,14 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 
 Source: `experiments/capri_milli_mixed/README.md`, § *Why the switch is so sharp*. Let `balance` be
 the logarithm of the clock's mean square over the table's, so that the clock's share of the two is
-`Real.sigmoid balance`. Measured in seven runs, the balance does not grow at one rate: it grows
-about in proportion to that share, in the clock of `Pace.lean`. This proportion is the model's
-assumption, read off the runs; what it comes from is not known.
+`Real.sigmoid balance`. Measured in seven runs from a share of 5% on, the balance does not grow at
+one rate: to a factor of 2 it grows in proportion to that share, in the clock of `Pace.lean`. This
+proportion is the assumption of this file, read off the runs, and what it comes from is not known. A
+model that has it is in `SelfFedWallDrift.lean`, for a loss that holds the margin from above, parts
+that are exponentials of their places, one pair, and one denominator for all weights. With a
+denominator for each weight, as AdamW has it, the proportion is lost (`SelfFedOwn.lean`). It is no
+law of the network's state: under 5% seed 4 goes three times as fast, and a share changed by hand
+goes back.
 
 * `IsPaced.odometer_eq`: then `odometer balance = balance − e^(−balance)` goes at a constant rate,
   for any pace.

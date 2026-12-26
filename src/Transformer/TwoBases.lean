@@ -12,7 +12,27 @@ public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
+public import Transformer.TwoBases.SelfFedCoins
+public import Transformer.TwoBases.SelfFedEven
+public import Transformer.TwoBases.SelfFedEvenApart
+public import Transformer.TwoBases.SelfFedEvenLegs
+public import Transformer.TwoBases.SelfFedEvenRoot
+public import Transformer.TwoBases.SelfFedEvenRun
+public import Transformer.TwoBases.SelfFedMoves
+public import Transformer.TwoBases.SelfFedOwn
+public import Transformer.TwoBases.SelfFedPrice
+public import Transformer.TwoBases.SelfFedRest
 public import Transformer.TwoBases.SelfFedRun
+public import Transformer.TwoBases.SelfFedStep
+public import Transformer.TwoBases.SelfFedTie
+public import Transformer.TwoBases.SelfFedWall
+public import Transformer.TwoBases.SelfFedWallAlong
+public import Transformer.TwoBases.SelfFedWallDrift
+public import Transformer.TwoBases.SelfFedWallMany
+public import Transformer.TwoBases.SelfFedWallPower
+public import Transformer.TwoBases.SelfFedWallRun
+public import Transformer.TwoBases.SelfFedWallShare
+public import Transformer.TwoBases.SelfFedWallWait
 public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Standstill
 public import Transformer.TwoBases.TablePrice
@@ -57,6 +77,24 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
+* `SelfFedStep`, `SelfFedEven`, `SelfFedEvenRun`: under right labels, with a clock and a table that
+  are products of two factors and noisy steps of a fixed size, the log of the clock and the sum of
+  those of the table's entries cannot both go faster, whatever the loss.
+* `SelfFedEvenRoot`, `SelfFedEvenLegs`, `SelfFedEvenApart`: the same of the table's root mean
+  square, which the runs read, while the clock grows and speeds up, if each pair is pulled by the
+  loss of its own margin. Under other pulls it is not so.
+* `SelfFedRest`, `SelfFedTie`: the rate of the two while the margin rests, in which no loss is left.
+  In this model a slow switch means that the loss and the blur nearly cancel in both parts at every
+  share.
+* `SelfFedWall`, `SelfFedPrice`, `SelfFedWallDrift`, `SelfFedWallShare`, `SelfFedWallRun`,
+  `SelfFedWallWait`: where the loss holds the margin of one pair from both sides, the noise of the
+  steps moves the balance by the clock's own share, if each part is an exponential of its place and
+  one number divides the whole gradient. No gain and ratio of it fit seed 4.
+* `SelfFedWallPower`, `SelfFedWallAlong`, `SelfFedWallMany`: that law comes from the exponentials
+  and not from the loss or the steps, noise along the road leaves it, and thousands of pairs under
+  one clock end it.
+* `SelfFedMoves`, `SelfFedCoins`, `SelfFedOwn`: with a denominator for each weight, as AdamW has it,
+  a small clock grows at one rate and not by its share.
 
 When the scores of a model answer every question, for a clock `F(d)`, the mean score at each
 distance `d` from the answer, and the rest that it leaves:
