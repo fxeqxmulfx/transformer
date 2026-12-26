@@ -82,7 +82,12 @@ pub fn time_of(wait: f64, push: f64, decay: f64) -> f64 {
 
 /// The least primitive root of a prime.
 fn primitive_root(prime: usize) -> usize {
-    let order = |g: usize| (1..prime).scan(1, |power, _| Some(std::mem::replace(power, *power * g % prime))).skip(1).all(|power| power != 1);
+    let order = |g: usize| {
+        (1..prime)
+            .scan(1, |power, _| Some(std::mem::replace(power, *power * g % prime)))
+            .skip(1)
+            .all(|power| power != 1)
+    };
     (2..prime).find(|&g| order(g)).unwrap()
 }
 
@@ -110,14 +115,17 @@ pub fn first_push(prime: usize) -> f64 {
 pub fn division_waits(shape: &Shape, weights: &[f64]) -> Vec<Vec<f64>> {
     let (prime, order) = (shape.prime, shape.prime - 1);
     let root = primitive_root(prime);
-    let powers: Vec<usize> = (0..order).scan(1, |power, _| Some(std::mem::replace(power, *power * root % prime))).collect();
+    let powers: Vec<usize> =
+        (0..order).scan(1, |power, _| Some(std::mem::replace(power, *power * root % prime))).collect();
     let ranges = shape.ranges();
     let of = |group: usize, unit: usize, wave: usize| {
         let values = &weights[ranges[group].clone()];
         amplitude(|t| values[powers[t] * shape.division + unit], order, wave)
     };
     (0..shape.division)
-        .map(|unit| (1..=order / 2).map(|wave| wait([of(0, unit, wave), conjugate(of(1, unit, wave)), [0.0; 2]])).collect())
+        .map(|unit| {
+            (1..=order / 2).map(|wave| wait([of(0, unit, wave), conjugate(of(1, unit, wave)), [0.0; 2]])).collect()
+        })
         .collect()
 }
 
@@ -144,7 +152,9 @@ pub fn division_waits_of(shape: &Shape, task: &Task, weights: &[f64]) -> Vec<f64
     if shape.table {
         table.iter_mut().zip(&weights[ranges[2].clone()]).for_each(|(sum, cell)| *sum += cell);
     }
-    (0..division).map(|unit| single.wait([&table[unit * cells..][..cells], &column(0, unit), &column(1, unit)])).collect()
+    (0..division)
+        .map(|unit| single.wait([&table[unit * cells..][..cells], &column(0, unit), &column(1, unit)]))
+        .collect()
 }
 
 /// What the switch hangs on in one model: the push on each wave of the sum and each unit's [`wait`] at it.
@@ -196,7 +206,9 @@ impl Switch {
         let waits = (0..clock)
             .map(|j| {
                 let row = &reader[j * division..][..division];
-                let read = |x: usize| means[x * division..][..division].iter().zip(row).map(|(mean, f)| mean * f).sum::<f64>() / length;
+                let read = |x: usize| {
+                    means[x * division..][..division].iter().zip(row).map(|(mean, f)| mean * f).sum::<f64>() / length
+                };
                 let read: Vec<f64> = (0..prime).map(read).collect();
                 let wave = |k: usize| {
                     wait([
@@ -210,7 +222,13 @@ impl Switch {
             .collect();
         let single = Single { pushes, side: prime };
         let units = (0..clock)
-            .map(|j| single.wait([&reader[j * division..][..division], &shift[j * prime..][..prime], &writer[j * prime..][..prime]]))
+            .map(|j| {
+                single.wait([
+                    &reader[j * division..][..division],
+                    &shift[j * prime..][..prime],
+                    &writer[j * prime..][..prime],
+                ])
+            })
             .collect();
         Self { length, rest, waits, single, units }
     }
@@ -262,7 +280,8 @@ impl Symmetric {
         let [table, clock] = self.leads(state);
         let rest = self.rest(table + clock);
         [
-            rest * (division * cells / (2.0 * n * p.sqrt()) + 4.0 * clock / (n * n * self.copies * division)) - self.decay * division,
+            rest * (division * cells / (2.0 * n * p.sqrt()) + 4.0 * clock / (n * n * self.copies * division))
+                - self.decay * division,
             rest * division * division / (2.0 * n * p.sqrt() * (1.0 - self.hidden)) - self.decay * cells,
             rest * (n * self.copies).sqrt() * (division * unit).powi(2) / (8.0 * p) - self.decay * unit,
         ]
@@ -344,7 +363,8 @@ mod tests {
         }
         for c in 0..prime {
             for x in 1..prime {
-                weights[ranges[2].start + c * prime + (c + x) % prime] = small * (angle(logs[x]) + 0.7).cos() / (prime as f64).sqrt();
+                weights[ranges[2].start + c * prime + (c + x) % prime] =
+                    small * (angle(logs[x]) + 0.7).cos() / (prime as f64).sqrt();
             }
         }
         let mut pass = forward(&shape, &task, &weights);

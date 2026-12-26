@@ -127,7 +127,8 @@ pub fn forward(shape: &Shape, task: &Task, weights: &[f64]) -> Forward {
         add_product(&mut rule, &transposed(reader, division), &outer, clock);
     }
     let mut scores = vec![0.0; task.pairs.len() * prime * prime];
-    let both: Vec<f64> = if shape.table { rule.iter().zip(table).map(|(rule, cell)| rule + cell).collect() } else { rule.clone() };
+    let both: Vec<f64> =
+        if shape.table { rule.iter().zip(table).map(|(rule, cell)| rule + cell).collect() } else { rule.clone() };
     add_product(&mut scores, &products, &both, division);
     Forward { products, clock: rule, outer, scores }
 }
@@ -194,7 +195,11 @@ pub fn of_batch(loss: Loss, shape: &Shape, task: &Task, weights: &[f64], batch: 
         if clock > 0 {
             units.fill(0.0);
             add_product(&mut units, &products, &by_product, division);
-            turned.iter_mut().zip(&units).enumerate().for_each(|(j, (turned, unit))| *turned = unit * shift[j * prime + c]);
+            turned
+                .iter_mut()
+                .zip(&units)
+                .enumerate()
+                .for_each(|(j, (turned, unit))| *turned = unit * shift[j * prime + c]);
             add_product(&mut scores, &turned, writer, clock);
         }
         slope_of_one(loss, task.answer(triple), &mut scores, count);
@@ -236,8 +241,11 @@ pub fn backward(shape: &Shape, task: &Task, weights: &[f64], forward: &Forward, 
     let mut gradient = vec![0.0; weights.len()];
     let mut of_cells = vec![0.0; division * cells];
     add_product(&mut of_cells, &transposed(&forward.products, division), slope, task.pairs.len());
-    let both: Vec<f64> =
-        if shape.table { forward.clock.iter().zip(table).map(|(rule, cell)| rule + cell).collect() } else { forward.clock.clone() };
+    let both: Vec<f64> = if shape.table {
+        forward.clock.iter().zip(table).map(|(rule, cell)| rule + cell).collect()
+    } else {
+        forward.clock.clone()
+    };
     let mut of_products = vec![0.0; forward.products.len()];
     add_product(&mut of_products, slope, &transposed(&both, cells), cells);
     for (&[a, b, _], of_products) in task.pairs.iter().zip(of_products.chunks_exact(division)) {
@@ -253,7 +261,8 @@ pub fn backward(shape: &Shape, task: &Task, weights: &[f64], forward: &Forward, 
         for unit in 0..clock {
             let (shift, writer) = (&shift[unit * prime..][..prime], &writer[unit * prime..][..prime]);
             for (c, row) in of_outer[unit * cells..][..cells].chunks_exact(prime).enumerate() {
-                gradient[ranges[4].start + unit * prime + c] = row.iter().zip(writer).map(|(push, writer)| push * writer).sum();
+                gradient[ranges[4].start + unit * prime + c] =
+                    row.iter().zip(writer).map(|(push, writer)| push * writer).sum();
                 let of_writer = &mut gradient[ranges[5].start + unit * prime..][..prime];
                 of_writer.iter_mut().zip(row).for_each(|(sum, push)| *sum += push * shift[c]);
             }
@@ -308,7 +317,11 @@ mod tests {
                         value(&weights)
                     };
                     let difference = (moved(1e-5) - moved(-1e-5)) / 2e-5;
-                    assert!((difference - gradient[index]).abs() < 1e-8, "{loss:?} {index}: {difference} {}", gradient[index]);
+                    assert!(
+                        (difference - gradient[index]).abs() < 1e-8,
+                        "{loss:?} {index}: {difference} {}",
+                        gradient[index]
+                    );
                 }
             }
         }

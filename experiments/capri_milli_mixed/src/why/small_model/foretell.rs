@@ -80,9 +80,15 @@ pub fn foretell(args: &[String]) -> Result<()> {
             };
             let first_growth = (0..shape.clock).map(|unit| (growth(unit), unit)).min_by(|a, b| a.0.total_cmp(&b.0));
             let at = |line: &Value, unit: usize| line["units"][unit].as_f64().unwrap();
-            let start = run.reports.iter().find(|line| line["update"].as_f64() == Some(after)).ok_or("no report at the snapshot").unwrap();
+            let start = run
+                .reports
+                .iter()
+                .find(|line| line["update"].as_f64() == Some(after))
+                .ok_or("no report at the snapshot")
+                .unwrap();
             let longer = |unit: usize| crossing(&series(&run, after, |line| at(line, unit) / at(start, unit)), times);
-            let first_came = (0..shape.clock).filter_map(|unit| Some((longer(unit)?, unit))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let first_came =
+                (0..shape.clock).filter_map(|unit| Some((longer(unit)?, unit))).min_by(|a, b| a.0.total_cmp(&b.0));
             line["growthForetold"] = json!(first_growth.map(|(time, unit)| (after + time / setting.rate, unit)));
             line["growthCame"] = json!(first_came);
             let whole = |line: &Value| line["clock"].as_f64().unwrap() - line["table"].as_f64().unwrap();

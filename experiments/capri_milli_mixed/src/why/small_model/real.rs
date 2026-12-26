@@ -29,7 +29,13 @@ pub struct Reading {
 }
 
 /// The laws compared, by what they need: the last reading alone, or the one before too.
-pub const LAWS: [&str; 5] = ["line of 1/A", "line of A^(-1/3) bent by the decay", "line of ln A", "share, g = 0.63", "no change: the time gone"];
+pub const LAWS: [&str; 5] = [
+    "line of 1/A",
+    "line of A^(-1/3) bent by the decay",
+    "line of ln A",
+    "share, g = 0.63",
+    "no change: the time gone",
+];
 
 /// The updates from `now` until the clock's shape is as large as the table, by each of [`LAWS`]; infinite where a law says never.
 /// `A' = g A²` makes `1 / A` a line. A product of three factors under the decay `rest`, an update, makes `A^(−1/3)` grow away from a number by `e^(rest t)`.
@@ -61,7 +67,9 @@ pub fn passing(readings: &[Reading]) -> Option<f64> {
 /// Then for each law the median of the seeds' median `|ln (foretold / came)|`, one that says never counted as 3, and how often it says that a run that
 /// has not passed by its end would have, or one that has would not.
 pub fn laws(args: &[String]) -> Result<()> {
-    let [first, last, files @ ..] = args else { return Err("usage: why small-model laws FIRST LAST IN.jsonl...".into()) };
+    let [first, last, files @ ..] = args else {
+        return Err("usage: why small-model laws FIRST LAST IN.jsonl...".into());
+    };
     let (first, last): (f64, f64) = (first.parse()?, last.parse()?);
     let mut errors: [Vec<f64>; 5] = Default::default();
     let mut wrong = [[0usize; 2]; 5];
@@ -73,7 +81,11 @@ pub fn laws(args: &[String]) -> Result<()> {
                 let line: serde_json::Value = serde_json::from_str(line)?;
                 let part = |value: &serde_json::Value| value.as_f64().unwrap_or(0.0).max(1e-9).sqrt();
                 let scores = &line["scores"];
-                Ok(Reading { update: line["update"].as_f64().ok_or("no update")?, clock: part(&scores["shape"]), table: part(&scores["parts"]["pairs"]) })
+                Ok(Reading {
+                    update: line["update"].as_f64().ok_or("no update")?,
+                    clock: part(&scores["shape"]),
+                    table: part(&scores["parts"]["pairs"]),
+                })
             })
             .collect::<Result<_>>()?;
         readings.retain(|reading| reading.update % 10_000.0 == 0.0 && reading.update >= 10_000.0);
@@ -84,11 +96,19 @@ pub fn laws(args: &[String]) -> Result<()> {
         for pair in readings.windows(2) {
             let (before, now) = (pair[0], pair[1]);
             let ratio = now.clock / now.table;
-            if ratio < first || ratio > last || now.clock <= before.clock || came.is_some_and(|came| came <= now.update) {
+            if ratio < first || ratio > last || now.clock <= before.clock || came.is_some_and(|came| came <= now.update)
+            {
                 continue;
             }
             let foretold = waits(before, now, 1e-4);
-            println!("{file} {:.0} A {:.2} T {:.2} came {:?} foretold {:.0?}", now.update, now.clock, now.table, came.map(|came| (came - now.update).round()), foretold);
+            println!(
+                "{file} {:.0} A {:.2} T {:.2} came {:?} foretold {:.0?}",
+                now.update,
+                now.clock,
+                now.table,
+                came.map(|came| (came - now.update).round()),
+                foretold
+            );
             for (law, wait) in foretold.into_iter().enumerate() {
                 match came {
                     Some(came) => {
@@ -107,8 +127,12 @@ pub fn laws(args: &[String]) -> Result<()> {
         }
     }
     for ((law, errors), [late, early]) in LAWS.iter().zip(&mut errors).zip(wrong) {
-        println!("{law}: off by a factor {:.2} (median of {} seeds, {:.2?}); says not by the end {late} of {passed}, by the end {early} of {stayed}",
-            median(errors).exp(), errors.len(), errors.iter().map(|error| error.exp()).collect::<Vec<_>>());
+        println!(
+            "{law}: off by a factor {:.2} (median of {} seeds, {:.2?}); says not by the end {late} of {passed}, by the end {early} of {stayed}",
+            median(errors).exp(),
+            errors.len(),
+            errors.iter().map(|error| error.exp()).collect::<Vec<_>>()
+        );
     }
     Ok(())
 }

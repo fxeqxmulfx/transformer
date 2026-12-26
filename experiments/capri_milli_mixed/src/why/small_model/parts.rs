@@ -107,8 +107,10 @@ fn table_of_pairs(task: &Task, scores: &[f64], clock: &[f64]) -> f64 {
     let at = |x: usize, c: usize, q: usize| means[(x * prime + c) * prime + q];
     let mut sum = 0.0;
     for q in 0..prime {
-        let of_quotient: Vec<f64> = there.iter().map(|&x| (0..prime).map(|c| at(x, c, q)).sum::<f64>() / prime as f64).collect();
-        let of_shift: Vec<f64> = (0..prime).map(|c| there.iter().map(|&x| at(x, c, q)).sum::<f64>() / there.len() as f64).collect();
+        let of_quotient: Vec<f64> =
+            there.iter().map(|&x| (0..prime).map(|c| at(x, c, q)).sum::<f64>() / prime as f64).collect();
+        let of_shift: Vec<f64> =
+            (0..prime).map(|c| there.iter().map(|&x| at(x, c, q)).sum::<f64>() / there.len() as f64).collect();
         let whole = of_quotient.iter().sum::<f64>() / there.len() as f64;
         for (&x, of_quotient) in there.iter().zip(&of_quotient) {
             sum += (0..prime).map(|c| (at(x, c, q) - of_quotient - of_shift[c] + whole).powi(2)).sum::<f64>();

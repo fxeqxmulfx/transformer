@@ -59,7 +59,8 @@ pub fn wait(gain: f64, tries: usize, last: f64, seed: u64) -> f64 {
         let kick = (2.0 * step).sqrt();
         for triple in &mut triples {
             let [u, v, w] = *triple;
-            let next = |own: f64, one: f64, other: f64, draw: f64| own + step * (gain * one * other - own) + kick * draw;
+            let next =
+                |own: f64, one: f64, other: f64, draw: f64| own + step * (gain * one * other - own) + kick * draw;
             *triple = [next(u, v, w, normal.draw()), next(v, u, w, normal.draw()), next(w, u, v, normal.draw())];
         }
         time += step;
@@ -101,7 +102,9 @@ pub fn gain(noise: f64) -> f64 {
 
 fn quantiles(mut values: Vec<f64>) -> [Option<f64>; 3] {
     values.sort_by(f64::total_cmp);
-    [0.1, 0.5, 0.9].map(|part| values[(part * (values.len() - 1) as f64).round() as usize]).map(|value| value.is_finite().then_some(value))
+    [0.1, 0.5, 0.9]
+        .map(|part| values[(part * (values.len() - 1) as f64).round() as usize])
+        .map(|value| value.is_finite().then_some(value))
 }
 
 /// `trap [--name value]...`: for each `--gains G,G...` and `--tries M,M...` the 10%, 50% and 90% waits over `--draws` draws. With `--noise N` the planted product
@@ -130,9 +133,14 @@ pub fn trap(args: &[String]) -> Result<()> {
         for &decay in &decays {
             let unit = rate * decay;
             let gain = gain(noise) / unit.sqrt();
-            let came = side_by_side(draws, threads, |draw| trained(noise, rate, decay, (rate / (2.0 * decay)).sqrt(), (last / unit) as usize, draw as u64) * unit);
+            let came = side_by_side(draws, threads, |draw| {
+                trained(noise, rate, decay, (rate / (2.0 * decay)).sqrt(), (last / unit) as usize, draw as u64) * unit
+            });
             let foretold = side_by_side(draws, threads, |draw| wait(gain, 1, last, 1000 + draw as u64));
-            println!("{}", json!({"rate": rate, "decay": decay, "gain": gain, "came": quantiles(came), "foretold": quantiles(foretold)}));
+            println!(
+                "{}",
+                json!({"rate": rate, "decay": decay, "gain": gain, "came": quantiles(came), "foretold": quantiles(foretold)})
+            );
         }
     }
     Ok(())

@@ -42,7 +42,9 @@ impl Single {
     fn step(&self, now: &[f64], decay: f64, part: f64) -> (Vec<f64>, f64) {
         let one = self.velocity(now, decay);
         let step = part * length(now) / length(&one).max(1e-300);
-        let add = |by: f64, along: &[f64]| -> Vec<f64> { now.iter().zip(along).map(|(value, along)| value + by * along).collect() };
+        let add = |by: f64, along: &[f64]| -> Vec<f64> {
+            now.iter().zip(along).map(|(value, along)| value + by * along).collect()
+        };
         let two = self.velocity(&add(step / 2.0, &one), decay);
         let three = self.velocity(&add(step / 2.0, &two), decay);
         let four = self.velocity(&add(step, &three), decay);

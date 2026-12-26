@@ -68,7 +68,9 @@ impl Steps {
         }
         let step = rate / (1.0 - 0.9f64.powi(self.updates));
         let root = 1.0 / (1.0 - 0.98f64.powi(self.updates)).sqrt();
-        for (((weight, push), mean), square) in weights.iter_mut().zip(gradient).zip(&mut self.mean).zip(&mut self.square) {
+        for (((weight, push), mean), square) in
+            weights.iter_mut().zip(gradient).zip(&mut self.mean).zip(&mut self.square)
+        {
             *mean = 0.9 * *mean + 0.1 * push;
             *square = 0.98 * *square + 0.02 * push * push;
             *weight = shrink * *weight - step * *mean / (square.sqrt() * root + 1e-8);
@@ -121,7 +123,11 @@ pub fn train(setting: &Setting, seed: u64, order: u64, out: Option<&mut dyn Writ
                     }
                 }
             }
-            held = if line["hidden"].as_f64() == Some(1.0) && line["trained"].as_f64() == Some(1.0) { held + 1 } else { 0 };
+            held = if line["hidden"].as_f64() == Some(1.0) && line["trained"].as_f64() == Some(1.0) {
+                held + 1
+            } else {
+                0
+            };
             if let Some(out) = out.as_deref_mut() {
                 writeln!(out, "{line}").unwrap();
             }
@@ -158,7 +164,14 @@ pub fn train(setting: &Setting, seed: u64, order: u64, out: Option<&mut dyn Writ
     Run { kept, reports, summary }
 }
 
-fn report(shape: &Shape, task: &Task, weights: &[f64], pass: &super::network::Forward, update: usize, loss: Loss) -> Value {
+fn report(
+    shape: &Shape,
+    task: &Task,
+    weights: &[f64],
+    pass: &super::network::Forward,
+    update: usize,
+    loss: Loss,
+) -> Value {
     let shares = PARTS.map(|part| right(task, &pass.scores, part));
     let mut counts = vec![0.0; task.part.len()];
     task.trained.iter().for_each(|&triple| counts[triple] = 1.0 / task.trained.len() as f64);
@@ -167,8 +180,10 @@ fn report(shape: &Shape, task: &Task, weights: &[f64], pass: &super::network::Fo
     // The length of each unit of the sum.
     let [reader, shift, writer] = [3, 4, 5].map(|group| &weights[shape.ranges()[group].clone()]);
     let square = |row: &[f64]| row.iter().map(|weight| weight * weight).sum::<f64>();
-    let rows = reader.chunks_exact(shape.division).zip(shift.chunks_exact(shape.prime)).zip(writer.chunks_exact(shape.prime));
-    let units: Vec<f64> = rows.map(|((reader, shift), writer)| (square(reader) + square(shift) + square(writer)).sqrt()).collect();
+    let rows =
+        reader.chunks_exact(shape.division).zip(shift.chunks_exact(shape.prime)).zip(writer.chunks_exact(shape.prime));
+    let units: Vec<f64> =
+        rows.map(|((reader, shift), writer)| (square(reader) + square(shift) + square(writer)).sqrt()).collect();
     let sizes: serde_json::Map<String, Value> = GROUPS
         .iter()
         .zip(shape.ranges())
