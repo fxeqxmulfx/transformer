@@ -5,6 +5,8 @@ public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance
 public import Transformer.TwoBases.SelfFound.ForcedReal
+public import Transformer.TwoBases.SelfFound.JointBasis
+public import Transformer.TwoBases.SelfFound.JointCharacterBasis
 public import Transformer.TwoBases.SelfFound.JointLevel
 public import Transformer.TwoBases.SelfFound.JointMain
 public import Transformer.TwoBases.SelfFound.JointSmallest

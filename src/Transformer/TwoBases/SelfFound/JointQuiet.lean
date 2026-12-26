@@ -132,4 +132,10 @@ theorem eventually_livingLoss_le {point : AllWeights k l} (quiet : restSquares p
   rw [jointLoss, livingLoss, norm_sq_eq_living_add_rest place unit weights, ← rest_sq]
   linarith
 
+/-- Around the network without weights, with one chosen unit in each layer. -/
+example := eventually_livingLoss_le (k := Fin 97) (l := Fin 97) (living := {1})
+  ⟨fun _ => 0, fun _ _ _ => Subsingleton.elim _ _⟩ 0 (point := 0)
+  (by simp [restSquares, firstSquares, secondSquares, size, numerators, denominators, writes, reads,
+    summands, outs]) one_pos
+
 end Transformer.TwoBases.SelfFound

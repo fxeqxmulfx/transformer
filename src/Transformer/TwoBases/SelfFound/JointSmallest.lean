@@ -84,4 +84,10 @@ example : ∃ radius > 0, (∀ _ : Fin 3, ‖((√2 : ℝ) : ℂ)‖ = radius) �
   simp only [card_singleton, Nat.cast_one, Real.sqrt_one, one_mul] at shallow deep
   exact ⟨radius, positive, norm, shallow, deep⟩
 
+/-- The smallest table is a network with one wave at rest in the sense of `OneWaveAtRest`. -/
+example : OneWaveAtRest (Function.Embedding.refl _) () ZMod.stdAddChar √2 √2 smallestTable :=
+  have : Nonempty ({1} : Finset (ZMod 97)ˣ) := ⟨⟨1, mem_singleton_self _⟩⟩
+  oneWaveAtRest_table _ _ stdAddChar_ne (by positivity) (by positivity) smallest_scale
+    smallest_scale
+
 end Transformer.TwoBases.SelfFound

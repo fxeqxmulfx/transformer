@@ -4,12 +4,16 @@ public import Transformer.TwoBases.SelfFound.JointMinimum
 public import Transformer.TwoBases.SelfFound.JointBessel
 
 /-!
-# Near a network with one wave and a table
+# Near a network with one wave at rest
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, for the training of all units at once in `TrainingJoint`.
 
-* `eventually_nearTable`: near the network `tableNetwork` the hypotheses of the inequality of
+* `OneWaveAtRest`: what is used of the network at rest. It has one wave, and the units of its first
+  layer have orthogonal numerators of one size and orthogonal denominators of one size. A table of
+  the denominators is one such network (`oneWaveAtRest_table` in `JointLocalMinimum`), and so are
+  the units with one Dirichlet character each (`JointBasis`).
+* `eventually_nearTable`: near such a network the hypotheses of the inequality of
   `JointMinimum` (`NearTable`) hold, by continuity.
 -/
 
@@ -25,46 +29,60 @@ attribute [local instance] fact97
 
 local notation "⟪" x ", " y "⟫" => inner ℂ x y
 
-variable {k l : Type*} [Fintype k] [Fintype l] {living : Finset (ZMod 97)ˣ} (place : living ↪ k)
+variable {k l : Type*} {living : Finset (ZMod 97)ˣ} (place : living ↪ k)
   (unit : l) {wave : AddChar (ZMod 97) ℂ}
 
-omit [Fintype k] [Fintype l] in
 lemma continuous_livingRead (pair : Pair) :
     Continuous fun weights : AllWeights k l => livingRead place unit weights pair := by
   unfold livingRead bond reads writes numerators denominators
   fun_prop
 
-omit [Fintype k] [Fintype l] in
 lemma continuous_size_summands :
     Continuous fun weights : AllWeights k l => size (summands weights unit) := by
   unfold size summands
   fun_prop
 
-omit [Fintype k] [Fintype l] in
 lemma continuous_size_outs :
     Continuous fun weights : AllWeights k l => size (outs weights unit) := by
   unfold size outs
   fun_prop
 
-omit [Fintype k] [Fintype l] in
-/-- **Near the table the hypotheses of the inequality hold.** -/
-lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first second : Fin 3 → ℂ}
-    {radius height : ℝ} (radius_pos : 0 < radius) (height_pos : 0 < height)
-    (first_norm : ∀ i, ‖first i‖ = radius) (second_norm : ∀ i, ‖second i‖ = height)
+/-- **A network with one wave at rest.** The unit of the second layer reads all chosen units of the
+first equally strongly. These have orthogonal numerators of the size `radius`, and denominators
+whose best numerators for the wave (`partner`) are orthogonal and of the size `radius` too. What is
+read has the amount of one wave of the quotient only. -/
+structure OneWaveAtRest (wave : AddChar (ZMod 97) ℂ) (radius height : ℝ) (point : AllWeights k l) :
+    Prop where
+  bond : ∀ b, ‖bond place unit point b‖ = height * radius
+  numerators : ∀ i j, ⟪numeratorVector place point i, numeratorVector place point j⟫ =
+    if i = j then ((radius ^ 2 : ℝ) : ℂ) else 0
+  partners : ∀ i j, ⟪partnerVector place wave point i, partnerVector place wave point j⟫ =
+    if i = j then ((radius ^ 2 : ℝ) : ℂ) else 0
+  single : ∀ other ≠ wave, ∑ pair : Pair, livingRead place unit point pair *
+    conj (other (pair.1 / (pair.2 : ZMod 97))) = 0
+  amount : ∑ pair : Pair, livingRead place unit point pair *
+    conj (wave (pair.1 / (pair.2 : ZMod 97))) ≠ 0
+  summands : size (summands point unit) = height
+  outs : size (outs point unit) = height
+  first : ∀ b, firstSquares point (place b) = 3 * radius ^ 2
+  second : secondSquares point unit = 3 * height ^ 2
+
+/-- **Near a network at rest the hypotheses of the inequality hold.** -/
+lemma eventually_nearTable {radius height : ℝ} (radius_pos : 0 < radius)
+    (height_pos : 0 < height) {point : AllWeights k l}
+    (rests : OneWaveAtRest place unit wave radius height point)
     (shallow : (radius * height) ^ 3 < √97) (deep : 2 * √97 < 5 * (radius * height) ^ 3) :
-    ∀ᶠ weights in 𝓝 (tableNetwork wave place unit first second),
-      NearTable place unit wave (radius * height) weights := by
-  set point := tableNetwork wave place unit first second with hpoint
-  have nonzero {z : ℂ} {size : ℝ} (norm : ‖z‖ = size) (pos : 0 < size) : z ≠ 0 :=
-    norm_pos_iff.mp (norm ▸ pos)
-  have bondNorm (b : living) : ‖bond place unit point b‖ = height * radius := by
-    rw [hpoint, bond_table, norm_mul, second_norm, first_norm]
-  have numeratorNorm (b : living) : ‖numeratorVector place point b‖ = radius := by
-    rw [norm_numeratorVector, ← sq_eq_sq₀ (zero_le_size _) radius_pos.le, hpoint,
-      size_numerators_table, first_norm]
-  have partnerNorm (b : living) : ‖partnerVector place wave point b‖ = radius := by
-    rw [norm_partnerVector place wave_ne, ← sq_eq_sq₀ (zero_le_size _) radius_pos.le, hpoint,
-      size_denominators_table, first_norm]
+    ∀ᶠ weights in 𝓝 point, NearTable place unit wave (radius * height) weights := by
+  have norm_of_square {v : EuclideanSpace ℂ (ZMod 97)}
+      (square : ⟪v, v⟫ = ((radius ^ 2 : ℝ) : ℂ)) : ‖v‖ = radius := by
+    rw [← sq_eq_sq₀ (norm_nonneg _) radius_pos.le]
+    rw [inner_self_eq_norm_sq_to_K] at square
+    exact Complex.ofReal_injective (by rw [Complex.ofReal_pow]; exact square)
+  have bondNorm := rests.bond
+  have numeratorNorm (b : living) : ‖numeratorVector place point b‖ = radius :=
+    norm_of_square (by rw [rests.numerators, ite_eq_left rfl])
+  have partnerNorm (b : living) : ‖partnerVector place wave point b‖ = radius :=
+    norm_of_square (by rw [rests.partners, ite_eq_left rfl])
   have numeratorContinuous (b : living) := (continuous_numeratorVector (k := k) (l := l)
     place b).continuousAt (x := point)
   have partnerContinuous (b : living) := (continuous_partnerVector (k := k) (l := l)
@@ -95,14 +113,8 @@ lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first secon
     · exact Eventually.of_forall fun _ => le_rfl
     · refine (((amountContinuous other).tendsto point).eventually_lt
         ((amountContinuous wave).tendsto point) ?_).mono fun _ h => h.le
-      rw [hpoint, sum_livingRead_table_conj, sum_livingRead_table_conj, ite_eq_right differs,
-        ite_eq_left rfl, norm_zero, norm_pos_iff]
-      have card_ne : (living.card : ℂ) ≠ 0 := by
-        rw [Nat.cast_ne_zero, ← Fintype.card_coe]
-        exact Fintype.card_ne_zero
-      exact mul_ne_zero card_ne (mul_ne_zero sqrt_ninety_seven_ne (mul_ne_zero (mul_ne_zero
-        (mul_ne_zero (nonzero (second_norm 0) height_pos) (nonzero (first_norm 2) radius_pos))
-          (nonzero (first_norm 0) radius_pos)) (nonzero (first_norm 1) radius_pos)))
+      rw [rests.single other differs, norm_zero, norm_pos_iff]
+      exact rests.amount
   set bound := (height * radius ^ 3 + √97 / height ^ 2) / 2 with hbound
   have room : height * radius ^ 3 < √97 / height ^ 2 := by
     rw [lt_div_iff₀ (by positivity)]
@@ -113,12 +125,8 @@ lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first secon
     have h := (((continuous_size_summands (k := k) (l := l) unit).mul
       (continuous_size_outs unit)).mul (continuous_const (y := bound))).tendsto point
     refine (h.eventually_lt_const ?_).mono fun _ h => h.le
-    have summandSize : size (summands point unit) = height := by
-      rw [← sq_eq_sq₀ (zero_le_size _) height_pos.le, hpoint, size_summands_table, second_norm]
-    have outSize : size (outs point unit) = height := by
-      rw [← sq_eq_sq₀ (zero_le_size _) height_pos.le, hpoint, size_outs_table, second_norm]
     change size (summands point unit) * size (outs point unit) * bound < √97
-    rw [summandSize, outSize]
+    rw [rests.summands, rests.outs]
     have below : bound < √97 / height ^ 2 := by rw [hbound]; linarith
     calc _ = bound * height ^ 2 := by ring
       _ < √97 / height ^ 2 * height ^ 2 := mul_lt_mul_of_pos_right below (by positivity)
@@ -133,8 +141,7 @@ lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first secon
     numeratorContinuous (square := height * radius ^ 3) (bound := bound) (by positivity)
     (by rw [hbound]; linarith)
     (fun i j => by
-      rw [bondNorm, partnerNorm, numeratorNorm, ratio, hpoint,
-        inner_numeratorVector_table place unit wave_ne, first_norm]
+      rw [bondNorm, partnerNorm, numeratorNorm, ratio, rests.numerators]
       split_ifs
       · push_cast; ring
       · rw [mul_zero])
@@ -149,8 +156,7 @@ lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first secon
     partnerContinuous (square := height * radius ^ 3) (bound := bound) (by positivity)
     (by rw [hbound]; linarith)
     (fun i j => by
-      rw [bondNorm, partnerNorm, numeratorNorm, ratio, hpoint,
-        inner_partnerVector_table place unit wave_ne, first_norm]
+      rw [bondNorm, partnerNorm, numeratorNorm, ratio, rests.partners]
       split_ifs
       · push_cast; ring
       · rw [mul_zero])
@@ -161,11 +167,8 @@ lemma eventually_nearTable [Nonempty living] (wave_ne : wave ≠ 1) {first secon
       ((continuous_secondSquares _).div_const _).sqrt
   have levelAt (b : living) : √(firstSquares point (place b) / 3) *
       √(secondSquares point unit / 3) = radius * height := by
-    rw [hpoint, firstSquares_table, secondSquares_table]
-    simp only [first_norm, second_norm]
-    rw [show (radius ^ 2 + radius ^ 2 + radius ^ 2) / 3 = radius ^ 2 by ring,
-      show (height ^ 2 + height ^ 2 + height ^ 2) / 3 = height ^ 2 by ring,
-      Real.sqrt_sq radius_pos.le, Real.sqrt_sq height_pos.le]
+    rw [rests.first, rests.second, mul_div_cancel_left₀ _ three_ne_zero,
+      mul_div_cancel_left₀ _ three_ne_zero, Real.sqrt_sq radius_pos.le, Real.sqrt_sq height_pos.le]
   have shallows : ∀ᶠ weights in 𝓝 point, ∀ b, (√(firstSquares weights (place b) / 3) *
       √(secondSquares weights unit / 3)) ^ 3 ≤ √97 := eventually_all.mpr fun b =>
     ((((levelContinuous b).pow 3).tendsto point).eventually_lt_const (by

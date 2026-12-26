@@ -15,8 +15,8 @@ itself, for the training of all units at once in `TrainingJoint`.
 
 The lines of a table are not singled out by one wave. The partners of any orthonormal functions of
 `b` are orthonormal again (`inner_partner`), and the inequality `sum_product_le` behind this file
-sees only such inner products. This freedom ends when the same units serve a second wave
-(`character_of_two_waves` in `JointTwoWaves`).
+sees only such inner products, so any such functions do as well (`JointBasis`). This freedom ends
+when the same units serve a second wave (`character_of_two_waves` in `JointTwoWaves`).
 -/
 
 @[expose] public section
