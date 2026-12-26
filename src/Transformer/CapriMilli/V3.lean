@@ -1,5 +1,6 @@
 module
 
+public import Transformer.CapriMilli.V3.BlindWitness
 public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
@@ -48,4 +49,8 @@ is in real arithmetic.
   training ends at right answers, what is known of the conditions and what is not.
 * `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
   turning one band of LeRoPE less adds to the loss.
+* `V3.BlindLoss`, `V3.Blind*`: at a checkpoint whose attentions read of a number only whether it is
+  `0`, the gradient of the loss over all questions is the gradient with labels drawn from the guess
+  of the standstill, and at most 2/97 of the answers are right. `Transformer.TwoBases.Standstill`
+  has the reason.
 -/
