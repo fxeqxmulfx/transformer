@@ -19,8 +19,8 @@ tokens is one, as it moves whole rows of the table (`batchField_renamed`). The r
 checkpoint on the renamed batches is the renamed run, after every update, for any rates, constants
 and batches (`lessonRun_renamed`).
 
-Other moves of the numbers are in `Rotation`: a change of signs commutes with AdamW, and a turn of two
-numbers by 45° does not.
+Other moves of the numbers are in `Rotation`: a change of signs commutes with AdamW, and a turn of
+two numbers by 45° does not.
 -/
 
 @[expose] public section
