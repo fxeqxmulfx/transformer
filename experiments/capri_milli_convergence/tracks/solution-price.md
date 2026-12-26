@@ -146,3 +146,7 @@ Track `roads` found that seeds 115 and 122 learn the division by rote, as a tabl
     least twice as large in the table, 7 of 7: the table's dearness is mostly that it stands the division's errors worse.
 23. C at 12: the ratio of the two starts' loss, table over clock, has no direction: above 1 in 1 to 3 of 4 seeds, and within 1.5 in the geometric mean.
 24. D: `added` is under a tenth of the dear clocks' loss, 7 of 7; 7 and 123 survive a blur of less than 0.139, the least of the cheap clocks.
+
+After A to D were read, one more, committed before it ran. The review's `K` = 24 on scattered pairs was still falling when it was stopped after 7,500 updates.
+
+25. `pairs-of:24` from `V` of seeds 3, 6, 9, 100, 15,000 updates: over the last 5,000 the clock keeps more than 70% of the hidden pairs, 4 of 4, and fewer than the clock start at `K` = 24 did (94 to 98%), 4 of 4.
