@@ -10,7 +10,10 @@
 //!
 //! `joint-layers rates` and `joint-layers allowed` print the rates that the theorems allow beside those that a run takes, see
 //! `rates.rs`.
+//!
+//! `joint-layers half` asks whether a network with half of the waves is a local minimum, see `half.rs`.
 
+mod half;
 mod matrix;
 mod network;
 mod rates;
@@ -207,6 +210,13 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
 
 fn main() {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(["half", kind @ ("squares" | "constant"), prime, decay, turns, seeds]) =
+        arguments.iter().map(String::as_str).collect::<Vec<_>>().get(..6)
+    {
+        let whole = |word: &str| word.parse::<usize>().expect("a whole number");
+        let decay = decay.parse().expect("a number");
+        return half::run(*kind == "constant", whole(prime), decay, whole(turns), whole(seeds) as u64);
+    }
     if arguments.first().is_some_and(|first| first == "rates" || first == "allowed") {
         let first = arguments.remove(0);
         arguments.insert(arguments.len().min(6), first);
@@ -214,6 +224,7 @@ fn main() {
     if arguments.len() < 8 || !["random", "table", "rates", "allowed"].contains(&arguments[6].as_str()) {
         eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
         eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers half squares|constant PRIME DECAY TURNS SEEDS");
         std::process::exit(2);
     }
     let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
