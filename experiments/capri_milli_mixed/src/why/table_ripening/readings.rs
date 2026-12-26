@@ -1,6 +1,7 @@
 //! What the table of the pairs is made of, how it changes from one saved model to the next, and what the units and the stream
 //! at `c` hold beside it.
 
+use super::decode::Decoded;
 use super::forward::{Means, Network};
 use super::waves::{CELLS, Waves, along, by_characters, cosine, folded, of_pairs, of_table, participation, rank, root_mean_square};
 use crate::Result;
@@ -182,6 +183,7 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
         let of_characters: f64 = strongest(&characters).iter().map(|&one| characters[one]).sum();
         let units: Vec<Value> = means.units.iter().map(|units| made_of(units, shape.ffn, &keys)).collect();
         let streams: Vec<Value> = means.streams.iter().map(|stream| made_of(stream, shape.width, &keys)).collect();
+        let decoded: Vec<Value> = means.streams.iter().map(|stream| Decoded::of(stream, shape.width, &log).line(&keys)).collect();
         let (table_size, shape_size) = (root_mean_square(table), parts.shape_size());
         let right = |trained: bool| {
             let of: Vec<f64> = (0..P * P).filter(|&pair| seen[pair] == trained).map(|pair| f64::from(means.right[pair])).collect();
@@ -207,6 +209,7 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
             "characters": participation(&characters),
             "strongestCharacters": strongest(&characters),
             "ofStrongestCharacters": of_characters,
+            "characterPowers": characters,
             "rank": ranks,
             "byKeys": by_keys(&powers, &keys),
             "liftSeen": lift(table, |pair| seen[pair]),
@@ -216,6 +219,7 @@ pub(super) fn read(dir: &Path, step: usize, updates: &[usize], out: &Path) -> Re
             "withBefore": before.as_ref().map(|before| cosine(before, table)),
             "units": units,
             "streams": streams,
+            "decoded": decoded,
         });
         println!("{update:6}  table {table_size:.3}  shape {shape_size:.3}  keys {keys:?} {:.2}  of table {}", own(&clock), line["keysOf"]);
         writeln!(file, "{line}")?;

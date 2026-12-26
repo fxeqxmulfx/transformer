@@ -25,3 +25,12 @@ of a table is counted back from the switch: the first report with 10% of the hid
 The candidate that the second part turns into a table by hand is the reading that (a) moves in one direction in at least 80% of
 the seeds and (b) foretells the remaining wait best over the seeds, by the rank correlation at a fixed update, with the clock's own share as the
 one to beat.
+
+## Design, second part: does it hold in a new seed? (written before any refit)
+
+The cohort's seed 107 switches at 135,750: early is its model of 110,000 (it waits 25,750 there), late that of 130,000 (5,750).
+`refit` trains a model for 10,000 updates as `cause refit` does to give its own scores with another table in place of its own, and
+`recipe --from` trains it on with the seed's own batches until half of the hidden pairs are right. The wait is the time to 10%.
+
+**Predictions.** The early model refitted to its own scores waits 20,000 to 29,000; with the late table 5,000 to 11,000.
+If the second waits more than 15,000, the finding of `s4` and `s3` does not carry over and everything below has to start there.

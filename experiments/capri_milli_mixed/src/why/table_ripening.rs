@@ -15,6 +15,7 @@
 //! `why table-ripening refit DIR UPDATE OUT [OWN.f32 GIVEN.f32]`: the model at `UPDATE` trained as `cause refit` does to give its own scores
 //! with the table of the second file in the place of that of the first, its own; without files, the control.
 
+mod decode;
 mod forge;
 mod forward;
 mod readings;
