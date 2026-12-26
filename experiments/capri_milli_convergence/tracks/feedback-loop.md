@@ -1,7 +1,8 @@
 # Track `feedback-loop`: is the ripening a loop between the table and the clock?
 
-**TL;DR.** Yes, as far as six seeds of one setting say. Hold the clock out of the scores for good, at all frequencies, and the table stops ripening. Given back its clock, the network waits as long as if
-those updates had not been. Hold the clock at a fixed size and the table ripens on; at twice the size it ripens faster. So the table needs the clock's *presence*; that the clock *grows* is not needed.
+**TL;DR.** In the form in which G was put, yes: hold the clock out of the scores at all frequencies, and the table stops ripening. Given back its clock, the network waits about as long as if
+those updates had not been. Both arms of the loop are there. But the table needs only the clock's *presence*: held at a fixed size, so that nothing can feed on itself, the ripening goes on at about three
+quarters of its pace. Six seeds with a table stage, one setting.
 
 Hypothesis G of [`../task.md`](../task.md). The loop has two arms. *Arm 1:* a larger clock ripens the table. *Arm 2:* a riper table lets the clock grow. Arm 2 had been driven before: a model given the table of 18,000 updates later
 has the later clock within 1,000 updates (`capri_milli_mixed/README.md`, *What ripens slowly*). Arm 1 had not been touched.
@@ -22,8 +23,8 @@ has the later clock within 1,000 updates (`capri_milli_mixed/README.md`, *What r
 
 In each of the five seeds the rate without a clock is below the one with it, by 0.89 to 1.27, and in each of the six it is higher at twice the clock than at its own size, by 0.35 to 1.19. Two orders of the batches move a wait by 100 to 1,000 updates, so a rate by up to 0.1.
 
-Arm 2 shows here too. In the first cut below the clock keeps its own push and only the *rest* of the scores is asked to do without it. Within 4,000 updates the clock then falls from 0.56 to 1.27, by seed, to
-0.09 to 0.20, 9 to 26% of its size, in all six seeds. In the three with an untouched run beside it, it grows by 16 to 41% meanwhile.
+Arm 2 shows here too. In the first cut below the clock keeps its own push and only the *rest* of the scores is asked to do without it. Within 4,000 updates the clock at the 8 frequencies of that cut
+falls to 9 to 26% of its size, from between 0.56 and 1.27 to between 0.09 and 0.20, in all six seeds. In the three with an untouched run beside it, it grows by 16 to 41% meanwhile.
 
 ## Every wait
 
@@ -98,18 +99,20 @@ Chosen after data: the spring in place of the first cut (after eight runs of it)
 
 - **Causes:** the presence of a clock in the scores is needed for the table to ripen; the table's age is carried by the table; asking the rest of the scores to do without the clock makes the clock shrink. So both arms are there, and G holds in this form: the loop is cut at
   the clock and the ripening stops. My first rule also asked for a rate over 1.5 at twice the clock. It is 1.38, so by that rule the answer is mixed: the table needs the clock, and gains less from a larger one than I had thought.
-- **The growth of the clock is not needed** over these 12,000 updates. Held at its size, it lets the table ripen at 0.73, which is what the control's spring does with the clock free, 0.74. The scatter of the first is wide, 0.32 to 1.29.
+- **The loop need not turn for the table to ripen.** With the clock held at its size, which opens the loop, the rate is 0.73 ± 0.41 over these 12,000 updates, from 0.32 to 1.29. How much of the missing quarter is the clock's growth and how much the spring cannot be told: the control has
+  the rate 0.74 with a free clock, but under its spring that clock grew only 1.2 times on the mean, where the untouched one grows 1.6 to 2.5 times.
 - **More clock, faster ripening** is a cause for the wait and not yet for the table: after `held:2` the network also starts with twice the clock. By hand that was worth 1,500 updates before (README), which would leave 1.25 of the 1.38. Its table was not moved by itself.
 - **Not shown:** the reason that G gives, that a larger clock leaves the table *less to do*. What changes in the table is still open, see the track `table-ripening`.
 - **Side effects of the spring.** With `κ ≥ 1` or on shuffled candidates it lets the whole scale of the scores run off: what the rows have beside the clock and the spike, most of it the table, ends at a root mean square between 2.6 and 8.3 in `held:1`, from 4.1 to 5.7 at `U`. That may be the scatter. In `held:0` it stays between 3.4 and 4.3.
   A small table is no reason to stand still: seeds 107 and 112 ripened fastest under `held:1`, with the smallest, 2.6 and 3.4.
 - One setting (rate and decay 0.01, 500 hidden pairs, 4 blocks of width 128), cuts of 4,000 to 12,000 updates, 14,000 to 25,000 before the switch, and only seeds with a table stage.
-- Not run: the pilot on seed 100 but for the spring's strength, `held:0:24000` and `burden:1`, all announced in the commits above and dropped for the budget.
+- Not run: the pilot on seed 100 but for the spring's strength, `held:0:24000` and `burden:1`, all announced in the commits above and dropped for the budget, which the track overran by 11%.
 
 ## Checks and commands
 
 Programs: `capri-milli-mixed why feedback-loop` (`src/why/feedback_loop.rs` and its folder), no change in shared code. Known answers in the tests: a clock found beside a spike and a table; the softmax against binary64; the cut's gradient against the plain gradient of
-scores changed by hand; the springs find what was put in and nothing beside it.
+scores changed by hand; the springs find what was put in and nothing beside it. On the card, 12,000 updates by this program's loss with nothing changed
+(`own:0:12000`, run last) leave a wait of 7,379 in seed 106 and 3,934 in seed 111: rates 1.02 and 1.04, where plain training has 1.
 
 ```
 B=target/release/capri-milli-mixed; R=runs/why/feedback-loop; C=runs/why/cohort
@@ -122,4 +125,4 @@ $B why feedback-loop waves $R/stage2/s106/held-0-12000/end-held-0-12000:82000   
 $B why feedback-loop outcome $C/s106/train.log:70000 $R/stage2/*/*/run.jsonl      # the waits and the rates
 ```
 
-Each run has its command, commit and log in its folder. In all 1,626,000 updates on the card, 90,000 of them refits.
+Each run has its command, commit and log in its folder. In all 1,666,500 updates on the card, 90,000 of them refits.
