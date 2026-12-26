@@ -4,7 +4,8 @@
 //! of the 96 nonzero numbers at their three strongest characters, and of all 97 rows at their three strongest additive waves.
 //! Rows without any order give each of the 48 characters, with its conjugate, about 2.1%, the last 1.05%.
 
-use super::reading::{powers, updates_of};
+use super::reading::updates_of;
+use super::shares::powers;
 use crate::Result;
 use crate::analysis::shape_of;
 use crate::data::Random;

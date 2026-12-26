@@ -114,7 +114,8 @@ struct Known {
 }
 
 fn known(line: &Value) -> Known {
-    let best = |readout: &Value| readout["characters"][0][1].as_f64().unwrap();
+    let of = |readout: &Value, name: &str| readout[name][0][1].as_f64().unwrap_or(f64::MIN);
+    let best = |readout: &Value| of(readout, "characters").max(of(readout, "waves"));
     let blocks = line["readable"]["b"].as_array().unwrap();
     let loss = |name: &str| line["routes"][name][1].as_f64().unwrap();
     Known {

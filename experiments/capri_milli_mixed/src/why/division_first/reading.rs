@@ -7,7 +7,8 @@
 //!   `highest`, the mean and the largest of the 48 twists, and `characters`, the three largest characters of the
 //!   quotient; see `shares.rs`. At `c` it is the mean over [`SHIFTS`], `c` held.
 //! - `readable`: how well a linear readout fitted on half of the pairs gives the characters of the quotient on the
-//!   other half, `1 − error / power`: the three best, and `decoy`, the best of the same characters twisted, which is chance.
+//!   other half, and its additive waves, `1 − error / power`: the three best of each, and `decoy`, the best of the same functions
+//!   twisted by a character of `b`, which is chance.
 //!   At `b` after blocks 1, 2 and 3, which is what the next block's attention lets `c` see, and at `c`
 //!   after the last attention, before the last FFN.
 //! - `routes`: the score on [`ASKED`] random triples, `intact` and with the memories that `c` reads taken from another
@@ -15,7 +16,7 @@
 //!   quotient `x'` (`other`; `follows` rates the answer `x' + c`); that of `a` from another window (`numerator`); and both from
 //!   one pair of the same quotient (`both`). Each is the share answered and the mean loss.
 use super::network::{Memory, Network, Place};
-use super::shares::{DECOY, PAIRS, Shares, TWISTS, readable, shares};
+use super::shares::{DECOY, PAIRS, Shares, TWISTS, powers, readable, shares};
 use crate::Result;
 use crate::analysis::shape_of;
 use crate::data::Random;
@@ -33,18 +34,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const SHIFTS: [usize; 4] = [3, 31, 59, 87];
 /// The random triples of `routes`.
 const ASKED: usize = 4096;
-
-/// `5^log` modulo 97 of each logarithm.
-pub(super) fn powers() -> Vec<usize> {
-    let mut power = 1;
-    (0..ORDER)
-        .map(|_| {
-            let now = power;
-            power = power * 5 % P;
-            now
-        })
-        .collect()
-}
 
 /// The states of `places` after write `write`, side by side.
 fn after(places: &[Place], width: usize, write: usize) -> Vec<f32> {
@@ -72,8 +61,10 @@ fn described(all: &[Shares]) -> Value {
 }
 
 fn readout(states: &[f32], width: usize) -> Value {
+    let read = readable(states, width, 0);
+    let (characters, waves) = read.split_at(ORDER / 2);
     let decoy = largest(&readable(states, width, DECOY), 1)[0].1;
-    json!({ "characters": largest(&readable(states, width, 0), 3), "decoy": decoy })
+    json!({ "characters": largest(characters, 3), "waves": largest(waves, 3), "decoy": decoy })
 }
 
 /// The hits and the loss of the answer `sum` by the scores `scores`.

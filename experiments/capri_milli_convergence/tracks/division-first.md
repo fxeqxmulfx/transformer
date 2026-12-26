@@ -85,3 +85,13 @@ A reading, on the seeds of 104 to 131 whose weights are there, less the five abo
 wave, in at least 3 of 4 seeds, at a time when `x` is readable nowhere.
 
 To pay for it `beside-random` and `order-shift-first` are not run, and `no-rule` only if updates are left.
+
+## A control that was none, and a second road
+
+`product-first` was to be the control of `clear-first`: another number in the place of `a`. All 4 seeds leave at 1,750 to 2,250. The mistake is mine: `a b` is a square modulo 97 exactly when `a / b` is, so `a b`
+shows the character 48 of the quotient, one bit of it, in the clear. A function of `a b^m` shares with `a / b` the characters `j` with `(m + 1) j = 0` modulo 96. For `m = −2` that is only the trivial one. So the wrong quotient
+is now `a / b²`, in `wrong-first` (4 seeds), `then-wrong` and `beside-wrong` (8 seeds); `then-product` and `beside-product` are not run. The predictions, before the runs: `wrong-first` median 0.7 to 1.4; `then-wrong` below 0.15 in all, as it leaves characters
+in the table just as the quotient does; `beside-wrong` median 0.2 to 0.6.
+
+Seed 115 leaves by another road: at the exit `b` holds the additive wave 4 of the quotient, the table's rows go into the same wave, and `F = 1`. The readout asked only for characters and saw nothing. It
+now also asks for the 48 additive waves of `x`, and all models are read again. Predictions 1 to 3 stay as they are, with "readable" now meaning either. Seed 115 is added to the runs with a model every 50 updates.

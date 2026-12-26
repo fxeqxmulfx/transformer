@@ -9,6 +9,7 @@
 //! the share would be by chance in the very same state.
 
 use crate::data::Random;
+use crate::model::P;
 use crate::spectral::ORDER;
 use std::f64::consts::TAU;
 
@@ -16,7 +17,7 @@ use std::f64::consts::TAU;
 pub(super) const PAIRS: usize = ORDER * ORDER;
 /// The twists read, each with its conjugate.
 pub(super) const TWISTS: usize = ORDER / 2;
-/// The twist of the characters that the linear readout is asked in the quotient's place, for its chance level.
+/// The twist of the functions that the linear readout is asked in the quotient's place, for its chance level.
 pub(super) const DECOY: usize = 7;
 
 /// The shares of a state's centered power.
@@ -143,15 +144,32 @@ fn solve(factor: &[f64], width: usize, right: &[f64]) -> Vec<f64> {
     out
 }
 
-/// How well a linear readout of the states gives each character 1 to 48 of the quotient, times the conjugate of the
-/// character `twist` of `b`, which for a twist below 48 leaves no function of `a` or of `b` alone: one minus the squared error over the character's own power, of a ridge regression fitted on a
-/// random half of the pairs and asked the other half, both ways round. 1 is a perfect readout, and a
-/// state that has nothing of it gives a little less than 0.
+/// `5^log` modulo 97 of each logarithm.
+pub(super) fn powers() -> Vec<usize> {
+    let mut power = 1;
+    (0..ORDER)
+        .map(|_| {
+            let now = power;
+            power = power * 5 % P;
+            now
+        })
+        .collect()
+}
+
+/// How well a linear readout of the states gives each character 1 to 48 of the quotient, then each additive wave 1 to
+/// 48 of it, all times the conjugate of the character `twist` of `b`, which for a twist from 1 to 47 leaves no
+/// function of the quotient: one minus the squared error over the function's own power, of a ridge regression fitted
+/// on a random half of the pairs and asked the other half, both ways round. 1 is a perfect readout, and a state
+/// that has nothing of it gives a little less than 0.
 pub(super) fn readable(states: &[f32], width: usize, twist: usize) -> Vec<f64> {
     let states = centered(states, width);
     let mut order: Vec<usize> = (0..PAIRS).collect();
     Random(0x7265616461626c65).shuffle(&mut order);
-    let targets: Vec<Vec<[f32; 2]>> = (1..=ORDER / 2).map(character).collect();
+    let wave = |number: usize| -> Vec<[f32; 2]> {
+        let turns = |power: usize| (TAU * (number * power % P) as f64 / P as f64).sin_cos();
+        powers().into_iter().map(turns).map(|(sine, cosine)| [cosine as f32, sine as f32]).collect()
+    };
+    let targets: Vec<Vec<[f32; 2]>> = (1..=ORDER / 2).map(character).chain((1..=ORDER / 2).map(wave)).collect();
     let turn = character(twist);
     // The real and the imaginary part of every character at a pair.
     let target = |pair: usize, number: usize| {
@@ -160,8 +178,8 @@ pub(super) fn readable(states: &[f32], width: usize, twist: usize) -> Vec<f64> {
         [real * cosine + imaginary * sine, imaginary * cosine - real * sine]
     };
     let state = |pair: usize| &states[pair * width..][..width];
-    let mut errors = vec![0f64; ORDER / 2];
-    let mut powers = vec![0f64; ORDER / 2];
+    let mut errors = vec![0f64; ORDER];
+    let mut whole = vec![0f64; ORDER];
     for asked in 0..2 {
         let (fitted, held) = if asked == 0 {
             order.split_at(PAIRS / 2)
@@ -170,14 +188,14 @@ pub(super) fn readable(states: &[f32], width: usize, twist: usize) -> Vec<f64> {
             (two, one)
         };
         let mut spread = vec![0f64; width * width];
-        let mut along = vec![0f64; ORDER * width];
+        let mut along = vec![0f64; 2 * ORDER * width];
         for &pair in fitted {
             let one = state(pair);
             for (row, &value) in one.iter().enumerate() {
                 let to = &mut spread[row * width..][..=row];
                 to.iter_mut().zip(one).for_each(|(sum, &other)| *sum += f64::from(value * other));
             }
-            for number in 0..ORDER / 2 {
+            for number in 0..ORDER {
                 for (part, goal) in target(pair, number).into_iter().enumerate() {
                     let to = &mut along[(2 * number + part) * width..][..width];
                     to.iter_mut().zip(one).for_each(|(sum, &value)| *sum += f64::from(goal * value));
@@ -192,17 +210,17 @@ pub(super) fn readable(states: &[f32], width: usize, twist: usize) -> Vec<f64> {
             .map(|right| solve(&spread, width, right).into_iter().map(|value| value as f32).collect())
             .collect();
         for &pair in held {
-            for number in 0..ORDER / 2 {
+            for number in 0..ORDER {
                 for (part, goal) in target(pair, number).into_iter().enumerate() {
                     let read: f32 =
                         readers[2 * number + part].iter().zip(state(pair)).map(|(one, other)| one * other).sum();
                     errors[number] += f64::from(goal - read).powi(2);
-                    powers[number] += f64::from(goal).powi(2);
+                    whole[number] += f64::from(goal).powi(2);
                 }
             }
         }
     }
-    errors.iter().zip(&powers).map(|(error, power)| 1.0 - error / power).collect()
+    errors.iter().zip(&whole).map(|(error, whole)| 1.0 - error / whole).collect()
 }
 
 #[cfg(test)]
@@ -246,6 +264,20 @@ mod tests {
         let sum = states(0.0, |one, other, entry| of(one, entry) + 3.0 * of(other, entry + 5));
         assert!(shares(&sum, WIDTH).interaction < 1e-6);
         assert!(largest(&readable(&sum, WIDTH, 0)) < 0.01);
+    }
+
+    /// An additive wave of the quotient is found as that wave, and spread thinly over the characters.
+    #[test]
+    fn a_wave_of_the_quotient_is_found() {
+        let powers = powers();
+        let wave = |one: usize, other: usize, entry: usize| {
+            (TAU * (4 * powers[ratio(one, other)] % P) as f64 / P as f64 + entry as f64).cos()
+        };
+        let states = states(1e-3, wave);
+        assert!(shares(&states, WIDTH).quotient > 0.999);
+        let read = readable(&states, WIDTH, 0);
+        assert!(read[ORDER / 2 + 3] > 0.99, "{}", read[ORDER / 2 + 3]);
+        assert!(largest(&read[..ORDER / 2]) < 0.1 && largest(&readable(&states, WIDTH, DECOY)) < 0.01);
     }
 
     /// The character 7 of the quotient is found, as that one and no other, and so is the sign, 48.
