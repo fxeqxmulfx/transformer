@@ -59,6 +59,20 @@ fn negated(table: Vec<f32>) -> Vec<f32> {
     table.into_iter().map(|value| -value).collect()
 }
 
+/// How many of the 96 directions of the functions of `x` a table of mean 0 uses: the square of the sum of its principal variances over the
+/// sum of their squares, 1 for one function, 2 for a wave or a character with both phases, 96 for 97 values equally far from one another.
+fn directions(table: &[f32]) -> f64 {
+    let columns = table.len() / P;
+    let rows: Vec<&[f32]> = table.chunks_exact(columns).collect();
+    let mut squares = 0.0;
+    for a in &rows {
+        for b in &rows {
+            squares += a.iter().zip(*b).map(|(a, b)| f64::from(a * b)).sum::<f64>().powi(2);
+        }
+    }
+    power(table).powi(2) / squares
+}
+
 /// The name of write `i`, from 1.
 fn write_name(i: usize) -> String {
     format!("{} {}", if i % 2 == 1 { "attention" } else { "feed-forward" }, i.div_ceil(2))
@@ -167,6 +181,9 @@ impl<'a> Subject<'a> {
                 }
             }
         }
+        let [at_b, at_c] = [&self.means.states_b, &self.means.states].map(|states| centered(&states[2 * self.last()]));
+        readings.put("x at b before the last block: directions in use, of 96", directions(&at_b));
+        readings.put("x at c before the last block: directions in use, of 96", directions(&at_c));
         let of_shift = Additive::of(&self.means.states[2 * self.last()]).of_shift;
         for (name, table) in [("c at c before the last block", &of_shift), ("the table's rows", &self.network.rows)] {
             for (basis, plural) in [(Basis::Waves, "waves"), (Basis::Characters, "characters")] {
@@ -757,6 +774,18 @@ pub fn closed_form(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One value apart from all others is one direction, 97 values each apart are 96, a wave with both phases 2.
+    #[test]
+    fn directions_are_counted() {
+        let apart: Vec<f32> = (0..P * P).map(|i| f32::from(i / P == i % P)).collect();
+        assert!((directions(&centered(&apart)) - 96.0).abs() < 1e-3);
+        let one: Vec<f32> = (0..P).map(|x| f32::from(x == 5)).collect();
+        assert!((directions(&centered(&one)) - 1.0).abs() < 1e-3);
+        let wave: Vec<f32> = functions_of(Basis::Waves, &[9]).concat().into_iter().map(|v| v as f32).collect();
+        let wave: Vec<f32> = (0..2 * P).map(|i| wave[i % 2 * P + i / 2]).collect();
+        assert!((directions(&wave) - 2.0).abs() < 1e-3);
+    }
 
     /// Units that add in three waves by squaring: the closed form is the clock of their scores, and the whole of them when their
     /// phases cancel what is no sum.
