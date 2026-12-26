@@ -25,9 +25,9 @@ divisions. This is a first step on a road and not a learnt half of the task.
 
 **What this does not say.** One unit takes a small part of the loss, one in 95 or one in 190, and
 does not answer the task. That it rests in a minimum does not set it apart: with a weight decay the
-standstill itself is a local minimum, for the same reason (`StandstillState`). A road with more
-units at work is not covered here. A noise of the batches can carry a run over the rim, and there is
-none here.
+standstill itself is a local minimum, for the same reason (`StandstillState`). A road that is learnt
+to its end is another state: `LeastRoads` has it for a network with complex weights, and with real
+weights it is open. A noise of the batches can carry a run over the rim, and there is none here.
 -/
 
 @[expose] public section

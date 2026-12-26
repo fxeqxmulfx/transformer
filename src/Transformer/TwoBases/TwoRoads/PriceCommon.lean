@@ -85,15 +85,15 @@ lemma sum_norm_chi_sq (character : ZMod 96) : ∑ number, ‖chi character numbe
   simp only [single, Standstill.sum_ite_card]
   norm_num
 
-/-- **The common road answers the whole task at the price `97 · √9312`**, with one unit for each
-character and one for `a = 0`: a row of `a`, a row of `b` and a table of the sums. -/
-theorem common_price : ∃ (numerator : Option (ZMod 96) → ZMod 97 → ℂ)
+/-- **The common road answers the whole task with 97 units of the product `√9312` each**, one for
+each character and one for `a = 0`: a row of `a`, a row of `b` and a table of the sums. -/
+theorem common_units : ∃ (numerator : Option (ZMod 96) → ZMod 97 → ℂ)
     (denominator : Option (ZMod 96) → (ZMod 97)ˣ → ℂ)
     (sums : Option (ZMod 96) → ZMod 97 × ZMod 97 → ℂ), (∀ question candidate,
       ∑ which, numerator which question.1.1 * denominator which question.1.2 *
         sums which (question.2, candidate) = (label question candidate : ℂ)) ∧
-      ∑ which, partSize (numerator which) * partSize (denominator which) * partSize (sums which) =
-        97 * √9312 := by
+      ∀ which, partSize (numerator which) * partSize (denominator which) * partSize (sums which) =
+        √9312 := by
   refine ⟨priceNumerator, priceDenominator, priceSums, price_fits, ?_⟩
   have root := Real.mul_self_sqrt (show (0 : ℝ) ≤ 96 by norm_num)
   have split : √97 * √96 = √9312 := by
@@ -134,9 +134,23 @@ theorem common_price : ∃ (numerator : Option (ZMod 96) → ZMod 97 → ℂ)
       simp only [single, Standstill.sum_ite_card]
       norm_num
     rw [one, two, three, one_mul, mul_comm, split]
-  rw [Fintype.sum_option, of_zero, sum_congr rfl fun character _ => of_character character,
-    sum_const, card_univ, ZMod.card, nsmul_eq_mul]
-  push_cast
-  ring
+  intro which
+  cases which with
+  | none => exact of_zero
+  | some character => exact of_character character
+
+/-- **The common road answers the whole task at the least price** too. -/
+theorem common_price : ∃ (numerator : Option (ZMod 96) → ZMod 97 → ℂ)
+    (denominator : Option (ZMod 96) → (ZMod 97)ˣ → ℂ)
+    (sums : Option (ZMod 96) → ZMod 97 × ZMod 97 → ℂ), (∀ question candidate,
+      ∑ which, numerator which question.1.1 * denominator which question.1.2 *
+        sums which (question.2, candidate) = (label question candidate : ℂ)) ∧
+      ∑ which, partSize (numerator which) * partSize (denominator which) * partSize (sums which) =
+        97 * √9312 := by
+  obtain ⟨numerator, denominator, sums, fits, sizes⟩ := common_units
+  refine ⟨numerator, denominator, sums, fits, ?_⟩
+  rw [sum_congr rfl fun which _ => sizes which, sum_const, card_univ, Fintype.card_option,
+    ZMod.card, nsmul_eq_mul]
+  norm_num
 
 end Transformer.TwoBases.TwoRoads

@@ -10,9 +10,9 @@ public import Transformer.TwoBases.TwoRoads.MeetingBound
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: the tables of the two roads have
 9,312 divisions and 9,409 sums to hold.
 
-A network answers every question with the plain labels by sums of products. The price of such an
+A network answers every question with the plain labels by sums of products. The *price* of such an
 answer is what the products have to grow to: the sum over the units of the product of the sizes of
-their parts. Here the weights may be complex.
+their parts. Here the weights may be complex, and the guess of the standstill is not given.
 
 * `price_ge`: whatever the units are, a function of `(a, b)` times one of `(c, q)` each, the price
   is at least `97 · √9312`, near 9,360. This covers both roads and every network of units of both.
@@ -23,9 +23,11 @@ their parts. Here the weights may be complex.
 So with complex weights the two roads cost exactly the same. The 97 entries that the table of the
 sums has more do not count, and no mix of units of both roads saves anything.
 
-**What this does not say.** With real weights the bound holds but these units are not real, and
-there a road costs more. The weight decay of a unit goes with the power `2 / 3` of its product, so
-two networks of one price can differ in decay. The price is of the finished answer and does not say
+The weight decay of a unit goes with the power `2 / 3` of its product, so two networks of one price
+can differ in decay. These two do not, and no network has a lower one (`DecayPrice`).
+
+**What this does not say.** With real weights the bound holds but these units are not real;
+`RealPrices` compares the two roads there. The price is of the finished answer and does not say
 which road descent finds.
 -/
 
@@ -85,16 +87,16 @@ lemma partSize_const {index : Type*} [Fintype index] {part : index → ℂ} {val
   simp only [same, sum_const, card_univ, nsmul_eq_mul]
   rw [Real.sqrt_mul (Nat.cast_nonneg _), Real.sqrt_sq value_nonneg]
 
-/-- **The other road answers the whole task at this price**, with one unit for each wave: a table of
-the divisions, a row of `c` and a row of the candidate. -/
-theorem other_price : ∃ (divisions : ZMod 97 → Pair → ℂ) (summand candidate : ZMod 97 →
+/-- **The other road answers the whole task with 97 units of the product `√9312` each**, one for
+each wave: a table of the divisions, a row of `c` and a row of the candidate. -/
+theorem other_units : ∃ (divisions : ZMod 97 → Pair → ℂ) (summand candidate : ZMod 97 →
     ZMod 97 → ℂ), (∀ question number, ∑ wave, divisions wave question.1 * (summand wave question.2 *
       candidate wave number) = (label question number : ℂ)) ∧
-        ∑ wave, partSize (divisions wave) * partSize (summand wave) * partSize (candidate wave) =
-          97 * √9312 := by
+        ∀ wave, partSize (divisions wave) * partSize (summand wave) * partSize (candidate wave) =
+          √9312 := by
   refine ⟨fun wave pair => addWave wave (pair.1 / (pair.2 : ZMod 97)) / 97,
     fun wave => addWave wave, fun wave number => conj (addWave wave number),
-    fun question number => ?_, ?_⟩
+    fun question number => ?_, fun wave => ?_⟩
   · have term (wave : ZMod 97) : addWave wave (question.1.1 / (question.1.2 : ZMod 97)) / 97 *
         (addWave wave question.2 * conj (addWave wave number)) =
           addWave wave (answer question - number) / 97 := by
@@ -120,10 +122,19 @@ theorem other_price : ∃ (divisions : ZMod 97 → Pair → ℂ) (summand candid
       rw [partSize_const zero_le_one fun number => by
         rw [RCLike.norm_conj, AddChar.norm_apply], ZMod.card, mul_one]
       norm_num
-    rw [sum_congr rfl fun wave _ => congrArg₂ (· * ·) (congrArg₂ (· * ·) (one wave) (two wave))
-      (three wave), sum_const, card_univ, ZMod.card, nsmul_eq_mul]
     have root := Real.mul_self_sqrt (show (0 : ℝ) ≤ 97 by norm_num)
-    push_cast
-    linear_combination √9312 * root
+    refine (congrArg₂ (· * ·) (congrArg₂ (· * ·) (one wave) (two wave)) (three wave)).trans ?_
+    linear_combination √9312 / 97 * root
+
+/-- **The other road answers the whole task at the least price.** -/
+theorem other_price : ∃ (divisions : ZMod 97 → Pair → ℂ) (summand candidate : ZMod 97 →
+    ZMod 97 → ℂ), (∀ question number, ∑ wave, divisions wave question.1 * (summand wave question.2 *
+      candidate wave number) = (label question number : ℂ)) ∧
+        ∑ wave, partSize (divisions wave) * partSize (summand wave) * partSize (candidate wave) =
+          97 * √9312 := by
+  obtain ⟨divisions, summand, candidate, fits, sizes⟩ := other_units
+  refine ⟨divisions, summand, candidate, fits, ?_⟩
+  rw [sum_congr rfl fun wave _ => sizes wave, sum_const, card_univ, ZMod.card, nsmul_eq_mul]
+  norm_num
 
 end Transformer.TwoBases.TwoRoads
