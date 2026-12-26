@@ -1187,13 +1187,20 @@ The second puts the decay where the runs show it, in steps, each a file there:
   steps. The table now dies without weight decay too, as a power of the time and not exponentially.
 - `SelfFed.lean` and `SelfFedRun.lean`: the waits of the clock that grows by its own share, at any pace.
 - `SelfFedEven.lean` and `SelfFedEvenRun.lean`: many seen pairs under right labels, the clock and each entry of the
-  table a product of two factors, noisy steps of a fixed size. The loss cancels, and of two legs of one length the table falls
-  less in the one in which the clock grows more (`IsBlurred.no_speed_up`). `s4` breaks it from 100,000 to 120,000, where
-  both go faster, so this is not how the network switches.
-- `SelfFedWall.lean`, `SelfFedWallDrift.lean`, `SelfFedWallShare.lean`, `SelfFedWallRun.lean`: a loss that holds the margin
-  from both sides, and noisy steps that move the log of either part by a fixed amount. Then the balance goes by the
-  clock's share of the margin, at a gain in which neither the loss nor the noise is left, and faster than that as the share grows
-  (`wallDrift_fixedMobility`).
+  table a product of two factors, noisy steps of a fixed size, one denominator for all weights. The loss cancels, and of two legs of one
+  length the logs of the entries fall less, in sum, in the one in which the clock grows more (`IsBlurred.no_speed_up`).
+- `SelfFedEvenRoot.lean`, `SelfFedEvenLegs.lean`, `SelfFedEvenApart.lean`: the runs were read by the log of the table's root mean square,
+  which is another number. If each pair is pulled by the loss of its own margin, that log does not fall faster at a moment
+  at which the clock grows and speeds up (`IsBlurred.rootRate_turn`); under pulls that go any way with the time it can
+  (`exists_both_speed_up`).
+- `SelfFedWall.lean`, `SelfFedWallDrift.lean`: a loss that holds the margin of one pair from both sides, one denominator for the whole
+  gradient, and a clock and a table whose logs a step moves by fixed amounts. Then the balance goes by the clock's share of the
+  margin, at a gain in which neither the loss nor the noise is left, and faster than that as the share grows (`wallDrift_fixedMobility`).
+- `SelfFedOwn.lean`: the same road with a denominator for each weight, as AdamW has it. The law of the share is lost: a small clock grows at
+  one rate, and from a share of 5.2% to one of 67% the rate goes up 2.9 times at most (`ownRate_growth`), where 23 times was read.
+- `SelfFedWallPower.lean`, `SelfFedWallMany.lean`, `SelfFedWallAlong.lean`: what else the law stands on. For parts that are products of
+  factors the rate goes by another power of the clock; with 8,909 entries under one clock it falls again from a share of 3% on; and
+  noise along the road, at one size of the steps, changes nothing.
 
 The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is `s4`'s own time from the cut.
 
@@ -1221,10 +1228,13 @@ Where the second model fails or only assumes:
   rate, where the measured one goes by its share. `Pace.lean` holds for any field, so for that one too.
 - That the clock grows by its share is read off the runs, to a factor of 2, and from a share of 5% on. Under that `s4` is
   faster: from 0.9% at 50,000 to 7.4% at 100,000 the law with `g = 0.63` asks for 167,000 updates.
-- The law of the wall, with two numbers chosen after the fact, is within 26% of the eight drifts read between 5% and 67%, where one
-  `g` is off by up to 1.5 times. Under 5% it is as slow as the other, its wall falls twice as much as the loss does, what
-  holds the margins from above in the network is not known, and a share changed by hand goes back, which no law of the share alone
-  allows (`IsPaced.rises_where_other_rises`). So why the clock grows as it does stays open.
+- The law of the wall is no account of it. AdamW's denominators end it, and so do the many pairs, as said above. With two numbers
+  chosen after the fact it is within 26% of the eight drifts read between 5% and 67%, but then its clock stops at a share of 85%, and
+  `s4`'s is at 94% or more from 130,000 on. A law that lets it get there is off by 38% or more (`seed4_missed`). A share changed by hand goes back,
+  which no law of the share alone allows (`IsPaced.rises_where_other_rises`). So why the clock grows as it does stays open.
+- In the model of two factors under right labels the table's root mean square cannot fall faster at a moment at which the clock grows and speeds up. From
+  100,000 to 120,000 both do on the whole, over two legs of 10,000. That speaks against the model and does not refute it, as the clock may
+  have slowed in between.
 - In a model of two sizes under right labels, a switch as slow as the measured one means that the loss and the blur nearly
   cancel in both parts at every share read (`SelfFedTie.lean`). The model does not say why they should.
 
