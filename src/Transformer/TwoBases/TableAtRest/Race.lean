@@ -79,17 +79,17 @@ lemma swap (race : IsRace pull clockGain tableGain decay clock table) :
 
 /-- A clock that starts with some length keeps some. -/
 lemma clock_pos (race : IsRace pull clockGain tableGain decay clock table)
-    (continuous : Continuous pull) (start : 0 < clock 0) {t : ℝ} (after : 0 ≤ t) : 0 < clock t := by
+    (continuous : ContinuousOn pull (Ici 0)) (start : 0 < clock 0) {t : ℝ} (after : 0 ≤ t) : 0 < clock t := by
   have clock_continuous : ContinuousOn clock (Ici 0) := fun s hs =>
     (race.clock s hs).continuousAt.continuousWithinAt
   rw [eq_mul_exp_integral (rate := fun s => 3 * clockGain * pull s * clock s - decay)
-    (((continuousOn_const.mul continuous.continuousOn).mul clock_continuous).sub
+    (((continuousOn_const.mul continuous).mul clock_continuous).sub
       continuousOn_const) race.clock after]
   positivity
 
 /-- A table that starts with some length keeps some. -/
 lemma table_pos (race : IsRace pull clockGain tableGain decay clock table)
-    (continuous : Continuous pull) (start : 0 < table 0) {t : ℝ} (after : 0 ≤ t) : 0 < table t :=
+    (continuous : ContinuousOn pull (Ici 0)) (start : 0 < table 0) {t : ℝ} (after : 0 ≤ t) : 0 < table t :=
   race.swap.clock_pos continuous start after
 
 /-- What stands against a block, `1 / (gain * length)`, falls with the pull and grows with the
@@ -110,7 +110,7 @@ lemma hasDerivAt_inverse (race : IsRace pull clockGain tableGain decay clock tab
 `exp (decay * t)`. The pull is not in it: it falls out for every loss, also when the pull changes
 with time in any continuous way. Without decay the difference never changes. -/
 theorem gap_law (race : IsRace pull clockGain tableGain decay clock table)
-    (continuous : Continuous pull) (clock_gain : 0 < clockGain) (table_gain : 0 < tableGain)
+    (continuous : ContinuousOn pull (Ici 0)) (clock_gain : 0 < clockGain) (table_gain : 0 < tableGain)
     (clock_start : 0 < clock 0) (table_start : 0 < table 0) {t : ℝ} (after : 0 ≤ t) :
     1 / (clockGain * clock t) - 1 / (tableGain * table t) =
       (1 / (clockGain * clock 0) - 1 / (tableGain * table 0)) * Real.exp (decay * t) := by
@@ -132,6 +132,6 @@ lemma isRace_no_pull : IsRace (fun _ => 0) 2 1 1 (fun t => 3 * Real.exp (-t))
   table t _ := ((hasDerivAt_neg t).exp).congr_deriv (by ring)
 
 example (t : ℝ) (after : 0 ≤ t) :=
-  isRace_no_pull.gap_law continuous_const two_pos one_pos (by simp) (by simp) after
+  isRace_no_pull.gap_law continuousOn_const two_pos one_pos (by simp) (by simp) after
 
 end Transformer.TwoBases.TableAtRest
