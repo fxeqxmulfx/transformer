@@ -29,6 +29,9 @@
 //! `W` of `x` in the state `STATE` of the stream at `c`, 0 to 8, times `FACTOR` (`sway.rs`).
 //!
 //! `why table-ripening rows OUT DIR:UPDATE FACTOR W,W...`: the model with the waves `W` along the number of its table of 97 rows times `FACTOR`.
+//!
+//! `why table-ripening voice OUT DIR:UPDATE LAYER GAIN W,W...`: the model whose FFN of block `LAYER` writes the waves `W` of `x` at `c` larger by `GAIN` times what it writes,
+//! by a change of Down alone; −1 takes them away.
 
 mod decode;
 mod foretell;
@@ -82,7 +85,8 @@ pub fn run(args: &[String]) -> Result<()> {
                  refit DIR UPDATE OUT [OWN.f32 GIVEN.f32] | weights DIR:UPDATE... | \
                  graft OUT DIR:UPDATE DIR:UPDATE GROUP,GROUP... | \
                  foretell UPDATE KNOWN [READ.jsonl TRAIN.log]... | \
-                 sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W...";
+                 sway OUT DIR:UPDATE STATE FACTOR W,W... GROUP,GROUP... | rows OUT DIR:UPDATE FACTOR W,W... | \
+                 voice OUT DIR:UPDATE LAYER GAIN W,W...";
     let [mode, rest @ ..] = args else { return Err(usage.into()) };
     match (mode.as_str(), rest) {
         ("read", [dir, out, step, updates @ ..]) => {
@@ -132,6 +136,9 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ("rows", [out, model, factor, frequencies]) => {
             sway::rows(Path::new(out), model, factor.parse()?, &numbers(frequencies.split(','))?)
+        }
+        ("voice", [out, model, layer, gain, frequencies]) => {
+            sway::voice(Path::new(out), model, layer.parse()?, gain.parse()?, &numbers(frequencies.split(','))?)
         }
         ("foretell", [update, known, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             foretell::foretell(update.parse()?, known.parse()?, pairs)

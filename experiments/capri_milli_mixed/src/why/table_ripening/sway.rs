@@ -74,6 +74,87 @@ pub(super) fn sway(out: &Path, model: &str, state: usize, factor: f64, frequenci
     written(dir, out, update, &weights)
 }
 
+/// Solves `matrix · solution = right` for a symmetric positive matrix of side `side`, `columns` right sides beside each other, by elimination.
+fn solved(mut matrix: Vec<f64>, mut right: Vec<f64>, side: usize, columns: usize) -> Vec<f64> {
+    for pivot in 0..side {
+        let (lead, rest) = matrix[pivot * side..].split_at_mut(side);
+        let (own, others) = right[pivot * columns..].split_at_mut(columns);
+        for (line, values) in rest.chunks_mut(side).zip(others.chunks_mut(columns)) {
+            let factor = line[pivot] / lead[pivot];
+            line[pivot..].iter_mut().zip(&lead[pivot..]).for_each(|(value, one)| *value -= factor * one);
+            values.iter_mut().zip(&*own).for_each(|(value, one)| *value -= factor * one);
+        }
+    }
+    for pivot in (0..side).rev() {
+        for column in 0..columns {
+            let after: f64 = (pivot + 1..side).map(|at| matrix[pivot * side + at] * right[at * columns + column]).sum();
+            right[pivot * columns + column] = (right[pivot * columns + column] - after) / matrix[pivot * side + pivot];
+        }
+    }
+    right
+}
+
+/// The change of Down, `width × ffn`, that makes the FFN write `gain` times more of the waves `frequencies` of `x` than it does at `c`: the waves as a line on
+/// its units tells them best over the pairs, each along the direction in which it writes that wave already. With `gain` −1 it writes none. Also the shares of the
+/// waves' variance that the line tells.
+fn voiced(down: &[f32], units: &[f32], width: usize, ffn: usize, frequencies: &[usize], gain: f64) -> (Vec<f32>, Vec<f64>) {
+    let pairs = units.len() / ffn;
+    let waves: Vec<(usize, f64)> = frequencies.iter().flat_map(|&frequency| [(frequency, 0.0), (frequency, 0.25)]).collect();
+    let wave = |(frequency, quarter): (usize, f64), x: usize| (TAU * ((frequency * x % P) as f64 / P as f64 - quarter)).cos();
+    let mut mean = vec![0.0; ffn];
+    units.chunks(ffn).for_each(|row| mean.iter_mut().zip(row).for_each(|(sum, &unit)| *sum += f64::from(unit) / pairs as f64));
+    let mut products = vec![0.0; ffn * ffn];
+    let mut with = vec![0.0; ffn * waves.len()];
+    for (pair, row) in units.chunks(ffn).enumerate() {
+        let row: Vec<f64> = row.iter().zip(&mean).map(|(&unit, mean)| f64::from(unit) - mean).collect();
+        let now: Vec<f64> = waves.iter().map(|&one| wave(one, pair / P)).collect();
+        for (at, unit) in row.iter().enumerate() {
+            products[at * ffn..][..ffn].iter_mut().zip(&row).for_each(|(sum, other)| *sum += unit * other / pairs as f64);
+            with[at * waves.len()..][..waves.len()].iter_mut().zip(&now).for_each(|(sum, one)| *sum += unit * one / pairs as f64);
+        }
+    }
+    let ridge = 1e-4 * (0..ffn).map(|at| products[at * ffn + at]).sum::<f64>() / ffn as f64;
+    (0..ffn).for_each(|at| products[at * ffn + at] += ridge);
+    let line = solved(products, with.clone(), ffn, waves.len());
+    let count = waves.len();
+    // How much of each wave the line for each other tells, twice their covariance: the shares on the diagonal.
+    let mut told = vec![0.0; count * count];
+    for unit in 0..ffn {
+        for at in 0..count {
+            (0..count).for_each(|other| told[at * count + other] += 2.0 * line[unit * count + at] * with[unit * count + other]);
+        }
+    }
+    let shares: Vec<f64> = (0..count).map(|at| told[at * count + at]).collect();
+    // The lines mixed so that the one for each wave tells it whole and none of the others: count × ffn.
+    let turned: Vec<f64> = (0..count * ffn).map(|at| line[at % ffn * count + at / ffn]).collect();
+    let pure = solved(told, turned, count, ffn);
+    let mut after = down.to_vec();
+    for at in 0..count {
+        for channel in 0..width {
+            let written = 2.0 * (0..ffn).map(|unit| f64::from(down[channel * ffn + unit]) * with[unit * count + at]).sum::<f64>();
+            for unit in 0..ffn {
+                after[channel * ffn + unit] += (gain * written * pure[at * ffn + unit]) as f32;
+            }
+        }
+    }
+    (after, shares)
+}
+
+/// `why table-ripening voice`.
+pub(super) fn voice(out: &Path, model: &str, layer: usize, gain: f64, frequencies: &[usize]) -> Result<()> {
+    let (dir, update) = model_named(model)?;
+    let shape = shape_of(dir)?.0;
+    let (range, ffn) = writer(shape, &format!("ffn{layer}"))?;
+    let mut weights = saved(dir, shape, update)?;
+    let means = Network::new(&weights, shape).means(8);
+    let (after, told) = voiced(&weights[range.clone()], &means.units[layer], shape.width, ffn, frequencies, gain);
+    let size = |values: &mut dyn Iterator<Item = f32>| values.map(|value| f64::from(value).powi(2)).sum::<f64>().sqrt();
+    let gone = size(&mut after.iter().zip(&weights[range.clone()]).map(|(a, b)| a - b)) / size(&mut weights[range.clone()].iter().copied());
+    println!("the units tell {told:.2?} of the waves, Down moves by {gone:.3} of itself");
+    weights[range].copy_from_slice(&after);
+    written(dir, out, update, &weights)
+}
+
 fn written(dir: &Path, out: &Path, update: usize, weights: &[f32]) -> Result<()> {
     std::fs::create_dir_all(out)?;
     std::fs::copy(dir.join("shape.txt"), out.join("shape.txt"))?;
@@ -136,6 +217,27 @@ mod tests {
         for (number, row) in gathered(&rows, 2, &[7, 20], 2.0).chunks(2).enumerate() {
             assert!((row[0] - 2.0 * wave(7, number, 0.1)).abs() < 1e-5);
             assert!((row[1] - 2.0 * wave(7, number, 0.0) - wave(9, number, 0.2)).abs() < 1e-5);
+        }
+        // Four units, two of a wave of `x` in part, one noise and one another wave: the writes gain the asked part of the first wave and keep the other.
+        let noise = Random(3).normals(P * P, 1.0);
+        let second = |pair: usize| wave(7, pair / P, 0.3) - 0.5 * noise[(5 * pair + 1) % (P * P)];
+        let units: Vec<f32> =
+            (0..P * P).flat_map(|pair| [wave(7, pair / P, 0.1) + noise[pair], noise[pair], wave(9, pair / P, 0.0), second(pair)]).collect();
+        let down = [1.0, 0.5, 0.0, 0.3, 0.2, -1.0, 1.0, 0.9];
+        let along = |down: &[f32], channel: usize, k: usize, quarter: f64| {
+            let write = |pair: usize| (0..4).map(|unit| down[channel * 4 + unit] * units[pair * 4 + unit]).sum::<f32>();
+            (0..P * P).map(|pair| f64::from(write(pair) * wave(k, pair / P, quarter))).sum::<f64>() * 2.0 / (P * P) as f64
+        };
+        for gain in [-1.0, 0.5] {
+            let (after, told) = voiced(&down, &units, 2, 4, &[7], gain);
+            assert!(told.iter().all(|&share| share > 0.3), "{told:?}");
+            for channel in 0..2 {
+                for quarter in [0.0, 0.25] {
+                    let (now, then) = (along(&after, channel, 7, quarter), along(&down, channel, 7, quarter));
+                    assert!((now - (1.0 + gain) * then).abs() < 0.03, "{gain} {channel} {quarter}: {now} from {then}");
+                }
+                assert!((along(&after, channel, 9, 0.0) - along(&down, channel, 9, 0.0)).abs() < 0.03);
+            }
         }
         let shape = Shape::new(128, 4, 128, 2);
         assert_eq!(writer(shape, "ffn1").unwrap(), (shape.down(1)..shape.gains(), 128));
