@@ -40,6 +40,8 @@ const SURE: usize = 20;
 const BLURS: [f64; 7] = [0.0, 0.01, 0.02, 0.03, 0.04, 0.06, 0.08];
 const DRAWS: usize = 12;
 const BLURRED: usize = 8192;
+/// The pairs `(x, c)` whose 96 triples each are asked to average the division out of the scores.
+const AVERAGED: usize = 64;
 /// The size of the scores at which two solutions' losses are compared, and the loss at which a blur's size is read.
 const COMMON: f64 = 4.0;
 const LEVEL: f64 = 0.1;
@@ -222,13 +224,41 @@ fn sizes(shape: Shape, weights: &[f32]) -> Vec<(std::ops::Range<usize>, f64)> {
     starts.windows(2).map(|pair| (pair[0]..pair[1], root_mean_square(&weights[pair[0]..pair[1]]))).collect()
 }
 
-/// The mean loss of the triples trained on and the share of the hidden pairs' triples answered under each of [`BLURS`], the
-/// mean and its standard error over [`DRAWS`] draws, the same draws for every model.
+/// All 96 triples `(x b, b, c)` of each of the first [`AVERAGED`] pairs `(x, c)` that `seen` has, one pair after the other.
+fn whole_pairs(seen: &[Row]) -> Vec<Row> {
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    for &[_, _, c, q] in seen {
+        let pair = ((q + P as u32 - c) % P as u32, c);
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+        if pairs.len() == AVERAGED {
+            break;
+        }
+    }
+    let triples = |&(x, c): &(u32, u32)| (1..P as u32).map(move |b| [x * b % P as u32, b, c, (x + c) % P as u32]);
+    pairs.iter().flat_map(triples).collect()
+}
+
+/// The mean loss of the scores averaged over the 96 triples of each pair, `rows` as [`whole_pairs`] orders them: what is left
+/// of the loss when the division makes no error of its own.
+fn averaged_loss(scores: &[f32], rows: &[Row]) -> f64 {
+    let each = P - 1;
+    let mean = |scores: &[f32]| (0..P).map(move |q| (0..each).map(|at| scores[at * P + q]).sum::<f32>() / each as f32).collect::<Vec<_>>();
+    let means: Vec<f32> = scores.chunks(each * P).flat_map(mean).collect();
+    let answers: Vec<Row> = rows.iter().step_by(each).copied().collect();
+    loss_at(&means, &answers, 1.0)
+}
+
+/// The mean loss of the triples trained on, that of the pairs with the division averaged out, and the share of the hidden
+/// pairs' triples answered under each of [`BLURS`], the mean and its standard error over [`DRAWS`] draws, the same draws for
+/// every model.
 fn blurs(model: &mut Recipe, shape: Shape, weights: &[f32], data: &Divide) -> Result<Vec<Value>> {
     let mut random = Random(0x626c757232);
     let sizes = sizes(shape, weights);
     let mut losses = vec![Vec::new(); BLURS.len()];
-    let mut answers = losses.clone();
+    let (mut answers, mut added) = (losses.clone(), losses.clone());
+    let pairs = whole_pairs(&data.seen);
     for _ in 0..DRAWS {
         let draws = random.normals(shape.gains(), 1.0);
         for (at, blur) in BLURS.iter().enumerate() {
@@ -237,17 +267,18 @@ fn blurs(model: &mut Recipe, shape: Shape, weights: &[f32], data: &Divide) -> Re
                 moves[range.clone()].iter_mut().for_each(|draw| *draw *= (blur * size) as f32);
             }
             model.shake(&moves)?;
-            let [seen, _, pairs] = report(model, data, BLURRED)?;
+            let [seen, _, hidden] = report(model, data, BLURRED)?;
             losses[at].push(seen.0);
-            answers[at].push(pairs.1);
+            answers[at].push(hidden.1);
+            added[at].push(averaged_loss(&centered(model, &pairs)?, &pairs));
         }
     }
     model.shake(&vec![0.0; shape.gains()])?;
-    let line = |((blur, losses), answers): ((&f64, &Vec<f64>), &Vec<f64>)| {
-        let ((loss, error), (pairs, _)) = (mean(losses), mean(answers));
-        json!({"blur": blur, "loss": loss, "error": error, "pairs": pairs})
+    let line = |at: usize| {
+        let [(loss, error), (added, added_error), (pairs, _)] = [&losses, &added, &answers].map(|all| mean(&all[at]));
+        json!({"blur": BLURS[at], "loss": loss, "error": error, "added": added, "addedError": added_error, "pairs": pairs})
     };
-    Ok(BLURS.iter().zip(&losses).zip(&answers).map(line).collect())
+    Ok((0..BLURS.len()).map(line).collect())
 }
 
 /// The mean and its standard error.
@@ -409,6 +440,24 @@ mod tests {
         let want = ((1.0 + others * (-6.0f64).exp()).ln()
             + (4.0f64.exp() + 2.0f64.exp() + others - 1.0).ln() - 2.0) / 2.0;
         assert!((loss_at(&scores, &rows, 2.0) - want).abs() < 1e-9);
+    }
+
+    /// Errors of the division that cancel over a pair's triples leave the loss of the pairs' own scores.
+    #[test]
+    fn the_division_is_averaged_out() {
+        let rows = whole_pairs(&Divide::new(2).seen);
+        assert_eq!(rows.len(), AVERAGED * (P - 1));
+        assert!(rows.iter().all(|&[a, b, c, q]| (a + b * c) % P as u32 == q * b % P as u32));
+        let mut scores = vec![0.0f32; rows.len() * P];
+        for (at, row) in rows.iter().enumerate() {
+            scores[at * P + row[3] as usize] = 3.0;
+            // Every other triple takes from the answer what its neighbour gives it.
+            let wrong = (row[3] as usize + 1) % P;
+            scores[at * P + wrong] = if at % 2 == 0 { 40.0 } else { -40.0 };
+        }
+        let want = (1.0 + (P - 1) as f64 * (-3.0f64).exp()).ln();
+        assert!((averaged_loss(&scores, &rows) - want).abs() < 1e-6);
+        assert!(loss_at(&scores, &rows, 1.0) > 15.0);
     }
 
     /// A loss that goes by the square of the blur is met where the square says.

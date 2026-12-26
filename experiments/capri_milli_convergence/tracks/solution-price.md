@@ -104,3 +104,10 @@ from the pure table and the pure clock of seeds 3, 9 and 100, 50,000 updates at 
 15. By the mean loss of updates 30,000 to 50,000: at `K` = 12 the table start is cheaper than the clock start in at least 2 of the 3 seeds, by at least twice the standard error of the difference, and in
     no seed does its hidden accuracy pass 10%.
 16. At `K` = 24 the table start passes 20% on the hidden pairs in at least 2 of 3 within 50,000 updates, and the clock start stays above 85% in 3 of 3.
+
+**The two halves of a price.** Written before any reading of the blur price was in; seeds 3, 6 and 100 of the long runs were. The loss at rest differs by 3 times between seeds at the same `K` and
+the same solution (0.0115 in seed 3 and 0.0035 in seed 6, tables at 12), so part of it is not of the adding. The blur price now splits: `added(σ)` is the loss of the scores averaged over all 96
+triples `(a, b)` of a pair `(x, c)`, for 64 pairs trained on, where the division's own errors cancel.
+
+17. At `K` = 97, `σ` = 0.03, the adding takes at least half of the table stage's blur price and at most a fifth of the clock stage's.
+18. At `K` = 12 the table's `added(0.03)`, at the end of the long runs, is below that of the clock start in at least 3 of 4 seeds; at 24 above it in at least 3 of 4.
