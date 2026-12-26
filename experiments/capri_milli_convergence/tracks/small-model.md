@@ -1,0 +1,73 @@
+# A small model with the same three stages
+
+Track `small-model` of [`task.md`](../task.md). Program: `capri-milli-mixed why small-model`,
+[`small_model.rs`](../../capri_milli_mixed/src/why/small_model.rs) and the files of `small_model/`.
+
+## The model
+
+The products `h_i = u_i(a) v_i(b)` are read twice, `z(a, b, c, q) = Σ_i h_i [ T_i(c, q) + Σ_j f_j(i) g_j(c) w_j(q) ]`: by a *table* `T`, a number for
+each `(i, c, q)`, which shares nothing between two `c`, and by *units* `f_j g_j w_j`, which can share a rule. Cross-entropy, a small prime `p`,
+`a ≠ 0`, whole pairs `(x, c)` hidden, binary64. No basis is put in. It is trained by gradient descent on all triples (*descent*) or by the network's
+AdamW on drawn batches (*AdamW*).
+
+## The equations
+
+**One equation, twice.** Near its saddle each wave of a division unit, and each wave of a sum unit, is three complex numbers with
+
+`x' = push (y z)* − decay x`,  `y' = push (x z)* − decay y`,  `z' = push (x y)* − decay z`   (`*` the conjugate).
+
+`push = rest / ((p − 1) √p)` for the division, `rest · d / (p − 1)` for the sum: `d` is the length of a pair's products and `rest` the part of the answer that
+is still missing, 1 at the start and a percent or two once the table is right. While the push is constant this is solved. Without decay the three
+are infinite at `wait / push`, `wait` a number of the start alone, `1 / r` for three equal aligned ones of size `r`. The decay bends the clock to
+`(1 − e^(−decay t)) / decay`, which ends at `1 / decay`. So with `S = decay · wait / push`
+
+`time = −ln (1 − S) / (rate · decay)` updates, and **never if `S ≥ 1`**.   (1)
+
+- *Standstill*: `push` is constant, as nothing is known yet. `wait` goes as one over the size of the start.
+- *Switch*: the table at rest holds the push where its own decay is made good, so `push ∝ decay`, and `S` hardly hangs on the decay: it is the unit's least
+  size that grows, over the size it has. The time then goes as `1 / (rate · decay)`.
+- With a share `h` of the pairs hidden the table is pushed `1 / (1 − h)` harder in the cells it sees and the units are not: `S ∝ (1 − h)^(−2/3)`.
+
+For units that are no waves the push is the slope of the loss itself, frozen, and `wait` is found by following the unit alone (`unit_wait`).
+
+**With AdamW** each push is divided by the noise of its own gradient, which has the sizes of the other two factors in it. What is left is the cosine `α` of a
+weight's direction with the useful one, `α' = (θ / N) · rest · α² − (θ² / 2) α`, `θ = √(2 · rate · decay)` the size of a step against weights at rest and `N` the noise
+for a rest of 1. So again (1), with `rate · decay = θ² / 2`, and
+- *Standstill*: `S = θ / θ₀`, `θ₀ ∝ 1 / N`. The time is `−2 ln (1 − θ / θ₀) / θ²`: least at `θ = 0.72 θ₀`, without end at `θ₀`, and as `1 / θ` far below it. The size of the
+  first weights does not come in once the steps have outgrown it.
+- *Switch*: `rest` is what the blur of the table leaves, `∝ θ N`, so `N` and `θ` cancel in `S`: the time goes as `1 / (rate · decay)` whatever the batch.
+
+This is a mean-field argument, not a derivation: that the noise is a constant and that the products stay balanced is put in.
+
+## What was seen before this page (exploration, seeds 0 to 5)
+
+Descent at `p` = 11: the exit from the standstill (loss 0.25 below its start) came at 0.99, 0.97 and 0.91 of the time foretold for starts of 0.05, 0.1 and 0.2.
+Units put in at the table's rest left it if `S < 1` (24 of 24 runs but one, `S` = 1.04) and 1.0 to 1.2 times later than foretold for `S` of 0.8 to 0.87. AdamW at
+`p` = 11, 23: hidden pairs come last and at about `1 / (rate · decay)`; there is no standstill to speak of (some 200 updates). With few products (12) and units (23) at `p` = 23
+the table stage lasts 10,000 to more than 60,000 updates and ends within a few thousand.
+
+## Predictions, before the runs
+
+Seeds 100 and up, none seen. *Exit*: loss 0.25 below the start. *Leaves*: the units' lead of the answer passes a tenth of the table's.
+
+| | Runs | Foretold |
+| --- | --- | --- |
+| D1 | descent, `p` = 7, 13, 17, start 0.05 and 0.1, decay 0, 5% of the pairs hidden, 12 seeds each | exit over foretold time 0.93 to 1.01 at 0.05 and 0.88 to 1.01 at 0.1 in 90% of the runs |
+| D2 | `p` = 13, start 0.1, the decay set for each seed so that `S` = 0.5, 0.9, 1.1 | 0.85 to 1.02 of `−ln (1 − S) / (rate · decay)` in 90%; none of 12 leaves at 1.1 within 10 times the wait |
+| D3 | `p` = 13, rates 0.25 and 4 against 1 | exit times rate the same to 3% |
+| D4 | units put in at the table's rest, `p` = 13, decay 5e-4, start 0.08 to 0.2, 12 seeds each | `S < 0.9` leaves, `S > 1.1` does not, 95% each; the waits of the first 0.9 to 1.5 of the foretold |
+| D5 | the same at start 0.15, decay 2.5e-4 to 2e-3 | median `S` changes by less than 1.35 over the 8 times; wait times decay by less than 2 |
+| D6 | the same with 5%, 20% and 40% of the pairs hidden | median `S` 1, 1.12, 1.36 times that at 5%, each to 10% |
+| A1 | AdamW, `p` = 11, `rate · decay` 2e-4 and 8e-4, each as rate 0.005 and as 0.02, batch 64, half of the triples, 12 seeds | time to half of the hidden pairs times `rate · decay`: the four medians within a factor 1.6 |
+| A2 | first weights 0.1 and 5 times as large | medians within a factor 1.3 |
+| A3 | batches of 16 and 256 against 64 | medians within a factor 1.5 (noise 4 times apart) |
+
+**The real network.** Its standstill, 12,500 to 33,000 updates at `θ²/2 = rate · decay = 10⁻⁴`, is `−ln (1 − S)` = 1.25 to 3.3, so `S = θ / θ₀` = 0.71 to 0.96: it trains
+just under the wall. Hence, with `--stop` at the exit (10% of the other held-out triples), seeds of the cohort and its times as the control:
+
+| | Runs | Foretold | If the standstill is a drift without a wall |
+| --- | --- | --- | --- |
+| R1 | the first matrices 1/4 and 4 times as large, 4 seeds each | median ratio to the control 0.75 to 1.33 | |
+| R2 | decay 0.02 and 0.04, 4 seeds each, 60,000 updates | `S` = 1.0 to 1.36 and more: at most half leave at 0.02, at most one at 0.04 | all leave, 0.7 or 0.5 and 0.5 or 0.25 times sooner |
+| R3 | decay 0.005 and 0.0025 | 1.0 to 1.3 times and 0.8 to 1.4 times the control | 1.4 or 2, and 2 or 4 times |
+| R4 | the clock's shape `A` in the cohort's table stage | `A^(−1/3)` goes as `X₀ − C e^(rate · decay · t)`, its rate not fitted: from two models 10,000 updates apart the time until the shape passes the table to a factor 1.5 (median) | |
