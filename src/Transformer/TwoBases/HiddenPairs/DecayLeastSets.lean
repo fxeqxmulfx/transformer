@@ -19,10 +19,10 @@ set, the one of `Least`, so the sets are the same:
   with the counts of `EvenlyHidden`.
 * `le_weightDecay_of_recorded`, `fitsLabels_of_recorded_of_weightDecay`: **the 500 pairs that each of the
   ten recorded seeds hides.**
-* `fitsLabels_of_hidden_line_of_weightDecay`: all hidden pairs on one line, of which `s` pairs with
-  `6 |G| ≤ s²` are seen, modulo 97 at least `25`.
+* `le_weightDecay_of_hidden_line`, `fitsLabels_of_hidden_line_of_weightDecay`: all hidden pairs on one line,
+  of which `s` pairs with `6 |G| ≤ s²` are seen, modulo 97 at least `25`.
 
-The first theorem of each pair says that no layer of any width that fits the seen pairs has less weight
+Where there are two theorems the first says that no layer of any width that fits the seen pairs has less weight
 decay than the clock, and the second that a layer with no more answers the hidden pairs.
 
 **What it does not say.** That a training with weight decay ends at such a layer, or that the recorded
@@ -64,8 +64,18 @@ theorem fitsLabels_of_few_hidden_of_weightDecay
   let ⟨_, balanced, _, steady⟩ := exists_balanced_of_few_hidden few
   fitsLabels_of_least_weightDecay balanced (by norm_num) (by norm_num) steady fits least
 
-/-- **The same for hidden pairs on one line**, a row, a column or the pairs with one answer, when `s`
-pairs of the line are seen, with `6 |G| ≤ s²`, and all pairs off it. -/
+/-- **Hidden pairs on one line take nothing off the least weight decay** when `s` pairs of the line are seen,
+with `6 |G| ≤ s²`, and all pairs off it. A line is a row, a column or the pairs with one answer. -/
+theorem le_weightDecay_of_hidden_line {direction : Fin 3} {line : G}
+    (on_line : ∀ pair ∉ seen, place direction pair = line)
+    (enough : 6 * Fintype.card G ≤ #(seenOn seen direction line) ^ 2)
+    (fits : FitsSeen seen left right out) :
+    3 * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ) ≤ weightDecay left right out :=
+  let ⟨_, balanced, _, steady⟩ := exists_balanced_of_hidden_line on_line enough
+  le_weightDecay_of_fitsSeen balanced (by norm_num) (by norm_num) steady fits
+
+/-- **With no more weight decay than the clock hidden pairs on one line are right**, under the same condition
+on the line. -/
 theorem fitsLabels_of_hidden_line_of_weightDecay {direction : Fin 3} {line : G}
     (on_line : ∀ pair ∉ seen, place direction pair = line)
     (enough : 6 * Fintype.card G ≤ #(seenOn seen direction line) ^ 2)
@@ -129,10 +139,12 @@ example : ∃ left right out : Fin 11 → ZMod 11 → ℂ, 3 * (Fintype.card (ZM
     fitsLabels_of_few_hidden_of_weightDecay few_hidden_eleven (fitsSeen_of_fitsLabels fits _)
       attained.le⟩
 
-example : ∃ left right out : Fin 97 → ZMod 97 → ℂ, FitsLabels left right out :=
+example : ∃ left right out : Fin 97 → ZMod 97 → ℂ, 3 * (Fintype.card (ZMod 97) : ℝ) ^ (4 / 3 : ℝ) ≤
+    weightDecay left right out ∧ FitsLabels left right out :=
   let ⟨left, right, out, fits, attained⟩ :=
     exists_least_decay (G := ZMod 97) (k := Fin 97) (by simp)
-  ⟨left, right, out, fitsLabels_of_hidden_line_of_weightDecay
+  ⟨left, right, out, le_weightDecay_of_hidden_line (rowWith_on_line (0 : ZMod 97) twentyFive)
+    enough_twentyFive (fitsSeen_of_fitsLabels fits _), fitsLabels_of_hidden_line_of_weightDecay
     (rowWith_on_line (0 : ZMod 97) twentyFive) enough_twentyFive (fitsSeen_of_fitsLabels fits _)
     attained.le⟩
 
