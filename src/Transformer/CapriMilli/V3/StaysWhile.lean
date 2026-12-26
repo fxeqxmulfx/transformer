@@ -26,11 +26,14 @@ a run with small rates, until an offset or a gain passes `bound`:
 `activationRun_right_while` in `StaysWrong` is nearly this. Its condition has the squared memory of
 the past steps after `first`, which no weight file tells. Here a margin stands in its place, any
 number above `0` that is chosen before the rates (`StaysMemory`). So the condition can be checked on
-the weights after `first` and after `later`. `StaysHalf` says what the recorded files give.
+the weights after `first` and after `later`. At the start of a run this memory is `0`: for
+`first = 0` the older theorem gives this one, and without a margin. What is new is for later updates
+only. `StaysHalf` says what the recorded files give.
 
-What this does not give. The bound of the rates is positive and not computed. The updates of the
-seeds see `2048` drawn windows. That the loss is below `log 2 / N` after some update is a condition,
-and so is the penalty later on: nothing here says how fast it falls. Nothing is said of the triples
+What this does not give. The bound of the rates is positive and not computed, and the one of this
+proof is below `1.3 · 10⁻¹¹` at the constants of the seeds (`StaysMemory`). The updates of the seeds
+see `2048` drawn windows. That the loss is below `log 2 / N` after some update is a condition, and
+so is the penalty later on; `StaysRates` bounds how fast it can fall. Nothing is said of the triples
 that are not seen.
 -/
 
@@ -83,7 +86,8 @@ theorem activationRun_loss_le (smooth : ∀ value, AnalyticAt ℝ activation val
 
 /-- **All seen triples are right for as long as the penalty has fallen by at most
 `(log 2 / N - loss - margin) / ε`** since any update of the run, with the loss after that update, or
-an offset or a gain has passed `bound`. -/
+an offset or a gain has passed `bound`. For `first = 0` this is a case of
+`activationRun_right_while`. -/
 theorem activationRun_right_while_penalty (smooth : ∀ value, AnalyticAt ℝ activation value)
     (seen : Finset Question) (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1)
     (beta2_nonneg : 0 ≤ beta2) (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
@@ -175,8 +179,8 @@ theorem seedRun_right_while (seen : Finset Question) (radius_lt : startRadius < 
         exact mul_comm _ _))
 
 /-! The witnesses, for SiLU at the shape and the constants of the seeds, with any seen triples and
-`128` as the bound of the offsets and the gains. `StaysIdle` and `StaysHalf` have runs in which
-the condition holds. -/
+`128` as the bound of the offsets and the gains. `StaysStart` has runs in which the condition holds
+after every update `first`, with a decay below that of the seeds. -/
 
 example (seen : Finset Question) := activationRun_loss_le (shape := trainedShape) analyticAt_silu
   seen (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1 / 10 ^ 8) (decay := 1 / 100)

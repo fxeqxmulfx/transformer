@@ -22,7 +22,10 @@ The bound of the rates is the least of `ε / (8 (L + 1))`, `κ (1 - ρ) / (P + 1
 `ε (1 - ρ) / (8 κ)`, with `ρ = max β₁ √β₂` and the constants `L` and `P` of `StaysDescent`, and of
 the bound of `exists_rateBound_mem_coordinateBox`, below which the decayed numbers stay in their
 box. The second and the third put `κ` into the window of `corrected_succ_le`. All of them are
-positive for every analytic loss; their values are not computed here for any network.
+positive for every analytic loss, and their least is not computed here for any network. But from
+above: at the `ε = 10⁻⁸` of the recorded runs the first is below `1.3 · 10⁻⁹` for every loss, and
+with `β = (0.9, 0.98)` and `κ = 1` the third is below `1.3 · 10⁻¹¹`. So the rates `0.003` and `0.01`
+of these runs are far above the bound of this proof. That no larger bound would do is not said.
 -/
 
 @[expose] public section

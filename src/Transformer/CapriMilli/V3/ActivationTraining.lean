@@ -28,14 +28,13 @@ that. After the last update of the ten seeds all seen triples are right, and yet
 alone is above it for seven of them. So this theorem says nothing of these runs, whose answers do
 not stay right before the cooldown (`StaysHalf`). `StaysWrong` bounds the number of wrong triples,
 `StaysWhile` has a weaker condition, which three of the ten meet after the last update, and
-`StaysZeros` a case with `9312` triples in which the condition here holds. A run with the decay
-`0.1`, drawn batches and the rate `0.003` meets it and later has wrong answers.
+`StaysZeros` a case with `9312` triples in which the condition here holds.
 
-What is not here. `rateBound` is positive and not computed, so the rate `0.01` of the seeds is not
-covered; their updates see 2048 drawn windows; nothing says that a run reaches an energy below
-`log 2 / N`; nothing is said of triples that are not seen, so neither of the held-out triples nor
-of the hidden pairs. The theorems on starts that end right (`ExistsTraining`, `RightAnswers`) are
-for the bounded SiLU only; one on starts that fail with SiLU is in `Wide.JointTrapSilu`.
+What is not here. `rateBound` is not computed, and that of the proof is far below the rate `0.01` of
+the seeds (`StaysLyapunov`); their updates see 2048 drawn windows; nothing says that a run reaches
+an energy below `log 2 / N`; nothing is said of triples that are not seen, so neither of the
+held-out triples nor of the hidden pairs. The theorems on starts that end right (`ExistsTraining`,
+`RightAnswers`) are for the bounded SiLU only; `Wide.JointTrapSilu` has starts that fail with SiLU.
 -/
 
 @[expose] public section
@@ -158,7 +157,6 @@ theorem meanLossWith_eq_of_down_eq_zero (first second : ℝ → ℝ) (seen : Fin
       meanLossWith second seen (WithLp.toLp 2 weights) :=
   congrArg (fun scores => Landscape.Neural.meanCrossEntropy seen scores fun question =>
     residueToken (answer question)) (questionLogitsWith_eq_of_down_eq_zero first second zero)
-
 
 /-! The witnesses, for SiLU at the trained shape and the constants of the seeds. The last example
 has the program's whole schedule for any number of updates, from the checkpoint `summandRow` with

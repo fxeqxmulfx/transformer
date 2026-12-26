@@ -17,8 +17,15 @@ after every update and from every start (`exists_rateBound_memory_le`). This lea
 about the first two parts alone: for every margin above `0` there is a bound of the rates below
 which `loss + ε Σ h` never rises by more than the margin (`exists_penalizedLoss_le`).
 
-It is the rise over the whole run that is below the margin, and not the rise of one update. How
-small the rates have to be for a margin is not computed.
+It is the rise over the whole run that is below the margin, and not the rise of one update.
+
+**How small the rates have to be** for a margin is not computed, but the bound that this proof gives
+is small. It is at most that of `exists_runEnergy_le` for the weight `1`, so at most
+`ε (1 - ρ) / 8`. With the `ε = 10⁻⁸` and the `β = (0.9, 0.98)` of the ten seeds of
+`experiments/capri_milli_convergence/task.md` this is below `1.3 · 10⁻¹¹`, some `8 · 10⁸` times
+below their rate `0.01`. The rates of their `441047` updates would then add up to less than
+`6 · 10⁻⁶`, and no number of the network would move by more than `2 · 10⁻⁵` (`StaysSpeed`). For a
+run as long as theirs the theorems from here on speak of weights that hardly move.
 -/
 
 @[expose] public section
@@ -111,7 +118,9 @@ theorem exists_rateBound_memory_le (analytic : ∀ point, AnalyticAt ℝ loss po
 /-- **The loss and the penalty together rise by at most the margin**, over a whole run and from any
 update of it on, for every schedule of small enough rates and for as long as the undecayed numbers
 are at most `bound`. Nothing here depends on the steps between the two updates, so the condition can
-be read off the weights. -/
+be read off the weights. `rateBound` depends on the loss, on `startRadius`, on `bound` and on the
+margin, and the one of this proof is at most `eps (1 - max β₁ √β₂) / 8`: see the head of this file
+for what this is at the constants of the seeds. -/
 theorem exists_penalizedLoss_le (analytic : ∀ point, AnalyticAt ℝ loss point)
     (damping_pos : ∀ point coordinate, 0 < damping point coordinate)
     (damping_le : ∀ point coordinate, damping point coordinate ≤ 1)

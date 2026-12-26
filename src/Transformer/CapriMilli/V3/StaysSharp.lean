@@ -16,9 +16,12 @@ Not for all weights and all sets of triples, if it is larger by a fiftieth: `twi
 within a fiftieth of `log 2 / N` on `N = 9121` seen triples and answers one of them wrong
 (`exists_wrong_near_threshold`).
 
-These are not the seen triples of a seed. Nor does it say that such weights lie on the way of a
-training, or that no other property of the weights could tell why the answers of the seeds stay
-right.
+The example is small: all matrices of these weights are `0`, and the wrong answer is a tie between
+the classes `0` and `1` at `(0, 1, 1)`. The program, which takes the first of the largest, is wrong
+there too. These `9121` triples are not the seen ones of a seed, and for `N = 451632` nothing is
+proved: whether a loss like that of the seven seeds, `4.5` to `4.9` times `log 2 / N`, leaves room
+for a wrong answer on their seen half is open here. Nor does it say that such weights lie on the way
+of a training.
 -/
 
 @[expose] public section
@@ -104,8 +107,10 @@ theorem twinTable_tie : questionLogitsWith (shape := trainedShape) silu twinTabl
 attribute [local instance] Grokking.FlatSpectrum.DivisionSum.fact97 in
 /-- **A loss within a fiftieth of `log 2 / N` leaves room for a wrong answer**: for the network of
 the seeds some weights of size at most `1`, on some `N = 9121` triples, have a mean loss of at most
-`(1 + 1 / 50) log 2 / N` and answer exactly one of the triples wrong. So no condition on the mean
-loss alone that lets this much pass gives right answers. -/
+`(1 + 1 / 50) log 2 / N` and answer exactly one of the triples wrong. The wrong answer is a tie of
+two classes, and all matrices of these weights are zero. So a condition on the mean loss alone that
+serves all weights and all sets of triples cannot let this much pass. For other sets, the seen half
+of a seed among them, this says nothing. -/
 theorem exists_wrong_near_threshold : ∃ (weights : Weights trainedShape) (seen : Finset Question),
     (∀ coordinate, |weights coordinate| ≤ 1) ∧ seen.card = 9121 ∧
       meanLossWith (shape := trainedShape) silu seen (WithLp.toLp 2 weights) ≤
