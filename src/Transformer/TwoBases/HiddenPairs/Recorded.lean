@@ -43,8 +43,7 @@ theorem evenlyHidden_of_checkMask {seed : ℕ} (checked : checkMask (drawnMask s
   refine evenlyHidden_of_mask (fun pair => ?_) even
   rw [notMem_compl, mem_drawnPairs_of_mask replayed]
 
-/-! The kernel
- shuffles and counts, seed by seed. One theorem for all ten would hold the numbers of all
+/-! The kernel shuffles and counts, seed by seed. One theorem for all ten would hold the numbers of all
 ten shuffles in memory. -/
 
 set_option maxRecDepth 100000 in
@@ -84,5 +83,12 @@ theorem evenlyHidden_of_recorded {seed : ℕ} (recorded : seed < 10) :
   interval_cases seed
   exacts [check_zero, check_one, check_two, check_three, check_four, check_five, check_six,
     check_seven, check_eight, check_nine]
+
+/-- The mask of the seed `3`: the witness of `mem_drawnPairs_of_mask` and `evenlyHidden_of_mask`. -/
+example : ∃ mask, EvenMask mask ∧ EvenlyHidden (drawnPairs 3)ᶜ ∧ ∀ pair : ZMod 97 × ZMod 97,
+    pair ∈ drawnPairs 3 ↔ mask.testBit (97 * pair.1.val + pair.2.val) = true :=
+  let ⟨mask, replayed, even⟩ := exists_mask check_three
+  ⟨mask, even, evenlyHidden_of_mask (fun pair => by
+    rw [notMem_compl, mem_drawnPairs_of_mask replayed]) even, mem_drawnPairs_of_mask replayed⟩
 
 end Transformer.TwoBases.HiddenPairs

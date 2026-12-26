@@ -154,9 +154,8 @@ theorem irregularity_eq (seen : Finset (G × G)) : irregularity seen =
   push_cast
   ring
 
-/-- **The corrections of the hidden pairs, added up**
-: only the distances of the counts from their
-mean enter. -/
+/-- **The corrections of the hidden pairs, added up**: only the distances of the counts from their mean
+enter. -/
 theorem sum_hidden_sq_le (seen : Finset (G × G)) (potential : Fin 3 → G → ℝ) :
     (∑ pair ∈ seenᶜ, together potential pair) ^ 2 ≤ irregularity seen * deviations potential := by
   have value : ∑ pair ∈ seenᶜ, together potential pair = ∑ index : Fin 3 × G,

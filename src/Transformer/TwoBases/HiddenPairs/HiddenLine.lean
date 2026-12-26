@@ -17,9 +17,11 @@ side for a single line.
 * `fitsLabels_of_hidden_line`: **so the least layer for the seen pairs reproduces the labels of the
   hidden ones.** `lead_eq_of_hidden_line` has the same for the largest margin.
 
-Modulo 97 `s = 25` is enough, so up to `72` pairs of one line may be hidden, and `s = 9` is not. The
-number of seen pairs that such a line needs is thus between `√|G|` and `√6 √|G|`: it grows like the
-root of `|G|`, and the share of the line that may be hidden goes to one.
+Modulo 97 `s = 25` is enough, so up to `72` pairs of one line may be hidden. With `s ≤ 9` the clock is
+not a least layer. So for the clock to be the least layer, when all pairs off the line are seen, the
+line needs a number of seen pairs between `√|G|` and `√6 √|G|`. It grows like the root of `|G|`, and the
+share of the line that may be hidden goes to one. Whether the least layer still puts the right answers
+of the hidden pairs first when fewer pairs of the line are seen, but at least one, is open.
 -/
 
 @[expose] public section

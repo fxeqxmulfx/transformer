@@ -12,11 +12,19 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Pairs `(x, c)` held out w
 * `fitsLabels_of_recorded`, `lead_eq_of_recorded`: for these seeds the least layer of product units
   on the seen pairs answers every hidden pair, and a layer of largest margin leads by it there too.
 * `lead_pos_of_recorded_of_decay`: so does a layer that is no worse than the clock for the loss of the
-  seen pairs plus a decay of at most `1 / 700000` on the cost.
+  seen pairs plus a decay of at most `1 / 700000` on the cost. The loss is half the squared errors
+  added up over the `8909` seen pairs and the `97` candidates. For a loss that is averaged over the
+  pairs the same bound is a decay of at most `1.6 · 10 ^ (-10)`.
 
 They speak of the layer of `SelfFound` with complex weights, which is given `a / b` and `c`, and of
 its best solutions. They do not say that the recorded networks are such layers, nor that their training
 ended at such a solution, and the decay is not the one of the runs.
+
+**The hidden sets alone do not explain the runs.** At the rate `0.01` ten runs with these seeds, and so
+with the same hidden pairs, were trained without any weight decay. They end with `0.4%` to `1.4%` of the
+hidden pairs right, as by guessing, also the four that have `80.8%` to `99.9%` of their training half.
+With the decay `0.01` all ten end with at least `99.92%`. So the hypothesis on the size does the work in
+these theorems, and nothing says that a run without decay gets near it.
 -/
 
 @[expose] public section
@@ -54,7 +62,8 @@ theorem lead_eq_of_recorded {margin : ℝ} (recorded : seed < 10)
   lead_eq_of_evenlyHidden (evenlyHidden_of_recorded recorded) leads largest x y wrong
 
 /-- **The same with a small decay**: half the misfit on what a recorded seed leaves plus `decay` times the
-cost is at most the value of the clock. Then every pair that the seed hides is answered right. -/
+cost is at most the value of the clock. Then every pair that the seed hides is answered right. The misfit
+is the sum over the `8909` seen pairs and all candidates, and no mean. -/
 theorem lead_pos_of_recorded_of_decay (recorded : seed < 10) {pair : ZMod 97 × ZMod 97}
     (drawn : IsDrawn seed pair) {decay : ℝ} (decay_pos : 0 < decay)
     (decay_small : decay ≤ 1 / 700000)
@@ -66,6 +75,17 @@ theorem lead_pos_of_recorded_of_decay (recorded : seed < 10) {pair : ZMod 97 × 
 
 /-! The witnesses: seed `3`, with the clock and with the clock of even scores. -/
 
+lemma card_drawnPairs {seed : ℕ} (recorded : seed < 10) : #(drawnPairs seed) = 500 := by
+  have count := (evenlyHidden_of_recorded recorded).count
+  rwa [compl_compl] at count
+
+/-- A recorded seed hides some pair. -/
+lemma exists_isDrawn {seed : ℕ} (recorded : seed < 10) : ∃ pair, IsDrawn seed pair := by
+  by_contra! none
+  have count := card_drawnPairs recorded
+  simp only [drawnPairs, none, filter_false, card_empty] at count
+  exact absurd count (by norm_num)
+
 example := exists_balanced_of_evenlyHidden (evenlyHidden_of_recorded (seed := 3) (by norm_num))
 
 example := fitsLabels_of_recorded (seed := 3) (by norm_num)
@@ -75,9 +95,11 @@ example (x y q : ZMod 97) (wrong : q ≠ x + y) := lead_eq_of_recorded (seed := 
   (fun x y _ _ wrong => (lead_evenClock x y wrong).ge)
   (by rw [cost_evenClock, root_mul_card, one_mul]) x y wrong
 
-example {pair : ZMod 97 × ZMod 97} (drawn : IsDrawn 3 pair) {candidate : ZMod 97}
-    (wrong : candidate ≠ pair.1 + pair.2) := lead_pos_of_recorded_of_decay (by norm_num) drawn
-  (decay := 1 / 700000) (by norm_num) le_rfl
-  ((objective_clock _ _).trans (by rw [ZMod.card]; norm_num)).le wrong
+example : ∃ pair, IsDrawn 3 pair ∧ ∀ candidate, candidate ≠ pair.1 + pair.2 →
+    0 < lead clockRead clockRead clockWrite pair.1 pair.2 candidate :=
+  let ⟨pair, drawn⟩ := exists_isDrawn (seed := 3) (by norm_num)
+  ⟨pair, drawn, fun _ => lead_pos_of_recorded_of_decay (by norm_num) drawn
+    (decay := 1 / 700000) (by norm_num) le_rfl
+    ((objective_clock _ _).trans (by rw [ZMod.card]; norm_num)).le⟩
 
 end Transformer.TwoBases.HiddenPairs

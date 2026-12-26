@@ -12,15 +12,16 @@ in each row, each column and each answer." For product units and the least cost 
 `δ = 1/10` for every finite abelian group, so with `p₀ = 2`.
 
 * `exists_balanced_of_few_hidden`: weights that are balanced, positive on the seen pairs, and steady
-  with the spread `2/5` in all three directions.
+  with the spread `2/5`. The proof shows this along the answers, and one direction is enough.
 * `fitsLabels_of_few_hidden`: **if at most a tenth of the pairs of each row, each column and each
   answer are hidden, the least layer for the seen pairs reproduces the labels of the hidden ones.**
 * `le_cost_of_few_hidden`: its cost is `|G| ^ (3/2)`, as with every pair seen.
 
 Modulo 97 that is up to `9` hidden pairs on a line, so any `9` of the `9409` pairs may be hidden
 (`fitsLabels_of_nine_hidden`), and up to `873` in all if they are spread evenly. The recorded runs
-hide `500` at random. These have `5.2` on a line in the mean, but `9` to `16` on the fullest line of a
-direction, so this theorem does not cover them. `FiveHundred` and `Recorded` do.
+hide `500` at random. These have `5.2` on a line in the mean, but on the fullest line of a direction
+`10` to `14` for the seeds `0` to `9`, so this theorem does not cover them. `FiveHundred` and
+`Recorded` cover these ten seeds.
 -/
 
 @[expose] public section
@@ -42,7 +43,7 @@ lemma energy_bound {count hidden m : ℝ} (hidden_nonneg : 0 ≤ hidden)
     mul_nonneg (show 0 ≤ count by linarith) (sq_nonneg (m - 13 / 252))]
 
 /-- **Weights for a set with few hidden pairs on each line**: balanced, positive on the seen pairs,
-and near `1` on every line. -/
+and near `1` on every line of one direction. -/
 theorem exists_balanced_of_few_hidden
     (few : ∀ direction line, 10 * #(hiddenOn seen direction line) ≤ Fintype.card G) :
     ∃ weight : G → G → ℝ, Balanced seen weight ∧ (∀ x y, (x, y) ∈ seen → 0 < weight x y) ∧

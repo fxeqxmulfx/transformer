@@ -19,6 +19,9 @@ are too many, and `873` spread evenly, nine on each line, are not (`FewHidden`).
 
 The reason is that the weights that only a hidden line reads cost something and change no score that
 is asked for. For matrices the same is `Grokking.FlatSpectrum.eq_zero_of_isMinOn_productCost`.
+
+Nothing here is about a line of which one pair is seen, and the existence of a least layer is not
+proved. `LeastWitness` has a least layer with a hidden row and a seen one, which satisfies the theorem.
 -/
 
 @[expose] public section
@@ -133,10 +136,5 @@ theorem score_eq_zero_of_hidden_line (hidden : seenOn seen direction line = ∅)
   · obtain rfl : z = line := on_line
     exact nonzero (by rw [eq_zero_of_size_le full.2.2]; ring)
 
-/-- The witness: no pair is seen, and the layer without weights is the least. -/
-example : unitScores (G := ZMod 5) (fun _ : Fin 1 => 0) (fun _ => 0) (fun _ => 0) 0 3 4 = 0 :=
-  score_eq_zero_of_hidden_line (seen := ∅) (direction := 0) (line := 0) (by simp [seenOn])
-    (fun _ _ mem => absurd mem (notMem_empty _))
-    (fun left right out _ => le_of_eq_of_le (by simp [cost, size]) (cost_nonneg left right out)) rfl
 
 end Transformer.TwoBases.HiddenPairs

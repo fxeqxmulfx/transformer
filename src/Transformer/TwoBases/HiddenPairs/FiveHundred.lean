@@ -19,7 +19,10 @@ Source: `experiments/capri_milli_mixed/README.md`, § *Pairs `(x, c)` held out w
 
 A line has `500 / 97 = 5.2` hidden pairs in the mean, and with equal counts the squares would add up
 to `7732`. The conditions speak of the counts and of nothing else. `Recorded` checks them for the
-hidden pairs of the ten recorded runs. How likely a random draw meets them is not proved. The witnesses of the theorems are in `RecordedRuns`.
+hidden pairs of the ten recorded runs. How likely a random draw meets them is not proved. Counted
+outside Lean, 93,337 of 100,000 other seeds meet them, and so do 39 of the 42 seeds `0` to `9` and
+`100` to `131` of the study: `107`, `110` and `117` do not, for the sum of the squares. The witnesses
+of the theorems are in `RecordedRuns`.
 -/
 
 @[expose] public section
@@ -63,8 +66,7 @@ lemma irregularity_le (even : EvenlyHidden seen) : irregularity seen ≤ 1650 :=
   refine (sub_le_sub_right squares _).trans ?_
   norm_num
 
-/-- The distances of the numbers
- of the lines from their means. -/
+/-- The distances of the numbers of the lines from their means. -/
 lemma deviations_le (even : EvenlyHidden seen) (nonempty : seen.Nonempty)
     {potential : Fin 3 → ZMod 97 → ℝ} (solves : ∀ direction line,
       system seen potential direction line = #(hiddenOn seen direction line)) :

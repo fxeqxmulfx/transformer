@@ -14,13 +14,16 @@ their two inputs and square, the weights are real, and the largest margin is
 part, and the size is `cost`, which like the README's norm to the third power counts a unit scaled by
 `t` as `t³`.
 
-* `margin_mul_le_cost`: with balanced and steady weights on the seen pairs a layer that leads by
-  `margin` at every seen pair costs at least `margin · √|G| (|G| - 1)`. So at cost `1` no margin is
-  above `1 / (√|G| (|G| - 1))`, whichever pairs are hidden.
-* `lead_eq_of_largest_margin` (in `MarginClock`): **a layer that reaches this leads by exactly this margin at every pair
-  and over every wrong candidate, the hidden pairs included.**
-* `lead_eq_of_few_hidden` (in `EvenClock`): this holds when at most a tenth of each row, column and answer is hidden:
-  the README's second statement for these units, with `δ = 1/10` and no `p₀`.
+* `margin_mul_le_cost`: if the seen pairs carry balanced and steady weights, none of them negative, a
+  layer that leads by `margin` at every seen pair costs at least `margin · √|G| (|G| - 1)`. So for
+  such a set of seen pairs no margin at cost `1` is above `1 / (√|G| (|G| - 1))`. The condition on the
+  set is needed: with a whole row hidden, the clock without its constant character and without the
+  weights that read this row still leads by `1` on every seen pair, and costs `(|G| - 1) ^ (3/2)`.
+* `lead_eq_of_largest_margin` (in `MarginClock`): **if the weights of the seen pairs are positive, a
+  layer that reaches this leads by exactly this margin at every pair and over every wrong candidate,
+  the hidden pairs included.**
+* `lead_eq_of_few_hidden` (in `EvenClock`): this holds when at most a tenth of each row, column and
+  answer is hidden: the README's second statement for these units, with `δ = 1/10` and no `p₀`.
 
 `EvenClock` also has the clock that reaches it.
 -/

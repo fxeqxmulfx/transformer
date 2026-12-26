@@ -18,9 +18,11 @@ Modulo 97 this is a line with at most `9` seen pairs. In the other direction `Hi
 with all hidden pairs on one line, `25` seen pairs of it are enough for the clock to be the only layer
 of least cost.
 
-**What this does not say.** The least layer then has other scores than the labels on some hidden
-pair. It may still give the right answer the largest score there: the clock that is turned down does.
-`SilentLine` has the case in which it cannot, a line without a seen pair.
+**What this does not say.** That a hidden pair is answered wrong. The least layer has other scores than
+the labels on some hidden pair, and it may still give the right answer the largest score there. The
+cheaper layer that is built here does so at every pair, as soon as one pair of the line is seen
+(`FewSeenRight`). `SilentLine` has the only case in which a missing answer is proved, a line without a
+seen pair. Nor is it proved that a layer of least cost exists. `LeastWitness` has one for a small group.
 -/
 
 @[expose] public section
@@ -84,14 +86,14 @@ theorem cost_dimmed (seen : Finset (G × G)) (direction : Fin 3) (line : G) {lev
   ext pair
   simp [seenOn]
 
-/-- **Fewer than `√|G|` seen pairs on a line, and the clock is not the least**
-(`experiments/hidden_pair_margin/README.md`, § *What it found*, for product units and the least cost):
-some layer fits the seen pairs for `(√|G| - s)² / (2 √|G|)` less than `|G| ^ (3/2)`. -/
-theorem exists_cheaper_of_few_seen {seen : Finset (G × G)} {direction : Fin 3} {line : G}
-    (few : (#(seenOn seen direction line) : ℝ) < √(Fintype.card G)) :
-    ∃ left right out : AddChar G ℂ ⊕ G × G → G → ℂ, FitsSeen seen left right out ∧
-      cost left right out ≤ (Fintype.card G : ℝ) ^ (3 / 2 : ℝ) -
-        (√(Fintype.card G) - #(seenOn seen direction line)) ^ 2 / (2 * √(Fintype.card G)) := by
+/-- **The clock turned down to `s / √|G|` on a line with `s < √|G|` seen pairs** costs
+`(√|G| - s)² / (2 √|G|)` less than `|G| ^ (3/2)`. -/
+theorem cost_dimmed_le {seen : Finset (G × G)} {direction : Fin 3} {line : G} {level : ℝ}
+    (few : (#(seenOn seen direction line) : ℝ) < √(Fintype.card G))
+    (level_eq : level = #(seenOn seen direction line) / √(Fintype.card G)) :
+    cost (dimmedLeft direction line level) (dimmedRight direction line level)
+        (dimmedOut seen direction line level) ≤ (Fintype.card G : ℝ) ^ (3 / 2 : ℝ) -
+      (√(Fintype.card G) - #(seenOn seen direction line)) ^ 2 / (2 * √(Fintype.card G)) := by
   have card_pos : (0 : ℝ) < Fintype.card G := Nat.cast_pos.mpr Fintype.card_pos
   have root_pos := Real.sqrt_pos.mpr card_pos
   have root_square := Real.sq_sqrt card_pos.le
@@ -103,15 +105,11 @@ theorem exists_cheaper_of_few_seen {seen : Finset (G × G)} {direction : Fin 3} 
     rw [sqrt_mul_rpow]
     linear_combination -(√(Fintype.card G : ℝ) ^ 2 + Fintype.card G) * root_square
   have count_nonneg := Nat.cast_nonneg (α := ℝ) #(seenOn seen direction line)
-  have formula := fun level level_le => cost_dimmed seen direction line (level := level) level_le
+  have level_le : level ≤ 1 := level_eq ▸ (div_le_one root_pos).mpr few.le
+  rw [cost_dimmed seen direction line level_le, power]
   generalize (#(seenOn seen direction line) : ℝ) = count at *
-  rw [power]
   generalize √(Fintype.card G : ℝ) = root at *
-  have level_le : count / root ≤ 1 := (div_le_one root_pos).mpr few.le
-  refine ⟨_, _, _, fitsSeen_dimmed seen direction line (count / root),
-    (formula _ level_le).trans_le ?_⟩
-  obtain ⟨level, rfl⟩ : ∃ level, count = level * root := ⟨count / root, by field_simp⟩
-  rw [mul_div_cancel_right₀ _ root_pos.ne'] at level_le ⊢
+  obtain rfl : count = level * root := by rw [level_eq, div_mul_cancel₀ _ root_pos.ne']
   have shorter : √((Fintype.card G : ℝ) - 1 + level ^ 2) ≤ root - (1 - level ^ 2) / (2 * root) := by
     refine Real.sqrt_le_iff.mpr ⟨?_, ?_⟩
     · rw [sub_nonneg, div_le_iff₀ (by positivity)]
@@ -131,8 +129,19 @@ theorem exists_cheaper_of_few_seen {seen : Finset (G × G)} {direction : Fin 3} 
         field_simp
         ring
 
+/-- **Fewer than `√|G|` seen pairs on a line, and the clock is not the least**
+(`experiments/hidden_pair_margin/README.md`, § *What it found*, for product units and the least cost):
+some layer fits the seen pairs for `(√|G| - s)² / (2 √|G|)` less than `|G| ^ (3/2)`. -/
+theorem exists_cheaper_of_few_seen {seen : Finset (G × G)} {direction : Fin 3} {line : G}
+    (few : (#(seenOn seen direction line) : ℝ) < √(Fintype.card G)) :
+    ∃ left right out : AddChar G ℂ ⊕ G × G → G → ℂ, FitsSeen seen left right out ∧
+      cost left right out ≤ (Fintype.card G : ℝ) ^ (3 / 2 : ℝ) -
+        (√(Fintype.card G) - #(seenOn seen direction line)) ^ 2 / (2 * √(Fintype.card G)) :=
+  ⟨_, _, _, fitsSeen_dimmed seen direction line _, cost_dimmed_le few rfl⟩
+
 /-- **Then the least layer does not reproduce the labels of all pairs**: no layer, of any width, that
-fits the seen pairs at a cost as low as any layer of `|G| + |G|²` units does. -/
+fits the seen pairs at a cost as low as any layer of `|G| + |G|²` units does. `LeastWitness` has a layer
+that satisfies this. -/
 theorem not_fitsLabels_of_least {seen : Finset (G × G)} {direction : Fin 3} {line : G}
     (few : (#(seenOn seen direction line) : ℝ) < √(Fintype.card G)) {k : Type*} [Fintype k]
     {left right out : k → G → ℂ}
@@ -171,15 +180,5 @@ lemma few_seen_nine : (#(seenOn (rowWith (0 : ZMod 97)
 
 example := exists_cheaper_of_few_seen few_seen_nine
 
-/-! For the second theorem no pair is seen, and the layer without weights is the least. -/
-
-omit [AddCommGroup G] [DecidableEq G] in
-lemma cost_nonneg {k : Type*} [Fintype k] (left right out : k → G → ℂ) :
-    0 ≤ cost left right out :=
-  sum_nonneg fun _ _ => mul_nonneg (mul_nonneg (zero_le_size _) (zero_le_size _)) (zero_le_size _)
-
-example : ¬ FitsLabels (G := ZMod 5) (fun _ : Fin 1 => 0) (fun _ => 0) fun _ => 0 :=
-  not_fitsLabels_of_least (seen := ∅) (direction := 0) (line := 0) (by simp [seenOn])
-    fun left right out _ => le_of_eq_of_le (by simp [cost, size]) (cost_nonneg left right out)
 
 end Transformer.TwoBases.HiddenPairs
