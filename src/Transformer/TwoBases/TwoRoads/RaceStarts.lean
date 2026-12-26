@@ -3,22 +3,26 @@ module
 public import Transformer.TwoBases.TwoRoads.Race
 
 /-!
-# From the same start the common road grows and the other one dies
+# There is an equal start, `decay / 80`, from which only the common road grows
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: 30 of 32 seeds take the common road.
-With four waves planted in the first rows 5 of 6 seeds take the other one, against 0 of 6.
 
 With a weight decay a road grows only from above its rim. The rims are near `decay / √9312` and
-`decay / √4656`, so the other road has to start `√2` times as large as the common one.
+`decay / √4656`, so that of the other road is `√2` times as high. On the two steepest lines:
 
-* `exists_rests`: for every decay up to `100` both roads have a half-learnt state.
+* `exists_rests`: for every decay up to `100` both roads have a rest size.
 * `common_alone`: with both roads at the size `decay / 80` the common one grows and the other dies.
 * `other_alone`: with the common one at `decay / 100` and the other at `decay / 50` it is the other
   way round.
 
-So in this network a head start decides which road is taken, and the factor that it has to have is
-between `1` and `2`. Planted waves are such a start. That the triples known by rote give
-one too is not shown here; `Memory` has what they do by taking away what is left to learn.
+Neither road does anything to the other here: each is above or below its own rim. `EqualStarts` has
+equal starts from which both grow and from which both die, and how large a head start the other road
+needs.
+
+**What this does not say.** The common road stands on the line of the Legendre symbol, which does
+not divide. On the line of another character its rim would be that of a wave (`CosineCharacter`). In
+the runs four waves planted in the first rows give the other road to 5 of 6 seeds, against 0 of 6.
+Rows planted without a table are not on these lines and are not covered.
 -/
 
 @[expose] public section
@@ -36,7 +40,7 @@ lemma sqrt_common_bounds : 96.49 < √9312 ∧ √9312 < 96.5 :=
 lemma sqrt_other_bounds : 68.23 < √4656 ∧ √4656 < 68.24 :=
   ⟨Real.lt_sqrt_of_sq_lt (by norm_num), (Real.sqrt_lt' (by norm_num)).2 (by norm_num)⟩
 
-/-- **For every decay up to `100` both roads have a half-learnt state** on these lines. -/
+/-- **For every decay up to `100` both roads have a rest size** on these lines. -/
 theorem exists_rests {decay : ℝ} (decay_nonneg : 0 ≤ decay) (small : decay ≤ 100) :
     (∃ size, IsRestSize √9312 decay size) ∧ ∃ size, IsRestSize √4656 decay size := by
   have common := sqrt_common_bounds
@@ -65,10 +69,9 @@ lemma fourth_power_le (decay_pos : 0 < decay) (small : decay ≤ 100) (part : �
     _ ≤ decay * (100 ^ 3 * part ^ 4) := by gcongr
     _ = _ := by norm_num
 
-/-- **From the same start the common road grows and the other one dies.** For every weight decay up
-to `100`, with both roads at the size `decay / 80` on their steepest lines, gradient flow brings the
-common road to its half-learnt state, the Legendre symbol with a table of the sums, and the other
-road to `0`. -/
+/-- **From the size `decay / 80` of both roads only the common one grows.** For every weight decay
+up to `100`, with both roads at this size on their steepest lines, gradient flow brings the common
+road to its rest size on the line of the Legendre symbol, and the other road to `0`. -/
 theorem common_alone (wave_ne : wave ≠ 0) (here : k) (there : l) (decay_pos : 0 < decay)
     (small : decay ≤ 100) (rests : IsRestSize √9312 decay commonSize)
     (flows : IsRoadsFlow (networkLoss decay) common other)
@@ -94,9 +97,9 @@ theorem common_alone (wave_ne : wave ≠ 0) (here : k) (there : l) (decay_pos : 
     begins begins'
   exact ⟨ends.1.1 above, ends.2.2 below⟩
 
-/-- **With a head start of a factor `2` it is the other way round**: with the common road at the
-size `decay / 100` and the other at `decay / 50` the other road grows to its half-learnt state, one
-wave with a table of the divisions, and the common one dies. -/
+/-- **From `decay / 50` of the other road and `decay / 100` of the common one only the other
+grows**, to its rest size on the line of one wave with a table of the divisions. The common one
+dies. -/
 theorem other_alone (wave_ne : wave ≠ 0) (here : k) (there : l) (decay_pos : 0 < decay)
     (small : decay ≤ 100) (rests' : IsRestSize √4656 decay otherSize)
     (flows : IsRoadsFlow (networkLoss decay) common other)

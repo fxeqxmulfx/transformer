@@ -84,11 +84,11 @@ theorem sum_sq_quotients_le {numerator denominator : (ZMod 97)ˣ → ℝ}
       have turned : -(48 : ZMod 96) = 48 := by decide
       rw [turned]
       rcases none with nothing | nothing
-      · rw [one_eq, characterShare_48, nothing, Complex.ofReal_zero, norm_zero, zero_pow two_ne_zero,
-          zero_mul]
+      · rw [one_eq, characterShare_48, nothing, Complex.ofReal_zero, norm_zero,
+          zero_pow two_ne_zero, zero_mul]
         positivity
-      · rw [two_eq, characterShare_48, nothing, Complex.ofReal_zero, norm_zero, zero_pow two_ne_zero,
-          mul_zero, mul_zero]
+      · rw [two_eq, characterShare_48, nothing, Complex.ofReal_zero, norm_zero,
+          zero_pow two_ne_zero, mul_zero, mul_zero]
     · refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg _)
       linarith [two_mul_norm_sq_characterShare_le numerator zero real]
   have bound := sum_le_sum fun character (_ : character ∈ univ) => single character

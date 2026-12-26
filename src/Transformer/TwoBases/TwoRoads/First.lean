@@ -4,20 +4,21 @@ public import Transformer.TwoBases.TwoRoads.Ahead
 public import Transformer.TwoBases.TwoRoads.RaceStarts
 
 /-!
-# Without a weight decay both roads grow, and the question is which is first
+# Without a weight decay both roads grow on their lines, and the question is which is first
 
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: "We read this
 as a race between a wave and a character."
 
 Without a weight decay there is no rim. From any start on the two lines both roads grow to their
-half-learnt states (`both_grow`), for the two lines do not take from each other. What is left of the
-race is the order:
+rest sizes (`both_grow`), for the two lines do not take from each other. What is left of the race is
+the order:
 
 * `common_first`: from the same start of both roads, by the time at which the common road has the
   size `1` the other has grown by at most a factor `4`, however small the start was.
 * `other_first`: if the other road starts at twice the size, it is the other way round.
 
-The size `1` is small: the half-learnt states have `4.6` and `4.1`.
+The size `1` is small: the rest sizes are near `4.6` and `4.1`. Being first does not stop the other
+road here. The common road is on the line of the Legendre symbol, which does not divide.
 -/
 
 @[expose] public section
@@ -33,8 +34,8 @@ variable {k l : Type*} [Fintype k] [Fintype l] [DecidableEq k] [DecidableEq l] {
   {commonSize otherSize start start' : ℝ} {common : ℝ → CommonWeights k}
   {other : ℝ → OtherWeights l}
 
-/-- **Without a weight decay both roads grow** to their half-learnt states, from any start on their
-lines. -/
+/-- **Without a weight decay both roads grow** to their rest sizes, from any starts on the line of
+the Legendre symbol and on that of a sine that are below these sizes. -/
 theorem both_grow (wave_ne : wave ≠ 0) (here : k) (there : l)
     (rests : IsRestSize √9312 0 commonSize) (rests' : IsRestSize √4656 0 otherSize)
     (start_pos : 0 < start) (start_lt : start < commonSize) (start_pos' : 0 < start')
@@ -93,7 +94,28 @@ theorem other_first (wave_ne : wave ≠ 0) (here : k) (there : l) (start_pos : 0
     (by simp only [zero', begins']) nonneg
   exact ⟨duration, nonneg, by rw [← same.2, value], size duration, low, high, same.1.symm⟩
 
-/-- A flow from which `common_first` speaks: both roads start at the size `1 / 100`. -/
+/-- A flow of which `both_grow` speaks: the common road starts at the size `1 / 100` and the other
+one at `1 / 20`. -/
+example : ∃ (common : ℝ → CommonWeights (Fin 2)) (other : ℝ → OtherWeights (Fin 3))
+    (size size' : ℝ), IsRoadsFlow (networkLoss 0) common other ∧
+      common 0 = (1 / 100 : ℝ) • legendreWeights 0 ∧ other 0 = (1 / 20 : ℝ) • sineWeights 4 0 ∧
+        1 < size ∧ 1 < size' ∧ Tendsto common atTop (𝓝 (size • legendreWeights 0)) ∧
+          Tendsto other atTop (𝓝 (size' • sineWeights 4 0)) := by
+  have wave_ne : (4 : ZMod 97) ≠ 0 := by decide
+  obtain ⟨⟨top, rests⟩, top', rests'⟩ := exists_rests le_rfl (by norm_num)
+  have steep := sqrt_common_bounds
+  have flat := sqrt_other_bounds
+  norm_num at steep flat
+  have large := rests.one_lt (by linarith)
+  have large' := rests'.one_lt (by linarith)
+  obtain ⟨size, size', zero, zero', -, -, lines⟩ := exists_lines_flow wave_ne (0 : Fin 2)
+    (0 : Fin 3) rests rests' (start := 1 / 100) (start' := 1 / 20) (by norm_num) (by linarith)
+    (by norm_num) (by linarith)
+  exact ⟨_, _, top, top', lines, by simp only [zero], by simp only [zero'], large, large',
+    both_grow wave_ne 0 0 rests rests' (start := 1 / 100) (start' := 1 / 20) (by norm_num)
+      (by linarith) (by norm_num) (by linarith) lines (by simp only [zero]) (by simp only [zero'])⟩
+
+/-- A flow of which `common_first` speaks: both roads start at the size `1 / 100`. -/
 example : ∃ (common : ℝ → CommonWeights (Fin 2)) (other : ℝ → OtherWeights (Fin 3)) (duration : ℝ),
     IsRoadsFlow (networkLoss 0) common other ∧ common duration = (1 : ℝ) • legendreWeights 0 ∧
       ∃ size : ℝ, size ≤ 1 / 25 ∧ other duration = size • sineWeights 4 0 := by
