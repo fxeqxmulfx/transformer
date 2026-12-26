@@ -26,28 +26,35 @@ fn series(run: &Run, from: f64, value: impl Fn(&Value) -> f64) -> Vec<(f64, f64)
 const FALL: f64 = 0.25;
 
 /// `foretell [--name value]...`: trains as `train`, and with nothing fitted foretells from the first weights the end of the standstill, and
-/// from the weights of `--snapshot N` the time at which the units pass the table in each wave of the sum.
+/// from the weights of `--snapshot N` the time at which the units pass the table in each wave of the sum. `--decay-share S` sets the decay of
+/// each seed to `S` times the one that its first weights do not outgrow.
 pub fn foretell(args: &[String]) -> Result<()> {
     let mut options = Options::new(args)?;
     let (first, count) = (options.take("seed", 0u64)?, options.take("seeds", 1usize)?);
     let threads = options.take("threads", 4usize)?;
+    let decay_share: f64 = options.take("decay-share", 0.0)?;
     let setting = setting(&mut options)?;
     options.finish()?;
     println!("{setting:?}");
     let shape = setting.shape;
     side_by_side(count, threads, |index| {
         let seed = first + index as u64;
+        let waits = division_waits(&shape, &shape.initial(setting.start, seed));
+        let first_of = |wave: usize| waits.iter().map(|unit| unit[wave]).fold(f64::INFINITY, f64::min);
+        let least = (0..waits[0].len()).map(first_of).fold(f64::INFINITY, f64::min) / first_push(shape.prime);
+        let mut setting = setting;
+        if decay_share > 0.0 {
+            setting.decay = decay_share / least;
+        }
         let run = train(&setting, seed, seed, None);
         let start = run.reports[0]["loss"].as_f64().unwrap();
         let exit = crossing(&series(&run, 0.0, |line| start - line["loss"].as_f64().unwrap_or(f64::NAN)), FALL);
-        let waits = division_waits(&shape, &run.kept[0].1);
-        let first_of = |wave: usize| waits.iter().map(|unit| unit[wave]).fold(f64::INFINITY, f64::min);
         let time = |wave: usize| time_of(first_of(wave), first_push(shape.prime), setting.decay) / setting.rate;
         let mut waves: Vec<f64> = (0..waits[0].len()).map(time).collect();
         waves.sort_by(f64::total_cmp);
         let last = run.reports.last().unwrap();
         let mut line = json!({
-            "seed": seed, "exit": exit, "divisionForetold": waves,
+            "seed": seed, "exit": exit, "decay": setting.decay, "wait": least / setting.rate, "divisionForetold": waves,
             "trained": run.summary["trained"], "held": run.summary["held"], "hidden": run.summary["hidden"],
             "table": last["table"], "clock": last["clock"],
         });

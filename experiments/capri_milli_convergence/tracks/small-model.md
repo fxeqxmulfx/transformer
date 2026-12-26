@@ -71,3 +71,27 @@ just under the wall. Hence, with `--stop` at the exit (10% of the other held-out
 | R2 | decay 0.02 and 0.04, 4 seeds each, 60,000 updates | `S` = 1.0 to 1.36 and more: at most half leave at 0.02, at most one at 0.04 | all leave, 0.7 or 0.5 and 0.5 or 0.25 times sooner |
 | R3 | decay 0.005 and 0.0025 | 1.0 to 1.3 times and 0.8 to 1.4 times the control | 1.4 or 2, and 2 or 4 times |
 | R4 | the clock's shape `A` in the cohort's table stage | `A^(−1/3)` goes as `X₀ − C e^(rate · decay · t)`, its rate not fitted: from two models 10,000 updates apart the time until the shape passes the table to a factor 1.5 (median) | |
+
+## Changed before the runs R1 to R3: the recorded runs already speak against R2
+
+Read after the page above was committed, before any run of the network by this track: the logs of `runs/hidden-pairs`. First 10% of the other held-out triples, median
+(and range), in thousands of updates: 18.75 (11.75 to 37.75) at `rate · decay` 1e-4 (11 seeds of the cohort); 33.1 (21 to 61.5) at 3e-4 (rate 0.003, decay 0.1, 10 seeds of
+10); at 1e-3 none of 5 in 397,000 updates at the full rate, two of them in the cooldown. So the wall is there and it is no wall: at 3e-4, where (1) gives `S` = 1.23 and more and so
+never, all ten leave, only later. The equation has no chance in it, and a step is mostly a draw. With the draws `α` wanders and may cross its least size by chance, at a rate that
+falls as `e^(−(θ / θ₁)²)`, as for any barrier whose height over the noise goes as `θ²`:
+
+`time = K / θ² · e^((θ / θ₁)²)`.   (2)
+
+`K` and `θ₁` are fitted to the two medians: `θ₁²/2` = 1.2e-4 and 0.8e4 updates of `1 / (rate · decay)` at 1e-4. Its form is an argument and not a derivation. It foretells the
+medians in between and below, none of which was run:
+
+| Decay at rate 0.01 | 0.0025 | 0.005 | 0.01 | 0.02 | 0.04 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| (2), thousands of updates | 40 | 24.8 | fitted | 21.6 | 57.5 |
+| drift at the pace `θ²`; `θ` | 75; 37 | 37; 27 | 18.75 | 9.4; 13.3 | 4.7; 9.4 |
+
+R2 as first written (at most half leave at 0.02) I now expect to fail. The new prediction: the median of 4 seeds within a factor 1.5 of (2) at each decay, and all five decays in the
+order of (2). R1 stands. The track `warmup` found the same runs by itself and asks for the edge at higher rates and decays.
+
+The product model under AdamW has no such trap at any decay tried (seeds 0 to 5, exploration, `p` = 13 and 23, decay to 1): its table reads the products of the first,
+random `u` and `v` and learns from them at once, by a push of degree 1. So its standstill is that of descent only.
