@@ -4,7 +4,7 @@ public import Transformer.TwoBases.SelfFound.JointRate
 public import Transformer.TwoBases.SelfFound.JointRateProbe
 
 /-!
-# No formula in the loss and the weight decay allows much larger rates
+# Layers of any width: no formula in the loss and the weight decay allows much larger rates
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, for the training of all units at once in `TrainingJoint`.
@@ -28,9 +28,10 @@ size, and with too large a rate the first step makes one score far larger than i
 
 **What this does not say**: that a random start of a run is such a network. Its weights are spread
 over many units, and rates far above `largestRate` do not raise the loss there. A formula for them
-has to use more of the start than its loss. At the loss `451640` and the weight decay `1 / 100` it
-is open which rates between `largestRate`, about `4 * 10 ^ (-37)`, and `2 * 10 ^ (-12)` never raise
-the loss. That is a wide gap: the factor `160` is proved from the loss `903264` on only.
+has to use more of the start than its loss. The start here has the error of the network without
+weights, so at losses near `451632` little is left for its weights, and the bound is weak: between
+`largestRate`, about `4 * 10 ^ (-37)`, and `2 * 10 ^ (-12)` it says nothing. `JointRateSharpest`
+closes this gap for layers of at least `97` and `98` units.
 -/
 
 @[expose] public section

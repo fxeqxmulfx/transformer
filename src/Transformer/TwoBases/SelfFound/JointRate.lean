@@ -23,9 +23,10 @@ and has no formula. Here it has one.
 `451632` of the network without weights it is below `10 ^ (-36)` (`largestRate_lt`). The runs of
 `experiments/capri_milli_convergence/tracks/joint-certificate.md` with this weight decay take rates
 between `9 * 10 ^ (-6)` and `5 * 10 ^ (-2)`. A formula in the loss and the weight decay alone cannot
-do much better at losses from `903264` on: for a weight decay of at most `1`, `JointRateSharp` has
-starts there at which a rate `160` times larger raises the loss. `JointWatchSeen` has a larger rate,
-from six more numbers that are read off the weights at every step.
+do much better: at every loss from `451632` on `JointRateSharpest` has a start, for a weight decay of
+at most `1` and at least `97` and `98` units, whose loss a rate `4` times larger raises.
+`JointWatchSeen` has a larger rate, from six more numbers that are read off the weights at every
+step.
 -/
 
 @[expose] public section
