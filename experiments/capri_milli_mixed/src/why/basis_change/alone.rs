@@ -19,6 +19,9 @@ pub enum Front {
     Additive,
     /// `i` of a pair drawn at random for each triple in its place, by the seed.
     Dealt(u64),
+    /// The `i` of another network added to its own, that of the same pair or, dealt by the seed, of one drawn at random for each triple.
+    WithTable,
+    WithDealt(u64),
 }
 
 impl Front {
@@ -27,49 +30,80 @@ impl Front {
             "whole" => Ok(Front::Whole),
             "additive" => Ok(Front::Additive),
             "dealt" => Ok(Front::Dealt(seed)),
-            other => Err(format!("no front {other}: whole, additive or dealt").into()),
+            "with-table" => Ok(Front::WithTable),
+            "with-dealt" => Ok(Front::WithDealt(seed)),
+            other => Err(format!("no front {other}: whole, additive, dealt, with-table or with-dealt").into()),
         }
     }
 
-    /// Changes the states at `c`, by `x`, `b` and `c`, and returns the share of the variance over `(x, c)` that `i` holds.
-    fn apply(self, states: &mut [f32], width: usize) -> f64 {
-        let at = |x: usize, b: usize, c: usize| ((x * P + b) * P + c) * width;
-        let mut rest = vec![0f64; P * P * width];
-        for (x, all) in rest.chunks_exact_mut(P * width).enumerate() {
-            for b in 1..P {
-                all.iter_mut().zip(&states[at(x, b, 0)..]).for_each(|(sum, value)| *sum += f64::from(*value));
+    /// Changes the states at `c`, by `x`, `b` and `c`, their own `i` being `rest`, and that of the other network `table`.
+    fn apply(self, states: &mut [f32], width: usize, rest: &[f64], table: &[f64]) {
+        let own = matches!(self, Front::Additive | Front::Dealt(_));
+        let (added, seed) = match self {
+            Front::Whole | Front::Additive => (None, None),
+            Front::Dealt(seed) => (Some(rest), Some(seed)),
+            Front::WithTable => (Some(table), None),
+            Front::WithDealt(seed) => (Some(table), Some(seed)),
+        };
+        for i in (0..P * P * P).filter(|i| i / P % P != 0) {
+            let pair = i / (P * P) * P + i % P;
+            let state = &mut states[i * width..(i + 1) * width];
+            if own {
+                state.iter_mut().zip(&rest[pair * width..]).for_each(|(s, r)| *s -= *r as f32);
             }
-            all.iter_mut().for_each(|sum| *sum /= (P - 1) as f64);
-        }
-        let (mut whole, mut own) = (0.0, 0.0);
-        for v in 0..width {
-            let value = |x: usize, c: usize| (x * P + c) * width + v;
-            let mean = |of: &dyn Fn(usize) -> usize| (0..P).map(|i| rest[of(i)]).sum::<f64>() / P as f64;
-            let of_x: Vec<f64> = (0..P).map(|x| mean(&|c| value(x, c))).collect();
-            let of_c: Vec<f64> = (0..P).map(|c| mean(&|x| value(x, c))).collect();
-            let all = of_x.iter().sum::<f64>() / P as f64;
-            for x in 0..P {
-                for c in 0..P {
-                    let part = &mut rest[value(x, c)];
-                    whole += (*part - all).powi(2);
-                    *part -= of_x[x] + of_c[c] - all;
-                    own += part.powi(2);
-                }
+            if let Some(added) = added {
+                let pair = seed.map_or(pair, |seed| (mix64(seed ^ mix64(i as u64)) % (P * P) as u64) as usize);
+                state.iter_mut().zip(&added[pair * width..]).for_each(|(s, r)| *s += *r as f32);
             }
         }
-        if self != Front::Whole {
-            for i in (0..P * P * P).filter(|i| i / P % P != 0) {
-                let (x, c) = (i / (P * P), i % P);
-                let state = &mut states[i * width..(i + 1) * width];
-                state.iter_mut().zip(&rest[(x * P + c) * width..]).for_each(|(s, r)| *s -= *r as f32);
-                if let Front::Dealt(seed) = self {
-                    let pair = (mix64(seed ^ mix64(i as u64)) % (P * P) as u64) as usize;
-                    state.iter_mut().zip(&rest[pair * width..]).for_each(|(s, r)| *s += *r as f32);
-                }
-            }
-        }
-        own / whole
     }
+}
+
+/// `i(x, c)` of the states at `c`, by `x`, `b` and `c`: their mean over `b` without its functions of `x` and of `c`; and the share of the
+/// variance of the mean that it holds.
+fn rest_of(states: &[f32], width: usize) -> (Vec<f64>, f64) {
+    let at = |x: usize, b: usize, c: usize| ((x * P + b) * P + c) * width;
+    let mut rest = vec![0f64; P * P * width];
+    for (x, all) in rest.chunks_exact_mut(P * width).enumerate() {
+        for b in 1..P {
+            all.iter_mut().zip(&states[at(x, b, 0)..]).for_each(|(sum, value)| *sum += f64::from(*value));
+        }
+        all.iter_mut().for_each(|sum| *sum /= (P - 1) as f64);
+    }
+    let (mut whole, mut own) = (0.0, 0.0);
+    for v in 0..width {
+        let value = |x: usize, c: usize| (x * P + c) * width + v;
+        let mean = |of: &dyn Fn(usize) -> usize| (0..P).map(|i| rest[of(i)]).sum::<f64>() / P as f64;
+        let of_x: Vec<f64> = (0..P).map(|x| mean(&|c| value(x, c))).collect();
+        let of_c: Vec<f64> = (0..P).map(|c| mean(&|x| value(x, c))).collect();
+        let all = of_x.iter().sum::<f64>() / P as f64;
+        for x in 0..P {
+            for c in 0..P {
+                let part = &mut rest[value(x, c)];
+                whole += (*part - all).powi(2);
+                *part -= of_x[x] + of_c[c] - all;
+                own += part.powi(2);
+            }
+        }
+    }
+    (rest, own / whole)
+}
+
+/// The states before block `last`: at `b` by `x` and `b`, and at `c` by `x`, `b` and `c`.
+fn states_before(network: &Network, last: usize, threads: usize) -> (Vec<f32>, Vec<f32>) {
+    let width = network.shape.width;
+    let runs = network.fold(
+        threads,
+        &Pairs::all(),
+        &Change::default(),
+        |_| [vec![0f32; P * width], vec![0f32; P * P * width]],
+        |[at_b, at_c], run| {
+            at_b[run.b * width..(run.b + 1) * width].copy_from_slice(&run.states_b[2 * last]);
+            at_c[run.b * P * width..(run.b + 1) * P * width].copy_from_slice(&run.states[2 * last]);
+        },
+    );
+    let (at_b, at_c): (Vec<_>, Vec<_>) = runs.into_iter().map(|[at_b, at_c]| (at_b, at_c)).unzip();
+    (at_b.concat(), at_c.concat())
 }
 
 pub struct Alone {
@@ -200,31 +234,27 @@ struct Forms {
 }
 
 impl Alone {
-    /// The last block of `weights` on the states that the blocks before it give, changed as `front` says.
-    pub fn new(weights: &[f32], shape: Shape, threads: usize, front: Front) -> Result<Self> {
+    /// The last block of `weights` on the states that the blocks before it give, changed as `front` says, by the network of the weights `other`.
+    pub fn new(weights: &[f32], shape: Shape, threads: usize, front: Front, other: Option<&[f32]>) -> Result<Self> {
         if shape.activation != Activation::Silu {
             return Err("the processor trains blocks of SiLU alone".into());
         }
         let Shape { width, heads, ffn, layers, .. } = shape;
-        let wide: Vec<f64> = weights.iter().map(|&value| f64::from(value)).collect();
-        let network = Network::new(&wide, shape);
         let last = layers - 1;
-        let runs = network.fold(
-            threads,
-            &Pairs::all(),
-            &Change::default(),
-            |_| [vec![0f32; P * width], vec![0f32; P * P * width]],
-            |[at_b, at_c], run| {
-                at_b[run.b * width..(run.b + 1) * width].copy_from_slice(&run.states_b[2 * last]);
-                at_c[run.b * P * width..(run.b + 1) * P * width].copy_from_slice(&run.states[2 * last]);
-            },
-        );
-        let (at_b, at_c): (Vec<_>, Vec<_>) = runs.into_iter().map(|[at_b, at_c]| (at_b, at_c)).unzip();
-        let mut at_c = at_c.concat();
-        let share = front.apply(&mut at_c, width);
+        let network_of =
+            |weights: &[f32]| Network::new(&weights.iter().map(|&value| f64::from(value)).collect::<Vec<f64>>(), shape);
+        let network = network_of(weights);
+        let (at_b, mut at_c) = states_before(&network, last, threads);
+        let (rest, share) = rest_of(&at_c, width);
+        let table = other.map(|weights| rest_of(&states_before(&network_of(weights), last, threads).1, width).0);
+        if matches!(front, Front::WithTable | Front::WithDealt(_)) && table.is_none() {
+            return Err("a front with a table needs the network it is of".into());
+        }
+        front.apply(&mut at_c, width, &rest, table.as_deref().unwrap_or(&[]));
         println!(
-            "# the front at c, {front:?}: {:.1}% of its variance over (x, c) is neither of x nor of c",
-            100.0 * share
+            "# the front at c, {front:?}: {:.1}% of its variance over (x, c) was neither of x nor of c, now {:.1}%",
+            100.0 * share,
+            100.0 * rest_of(&at_c, width).1
         );
         let start = shape.q(last);
         let place = |at: usize, outputs: usize, inputs: usize| (at - start, outputs, inputs);
@@ -245,7 +275,7 @@ impl Alone {
             threads,
             rows: network.rows.clone(),
             columns: turned_over(&network.rows, width),
-            states: [network.states_a[last].clone(), at_b.concat(), at_c],
+            states: [network.states_a[last].clone(), at_b, at_c],
             moments: [vec![0.0; own.len()], vec![0.0; own.len()]],
             weights: own,
             places,
@@ -520,7 +550,7 @@ mod tests {
         let gains = shape.gains();
         (0..shape.layers * shape.heads).for_each(|i| weights[gains + i] = 1.0 + 0.3 * i as f32);
         let rows: Vec<Row> = Split::new(1).train[..24].to_vec();
-        let alone = Alone::new(&weights, shape, 3, Front::Whole)?;
+        let alone = Alone::new(&weights, shape, 3, Front::Whole, None)?;
         let (value, gradient) = alone.gradient(&rows);
         let wide: Vec<f64> = weights.iter().map(|&value| f64::from(value)).collect();
         assert!((value - loss(&wide, shape, &rows)).abs() < 1e-5);
@@ -555,13 +585,17 @@ mod tests {
                 of_x[x * width + v] + of_c[c * width + v] + rest[(x * P + c) * width + v]
             })
             .collect();
+        let (own, share) = rest_of(&states, width);
+        assert!((share - 1.0 / 3.0).abs() < 0.05);
         let after = |front: Front| {
             let mut changed = states.clone();
-            let share = front.apply(&mut changed, width);
-            (share, Front::Whole.apply(&mut changed, width), changed)
+            front.apply(&mut changed, width, &own, &own);
+            ((), rest_of(&changed, width).1, changed)
         };
-        let (share, again, same) = after(Front::Whole);
-        assert!((share - 1.0 / 3.0).abs() < 0.05 && share == again && same == states);
+        assert!(after(Front::Whole).2 == states);
+        // Twice the rest: four times its variance.
+        assert!((after(Front::WithTable).1 - 4.0 / 6.0).abs() < 0.05);
+        assert!((after(Front::WithDealt(5)).1 - share).abs() < 0.02);
         assert!(after(Front::Additive).1 < 1e-9);
         let (_, left, dealt) = after(Front::Dealt(3));
         assert!(left < 0.01, "{left}");
@@ -578,7 +612,7 @@ mod tests {
         let shape = Shape::new(32, 2, 48, 2);
         let weights = initial(6, shape);
         let rows: Vec<Row> = Split::new(1).train[..64].to_vec();
-        let mut alone = Alone::new(&weights, shape, 2, Front::Whole)?;
+        let mut alone = Alone::new(&weights, shape, 2, Front::Whole, None)?;
         let losses: Vec<f64> = (1..=60)
             .map(|step| {
                 alone.update(&rows, &[1.0, 0.01 / (1.0 - 0.9f32.powi(step)), (1.0 - 0.98f32.powi(step)).sqrt()])
