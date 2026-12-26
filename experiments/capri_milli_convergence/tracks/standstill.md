@@ -70,6 +70,7 @@ comparison of one change.
 | E9, less of it | from 7,500 to 40,000: `walk:0.5`, half as much wear again |
 | E10, where it wears | from 7,500: `apart:0.22`, the differences between the table's rows 1.5 times as large against what the rows share, as they are at 20,000; `turned`, what they share laid another way, is the sham. And `walk:rows:1`, `walk:rest:1`, the added wear of E8 in the table's rows alone and in the matrices alone, to 22,500 |
 | E11, the noise that training has | `twins 100 3`: from the last snapshot before the exit of 104, 107, 102, 101 and 109, 250 updates together, then three pairs of runs on other batches for 100 updates. Half a pair's difference, times √2, is what one run walks at random; the start moved by it each way is read. The control is the same walk with the weights of each matrix in another order |
+| E12, small implants | from 7,500 to 9,000: the sham of the implant of 0.001 of E3; `joint` raised to 1, the scores' joint part by its own slope, with no aim at the answer; the implant of 0.001 with `walk:0` and `walk:1`. To 12,500: an implant of 0.0001; one of 0.001 of character 11 in place of the quadratic one. And an implant of 0.001 of the quadratic one at 5,000, to 10,000 |
 
 ## Predictions
 
@@ -98,8 +99,14 @@ comparison of one change.
 12. E11 (written before its runs, after E4 to E6, E8 and E9): the walk of 100 updates is 0.5 to 1.3 times that of independent steps of the rate in the median matrix, and takes 10 to
     35% of the held-out lift of the leading character in at least 4 of 5 seeds, within a factor 2 of what its control takes.
 
+13. E12 (written when all but E0, `push` and the walkers had come back; the implants of 0.001 of E3 had left within 1,250 updates in 5 of 6 seeds, against prediction 4): the sham leaves in at most
+    1 of 6 by 9,000, and `joint` in at most 2 of 6; `walk:0` in at least 4 of 6 and `walk:1` in at most 2 of 6; the implant of 0.0001 by 12,500 in at least 4 of 6; character 11 by 12,500 in at
+    least 4 of 6, itself the largest part of the lift at the exit; the implant at 5,000 by 10,000 in at least 4 of 6.
+
 Changes made before the runs they touch: E0 on five seeds (100, 102, 103, 104, 107) and E1 on three orders (the recorded one, 1 and 2), as the queue for the card is long;
 the runs from the implants of E3 to the exit and the arm `open:0` of E7 dropped, as E5 showed that opening the heads does nothing.
 
 Two more, made when E1, E2, E8, E9 and E11 had come back and before any run of E7 and E10, to stay near the budget: E7 and the rows of E10 stop at 22,500 and run without their shams, which follow only
 if the arms leave sooner than the control; the walkers of E10 run on the seeds 101, 102 and 105.
+
+The walkers of E10 dropped for E12 before any of their runs.
