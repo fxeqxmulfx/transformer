@@ -147,7 +147,15 @@ pub fn plant(args: &[String]) -> Result<()> {
         ["shuffled", seed] => {
             let mut numbers: Vec<usize> = (0..P).collect();
             Random(0x73687566666c65 ^ seed.parse::<u64>()?).shuffle(&mut numbers);
-            resized(&rows, numbers.iter().flat_map(|&number| rows[number * shape.width..][..shape.width].iter().map(|&value| f64::from(value))).collect())
+            resized(
+                &rows,
+                numbers
+                    .iter()
+                    .flat_map(|&number| {
+                        rows[number * shape.width..][..shape.width].iter().map(|&value| f64::from(value))
+                    })
+                    .collect(),
+            )
         }
         _ => {
             by = gains(change, &row_powers(&weights, shape), &|| clock_of(&weights, shape, &windows()).waves())?;
@@ -162,7 +170,14 @@ pub fn plant(args: &[String]) -> Result<()> {
     let line = format!("{from} {change} moved the rows by {moved:.3} of their size");
     let list: Vec<String> = by.iter().map(|gain| format!("{gain:.4}")).collect();
     std::fs::write(out.join("plan.txt"), format!("{line}\n{}\n", list.join(" ")))?;
-    println!("{line}: {}", (0..FREQUENCIES).filter(|&at| by[at] != 1.0).map(|at| format!("{}:{:.2}", at + 1, by[at])).collect::<Vec<_>>().join(" "));
+    println!(
+        "{line}: {}",
+        (0..FREQUENCIES)
+            .filter(|&at| by[at] != 1.0)
+            .map(|at| format!("{}:{:.2}", at + 1, by[at]))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
     Ok(())
 }
 
@@ -182,7 +197,13 @@ mod tests {
         let mut gains = [1.0; FREQUENCIES];
         (gains[12], gains[41]) = (2.0, 0.0);
         let (changed, moved) = scaled(&rows, 128, &gains);
-        assert!((square(changed.iter().map(|&value| f64::from(value))) / square(rows.iter().map(|&value| f64::from(value))) - 1.0).abs() < 1e-5);
+        assert!(
+            (square(changed.iter().map(|&value| f64::from(value)))
+                / square(rows.iter().map(|&value| f64::from(value)))
+                - 1.0)
+                .abs()
+                < 1e-5
+        );
         weights[..P * 128].copy_from_slice(&changed);
         let after = row_powers(&weights, shape);
         // The rows are normed one by one after the change, which spreads a little of it.

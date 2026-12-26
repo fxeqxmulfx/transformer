@@ -49,7 +49,9 @@ pub fn race(args: &[String]) -> Result<()> {
     let (factors, decay): (f64, f64) = (factors.parse()?, decay.parse()?);
     let (mut by_size, mut by_race, mut hits, mut size_hits) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut counts, mut sums, mut starts) = (Vec::new(), Vec::new(), Vec::new());
-    println!("run, update: area of the amplitudes before, of the model's end; of as many leading waves the winners; the model's winners, their amplitudes' sum and sums of three");
+    println!(
+        "run, update: area of the amplitudes before, of the model's end; of as many leading waves the winners; the model's winners, their amplitudes' sum and sums of three"
+    );
     for (run, readings) in readings(&files.iter().collect::<Vec<_>>())? {
         let reports = reports(Path::new(&run))?;
         let right = |update: usize| reports.iter().rfind(|report| report.0 <= update).map_or(0.0, |report| report.2);
@@ -74,11 +76,28 @@ pub fn race(args: &[String]) -> Result<()> {
         hits.push(hit(&model.cosines));
         counts.push(left.len() as f64);
         sums.push(relations(&left, 1).0 as f64);
-        println!("{run} {update}: {:.3} {:.3}; {:.2} {:.2}; {} waves, {:.1}, {}", by_size.last().unwrap(), by_race.last().unwrap(), size_hits.last().unwrap(), hits.last().unwrap(), left.len(),
-            model.cosines.iter().sum::<f64>(), sums.last().unwrap());
+        println!(
+            "{run} {update}: {:.3} {:.3}; {:.2} {:.2}; {} waves, {:.1}, {}",
+            by_size.last().unwrap(),
+            by_race.last().unwrap(),
+            size_hits.last().unwrap(),
+            hits.last().unwrap(),
+            left.len(),
+            model.cosines.iter().sum::<f64>(),
+            sums.last().unwrap()
+        );
     }
     let show = |values: &[f64]| format!("{:.3} ± {:.3}", mean_error(values).0, mean_error(values).1);
-    println!("{} runs: area before {}, of the model {}; hits before {}, of the model {}; {} waves, {} sums", by_size.len(), show(&by_size), show(&by_race), show(&size_hits), show(&hits), show(&counts), show(&sums));
+    println!(
+        "{} runs: area before {}, of the model {}; hits before {}, of the model {}; {} waves, {} sums",
+        by_size.len(),
+        show(&by_size),
+        show(&by_race),
+        show(&size_hits),
+        show(&hits),
+        show(&counts),
+        show(&sums)
+    );
     // The same amplitudes on frequencies drawn anew: what the model says of a run whose waves are any others.
     let mut random = Random(0x72616365);
     let (mut counts, mut sums, mut doublings) = (Vec::new(), Vec::new(), Vec::new());
@@ -94,10 +113,21 @@ pub fn race(args: &[String]) -> Result<()> {
     }
     // Of 17,296 sets of three frequencies and 1,128 of two, those with a sum and with a doubling.
     let every = relations(&(0..FREQUENCIES).collect::<Vec<_>>(), 2);
-    let triples = counts.iter().map(|count: &f64| count * (count - 1.0) * (count - 2.0) / 6.0 * every.0 as f64 / 17_296.0).collect::<Vec<_>>();
-    let twos = counts.iter().map(|count: &f64| count * (count - 1.0) / 2.0 * every.1 as f64 / 1_128.0).collect::<Vec<_>>();
-    println!("{} starts with their frequencies drawn anew: {} waves; {} sums, by chance {:.2}; {} doublings, by chance {:.2}", counts.len(), show(&counts), show(&sums), mean_error(&triples).0,
-        show(&doublings), mean_error(&twos).0);
+    let triples = counts
+        .iter()
+        .map(|count: &f64| count * (count - 1.0) * (count - 2.0) / 6.0 * every.0 as f64 / 17_296.0)
+        .collect::<Vec<_>>();
+    let twos =
+        counts.iter().map(|count: &f64| count * (count - 1.0) / 2.0 * every.1 as f64 / 1_128.0).collect::<Vec<_>>();
+    println!(
+        "{} starts with their frequencies drawn anew: {} waves; {} sums, by chance {:.2}; {} doublings, by chance {:.2}",
+        counts.len(),
+        show(&counts),
+        show(&sums),
+        mean_error(&triples).0,
+        show(&doublings),
+        mean_error(&twos).0
+    );
     Ok(())
 }
 

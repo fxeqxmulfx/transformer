@@ -14,7 +14,8 @@ fn add_product(matrix: &[f32], input: &[f32], output: &mut [f32]) {
         let (first, rest) = four.split_at(width);
         let (second, rest) = rest.split_at(width);
         let (third, fourth) = rest.split_at(width);
-        for ((((sum, first), second), third), fourth) in output.iter_mut().zip(first).zip(second).zip(third).zip(fourth) {
+        for ((((sum, first), second), third), fourth) in output.iter_mut().zip(first).zip(second).zip(third).zip(fourth)
+        {
             let two = values[0].mul_add(*first, *sum);
             let three = values[1].mul_add(*second, two);
             *sum = values[3].mul_add(*fourth, values[2].mul_add(*third, three));
@@ -86,7 +87,10 @@ impl Forward {
             })
             .collect();
         let mut rows = weights[..P * width].to_vec();
-        assert!(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"), "needs a processor with AVX2 and FMA");
+        assert!(
+            is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+            "needs a processor with AVX2 and FMA"
+        );
         assert!(shape.head().is_multiple_of(8), "needs heads of whole vectors");
         // SAFETY: the processor has both.
         rows.chunks_mut(width).for_each(|row| unsafe { norm(row, ROW_EPS) });
@@ -94,7 +98,13 @@ impl Forward {
         let angles = (0..shape.positions)
             .map(|position| {
                 let angle = |(base, offset): (&f64, &f32)| position as f64 * base * f64::from(*offset).exp();
-                shape.base().iter().zip(offsets).map(angle).map(|angle| (angle.cos() as f32, angle.sin() as f32)).collect()
+                shape
+                    .base()
+                    .iter()
+                    .zip(offsets)
+                    .map(angle)
+                    .map(|angle| (angle.cos() as f32, angle.sin() as f32))
+                    .collect()
             })
             .collect();
         Forward { shape, blocks, readout: turned(&rows, P, width), rows, angles }
@@ -198,7 +208,7 @@ impl Forward {
                     for (&[a, b, c], out) in some.iter().zip(out.chunks_mut(P)) {
                         let (a, b) = (a as usize, b as usize);
                         let state = step(c as usize, &[&first[a], second[a * P + b].as_ref().unwrap()]).0;
-                                        // SAFETY: as above.
+                        // SAFETY: as above.
                         unsafe { add_product(&self.readout, &state, out) };
                     }
                 });

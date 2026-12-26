@@ -42,10 +42,12 @@ pub(super) fn readings(files: &[&String]) -> Result<BTreeMap<String, Readings>> 
             };
             let number = |name: &str| line[name].as_f64().ok_or_else(|| format!("{file}: no {name}"));
             let (cosines, sines) = (list("cosines")?, list("sines")?);
-            let powers: Vec<f64> = cosines.iter().zip(&sines).map(|(cosine, sine)| cosine * cosine + sine * sine).collect();
+            let powers: Vec<f64> =
+                cosines.iter().zip(&sines).map(|(cosine, sine)| cosine * cosine + sine * sine).collect();
             let total: f64 = powers.iter().sum();
             let clock = powers.iter().map(|power| power / total).collect();
-            let reading = Reading { rows: list("rows")?, clock, cosines, shape: number("shape")?, table: number("table")? };
+            let reading =
+                Reading { rows: list("rows")?, clock, cosines, shape: number("shape")?, table: number("table")? };
             let run = line["run"].as_str().ok_or("a reading without its run")?.to_string();
             runs.entry(run).or_default().insert(number("update")? as usize, reading);
         }
@@ -59,8 +61,12 @@ pub(super) fn reports(dir: &Path) -> Result<Vec<(usize, f64, f64)>> {
     let mut reports = Vec::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let after = |name: &str| words.iter().position(|word| *word == name).and_then(|at| words.get(at + 3)?.parse::<f64>().ok());
-        if let (Some(Ok(update)), Some(held), Some(pairs)) = (words.first().map(|word| word.parse()), after("held-out"), after("pairs")) {
+        let after = |name: &str| {
+            words.iter().position(|word| *word == name).and_then(|at| words.get(at + 3)?.parse::<f64>().ok())
+        };
+        if let (Some(Ok(update)), Some(held), Some(pairs)) =
+            (words.first().map(|word| word.parse()), after("held-out"), after("pairs"))
+        {
             reports.push((update, held, pairs));
         }
     }
@@ -89,7 +95,13 @@ pub(super) fn area(values: &[f64], chosen: &[usize]) -> f64 {
     for &one in chosen {
         for other in (0..values.len()).filter(|other| !chosen.contains(other)) {
             pairs += 1.0;
-            right += if values[one] > values[other] { 1.0 } else if values[one] == values[other] { 0.5 } else { 0.0 };
+            right += if values[one] > values[other] {
+                1.0
+            } else if values[one] == values[other] {
+                0.5
+            } else {
+                0.0
+            };
         }
     }
     right / pairs
@@ -163,16 +175,22 @@ fn relations_of(sets: &[Vec<usize>], random: &mut Random) {
         sets.iter().map(|set| one(set.len())).collect()
     };
     let count = |sets: &[Vec<usize>], factor: usize| -> [f64; 2] {
-        let both = sets.iter().map(|set| relations(set, factor)).fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+        let both =
+            sets.iter().map(|set| relations(set, factor)).fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
         [both.0 as f64, both.1 as f64]
     };
-    for (name, factor, which) in [("sums of three", 1, 0), ("doublings", 2, 1), ("triplings", 3, 1), ("fourfolds", 4, 1), ("fivefolds", 5, 1)] {
+    for (name, factor, which) in
+        [("sums of three", 1, 0), ("doublings", 2, 1), ("triplings", 3, 1), ("fourfolds", 4, 1), ("fivefolds", 5, 1)]
+    {
         let seen = count(sets, factor)[which];
         let chance: Vec<f64> = (0..DRAWS / 5).map(|_| count(&drawn(random), factor)[which]).collect();
         let (mean, _) = mean_error(&chance);
         let spread = (chance.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / chance.len() as f64).sqrt();
         let beyond = chance.iter().filter(|value| (*value - mean).abs() >= (seen - mean).abs()).count();
-        println!("  {name}: {seen} seen, {mean:.1} ± {spread:.1} in random sets, p {:.4}", (beyond + 1) as f64 / (chance.len() + 1) as f64);
+        println!(
+            "  {name}: {seen} seen, {mean:.1} ± {spread:.1} in random sets, p {:.4}",
+            (beyond + 1) as f64 / (chance.len() + 1) as f64
+        );
     }
 }
 
@@ -193,8 +211,17 @@ pub fn census(args: &[String]) -> Result<()> {
         won.sort_by(|a, b| reading.clock[*b].total_cmp(&reading.clock[*a]));
         let names: Vec<String> = won.iter().map(|&at| format!("{}:{:.2}", at + 1, reading.cosines[at])).collect();
         let name = Path::new(run).file_name().map_or(run.clone(), |name| name.to_string_lossy().into_owned());
-        println!("{name:>8} {:>7} {:>7} {:>7} {:>7}  {last}, {:.1}% right, share {:.2}, {} waves: {}", show(held), show(times[0]), show(times[1]),
-            show(times[2]), 100.0 * right, reading.shape / (reading.shape + reading.table), won.len(), names.join(" "));
+        println!(
+            "{name:>8} {:>7} {:>7} {:>7} {:>7}  {last}, {:.1}% right, share {:.2}, {} waves: {}",
+            show(held),
+            show(times[0]),
+            show(times[1]),
+            show(times[2]),
+            100.0 * right,
+            reading.shape / (reading.shape + reading.table),
+            won.len(),
+            names.join(" ")
+        );
         won.sort_unstable();
         if let (true, Some(time)) = (right >= 0.9, times[0]) {
             done.push((readings, won, time, reports));
@@ -214,7 +241,11 @@ pub fn census(args: &[String]) -> Result<()> {
     println!("chi-square against even counts {square:.1}, 47 degrees; random multiples reach it with {chance:.3}");
     relations_of(&sets, &mut random);
     let times: Vec<f64> = done.iter().map(|one| one.2 as f64).collect();
-    println!("number of winners against the time of 10% of the hidden pairs: rank correlation {:.2} over {}", rank_correlation(&sizes, &times), sizes.len());
+    println!(
+        "number of winners against the time of 10% of the hidden pairs: rank correlation {:.2} over {}",
+        rank_correlation(&sizes, &times),
+        sizes.len()
+    );
     // A run left by a rule if the hidden pairs pass 10% before the other held-out triples pass 90%.
     for (name, by_rule) in [("by a rule", true), ("with a table stage", false)] {
         let picked = done.iter().zip(&sizes).filter(|(one, _)| {
@@ -226,17 +257,31 @@ pub fn census(args: &[String]) -> Result<()> {
         let (sizes, times): (Vec<f64>, Vec<f64>) = picked.iter().map(|(one, size)| (**size, one.2 as f64)).unzip();
         if sizes.len() > 1 {
             let (mean, error) = mean_error(&sizes);
-            println!("{name}: {} runs, {mean:.2} ± {error:.2} winners, against the time {:.2}", sizes.len(), rank_correlation(&sizes, &times));
+            println!(
+                "{name}: {} runs, {mean:.2} ± {error:.2} winners, against the time {:.2}",
+                sizes.len(),
+                rank_correlation(&sizes, &times)
+            );
             relations_of(&own, &mut random);
         }
     }
-    let spread: Vec<f64> = done.iter().map(|(readings, _, _, _)| {
-        let last = readings.last_key_value().unwrap().1;
-        1.0 / last.clock.iter().map(|share| share * share).sum::<f64>()
-    }).collect();
-    println!("effective number 1 / Σ share²: {:.2} ± {:.2}, against the time {:.2}", mean_error(&spread).0, mean_error(&spread).1, rank_correlation(&spread, &times));
+    let spread: Vec<f64> = done
+        .iter()
+        .map(|(readings, _, _, _)| {
+            let last = readings.last_key_value().unwrap().1;
+            1.0 / last.clock.iter().map(|share| share * share).sum::<f64>()
+        })
+        .collect();
+    println!(
+        "effective number 1 / Σ share²: {:.2} ± {:.2}, against the time {:.2}",
+        mean_error(&spread).0,
+        mean_error(&spread).1,
+        rank_correlation(&spread, &times)
+    );
     // When the winners can be told, at the updates that all runs have and at their own switch.
-    println!("\nupdate, runs, area under the curve of the rows' power and of the clock's cosine, chance 0.5; share of the clock's leading waves that win");
+    println!(
+        "\nupdate, runs, area under the curve of the rows' power and of the clock's cosine, chance 0.5; share of the clock's leading waves that win"
+    );
     let mut updates = BTreeMap::<usize, usize>::new();
     done.iter().flat_map(|one| one.0.keys()).for_each(|&update| *updates.entry(update).or_default() += 1);
     let line = |name: String, picked: &[(&Reading, &Vec<usize>)]| {
@@ -251,15 +296,28 @@ pub fn census(args: &[String]) -> Result<()> {
                 order[..won.len()].iter().filter(|at| won.contains(at)).count() as f64 / won.len() as f64
             })
             .collect();
-        let (rows, clock, leading) = (of(&|reading| reading.rows.clone()), of(&|reading| reading.cosines.clone()), mean_error(&leading));
-        println!("{name:>12} {:>3}  rows {:.3} ± {:.3}  clock {:.3} ± {:.3}  leading {:.2} ± {:.2}", picked.len(), rows.0, rows.1, clock.0, clock.1, leading.0, leading.1);
+        let (rows, clock, leading) =
+            (of(&|reading| reading.rows.clone()), of(&|reading| reading.cosines.clone()), mean_error(&leading));
+        println!(
+            "{name:>12} {:>3}  rows {:.3} ± {:.3}  clock {:.3} ± {:.3}  leading {:.2} ± {:.2}",
+            picked.len(),
+            rows.0,
+            rows.1,
+            clock.0,
+            clock.1,
+            leading.0,
+            leading.1
+        );
     };
     for (&update, _) in updates.iter().filter(|(_, count)| **count >= done.len().min(3)) {
-        let picked: Vec<(&Reading, &Vec<usize>)> = done.iter().filter_map(|one| Some((one.0.get(&update)?, &one.1))).collect();
+        let picked: Vec<(&Reading, &Vec<usize>)> =
+            done.iter().filter_map(|one| Some((one.0.get(&update)?, &one.1))).collect();
         line(update.to_string(), &picked);
     }
     // The last readings at or before the stages of each run.
-    for (name, share, of_pairs) in [("exit", 0.1, false), ("90% held", 0.9, false), ("10% pairs", 0.1, true), ("90% pairs", 0.9, true)] {
+    for (name, share, of_pairs) in
+        [("exit", 0.1, false), ("90% held", 0.9, false), ("10% pairs", 0.1, true), ("90% pairs", 0.9, true)]
+    {
         let picked: Vec<(&Reading, &Vec<usize>)> = done
             .iter()
             .filter_map(|one| {
@@ -283,7 +341,10 @@ pub fn census(args: &[String]) -> Result<()> {
         };
         let seen = mean(&mut || 1);
         let reached = (0..DRAWS).filter(|_| mean(&mut || 1 + random.below(P - 1)) >= seen).count();
-        println!("rows of update 0: {seen:.3}, reached by random multiples with {:.4}", (reached + 1) as f64 / (DRAWS + 1) as f64);
+        println!(
+            "rows of update 0: {seen:.3}, reached by random multiples with {:.4}",
+            (reached + 1) as f64 / (DRAWS + 1) as f64
+        );
     }
     Ok(())
 }
@@ -299,7 +360,9 @@ pub fn memory(args: &[String]) -> Result<()> {
     // Of 17,296 sets of three frequencies, the ones with a sum.
     let all: Vec<usize> = (0..FREQUENCIES).collect();
     let chance = 56.0 * relations(&all, 1).0 as f64 / 17_296.0;
-    println!("update, runs, rank correlation of the rows with the first rows, and with the clock; sums of three among the clock's eight largest, by chance {chance:.2}");
+    println!(
+        "update, runs, rank correlation of the rows with the first rows, and with the clock; sums of three among the clock's eight largest, by chance {chance:.2}"
+    );
     for update in updates {
         let (mut first, mut both, mut sums, mut even) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for readings in runs.values() {
@@ -313,9 +376,13 @@ pub fn memory(args: &[String]) -> Result<()> {
             sums.push(relations(&order, 1).0 as f64);
             even.push(even_rank(&order, &mut random));
         }
-        let ((first, first_error), (both, both_error), (sums, sums_error)) = (mean_error(&first), mean_error(&both), mean_error(&sums));
+        let ((first, first_error), (both, both_error), (sums, sums_error)) =
+            (mean_error(&first), mean_error(&both), mean_error(&sums));
         let (even, even_error) = mean_error(&even);
-        println!("{update:>8} {:>3}  first rows {first:+.3} ± {first_error:.3}  clock {both:+.3} ± {both_error:.3}  sums {sums:.2} ± {sums_error:.2}  loss rank {even:.3} ± {even_error:.3}", runs.len());
+        println!(
+            "{update:>8} {:>3}  first rows {first:+.3} ± {first_error:.3}  clock {both:+.3} ± {both_error:.3}  sums {sums:.2} ± {sums_error:.2}  loss rank {even:.3} ± {even_error:.3}",
+            runs.len()
+        );
     }
     Ok(())
 }
@@ -333,9 +400,18 @@ pub fn course(args: &[String]) -> Result<()> {
             let mut order: Vec<usize> = (0..FREQUENCIES).collect();
             order.sort_by(|a, b| reading.cosines[*b].total_cmp(&reading.cosines[*a]));
             let mark = |at: usize| if won.contains(&at) { "*" } else { "" };
-            let largest: Vec<String> = order[..8].iter().map(|&at| format!("{}{}:{:.2}", at + 1, mark(at), reading.cosines[at])).collect();
-            println!("{update:>8} {:>6.1} {:>6.1} {:>6.2} {:>6.2} {:>6.3} {:>6.3}  {}", 100.0 * held, 100.0 * pairs, reading.shape.sqrt(),
-                reading.table.max(0.0).sqrt(), area(&reading.rows, &won), area(&reading.cosines, &won), largest.join(" "));
+            let largest: Vec<String> =
+                order[..8].iter().map(|&at| format!("{}{}:{:.2}", at + 1, mark(at), reading.cosines[at])).collect();
+            println!(
+                "{update:>8} {:>6.1} {:>6.1} {:>6.2} {:>6.2} {:>6.3} {:>6.3}  {}",
+                100.0 * held,
+                100.0 * pairs,
+                reading.shape.sqrt(),
+                reading.table.max(0.0).sqrt(),
+                area(&reading.rows, &won),
+                area(&reading.cosines, &won),
+                largest.join(" ")
+            );
         }
     }
     Ok(())
@@ -345,12 +421,15 @@ pub fn course(args: &[String]) -> Result<()> {
 /// that `plant` raised and cut there: how well the rows and the clock of each update tell them from the untouched ones, one line a run.
 pub fn outcome(args: &[String]) -> Result<()> {
     let [starts, files @ ..] = args else { return Err("usage: outcome STARTS READINGS.jsonl...".into()) };
-    println!("run, update, share answered of the held-out and the hidden pairs; area of the raised over the untouched waves in the rows and the clock; of the cut ones");
+    println!(
+        "run, update, share answered of the held-out and the hidden pairs; area of the raised over the untouched waves in the rows and the clock; of the cut ones"
+    );
     let mut groups = BTreeMap::<(String, usize), Vec<[f64; 4]>>::new();
     for (run, readings) in readings(&files.iter().collect::<Vec<_>>())? {
         let name = Path::new(&run).file_name().ok_or("a run without a name")?.to_string_lossy().into_owned();
         let gains = super::plant::planned(&Path::new(starts).join(&name))?;
-        let of = |test: &dyn Fn(f64) -> bool| -> Vec<usize> { (0..FREQUENCIES).filter(|&at| test(gains[at])).collect() };
+        let of =
+            |test: &dyn Fn(f64) -> bool| -> Vec<usize> { (0..FREQUENCIES).filter(|&at| test(gains[at])).collect() };
         let (raised, cut, free) = (of(&|gain| gain > 1.0), of(&|gain| gain < 1.0), of(&|gain| gain == 1.0));
         let reports = reports(Path::new(&run))?;
         // Of the waves of `some` against the untouched ones alone.
@@ -360,8 +439,21 @@ pub fn outcome(args: &[String]) -> Result<()> {
         };
         for (update, reading) in &readings {
             let (_, held, pairs) = reports.iter().find(|report| report.0 >= *update).copied().unwrap_or_default();
-            let areas = [over(&reading.rows, &raised), over(&reading.cosines, &raised), over(&reading.rows, &cut), over(&reading.cosines, &cut)];
-            println!("{name:>16} {update:>7} {:>5.1} {:>5.1}  raised {:.2} {:.2}  cut {:.2} {:.2}", 100.0 * held, 100.0 * pairs, areas[0], areas[1], areas[2], areas[3]);
+            let areas = [
+                over(&reading.rows, &raised),
+                over(&reading.cosines, &raised),
+                over(&reading.rows, &cut),
+                over(&reading.cosines, &cut),
+            ];
+            println!(
+                "{name:>16} {update:>7} {:>5.1} {:>5.1}  raised {:.2} {:.2}  cut {:.2} {:.2}",
+                100.0 * held,
+                100.0 * pairs,
+                areas[0],
+                areas[1],
+                areas[2],
+                areas[3]
+            );
             let arm = name.rsplit_once('-').map_or(name.clone(), |(arm, _)| arm.to_string());
             groups.entry((arm, *update)).or_default().push(areas);
         }
@@ -370,7 +462,14 @@ pub fn outcome(args: &[String]) -> Result<()> {
     for ((arm, update), areas) in groups {
         let of = |at: usize| mean_error(&areas.iter().map(|one| one[at]).collect::<Vec<_>>());
         let show = |at: usize| format!("{:.3} ± {:.3}", of(at).0, of(at).1);
-        println!("{arm:>12} {update:>7} {:>2}  raised, rows {} clock {}  cut, rows {} clock {}", areas.len(), show(0), show(1), show(2), show(3));
+        println!(
+            "{arm:>12} {update:>7} {:>2}  raised, rows {} clock {}  cut, rows {} clock {}",
+            areas.len(),
+            show(0),
+            show(1),
+            show(2),
+            show(3)
+        );
     }
     Ok(())
 }
@@ -405,7 +504,8 @@ mod tests {
         let mut random = Random(1);
         let favoured: Vec<Vec<usize>> = (0..20).map(|_| vec![7, 8 + random.below(20), 30 + random.below(18)]).collect();
         assert!(evenness(&favoured, &mut random).1 < 0.001);
-        let even: Vec<Vec<usize>> = (0..20).map(|_| (0..3).map(|part| 16 * part + random.below(16)).collect()).collect();
+        let even: Vec<Vec<usize>> =
+            (0..20).map(|_| (0..3).map(|part| 16 * part + random.below(16)).collect()).collect();
         assert!(evenness(&even, &mut random).1 > 0.01);
     }
 }

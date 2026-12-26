@@ -110,8 +110,12 @@ impl Clock {
         let (of_shift, of_quotient) = (square(&columns(&tables[3])), square(&columns(&tables[4])));
         // By orthogonality: `q`, `xq`, `cq`, `sq` less the clock, and the two differences less theirs.
         let known = square(&tables[0]) + square(&tables[1]) - candidate + square(&tables[2]) - candidate - clocks
-            + square(&tables[3]) - of_shift - clocks
-            + square(&tables[4]) - of_quotient - clocks
+            + square(&tables[3])
+            - of_shift
+            - clocks
+            + square(&tables[4])
+            - of_quotient
+            - clocks
             + clocks;
         let wrong = clock[1..].iter().sum::<f64>() / (each - 1.0);
         let shape = clock[1..].iter().map(|value| (value - wrong).powi(2)).sum::<f64>() / each;
@@ -136,7 +140,10 @@ pub(super) fn row_powers(weights: &[f32], shape: Shape) -> Vec<f64> {
     let mut powers = vec![0.0; FREQUENCIES];
     for channel in 0..shape.width {
         let column: Vec<f64> = rows.iter().map(|row| row[channel]).collect();
-        powers.iter_mut().zip(transform(&column)).for_each(|(power, (real, imaginary))| *power += real * real + imaginary * imaginary);
+        powers
+            .iter_mut()
+            .zip(transform(&column))
+            .for_each(|(power, (real, imaginary))| *power += real * real + imaginary * imaginary);
     }
     let total: f64 = powers.iter().sum();
     powers.iter().map(|power| power / total).collect()
@@ -206,7 +213,8 @@ mod tests {
             for c in 0..P {
                 for q in 0..P {
                     let turn = |frequency: usize| (TAU * (frequency * (q + 2 * P - x - c) % P) as f64 / P as f64).cos();
-                    mean[(x * P + c) * P + q] = 3.0 * turn(13) + 2.0 * turn(42)
+                    mean[(x * P + c) * P + q] = 3.0 * turn(13)
+                        + 2.0 * turn(42)
                         + table[(x * P + c) * P + q]
                         + by_quotient[x * P + q]
                         + by_difference[c * P + (q + P - x) % P];
@@ -218,7 +226,10 @@ mod tests {
         }
         let clock = Clock::of(&mean, 0.0);
         for (at, wave) in clock.waves().iter().enumerate() {
-            let wanted = [(13, 3.0), (42, 2.0)].iter().find(|(frequency, _)| *frequency == at + 1).map_or(0.0, |(_, size)| *size);
+            let wanted = [(13, 3.0), (42, 2.0)]
+                .iter()
+                .find(|(frequency, _)| *frequency == at + 1)
+                .map_or(0.0, |(_, size)| *size);
             assert!((wave - wanted).abs() < 0.03, "frequency {}: {wave}", at + 1);
         }
         assert!(clock.sines().iter().all(|wave| wave.abs() < 0.03));

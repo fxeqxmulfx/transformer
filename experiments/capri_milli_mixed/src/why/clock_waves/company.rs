@@ -22,16 +22,22 @@ const EVEN: f64 = 2.0;
 /// `1 − Σ_d p(d) cos(2π k d / 97)` of each frequency of `waves`, whose clock has the `amplitudes` there and nothing else.
 pub(super) fn pulls(waves: &[usize], amplitudes: &[f64]) -> Vec<f64> {
     let turn = |wave: usize, distance: usize| (TAU * ((wave + 1) * distance % P) as f64 / P as f64).cos();
-    let clock: Vec<f64> = (0..P).map(|distance| waves.iter().zip(amplitudes).map(|(&wave, size)| size * turn(wave, distance)).sum()).collect();
+    let clock: Vec<f64> = (0..P)
+        .map(|distance| waves.iter().zip(amplitudes).map(|(&wave, size)| size * turn(wave, distance)).sum())
+        .collect();
     let weights: Vec<f64> = clock.iter().map(|score| (score - clock[0]).exp()).collect();
     let total: f64 = weights.iter().sum();
-    waves.iter().map(|&wave| 1.0 - (0..P).map(|distance| weights[distance] * turn(wave, distance)).sum::<f64>() / total).collect()
+    waves
+        .iter()
+        .map(|&wave| 1.0 - (0..P).map(|distance| weights[distance] * turn(wave, distance)).sum::<f64>() / total)
+        .collect()
 }
 
 /// The loss `ln Σ_d e^{F(d) − F(0)}` of a clock of these waves alone.
 pub(super) fn loss(waves: &[usize], amplitudes: &[f64]) -> f64 {
     let turn = |wave: usize, distance: usize| (TAU * ((wave + 1) * distance % P) as f64 / P as f64).cos() - 1.0;
-    let below = |distance: usize| waves.iter().zip(amplitudes).map(|(&wave, size)| size * turn(wave, distance)).sum::<f64>();
+    let below =
+        |distance: usize| waves.iter().zip(amplitudes).map(|(&wave, size)| size * turn(wave, distance)).sum::<f64>();
     (0..P).map(|distance| below(distance).exp()).sum::<f64>().ln()
 }
 
@@ -84,7 +90,8 @@ fn contrast(cases: &[Case], waves: &dyn Fn(usize) -> Vec<usize>, value: &dyn Fn(
     let one = |(at, case): (usize, &Case)| {
         let values = value(&waves(at), &case.amplitudes);
         let mean = |kept: bool| {
-            let some: Vec<f64> = values.iter().zip(&case.won).filter(|(_, won)| **won == kept).map(|(value, _)| *value).collect();
+            let some: Vec<f64> =
+                values.iter().zip(&case.won).filter(|(_, won)| **won == kept).map(|(value, _)| *value).collect();
             some.iter().sum::<f64>() / some.len() as f64
         };
         mean(true) - mean(false)
@@ -101,7 +108,9 @@ pub fn company(args: &[String]) -> Result<()> {
     let (mut ranks_before, mut ranks_after) = (Vec::new(), Vec::new());
     let (mut even_before, mut even_after) = (Vec::new(), Vec::new());
     let mut random = Random(0x636f6d70616e79);
-    println!("run, last update before the switch, sums of three among the leading waves there and among as many winners; the leading waves, * for those that win");
+    println!(
+        "run, last update before the switch, sums of three among the leading waves there and among as many winners; the leading waves, * for those that win"
+    );
     for (run, readings) in readings(&args.iter().collect::<Vec<_>>())? {
         let reports = reports(Path::new(&run))?;
         let right = |update: usize| reports.iter().rfind(|report| report.0 <= update).map_or(0.0, |report| report.2);
@@ -127,15 +136,24 @@ pub fn company(args: &[String]) -> Result<()> {
         let mut rank = |waves: &[usize], reading: &Reading| -> f64 {
             let sizes: Vec<f64> = waves.iter().map(|&at| reading.cosines[at]).collect();
             let own = loss(waves, &sizes);
-            (0..DRAWS / 10).filter(|_| loss(&drawn_waves(&mut random, waves.len()), &sizes) < own).count() as f64 / (DRAWS / 10) as f64
+            (0..DRAWS / 10).filter(|_| loss(&drawn_waves(&mut random, waves.len()), &sizes) < own).count() as f64
+                / (DRAWS / 10) as f64
         };
         ranks_before.push(rank(&waves[..won.len()], pre));
         ranks_after.push(rank(&won, end));
         even_before.push(even_rank(&waves[..won.len()], &mut random));
         even_after.push(even_rank(&won, &mut random));
         after.push(count(&won));
-        let case = Case { amplitudes: waves.iter().map(|&at| pre.cosines[at]).collect(), won: waves.iter().map(|at| won.contains(at)).collect(), waves };
-        let names: Vec<String> = (0..LEADING).map(|at| format!("{}{}:{:.2}", case.waves[at] + 1, if case.won[at] { "*" } else { "" }, case.amplitudes[at])).collect();
+        let case = Case {
+            amplitudes: waves.iter().map(|&at| pre.cosines[at]).collect(),
+            won: waves.iter().map(|at| won.contains(at)).collect(),
+            waves,
+        };
+        let names: Vec<String> = (0..LEADING)
+            .map(|at| {
+                format!("{}{}:{:.2}", case.waves[at] + 1, if case.won[at] { "*" } else { "" }, case.amplitudes[at])
+            })
+            .collect();
         println!("{run} {update}  {} {}  {}", before.last().unwrap(), after.last().unwrap(), names.join(" "));
         let kept: Vec<usize> = (0..LEADING).filter(|&at| case.won[at]).collect();
         if !kept.is_empty() && kept.len() < LEADING {
@@ -144,30 +162,48 @@ pub fn company(args: &[String]) -> Result<()> {
         }
     }
     let show = |values: &[f64]| format!("{:.2} ± {:.2}", mean_error(values).0, mean_error(values).1);
-    println!("{} runs; sums before {}, after {}; the size before tells the winners among the 12 by {}", before.len(), show(&before), show(&after), show(&by_size));
-    println!("share of random frequencies with the same amplitudes whose clock has a lower loss, 0.5 by chance: of the leading waves before {}, of the winners {}", show(&ranks_before), show(&ranks_after));
-    println!("the same with every wave of amplitude {EVEN}: before {}, of the winners {}", show(&even_before), show(&even_after));
+    println!(
+        "{} runs; sums before {}, after {}; the size before tells the winners among the 12 by {}",
+        before.len(),
+        show(&before),
+        show(&after),
+        show(&by_size)
+    );
+    println!(
+        "share of random frequencies with the same amplitudes whose clock has a lower loss, 0.5 by chance: of the leading waves before {}, of the winners {}",
+        show(&ranks_before),
+        show(&ranks_after)
+    );
+    println!(
+        "the same with every wave of amplitude {EVEN}: before {}, of the winners {}",
+        show(&even_before),
+        show(&even_after)
+    );
     // The pull at the amplitudes as they are, and at those that the switch leads to, some 12 in all.
     let grown = |waves: &[usize], amplitudes: &[f64]| -> Vec<f64> {
         let sum: f64 = amplitudes.iter().sum();
         pulls(waves, &amplitudes.iter().map(|size| 12.0 * size / sum).collect::<Vec<_>>())
     };
     type Value<'a> = &'a dyn Fn(&[usize], &[f64]) -> Vec<f64>;
-    let values: [(&str, Value); 3] = [("sums with two others", &sums_with), ("pull of the loss", &pulls), ("pull at amplitudes of 12 in all", &grown)];
+    let values: [(&str, Value); 3] = [
+        ("sums with two others", &sums_with),
+        ("pull of the loss", &pulls),
+        ("pull at amplitudes of 12 in all", &grown),
+    ];
     for (name, value) in values {
         let seen = contrast(&cases, &|at| cases[at].waves.clone(), value);
         let mut drawn: Vec<f64> = Vec::with_capacity(DRAWS);
         for _ in 0..DRAWS {
-            let sets: Vec<Vec<usize>> = cases
-                .iter()
-                .map(|_| drawn_waves(&mut random, LEADING))
-                .collect();
+            let sets: Vec<Vec<usize>> = cases.iter().map(|_| drawn_waves(&mut random, LEADING)).collect();
             drawn.push(contrast(&cases, &|at| sets[at].clone(), value));
         }
         let (mean, _) = mean_error(&drawn);
         let spread = (drawn.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / DRAWS as f64).sqrt();
         let beyond = drawn.iter().filter(|value| (*value - mean).abs() >= (seen - mean).abs()).count();
-        println!("{name}: winners less losers {seen:+.4}, with frequencies drawn anew {mean:+.4} ± {spread:.4}, p {:.4}", (beyond + 1) as f64 / (DRAWS + 1) as f64);
+        println!(
+            "{name}: winners less losers {seen:+.4}, with frequencies drawn anew {mean:+.4} ± {spread:.4}, p {:.4}",
+            (beyond + 1) as f64 / (DRAWS + 1) as f64
+        );
     }
     Ok(())
 }
