@@ -47,7 +47,16 @@ impl Normal {
 /// The time at which the first of `tries` triples of the equation runs away, past 30 times the typical size, from a normal start; infinite after `last`.
 pub fn wait(gain: f64, tries: usize, last: f64, seed: u64) -> f64 {
     let mut normal = Normal::new(seed);
-    let mut triples: Vec<[f64; 3]> = (0..tries).map(|_| std::array::from_fn(|_| normal.draw())).collect();
+    let triples = (0..tries).map(|_| std::array::from_fn(|_| normal.draw())).collect();
+    runaway(gain, triples, last, normal)
+}
+
+/// The time at which a triple planted at `u = v = w = size` runs away.
+pub fn planted(gain: f64, size: f64, last: f64, seed: u64) -> f64 {
+    runaway(gain, vec![[size; 3]], last, Normal::new(seed))
+}
+
+fn runaway(gain: f64, mut triples: Vec<[f64; 3]>, last: f64, mut normal: Normal) -> f64 {
     let mut time = 0.0;
     while time < last {
         // A step in which the largest number moves by a tenth at most.
@@ -108,7 +117,8 @@ fn quantiles(mut values: Vec<f64>) -> [Option<f64>; 3] {
 }
 
 /// `trap [--name value]...`: for each `--gains G,G...` and `--tries M,M...` the 10%, 50% and 90% waits over `--draws` draws. With `--noise N` the planted product
-/// itself, at `--rates` and `--decays`, beside what the equation says of it.
+/// itself, at `--rates` and `--decays`, beside what the equation says of it. Only `rate · decay` counts there, the same run at another scale of the weights, so each
+/// product is run once. With `--plants S,S...` the share of the triples planted at `u = v = w = S` that run away by `--last`.
 pub fn trap(args: &[String]) -> Result<()> {
     let mut options = Options::new(args)?;
     let list = |text: String| text.split(',').map(str::parse).collect::<std::result::Result<Vec<f64>, _>>();
@@ -119,7 +129,18 @@ pub fn trap(args: &[String]) -> Result<()> {
     let noise = options.take("noise", 0.0f64)?;
     let rates = list(options.take("rates", "0.01".to_string())?)?;
     let decays = list(options.take("decays", "0.01".to_string())?)?;
+    let plants = list(options.take("plants", "0".to_string())?)?;
     options.finish()?;
+    if plants != [0.0] {
+        for &gain in &gains {
+            for &size in &plants {
+                let waits = side_by_side(draws, threads, |draw| planted(gain, size, last, draw as u64));
+                let gone = waits.iter().filter(|wait| wait.is_finite()).count();
+                println!("{}", json!({"gain": gain, "rim": 1.0 / gain, "size": size, "gone": gone, "of": draws}));
+            }
+        }
+        return Ok(());
+    }
     if noise == 0.0 {
         for &tries in &tries {
             for &gain in &gains {
@@ -129,9 +150,14 @@ pub fn trap(args: &[String]) -> Result<()> {
         }
         return Ok(());
     }
+    let mut units: Vec<f64> = Vec::new();
     for &rate in &rates {
         for &decay in &decays {
             let unit = rate * decay;
+            if units.iter().any(|other| (other / unit - 1.0).abs() < 1e-9) {
+                continue;
+            }
+            units.push(unit);
             let gain = gain(noise) / unit.sqrt();
             let came = side_by_side(draws, threads, |draw| {
                 trained(noise, rate, decay, (rate / (2.0 * decay)).sqrt(), (last / unit) as usize, draw as u64) * unit
@@ -159,5 +185,12 @@ mod tests {
         let mut waits: Vec<f64> = (0..101).map(|seed| wait(200.0, 1, 10.0, seed)).collect();
         waits.sort_by(f64::total_cmp);
         assert!((0.8..3.0).contains(&(waits[50] * 200.0)), "{}", waits[50] * 200.0);
+    }
+
+    /// At a gain of 0.05 the rim is at 20, far above the draws: from half of it no triple runs away and from twice it all do.
+    #[test]
+    fn a_triple_grows_above_the_rim_alone() {
+        let gone = |size: f64| (0..40).filter(|&seed| planted(0.05, size, 5.0, seed).is_finite()).count();
+        assert_eq!((gone(10.0), gone(40.0)), (0, 40));
     }
 }

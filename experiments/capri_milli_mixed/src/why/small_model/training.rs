@@ -2,6 +2,7 @@
 
 use super::network::{GROUPS, Loss, Shape, Start, backward, forward, of_batch, slope};
 use super::parts::{Parts, right};
+use super::plant::Wave;
 use super::task::{PARTS, Task};
 use crate::data::Random;
 use serde_json::{Value, json};
@@ -40,10 +41,18 @@ pub struct Setting {
     pub snapshot: usize,
     /// Stop at the first report with every hidden triple right for this many reports.
     pub hold: usize,
+    /// The standstill ends at the first of two reports in a row with this share of the held-out triples right.
+    pub exit: f64,
+    /// At this update, if it is not 0, a wave of the size `plant_size` is put into `plant_count` products of the division each,
+    /// see [`super::plant`]; with `sham` waves that the loss does not push.
+    pub plant: usize,
+    pub plant_size: f64,
+    pub plant_count: usize,
+    pub sham: bool,
 }
 
 /// The shares of right answers whose first report the summary names.
-const MARKS: [f64; 5] = [0.1, 0.5, 0.9, 0.99, 1.0];
+pub const MARKS: [f64; 5] = [0.1, 0.5, 0.9, 0.99, 1.0];
 
 /// The state of the optimizer.
 pub struct Steps {
@@ -97,6 +106,11 @@ pub fn train(setting: &Setting, seed: u64, order: u64, out: Option<&mut dyn Writ
     let (mut reports, mut out) = (Vec::new(), out);
     let mut first = vec![[None; MARKS.len()]; PARTS.len()];
     let mut held = 0;
+    // The first of the reports in a row above `Setting::exit`, and how many they are.
+    let mut above = (0, 0);
+    let mut standstill = None;
+    let count = if setting.plant > 0 { setting.plant_count } else { 0 };
+    let waves = Wave::several(&shape, seed, setting.sham, count);
     // Units of 0 have no gradient, so they stay 0.
     let units = shape.ranges()[3].start..weights.len();
     let mut waiting = Vec::new();
@@ -112,9 +126,23 @@ pub fn train(setting: &Setting, seed: u64, order: u64, out: Option<&mut dyn Writ
         if update == setting.snapshot && update > 0 {
             kept.push((update, weights.clone()));
         }
+        if update == setting.plant {
+            waves.iter().for_each(|wave| wave.put(&mut weights, setting.plant_size));
+        }
         if update % setting.report == 0 {
             let pass = forward(&shape, &task, &weights);
-            let line = report(&shape, &task, &weights, &pass, update, setting.loss);
+            let mut line = report(&shape, &task, &weights, &pass, update, setting.loss);
+            if !waves.is_empty() {
+                line["planted"] = json!(waves.iter().map(|wave| wave.sizes(&weights)).collect::<Vec<_>>());
+            }
+            if line["held"].as_f64().unwrap_or(-1.0) < setting.exit || update <= setting.plant {
+                above = (0, 0);
+            } else {
+                above = (if above.1 == 0 { update } else { above.0 }, above.1 + 1);
+            }
+            if above.1 == 2 && standstill.is_none() {
+                standstill = Some(above.0);
+            }
             for (first, name) in first.iter_mut().zip(["trained", "held", "hidden"]) {
                 let share = line[name].as_f64().unwrap_or(-1.0);
                 for (first, mark) in first.iter_mut().zip(MARKS) {
@@ -158,7 +186,7 @@ pub fn train(setting: &Setting, seed: u64, order: u64, out: Option<&mut dyn Writ
     }
     let summary = json!({
         "seed": seed, "order": order,
-        "marks": MARKS, "trained": first[0], "held": first[1], "hidden": first[2],
+        "marks": MARKS, "trained": first[0], "held": first[1], "hidden": first[2], "standstill": standstill,
         "last": reports.last(),
     });
     Run { kept, reports, summary }

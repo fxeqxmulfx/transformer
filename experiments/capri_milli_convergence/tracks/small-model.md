@@ -134,3 +134,42 @@ cargo test --release small_model
 ```
 
 The card did 1,305,000 updates for this track, 48 runs. No shared source file was changed.
+
+## Design after the review, before its runs
+
+The review found: the wall at `p` = 47 misreported (N7), no setting of the small model with AdamW's standstill, a table and a switch together, no test of the rim, and nothing on the
+switch in the network. What follows was explored on seeds 0 to 11 of the small model; the seeds 500 to 511 and the network runs below have not been run.
+
+**One model for all three stages.** `M`: `p` = 13, 12 products, 39 units, 7 of 156 pairs hidden, half of the other triples, AdamW, batch 1, rate = decay, all first weights at 0.7, the size at which they rest. *Exit*:
+the first of two reports in a row with 25% of the held-out triples right (chance 7.7%). 12 seeds, 100,000 updates, a report every 100.
+
+- **V1**, rate = decay = 0.01. Median exit 1,500 to 2,500, none before 1,000; in at least 11 of 12 the exit, then 90% of the training triples, then half of the hidden pairs, all by 100,000; all hidden pairs right 5 reports
+  in a row in at least 8. (Seen: 1,900; 12 of 12 half; 10 of 12 all.)
+- **V2**, the decay 0: half of the hidden pairs in at most 3 of 12, all of them in none. (Seen: 1, 0. At rate 0.02 without decay 5 of 6 got half and none all, so the need of the decay hangs on the rate.)
+- **V3**, no units, decay 0.01: half of the hidden pairs in none.
+- **V4**, rate = decay = 0.08, 30,000 updates: at most 1 of 12 leaves. (Seen: 0.)
+- **V5**, not seen: batch 2 at 0.01414 and batch 4 at 0.02. The exit times the batch within 1.3 of V1's median; the time to half of the hidden pairs times the batch within 2.
+- **V6**, from update 5,000 of V1 the decay is 0, 0.0025 or 0.04. The median over the seeds of the wait to half of the hidden pairs over V1's of the same seed, both from 5,000: 0.2 to 0.45 at 0.04, 1.6 to 3.5
+  at 0.0025; at 0 at most 5 of 12 come there. (Seen: 0.32, 2.3, 3 of 12.)
+- **V7**, not seen: 4, 16 and 47 pairs hidden at the same 894 training triples (shares 0.4901, 0.5321, 0.6835). The median time to half of the hidden pairs grows with their number, by 2 to 8 times from 4 to 47.
+
+**The rim.** `p` = 23, 12 products, 23 units, batch 4, rate = decay, as in N6. `plant.rs` puts at update 300 into one product, or several, a wave of `a / b` with `u = v = w = s`; the sham differs in the table's
+part alone, which is another character, so that the loss does not push it. *It holds* if `w` is at least `s` 600 updates later. The equation has its rim at `1 / G`: 2.5, 3.3 and 4.5 at 0.045, 0.06 and 0.08. Seen: `w`
+holds from 4 on at 0.045 (12 of 12; 3: 5 of 12), from 6 on at 0.06 (11 of 12; 4: 5 of 12), and at 0.08 not even at 8; shams never. One wave that grows does not end the standstill sooner; twelve do.
+
+- **P1**, 0.045: `s` = 2 holds in at most 4 of 12, 6 in at least 11; the sham of 6 in at most 1. 0.06: 3 in at most 5, 8 in at least 11.
+- **P2**, not seen, the noise alone changed: batch 1 at 0.045 is 0.09 at batch 4 to the equation, so 6 holds in at most 3 of 12. Batch 1 at 0.0225, planted at 1,200 and read at 3,600, has the noise of batch 4 at 0.045, so
+  6 holds in at least 10 of 12.
+- **P3**, 0.06, waves of 6 in 1, 4 and 12 products: the median exit over the sham's 0.85 to 1.15, 0.6 to 0.85, below 0.55. Waves of 3 in 12 products: 0.75 to 1.25. (Seen: 0.99, 0.70, 0.42; 0.91.) If a single crossing ended
+  the standstill, one wave of 6 would do what twelve do.
+
+**The network.** Exit by the held-out loss below 4.3 as well as by 10% of the held-out triples.
+
+- **N11**, the rate for the first time: batch 8,192, rate 0.04, decay 0.01, seeds 108 to 117, 10,000 updates at most. If `rate · decay / batch` rules, this is the recipe four times sooner: at least 9 of 10 leave, median to 10% 3.2 to
+  7.2 thousand. If the decay by itself is what keeps a run from rote, it goes as the reviewer's six runs at batch 8,192, rate 0.01 and decay 0.01: half of them leave and the others learn by rote.
+- **S1**, **S2**, the switch, from V6. Of the cohort the first six seeds, 106, 107, 111, 112, 119, 123, which have 90% of the held-out triples at a saved update `U`, a multiple of 10,000, that is 14,000 or more before their 10% of the
+  hidden pairs, the latest such: 70, 120, 50, 80, 50, 100 thousand. From there with the decay 0.04 up to 0.6 of the cohort's wait to half of the hidden pairs, and with the decay 0 up to 1.4 of it. The cohort's own runs are the control; three
+  restarts of the track `batch-noise` with other batches and fresh moments came within 1,000 updates of them. Foretold by the small model, nothing fitted: the median ratio of the waits to half of the hidden pairs is 0.32 (0.2 to
+  0.45), and without the decay at most 1 of 6 comes there. Known: `capri_milli_mixed/README.md` has seed 4 alone, where the switch stays away without the decay, and a law of the square of the steps, which says 0.32 to 0.37 here.
+
+Order on the card: S1, N11, S2; seeds of S2 are dropped from the last if the total would pass 300,000 updates.

@@ -4,10 +4,13 @@
 //! `why small-model train [--name value]...` trains it in binary64 on the processor, see [`training::Setting`]: a line of JSON for each
 //! of `--seeds N` from `--seed S`, and with `--out DIR` its reports in `DIR/sSEED.jsonl`.
 //! `why small-model foretell ...` sets beside a run what the reduced equations say before it, see [`foretell`].
+//! `why small-model exits` and `read` count what the logs of the network and the outputs of these programs say, see [`read`].
 
 mod foretell;
 mod network;
 mod parts;
+mod plant;
+mod read;
 mod real;
 mod reduced;
 mod single;
@@ -90,6 +93,11 @@ fn setting(options: &mut Options) -> Result<Setting> {
         implant: options.take("implant", 0)?,
         snapshot: options.take("snapshot", 0)?,
         hold: options.take("hold", 0)?,
+        exit: options.take("exit", 0.1)?,
+        plant: options.take("plant", 0)?,
+        plant_size: options.take("plant-size", 0.0)?,
+        plant_count: options.take("plant-count", 1)?,
+        sham: options.take("sham", false)?,
     })
 }
 
@@ -156,6 +164,8 @@ pub fn run(args: &[String]) -> Result<()> {
         [command, rest @ ..] if command == "scaled" => real::scaled(rest),
         [command, rest @ ..] if command == "laws" => real::laws(rest),
         [command, rest @ ..] if command == "trap" => trap::trap(rest),
-        _ => Err("usage: why small-model train|foretell|symmetric|scaled|laws|trap ...".into()),
+        [command, rest @ ..] if command == "exits" => read::exits(rest),
+        [command, rest @ ..] if command == "read" => read::read(rest),
+        _ => Err("usage: why small-model train|foretell|symmetric|scaled|laws|trap|exits|read ...".into()),
     }
 }
