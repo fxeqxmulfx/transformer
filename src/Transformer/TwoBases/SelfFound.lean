@@ -1,5 +1,9 @@
 module
 
+public import Transformer.TwoBases.SelfFound.AdamFirst
+public import Transformer.TwoBases.SelfFound.BatchReturns
+public import Transformer.TwoBases.SelfFound.BatchStaysAny
+public import Transformer.TwoBases.SelfFound.BatchStaysNumbers
 public import Transformer.TwoBases.SelfFound.DynamicsDirichletRace
 public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
@@ -13,6 +17,7 @@ public import Transformer.TwoBases.SelfFound.JointMain
 public import Transformer.TwoBases.SelfFound.JointRateSharp
 public import Transformer.TwoBases.SelfFound.JointRateSharpest
 public import Transformer.TwoBases.SelfFound.JointSmallest
+public import Transformer.TwoBases.SelfFound.JointStepCost
 public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
 public import Transformer.TwoBases.SelfFound.JointWatchConverge
@@ -170,6 +175,31 @@ least 97 units in each layer some network is below it (`exists_lt_rightLevel`). 
 answers stay right at every later step that is allowed (`stays_right`, `safe_run_stays_right`). That
 a run gets below `rightLevel` is not proved.
 
+What do drawn batches change? With them a step can go where the loss rises. For gradient descent on
+batches of `n` questions, drawn from all with replacement, there is an explicit rate for the loss at
+the start, the weight decay, `n` and a number `rise`. With rates of at most this one the loss is at
+each of the first `4 * n ^ 2` steps at most `rise` above that of the start, with probability at
+least `1 - exp (-n / 2)` (`drawn_run_rises_little`). So all answers stay right for these steps when
+the loss starts far enough below `rightLevel` (`drawn_run_few_steps_right`), and for ever when the
+squared rates have a small sum (`stays_right_ever_with_batches_of_2048`). The rates are far below
+those of any training, `10 ^ (-21)` near the floor of the loss at the decay `1 / 100`. At a constant
+rate nothing like this holds for ever. Whatever this rate is, as long as its product with the decay
+is below `2`, almost every sequence of batches brings the loss back above every level below
+`903263 / 2` again and again (`ae_drawn_run_returns`), though not in the time of any training.
+
+And AdamW? The moments and the weight decay choose where a step goes before its rate comes in. If
+the loss falls to first order there, the step is safe at every small enough rate
+(`adam_step_falls`). If it rises, every small enough rate raises the loss (`adam_step_rises`). It
+falls when the first moment, with the pull of the decay, is not further from the gradient on all
+questions than `0` is, in the measure of AdamW (`HasFreshMoments`), and then the step is safe if the
+rate times the bend is at most the roots of the second moment (`isSafeStep_adam`,
+`adam_run_stays_right`). Moments need not be fresh, even without batches: from one network with six
+weights the second update of AdamW, at the constants of the recorded runs, raises the loss at every
+small rate, after a first one that went too far (`second_update_raises`). Any step at all raises the
+loss by at most `stepCost`, a number computed from the weights, the gradient and the step
+(`jointLoss_add_le`). How often these conditions hold in runs of this network under AdamW with
+batches is counted in `experiments/capri_milli_convergence/tracks/optimizer-steps.md`.
+
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,
 `jointLoss_basisNetwork`). Nor just any more waves, but waves whose ratios generate the nonzero
@@ -194,6 +224,9 @@ reasons are an exact fit with the fewest units and the least weight decay, from 
   (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
 * **From the start of a run to `rightLevel`.** What is proved for both layers at once is what
   follows when the loss of a run is that low. That it gets there, and after how many steps, is open.
+* **Why the loss falls at the rates that are used.** The theorems on batches and on AdamW ask for
+  far smaller rates than a training has. In the runs that were measured most steps of AdamW go down
+  to first order, and nearly all are too long for the theorems.
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
   of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the
   functions is small, so no rates that are chosen before the starts do for almost every start
