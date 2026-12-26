@@ -48,8 +48,8 @@ lemma weightedPairing_eq_unitPairing_of_answers (balanced : Balanced seen weight
     refine le_of_mul_le_mul_right ?_ out_pos
     calc _ = √(Fintype.card G) * (size left * size right * size out) := by ring
       _ ≤ _ := attained.trans (norm_weightedPairing_le_size weight left right out)
-  have hl := zero_le_size left
-  have hr := zero_le_size right
+  have left_nonneg := zero_le_size left
+  have right_nonneg := zero_le_size right
   have square := pow_le_pow_left₀ (by positivity) large 2
   rw [mul_pow, Real.sq_sqrt card_pos.le, mul_pow] at square
   have none : gap left right = 0 := by

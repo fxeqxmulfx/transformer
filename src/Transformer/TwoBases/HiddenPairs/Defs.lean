@@ -75,11 +75,12 @@ theorem cost_le_sum_cubes (left right out : k → G → ℂ) : cost left right o
     (∑ j, (size (left j) ^ 3 + size (right j) ^ 3 + size (out j) ^ 3)) / 3 := by
   rw [cost, sum_div]
   refine sum_le_sum fun j _ => ?_
-  have hl := zero_le_size (left j)
-  have hr := zero_le_size (right j)
-  have ho := zero_le_size (out j)
-  nlinarith [mul_nonneg (add_nonneg (add_nonneg hl hr) ho) (add_nonneg (add_nonneg
-    (sq_nonneg (size (left j) - size (right j))) (sq_nonneg (size (right j) - size (out j))))
+  have left_nonneg := zero_le_size (left j)
+  have right_nonneg := zero_le_size (right j)
+  have out_nonneg := zero_le_size (out j)
+  nlinarith [mul_nonneg (add_nonneg (add_nonneg left_nonneg right_nonneg) out_nonneg)
+    (add_nonneg (add_nonneg (sq_nonneg (size (left j) - size (right j)))
+    (sq_nonneg (size (right j) - size (out j))))
     (sq_nonneg (size (left j) - size (out j))))]
 
 /-- With every pair seen the constant weight is balanced, and it is steady with no spread. -/

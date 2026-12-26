@@ -67,8 +67,8 @@ theorem norm_disturbed_le_of_answers (balanced : Balanced seen weight) (zero : Z
     scale first (-second)
   have loss := mul_nonneg (show 0 ≤ 1 - 2 * (spread + ‖scale‖ * reach) -
     (spread + ‖scale‖ * reach) ^ 2 by linarith) (gap_nonneg left right)
-  have hl := zero_le_size left
-  have hr := zero_le_size right
+  have left_nonneg := zero_le_size left
+  have right_nonneg := zero_le_size right
   have bound : size disturbed ≤ √(Fintype.card G) * (size left * size right) := by
     refine le_of_sq_le_sq ?_ (by positivity)
     rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _), mul_pow]

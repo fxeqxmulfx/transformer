@@ -96,8 +96,8 @@ theorem norm_weightedPairing_le_of_answers (balanced : Balanced seen weight)
   have square := size_sq_weighted_le balanced spread_nonneg steady left right
   have loss := mul_nonneg (show 0 ≤ 1 - 2 * spread - spread ^ 2 by linarith)
     (gap_nonneg left right)
-  have hl := zero_le_size left
-  have hr := zero_le_size right
+  have left_nonneg := zero_le_size left
+  have right_nonneg := zero_le_size right
   have bound : size (weightedMeeting weight left right) ≤
       √(Fintype.card G) * (size left * size right) := by
     refine le_of_sq_le_sq ?_ (by positivity)

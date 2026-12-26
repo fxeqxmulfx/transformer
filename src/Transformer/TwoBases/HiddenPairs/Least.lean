@@ -124,20 +124,20 @@ lemma unitScores_of_characters [Finite G]
       ∃ scale ≠ 0, ∀ x, out j x = scale * conj (character x)) (x y z x' y' : G) :
     unitScores left right out x y z = unitScores left right out x' y' (z - (x + y) + (x' + y')) := by
   refine sum_congr rfl fun j _ => ?_
-  rcases single j with zero | ⟨character, ⟨first, -, hl⟩, ⟨second, -, hr⟩, third, -, ho⟩
+  rcases single j with zero | ⟨character, ⟨first, -, left_eq⟩, ⟨second, -, right_eq⟩, third, -, out_eq⟩
   · rw [zero, zero]
   · have move (x y z : G) : character x * character y * conj (character z) =
         character (x + y - z) := by
       rw [sub_eq_add_neg, AddChar.map_add_eq_mul, AddChar.map_add_eq_mul, AddChar.map_neg_eq_conj]
     calc left j x * right j y * out j z
         = first * second * third * (character x * character y * conj (character z)) := by
-          rw [hl, hr, ho]; ring
+          rw [left_eq, right_eq, out_eq]; ring
       _ = first * second * third * (character x' * character y' *
             conj (character (z - (x + y) + (x' + y')))) := by
           rw [move, move]
           congr 2
           abel
-      _ = _ := by rw [hl, hr, ho]; ring
+      _ = _ := by rw [left_eq, right_eq, out_eq]; ring
 
 /-- **The least layer for the seen pairs answers the hidden ones.** If the seen pairs carry balanced
 weights that are steady with `spread < √2 - 1`, a layer that fits them at the cost `|G| ^ (3/2)`, and

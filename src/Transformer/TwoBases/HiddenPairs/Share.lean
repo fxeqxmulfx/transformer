@@ -16,8 +16,8 @@ at*, for product units. The inequalities are not in that file.
   add up to more than `a b / 2`, one place holds more than half of each list. For the squared
   amounts of the waves in the two functions of a unit this says: a unit that meets the table with
   more than half of its square leans to one wave, the same in both functions.
-* `cross_le_gap`: with `p` and `q` in that place and `X`, `Y` left over, what the weights can add to
-  the pairing is at most what the unit lacks to be a single wave.
+* `cross_le_gap`: with `left_in` and `right_in` in that place and `left_out`, `right_out` left over,
+  what the weights can add to the pairing is at most what the unit lacks to be a single wave.
 -/
 
 @[expose] public section
@@ -62,36 +62,45 @@ example : ∃ i, ∑ j, (![3, 1] : Fin 2 → ℝ) j < 2 * ![3, 1] i ∧
   exists_common_large (Fin.forall_fin_two.mpr (by simp)) (Fin.forall_fin_two.mpr (by simp))
     (by norm_num [Fin.sum_univ_two])
 
-/-- **What the weights can add is at most what the unit lacks.** Here `p` and `q` are the shares of
-the common wave, `X ≤ p` and `Y ≤ q` what else the two functions hold, and `r ≤ X Y` what else
-their product holds. The right side is `(p + X) (q + Y) - p q - r`. -/
-theorem cross_le_gap {p q X Y r : ℝ} (hX : 0 ≤ X) (hY : 0 ≤ Y) (hr : 0 ≤ r) (hXp : X ≤ p)
-    (hYq : Y ≤ q) (hrest : r ≤ X * Y) :
-    √(p * q) * √(X * Y - r) + √r * √((p + X) * (q + Y) - p * q - r) ≤
-      (p + X) * (q + Y) - p * q - r := by
-  have hp : 0 ≤ p := hX.trans hXp
-  have hq : 0 ≤ q := hY.trans hYq
-  have hpY : 0 ≤ p * Y := mul_nonneg hp hY
-  have hqX : 0 ≤ q * X := mul_nonneg hq hX
-  have hgap : p * Y + q * X ≤ (p + X) * (q + Y) - p * q - r := by nlinarith
-  set gap := (p + X) * (q + Y) - p * q - r with gap_eq
-  have hgap_nonneg : 0 ≤ gap := by linarith
-  have total : p * q + gap ≤ 4 * (p * q) := by
-    have : (p + X) * (q + Y) ≤ (p + p) * (q + q) :=
+/-- **What the weights can add is at most what the unit lacks.** Here `left_in` and
+`right_in` are the shares of the common wave, `left_out ≤ left_in` and `right_out ≤ right_in` what else
+the two functions hold, and `both_out ≤ left_out · right_out` what else their product holds. -/
+theorem cross_le_gap {left_in right_in left_out right_out both_out : ℝ}
+    (left_out_nonneg : 0 ≤ left_out) (right_out_nonneg : 0 ≤ right_out)
+    (both_out_nonneg : 0 ≤ both_out) (left_out_le : left_out ≤ left_in)
+    (right_out_le : right_out ≤ right_in) (both_out_le : both_out ≤ left_out * right_out) :
+    √(left_in * right_in) * √(left_out * right_out - both_out) +
+        √both_out * √((left_in + left_out) * (right_in + right_out) - left_in * right_in - both_out) ≤
+      (left_in + left_out) * (right_in + right_out) - left_in * right_in - both_out := by
+  have left_in_nonneg : 0 ≤ left_in := left_out_nonneg.trans left_out_le
+  have right_in_nonneg : 0 ≤ right_in := right_out_nonneg.trans right_out_le
+  have first_product : 0 ≤ left_in * right_out := mul_nonneg left_in_nonneg right_out_nonneg
+  have second_product : 0 ≤ right_in * left_out := mul_nonneg right_in_nonneg left_out_nonneg
+  have gap_ge : left_in * right_out + right_in * left_out ≤
+      (left_in + left_out) * (right_in + right_out) - left_in * right_in - both_out := by nlinarith
+  set gap := (left_in + left_out) * (right_in + right_out) - left_in * right_in - both_out with gap_eq
+  have gap_nonneg : 0 ≤ gap := by linarith
+  have total : left_in * right_in + gap ≤ 4 * (left_in * right_in) := by
+    have : (left_in + left_out) * (right_in + right_out) ≤ (left_in + left_in) * (right_in + right_in) :=
       mul_le_mul (by linarith) (by linarith) (by linarith) (by linarith)
     linarith
-  have square : (√(p * q) * √(X * Y - r) + √r * √gap) ^ 2 ≤ gap ^ 2 := by
-    calc (√(p * q) * √(X * Y - r) + √r * √gap) ^ 2
-        ≤ (√(p * q) ^ 2 + √gap ^ 2) * (√(X * Y - r) ^ 2 + √r ^ 2) := by
-          nlinarith [sq_nonneg (√(p * q) * √r - √gap * √(X * Y - r))]
-      _ = (p * q + gap) * (X * Y) := by
-          rw [Real.sq_sqrt (by positivity), Real.sq_sqrt hgap_nonneg,
-            Real.sq_sqrt (by linarith), Real.sq_sqrt hr]
+  have square : (√(left_in * right_in) * √(left_out * right_out - both_out) +
+      √both_out * √gap) ^ 2 ≤ gap ^ 2 := by
+    calc (√(left_in * right_in) * √(left_out * right_out - both_out) + √both_out * √gap) ^ 2
+        ≤ (√(left_in * right_in) ^ 2 + √gap ^ 2) *
+            (√(left_out * right_out - both_out) ^ 2 + √both_out ^ 2) := by
+          nlinarith [sq_nonneg (√(left_in * right_in) * √both_out -
+            √gap * √(left_out * right_out - both_out))]
+      _ = (left_in * right_in + gap) * (left_out * right_out) := by
+          rw [Real.sq_sqrt (by positivity), Real.sq_sqrt gap_nonneg,
+            Real.sq_sqrt (by linarith), Real.sq_sqrt both_out_nonneg]
           ring
-      _ ≤ 4 * (p * q) * (X * Y) := mul_le_mul_of_nonneg_right total (mul_nonneg hX hY)
-      _ ≤ (p * Y + q * X) ^ 2 := by nlinarith [sq_nonneg (p * Y - q * X)]
-      _ ≤ gap ^ 2 := pow_le_pow_left₀ (by linarith) hgap 2
-  exact le_of_sq_le_sq square hgap_nonneg
+      _ ≤ 4 * (left_in * right_in) * (left_out * right_out) :=
+          mul_le_mul_of_nonneg_right total (mul_nonneg left_out_nonneg right_out_nonneg)
+      _ ≤ (left_in * right_out + right_in * left_out) ^ 2 := by
+          nlinarith [sq_nonneg (left_in * right_out - right_in * left_out)]
+      _ ≤ gap ^ 2 := pow_le_pow_left₀ (by linarith) gap_ge 2
+  exact le_of_sq_le_sq square gap_nonneg
 
 example : √(1 * 1) * √(1 * 1 - 1 / 2) + √(1 / 2) * √((1 + 1) * (1 + 1) - 1 * 1 - 1 / 2) ≤
     ((1 + 1) * (1 + 1) - 1 * 1 - 1 / 2 : ℝ) :=
