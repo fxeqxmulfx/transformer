@@ -6,10 +6,12 @@
 //! `why symmetry train [--minutes M] [--cap N] [--stop-hidden A] [--stop-standing N] RULE:SEED...` trains one run after
 //! another in `runs/why/symmetry/RULE/sSEED`, goes on where a run was left, and stops for good at the cap, at the
 //! first report above `A` on the hidden pairs, or at `--stop-standing` if no report has passed 4% yet ([`training`]).
-//! `why symmetry read RULE:SEED...` reads the last state of each run on the whole table ([`reading`]), and
+//! `why symmetry read RULE:SEED[=FILE]...` reads the last state of each run, or a file of weights, on the whole
+//! table and on the processor ([`reading`]), and
 //! `why symmetry times RULE:SEED|LOG...` prints the first reports above the accuracies of the notes.
 
 mod coupling;
+mod forward;
 mod reading;
 mod rules;
 mod training;

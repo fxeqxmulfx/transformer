@@ -54,12 +54,17 @@ fn write_floats(path: &Path, parts: &[&[f32]]) -> Result<()> {
     Ok(std::fs::write(path, bytes)?)
 }
 
+/// The FP32 numbers of a file.
+pub fn floats(path: &Path) -> Result<Vec<f32>> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(bytes.as_chunks::<4>().0.iter().map(|&word| f32::from_le_bytes(word)).collect())
+}
+
 /// The state that a run left: its last update and its weights, first and second moments, one after another.
 pub fn left_state(directory: &Path) -> Result<Option<(usize, Vec<f32>)>> {
     let Ok(text) = std::fs::read_to_string(directory.join("state.txt")) else { return Ok(None) };
     let update = text.split_whitespace().next().ok_or("state.txt is empty")?.parse()?;
-    let bytes = std::fs::read(directory.join("state.f32"))?;
-    let state: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|&word| f32::from_le_bytes(word)).collect();
+    let state = floats(&directory.join("state.f32"))?;
     if state.len() != 3 * shape().parameters() {
         return Err(format!("{}: state.f32 holds {} numbers", directory.display(), state.len()).into());
     }

@@ -2,18 +2,14 @@
 //! rule's own group, and in which basis it holds the quotient where the last block reads it.
 
 use super::rules::{Table, left};
-use super::training::{directory, left_state, shape};
-use super::{HIDDEN, named, side_by_side};
+use super::training::{directory, floats, left_state, shape};
+use super::{HIDDEN, forward, named};
 use crate::Result;
 use crate::analysis::logs;
 use crate::data::Random;
-use crate::model::{P, trace};
-use crate::recipe::{Recipe, Trainer};
-use kernite_cuda::Cuda;
+use crate::model::P;
 use std::f64::consts::TAU;
-
-/// Windows of a scoring pass.
-const WINDOWS: usize = 8192;
+use std::path::Path;
 
 /// The triples `(a, b, c)` by `a`, `b` from 1, and `c`.
 fn triples() -> Vec<[u32; 3]> {
@@ -135,23 +131,18 @@ fn strongest(of: &[Vec<f64>], turn: impl Fn(usize) -> Option<usize>, period: usi
 
 /// How the state at `b` holds the quotient after the block `blocks`: the share of its variance that is a function of `x`, and
 /// of that the share in the six strongest waves of the rule's names of `x` and in the six strongest characters.
-fn quotient_at_b(table: &Table, weights: &[f64], blocks: usize) -> [f64; 3] {
-    let numerators: Vec<u32> = (0..P as u32).collect();
-    let states = side_by_side(&numerators, |&a| {
-        (1..P as u32).map(|b| trace(weights, shape(), &[a, b]).states[2 * blocks][1].clone()).collect::<Vec<_>>()
-    });
+fn quotient_at_b(table: &Table, at_b: &[Vec<Vec<f32>>], blocks: usize) -> [f64; 3] {
     let width = shape().width;
     let (mut of_quotient, mut level) = (vec![vec![0.0; width]; P], vec![0.0; width]);
     let count = (P * (P - 1)) as f64;
     let mut square = 0.0;
-    for (a, row) in states.iter().enumerate() {
-        for (b, state) in row.iter().enumerate() {
-            let x = table.quotient[a * P + b + 1];
-            for (channel, value) in state.iter().enumerate() {
-                of_quotient[x][channel] += value / (P - 1) as f64;
-                level[channel] += value / count;
-                square += value * value / count;
-            }
+    for (at, states) in at_b.iter().enumerate() {
+        let x = table.quotient[at / (P - 1) * P + at % (P - 1) + 1];
+        for (channel, &value) in states[blocks].iter().enumerate() {
+            let value = f64::from(value);
+            of_quotient[x][channel] += value / (P - 1) as f64;
+            level[channel] += value / count;
+            square += value * value / count;
         }
     }
     let variance = square - level.iter().map(|value| value * value).sum::<f64>();
@@ -184,17 +175,19 @@ fn among_the_left(table: &Table, scores: &[f32], hidden: &[[u32; 4]]) -> (f64, f
 }
 
 pub fn read(args: &[String]) -> Result<()> {
-    let cuda = Cuda::new()?;
     println!(
         "run | update | right: seen, other held-out, hidden | hidden among the symbols left, a guess | shares: of (x, c, q), simple, spike, shape, foreign shape | x at b after blocks 1, 2, 3: share, six waves, six characters"
     );
     for name in args {
-        let (rule, seed) = named(name)?;
+        let (run, file) = name.split_once('=').map_or((name.as_str(), None), |(run, file)| (run, Some(file)));
+        let (rule, seed) = named(run)?;
         let table = Table::new(rule, seed);
-        let (update, state) = left_state(&directory(rule, seed))?.ok_or_else(|| format!("{name} has no state"))?;
-        let weights = &state[..shape().parameters()];
-        let mut model = Recipe::new(&cuda, shape(), weights, 64, WINDOWS, 1)?.with_trainer(Trainer::Fused);
-        let scores = model.last_logits(&triples())?;
+        let (update, weights) = match file {
+            Some(file) => (0, floats(Path::new(file))?),
+            None => left_state(&directory(rule, seed))?.ok_or_else(|| format!("{name} has no state"))?,
+        };
+        let weights = weights.get(..shape().parameters()).ok_or_else(|| format!("{name}: too few weights"))?;
+        let forward::Whole { scores, at_b } = forward::whole(weights, shape());
         let data = table.halves(seed, HIDDEN);
         let right = |rows: &[[u32; 4]]| {
             let best = |row: &[f32]| (0..P).max_by(|&a, &b| row[a].total_cmp(&row[b]).then(b.cmp(&a)));
@@ -204,9 +197,8 @@ pub fn read(args: &[String]) -> Result<()> {
         let others = &data.held[..data.held.len() - data.hidden.len()];
         let (left, guess) = among_the_left(&table, &scores, &data.hidden);
         let of = shares(&table, &scores, seed);
-        let wide: Vec<f64> = weights.iter().map(|&weight| f64::from(weight)).collect();
         let at_b =
-            [1, 2, 3].map(|blocks| quotient_at_b(&table, &wide, blocks).map(|share| format!("{share:.3}")).join(" "));
+            [1, 2, 3].map(|blocks| quotient_at_b(&table, &at_b, blocks).map(|share| format!("{share:.3}")).join(" "));
         println!(
             "{name} | {update} | {:.4}, {:.4}, {:.4} | {left:.4}, {guess:.4} | {:.3}, {:.3}, {:.3}, {:.3}, {:.4} | {}",
             right(&data.seen),
