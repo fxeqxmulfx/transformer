@@ -210,6 +210,18 @@ pub fn census(args: &[String]) -> Result<()> {
     }
     let times: Vec<f64> = done.iter().map(|one| one.2 as f64).collect();
     println!("number of winners against the time of 10% of the hidden pairs: rank correlation {:.2} over {}", rank_correlation(&sizes, &times), sizes.len());
+    // A run left by a rule if the hidden pairs pass 10% before the other held-out triples pass 90%.
+    for (name, by_rule) in [("by a rule", true), ("with a table stage", false)] {
+        let picked = done.iter().zip(&sizes).filter(|(one, _)| {
+            let held = one.3.iter().find(|report| report.1 >= 0.9).map_or(usize::MAX, |report| report.0);
+            (one.2 < held) == by_rule
+        });
+        let (sizes, times): (Vec<f64>, Vec<f64>) = picked.map(|(one, size)| (*size, one.2 as f64)).unzip();
+        if sizes.len() > 1 {
+            let (mean, error) = mean_error(&sizes);
+            println!("{name}: {} runs, {mean:.2} ± {error:.2} winners, against the time {:.2}", sizes.len(), rank_correlation(&sizes, &times));
+        }
+    }
     let spread: Vec<f64> = done.iter().map(|(readings, _, _, _)| {
         let last = readings.last_key_value().unwrap().1;
         1.0 / last.clock.iter().map(|share| share * share).sum::<f64>()
