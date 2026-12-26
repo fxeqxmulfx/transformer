@@ -155,13 +155,25 @@ pub fn loss(residues: &Residues, weights: &Weights, decay: f64) -> (f64, f64, We
     (error + 0.5 * decay * square(weights), error, gradient)
 }
 
-/// How many questions give the right answer the strictly largest real part.
+/// How many questions give the right answer the strictly largest real part, counted by four threads.
 pub fn count_right(residues: &Residues, weights: &Weights) -> usize {
+    let numerators: Vec<usize> = (0..residues.prime).collect();
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = numerators
+            .chunks(residues.prime.div_ceil(4))
+            .map(|part| scope.spawn(move || count_right_of(residues, weights, part)))
+            .collect();
+        parts.into_iter().map(|part| part.join().unwrap()).sum()
+    })
+}
+
+/// The same for the questions with these numerators.
+fn count_right_of(residues: &Residues, weights: &Weights, chosen: &[usize]) -> usize {
     let [numerators, denominators, writes, reads, summands, outs] = weights;
     let prime = residues.prime;
     let bond = reads.times(&writes.turned(false));
     let mut right = 0;
-    for numerator in 0..prime {
+    for &numerator in chosen {
         for denominator in 0..prime - 1 {
             let products: Vec<(f64, f64)> = (0..numerators.rows)
                 .map(|unit| {

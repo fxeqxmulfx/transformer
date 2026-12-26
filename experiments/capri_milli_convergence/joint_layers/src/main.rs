@@ -9,8 +9,9 @@
 //! squared gradient, and grows by a tenth after each step.
 //!
 //! `joint-layers rates` and `joint-layers allowed` print the rates that the theorems allow beside those that a run takes, see
-//! `rates.rs`.
+//! `rates.rs`. `joint-layers adam` trains with AdamW on drawn batches, see `adam.rs`.
 
+mod adam;
 mod matrix;
 mod network;
 mod rates;
@@ -205,8 +206,34 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
     }
 }
 
+fn adam(arguments: &[String], guarded: bool) {
+    let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
+    let number = |index: usize| arguments[index].parse::<f64>().expect("a number");
+    let residues = Residues::new(whole(0));
+    let plan = adam::Plan {
+        widths: (whole(1), whole(2)),
+        decay: number(3),
+        size: number(4),
+        steps: whole(5),
+        rate: number(6),
+        wear: number(7),
+        batch: whole(8),
+        guarded,
+    };
+    std::thread::scope(|scope| {
+        for seed in &arguments[9..] {
+            let seed = seed.parse().expect("a seed");
+            let (residues, plan) = (&residues, &plan);
+            scope.spawn(move || adam::run(residues, plan, seed));
+        }
+    });
+}
+
 fn main() {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|first| first == "adam" || first == "guarded") && arguments.len() >= 11 {
+        return adam(&arguments[1..], arguments[0] == "guarded");
+    }
     if arguments.first().is_some_and(|first| first == "rates" || first == "allowed") {
         let first = arguments.remove(0);
         arguments.insert(arguments.len().min(6), first);
@@ -214,6 +241,7 @@ fn main() {
     if arguments.len() < 8 || !["random", "table", "rates", "allowed"].contains(&arguments[6].as_str()) {
         eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
         eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
+        eprintln!("joint-layers adam|guarded PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS RATE WEAR BATCH SEED...");
         std::process::exit(2);
     }
     let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
