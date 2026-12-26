@@ -125,3 +125,9 @@ waves. Left are the candidates, whose rows stand behind block 4, where the score
 23. **The two kinds are the two roads.** Three of the four finals without a table stage (hidden pairs at 10% no later than the held-out triples at 90%) are wave networks. So 115, 120 and 122, which had
     none, are wave networks in at least 2 of 3: at most 5 waves used and at least 18 characters for 90% of `x` after every write at `b`. 119, 123 and 124, with a stage of over 30,000 updates, are all of
     the first kind, as in 19. 118, with a stage of 1,250 updates, counts on neither side.
+
+**Prediction 22 failed**, as eight of ten runs showed when this was written: the renamed answer comes too, half of the hidden pairs in six of nine. What the finished front gives a new last block is `x` and `c` by
+value; the block makes the waves, whatever the names. Then the front of the table stage must lack `x` itself on the hidden pairs.
+
+24. **Is `x` named before block 4?** Each pair `(a, b)` is given the value of `x` whose mean state over the seen pairs is nearest, at `b`, and at `c` in the mean over all `c`. Table stage, ten networks: at
+    least 90% of the seen pairs get their own `x` at one of the two, at most 10% of the hidden pairs at either. Finals: at least 99% of the hidden pairs, at one of the two, in all ten.
