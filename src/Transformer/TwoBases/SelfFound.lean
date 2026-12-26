@@ -10,9 +10,13 @@ public import Transformer.TwoBases.SelfFound.ForcedReal
 public import Transformer.TwoBases.SelfFound.JointCharacters
 public import Transformer.TwoBases.SelfFound.JointLevel
 public import Transformer.TwoBases.SelfFound.JointMain
+public import Transformer.TwoBases.SelfFound.JointRateSharp
+public import Transformer.TwoBases.SelfFound.JointRateSharpest
 public import Transformer.TwoBases.SelfFound.JointSmallest
 public import Transformer.TwoBases.SelfFound.JointTwoBases
 public import Transformer.TwoBases.SelfFound.JointTwoWaves
+public import Transformer.TwoBases.SelfFound.JointWatchConverge
+public import Transformer.TwoBases.SelfFound.JointWatchRate
 public import Transformer.TwoBases.SelfFound.Main
 public import Transformer.TwoBases.SelfFound.SizeLeast
 public import Transformer.TwoBases.SelfFound.SizeSmallNetwork
@@ -144,6 +148,28 @@ level above 228,144 asks for that, for the runs with half of the waves end below
 units in each layer and a tiny weight decay an explicit level does ask for it, a multiple of the
 weight decay (`characters_of_low_loss`). What holds between the two is not proved.
 
+How large may the rate be, with weight decay? `loss_never_rises` has a formula in the loss at the
+start and the decay with which the loss never rises. At the decay `1 / 100` and the loss of the
+network without weights, close to that of a random start, it is below `10 ^ (-36)`. And no formula
+in these two numbers does better by a factor of `4`: for a decay of at most `1`, layers of at least
+97 and 98 units and every loss from 451,632 on some start with this loss has it raised by every rate
+from `4 * largestRate` to `1 / (256 * decay)` (`largestRate_sharp`). That start is no random one: it
+has five very large weights, and an error of about 1% of the loss. Whoever sees the weights knows
+more: `seenRate`, from the loss, the gradient and six numbers of the tables, is for one step at a
+time, and a run that takes a share of it at every step converges (`seen_run_converges`). In the runs
+of `experiments/capri_milli_convergence/tracks/joint-certificate.md` it is at the end between a
+ninth and a quarter of the largest rate that is stable there, and far less before. A step need not
+go against the gradient: `IsSafeStep` is a condition on the change of the weights, under which the
+loss does not rise (`falls_at_safe_step`). It asks for short steps (`norm_le_of_isSafeStep`), at the
+random starts of these runs far shorter than the first one of AdamW at usual rates.
+
+When is a run safe? For a decay of at most `3 / 4` no network has a loss below `lossFloor decay`,
+about `1334.7 * decay` (`lossFloor_le`). For one of at most `2 / 3` all 903,264 answers are right
+below `rightLevel decay`, about `1 / 4 + 1334 * decay` (`picksFirst_of_lt_rightLevel`), and with at
+least 97 units in each layer some network is below it (`exists_lt_rightLevel`). From there on the
+answers stay right at every later step that is allowed (`stays_right`, `safe_run_stays_right`). That
+a run gets below `rightLevel` is not proved.
+
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,
 `jointLoss_basisNetwork`). Nor just any more waves, but waves whose ratios generate the nonzero
@@ -166,6 +192,8 @@ reasons are an exact fit with the fewest units and the least weight decay, from 
   of sizes came to all answers right with nearly all characters and waves. Smaller starts were not
   done in the time given, and larger weight decay emptied the network
   (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
+* **From the start of a run to `rightLevel`.** What is proved for both layers at once is what
+  follows when the loss of a run is that low. That it gets there, and after how many steps, is open.
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
   of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the
   functions is small, so no rates that are chosen before the starts do for almost every start

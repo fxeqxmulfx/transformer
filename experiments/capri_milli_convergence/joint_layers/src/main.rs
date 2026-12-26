@@ -7,9 +7,13 @@
 //! one wave in the first unit of the second layer, and a unit of the first layer for each denominator. Each step goes against
 //! the gradient of the loss on all questions; its rate is halved until the loss falls by at least half of the rate times the
 //! squared gradient, and grows by a tenth after each step.
+//!
+//! `joint-layers rates` and `joint-layers allowed` print the rates that the theorems allow beside those that a run takes, see
+//! `rates.rs`.
 
 mod matrix;
 mod network;
+mod rates;
 
 use matrix::Matrix;
 use network::{Residues, Weights, count_right, loss, square};
@@ -202,9 +206,14 @@ fn run(residues: &Residues, widths: (usize, usize), decay: f64, size: f64, steps
 }
 
 fn main() {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.len() < 8 || !["random", "table"].contains(&arguments[6].as_str()) {
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|first| first == "rates" || first == "allowed") {
+        let first = arguments.remove(0);
+        arguments.insert(arguments.len().min(6), first);
+    }
+    if arguments.len() < 8 || !["random", "table", "rates", "allowed"].contains(&arguments[6].as_str()) {
         eprintln!("joint-layers PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS random|table SEED...");
+        eprintln!("joint-layers rates|allowed PRIME FIRST_WIDTH SECOND_WIDTH DECAY SIZE STEPS SEED...");
         std::process::exit(2);
     }
     let whole = |index: usize| arguments[index].parse::<usize>().expect("a whole number");
@@ -215,8 +224,12 @@ fn main() {
         for seed in &arguments[7..] {
             let seed = seed.parse().expect("a seed");
             let (residues, arguments) = (&residues, &arguments);
-            scope.spawn(move || {
-                run(residues, (whole(1), whole(2)), number(3), number(4), whole(5), arguments[6] == "table", seed)
+            let widths = (whole(1), whole(2));
+            scope.spawn(move || match arguments[6].as_str() {
+                word @ ("rates" | "allowed") => {
+                    rates::run(residues, widths, number(3), number(4), whole(5), seed, word == "allowed")
+                }
+                start => run(residues, widths, number(3), number(4), whole(5), start == "table", seed),
             });
         }
     });
