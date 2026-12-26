@@ -12,7 +12,7 @@ units of `TablePrice`.
 * `mix`: the units of two layers side by side, the first with the part `share` of its scores and the
   second with the rest. The three functions of each unit are multiplied by the cube root of the part.
 * `scores_mix`, `leads_mix`: the scores are the mean of the two, so a pair at which both lead by `1`
-  is led by `1` at every share.
+  or more is led by `1` or more at every share.
 * `decay_mix`: the weight decay is `passDecay` of the two.
 * `mix_pass`: so on the way from a table to a clock beside it, with the leads held, the weight decay
   rises up to `turnShare` and falls from there on.
@@ -97,14 +97,16 @@ lemma decay_mix (clock table : Layer G) {share : ℝ} (low : 0 ≤ share) (high 
     square low, square (sub_nonneg.mpr high), ← mul_add, ← mul_sum]
   rfl
 
-/-- **The way from a table to a clock beside it goes uphill first.** Two layers lead by `1` at the
-seen pairs. Side by side they do at every share of the lead that the first has. Up to the share
-`C³ / (C³ + T³)`, where `C` and `T` are the weight decays of the first and the second, the weight
-decay rises, there it is `(C³ + T³) ^ (1/3)`, and from there on it falls all the way to `C`.
+/-- **The way from a table to a clock beside it goes uphill first.** Two layers lead by `1` or more at
+the seen pairs. Side by side they do so whatever part `share` of the scores the first has. Up to the
+part `C³ / (C³ + T³)`, where `C` and `T` are the weight decays of the first and the second, the weight
+decay rises, there it is `(C³ + T³) ^ (1/3)`, and from there on it falls all the way to `C`. If both
+lead by the same number, a part of the scores is that part of the lead.
 
-So with the leads held a table is at rest against every clock that stands beside it in units of its
-own. It says nothing of ways on which the units of the table change their shape
-(`TurnTable.lean`). -/
+It compares the weight decay on one way, on which both layers keep their shape. It says nothing of
+ways on which the units of the table change theirs (`TurnTable.lean`), or of the loss, and `C` and `T`
+are those of the two layers at hand, not the least ones of their kind. The example is in
+`ShareNumbers.lean`. -/
 theorem mix_pass [AddCommGroup G] {clock table : Layer G} {seen : Finset (G × G)}
     (clock_leads : clock.Leads seen) (table_leads : table.Leads seen) (clock_pos : 0 < clock.decay)
     (table_pos : 0 < table.decay) :

@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.TableAtRest.EqualWitness
+public import Transformer.TwoBases.TableAtRest.EqualUnits
 public import Transformer.TwoBases.TableAtRest.NotAtRest
 public import Transformer.TwoBases.TableAtRest.PairWitness
 public import Transformer.TwoBases.TableAtRest.PlainDescent
