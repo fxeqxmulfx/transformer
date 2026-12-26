@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSecondDerivative
+public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSeenWitness
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersUnits
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersWideFit
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersWitnessSaddle
@@ -50,7 +51,9 @@ real arithmetic with a constant rate after the warmup, unless a file says otherw
   a very small decay such a point answers every question of `a / b + c` modulo `97`
   (`FlatSpectrum.DivisionSum.AdamAnswers`). `AnswersWide*`: in a model wider than `m + n` the decay
   need not be small against `ε` (`FlatSpectrum.DivisionSum.AdamWideSeen`, `AdamWideHidden`,
-  `AdamWideZero`).
+  `AdamWideZero`). `AnswersSpread` to `AnswersSeen`: for a table of phases `left i · right c` the
+  seen cells are fitted from the width `n + count` on, when `count` and `ε / decay` satisfy an
+  inequality between real numbers (`exists_errors_le`).
 
 **A second reading.** The statements listed here, and no others, were compared, term by term, with
 the text of `CustomAdamW.step`, `_scheduler_lr`, `configure_optimizers`, `_step` and
