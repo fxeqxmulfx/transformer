@@ -13,7 +13,6 @@ characters (`EndsMain`), for the training of all units at once in `TrainingJoint
   `96` lines of the denominator (`SharedLines`) one unit of the first layer, which serves all of
   these waves.
 * `layerRead_shared`, `heightAt_shared`: what the units of the second layer read and have.
-* `sharedRest_network`: with matching scales the network is at rest in the sense of `SharedRest`.
 -/
 
 @[expose] public section

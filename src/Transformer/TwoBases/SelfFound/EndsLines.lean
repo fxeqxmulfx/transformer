@@ -10,8 +10,8 @@ characters (`EndsMain`).
 
 * `SharedLines`: `96` orthonormal functions of the denominator, each of which is only multiplied by
   a constant when `b` is multiplied by `r`, for each wave `x ↦ ψ (r * x)`. The Dirichlet characters
-  are such functions for all waves. For waves with `r` in a proper subgroup there are others
-  (`EndsHalves`).
+  are such functions for all waves. For the waves of the squares mixtures of two characters are too
+  (`EndsMixtures`).
 * `SharedLines.sum_partner`: with one set of numerators, the partners of the lines, they make every
   one of these waves of `a / b`.
 -/

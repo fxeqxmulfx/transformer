@@ -17,7 +17,7 @@ The lines of a table are not singled out by one wave. The partners of any orthon
 `b` are orthonormal again (`inner_partner`), and the inequality `sum_product_le` behind this file
 sees only such inner products, so any such functions do as well (`JointBasis`). This freedom ends
 when the same units serve a second wave whose ratio to the first generates the nonzero residues
-(`character_of_two_waves` in `JointTwoWaves`). `EndsShared` has what is left of it for other waves.
+(`character_of_two_waves` in `JointTwoWaves`). `EndsAgree` has what is left of it for other ratios.
 -/
 
 @[expose] public section

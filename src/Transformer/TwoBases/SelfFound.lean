@@ -3,7 +3,6 @@ module
 public import Transformer.TwoBases.SelfFound.DynamicsDirichletRace
 public import Transformer.TwoBases.SelfFound.DynamicsLayer
 public import Transformer.TwoBases.SelfFound.DynamicsWaveRace
-public import Transformer.TwoBases.SelfFound.EndsCounts
 public import Transformer.TwoBases.SelfFound.EndsExplicit
 public import Transformer.TwoBases.SelfFound.EndsMain
 public import Transformer.TwoBases.SelfFound.ForcedPrecisionTolerance
@@ -35,9 +34,9 @@ characters. Here the data are the plain labels: `1` at the right answer and `0` 
 **In short.** Inside each of the two operations, yes, for two layers of units that multiply their
 inputs. That the task consists of two operations is told to the network, by training one layer after
 the other. With both layers trained at once the two bases are one end among several, and each has
-starts of positive volume near it: no weights at all, a part of the denominators, one wave or half
-of the waves without the characters, and any number of waves with them. Which of them the usual
-random starts find is not proved.
+starts of positive volume near it: no weights at all, a part of the denominators, one wave with a
+table of the denominators, half of the waves with two characters mixed in each unit, and any number
+of waves with one character in each unit. Which of them the usual random starts find is not proved.
 
 ## What it finds by itself
 
@@ -76,8 +75,8 @@ from the operations:
   exact fits of least weight decay have them (`two_bases_of_least_decay`; `least_size` for one
   operation), and with a small weight decay every global minimum is close to them
   (`two_bases_of_small_decay`). Scores that are only close to the labels give units close to
-  characters, but the precision that this asks for is far below the rounding of a real run
-  (`two_bases_near`).
+  characters, up to a share of the unit (`two_bases_near_in_proportion`), but the precision that
+  this asks for is far below the rounding of a real run.
 
 ## What is chosen by hand
 
@@ -121,13 +120,15 @@ says what is possible, and not what is usual.
 * *A part of the division.* For every nonempty set of denominators some runs start and end with
   right answers for these, in a local minimum, and with some wrong ones for every other denominator
   (`joint_descent_stops_at_a_part`).
-* *Half of the waves, and no characters.* Some runs end in a local minimum with little more than
-  half of the loss of the network without weights, where every question is answered right by more
-  than a third of what the labels ask for, and no unit of the first layer is near a Dirichlet
-  character (`joint_descent_ends_at_half_the_loss`). They end near a network with the waves of the
-  48 squares modulo 97 (`runs_end_near_sharedNetwork`). Each unit of its first layer is a character
-  on the squares and zero on the other residues, or the other way round, and serves all of these
-  waves (`sharedLines_halves`).
+* *Half of the waves, and two characters in each unit.* Some runs end in a local minimum with little
+  more than half of the loss of the network without weights, where every question is answered right
+  by more than a third of what the labels ask for, and no unit of the first layer is near one
+  Dirichlet character (`joint_descent_ends_at_half_the_loss`). They have the waves of the 48 squares
+  modulo 97. These waves cannot tell a character from its product with the Legendre symbol, and each
+  unit of the first layer mixes the two evenly. Runs end with any proportion of them, chosen
+  beforehand, and always at the same loss, with the pure characters too
+  (`squares_end_with_any_mixture`). Units that serve all of these waves can hold nothing else
+  (`two_characters_of_squares`).
 * *Any of the waves, with the characters.* For every nonempty set of waves that are not constant
   some runs end with one unit for each of them and one for each character, with all answers right
   (`joint_descent_ends_with_any_waves`).
@@ -138,32 +139,32 @@ loss of the network without weights, so one wave leaves 446,976 of 451,632
 labels ask for `1`. The answers are right because only the order of the scores counts. A run that
 fits better ends elsewhere: if its loss is below `4656 * (97 - n)` at some step, it ends with
 weights in more than `n` units of each layer (`joint_descent_keeps_many_units`). These units need
-not hold characters. No level of the loss above 228,144 asks for that, for with a small enough
-weight decay the runs with half of the waves end below it. With exactly 97 units in each layer and a
-tiny weight decay an explicit level does ask for it, a multiple of the weight decay
-(`characters_of_low_loss`). What holds between the two is not proved.
+not hold one character each. At widths of at least 96 and 48 and a small enough weight decay no
+level above 228,144 asks for that, for the runs with half of the waves end below it. With exactly 97
+units in each layer and a tiny weight decay an explicit level does ask for it, a multiple of the
+weight decay (`characters_of_low_loss`). What holds between the two is not proved.
 
 What asks for the characters? Not one wave: for it every orthonormal basis of the functions of `b`,
 a table or the characters, gives the same scores at the same loss (`jointScores_basisNetwork`,
 `jointLoss_basisNetwork`). Nor just any more waves, but waves whose ratios generate the nonzero
 residues. If the same numerators are the best ones for two waves with such a ratio, up to a factor,
 the denominators of the unit are a Dirichlet character (`character_of_two_waves`), and every
-character serves all waves in this way (`partner_character`). The ratios of the 48 squares are
-squares and do not generate the others, and there other functions do as well. With more than 48
-waves the ratios always generate, and units that serve all of them have characters
-(`SharedLines.exists_character`). That is algebra: that a training makes its units serve many waves
-is not proved. The other known reasons are an exact fit with the fewest units and the least weight
-decay, from above.
+character serves all waves in this way (`partner_character`). For any other ratio all characters
+with a share in the unit agree at it (`agree_of_two_waves`). The ratios of the 48 squares are
+squares, and that leaves at most two characters in each unit. With more than 48 waves the ratios
+always generate, and units that serve all of them have characters (`SharedLines.exists_character`).
+That is algebra: that a training makes its units serve many waves is not proved. The other known
+reasons are an exact fit with the fewest units and the least weight decay, from above.
 
 ## What is open
 
 * **Both layers at once, from a usual random start.** The starts of the theorems lie near the ends.
   Which share of the random starts goes to which end is not proved. Nor is it whether a run with a
-  loss below 228,144, little more than half of that without weights, must end with the characters.
-  Above this level it need not (`joint_descent_ends_at_half_the_loss`). In a small experiment with
-  this network and a small weight decay, 16 of 16 random starts of one range of sizes came to all
-  answers right with nearly all characters and waves. Smaller starts were not done in the time
-  given, and larger weight decay emptied the network
+  loss below 228,144, little more than half of that without weights, must end with one character in
+  each unit. A little above this level it need not (`joint_descent_ends_at_half_the_loss`). In a
+  small experiment with this network and a small weight decay, 16 of 16 random starts of one range
+  of sizes came to all answers right with nearly all characters and waves. Smaller starts were not
+  done in the time given, and larger weight decay emptied the network
   (`experiments/capri_milli_convergence/tracks/joint-layers.md`).
 * **How fast.** Every choice of rates works that fits the starts, by a condition on the three sizes
   of each unit at its start (`two_bases_at_every_rate`). A far larger rate fails when none of the

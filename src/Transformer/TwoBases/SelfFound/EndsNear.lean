@@ -89,7 +89,9 @@ lemma volume_tableAt_le (weights : AllWeights k l)
 
 variable [Fintype l]
 
-/-- **The loss near a network at rest**, by one number. -/
+/-- **The loss near a network whose tables are nearly even, from below**, by one number. All
+hypotheses are about the weights themselves. `EndsRest` shows that they hold near a network with
+even tables, and `EndsShared` has an example. -/
 theorem le_jointLoss_of_near [Nonempty waves] {depth root decay : ℝ} (decay_nonneg : 0 ≤ decay)
     (root_eq : root ^ 6 = 97 * waves.card)
     (rests : decay * (√(864 * waves.card) * root) =

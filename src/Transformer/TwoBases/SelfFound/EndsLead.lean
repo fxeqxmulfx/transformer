@@ -13,8 +13,8 @@ characters (`EndsMain`).
   sum is half of a Gauss sum less `1 / 2`.
 * `lead_of_squares`: so with these waves the right answer leads by more than `1 / 3`, where the
   labels ask for `1`.
-* `exists_root`, `pressure_le`: the bound on the weight decay in `exists_sharedNetwork_minimum`,
-  in numbers.
+* `exists_root`, `pressure_le`, `cube_of_product`, `five_lt_cube`: the sizes and the bound on the
+  weight decay in `exists_sharedNetwork_minimum`, in numbers.
 -/
 
 @[expose] public section
@@ -91,6 +91,20 @@ lemma pressure_le {count root most : ℝ} (count_pos : 0 < count) (root_eq : roo
     absurd (pow_lt_pow_left₀ more most_pos.le (by norm_num : 6 ≠ 0)) ?_
   rw [mul_pow, root_eq, show √(864 * count) ^ 6 = (√(864 * count) ^ 2) ^ 3 by ring,
     Real.sq_sqrt (by positivity)]
+  linarith
+
+/-- What the sizes at rest say of the third powers. -/
+lemma cube_of_product {count root depth first second : ℝ} (root_pos : 0 < root)
+    (root_eq : root ^ 6 = 97 * count) (product : first * second = root * depth) :
+    (first * second) ^ 3 = depth ^ 3 * √(97 * count) := by
+  have root_cube : √(97 * count) = root ^ 3 := by
+    rw [← root_eq, show root ^ 6 = (root ^ 3) ^ 2 by ring, Real.sqrt_sq (by positivity)]
+  rw [product, root_cube]
+  ring
+
+lemma five_lt_cube {depth : ℝ} (deep : 942 / 1000 ≤ depth) : 5 < 6 * depth ^ 3 := by
+  have := pow_le_pow_left₀ (by norm_num) deep 3
+  norm_num at this
   linarith
 
 /-- The waves at their full size, at the distance `1` from the right answer. -/

@@ -18,7 +18,8 @@ So with one wave right answers do not need the characters, and nothing in the lo
 them. What asks for them is a second wave whose ratio to the first generates the nonzero residues
 (`character_of_two_waves` in `JointTwoWaves`), an exact fit with the least number of units
 (`two_bases_forced`), or the least weight decay (`two_bases_of_least_decay`,
-`two_bases_of_small_decay`). Without such a ratio even `48` waves do not ask for them (`EndsMain`).
+`two_bases_of_small_decay`). Without such a ratio even `48` waves leave each unit a mixture of two
+characters (`EndsMain`).
 -/
 
 @[expose] public section

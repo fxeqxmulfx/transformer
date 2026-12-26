@@ -52,7 +52,7 @@ place in the two bases, up to the share `tolerance` of its own size: the functio
 of each unit of the first layer is near a multiple of a Dirichlet character, with every character in
 some unit, and the functions of each unit of the second layer are near multiples of an additive
 wave, each wave in one unit. For a `tolerance` below `1` this shuts out a unit without weights and a
-unit that is zero at some denominator, as with a character on the squares only (`halfLine`).
+unit that is zero at some denominator, as an even `mixture` is.
 
 There are such weights from `bound = 54` on (`exists_cheapest_weights`), and `bound` can be any
 larger number, for a smaller weight decay.

@@ -1,24 +1,27 @@
 module
 
+public import Transformer.TwoBases.SelfFound.EndsLead
 public import Transformer.TwoBases.SelfFound.EndsNetwork
-public import Transformer.TwoBases.SelfFound.EndsSquares
 
 /-!
-# The network whose first layer serves several waves is at rest
+# The network whose first layer serves several waves has the same table at each of them
 
 Source: the question below which loss a run on `a / b + c` modulo 97 must end with Dirichlet
 characters (`EndsMain`), for the training of all units at once in `TrainingJoint`.
 
 * `taken_shared`: each reader takes the same share `depth ^ 3` of its wave.
-* `sharedRest_network`: so the network is at rest in the sense of `SharedRest`.
+* `evenTables_network`: so the network has even tables (`EvenTables`).
+* `exists_evenTables`: one such network, with all that the bounds of `EndsNear` and `EndsRest` ask
+  for.
 -/
 
 @[expose] public section
 
 namespace Transformer.TwoBases.SelfFound
 
-open Finset
+open Finset Topology
 open scoped ComplexConjugate
+open Transformer.Grokking.FlatSpectrum
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
 attribute [local instance] fact97
@@ -67,11 +70,12 @@ lemma taken_shared (lines : SharedLines waves line turn) [Nonempty waves]
   push_cast
   ring
 
-/-- **The network is at rest.** -/
-theorem sharedRest_network (lines : SharedLines waves line turn) [Nonempty waves]
+/-- **The table of each wave is the same multiple of the identity.** That the gradient is zero is
+not said here, and holds at matching sizes only. -/
+theorem evenTables_network (lines : SharedLines waves line turn) [Nonempty waves]
     (second_pos : 0 < second)
     (fits : (first * second) ^ 3 = depth ^ 3 * √(97 * waves.card)) :
-    SharedRest reader depth (second ^ 2) network where
+    EvenTables reader depth (second ^ 2) network where
   table r := by
     ext b b'
     simp only [tableAt, waveTable, Matrix.of_apply, Matrix.smul_apply, Matrix.one_apply,
@@ -117,11 +121,61 @@ theorem sharedRest_network (lines : SharedLines waves line turn) [Nonempty waves
       ring
 
 /-- The wave `ψ` with the `96` characters and all six sizes equal to `1`. -/
-example := sharedRest_network (waves := {1}) (Function.Embedding.refl _) (Function.Embedding.refl _)
+example := evenTables_network (waves := {1}) (Function.Embedding.refl _) (Function.Embedding.refl _)
   (sharedLines_characters {1}) (first := 1) (second := 1) (depth := (√97)⁻¹ ^ (1 / 3 : ℝ)) one_pos
   (by
     have root : √(97 : ℝ) ≠ 0 := by positivity
     rw [← Real.rpow_natCast ((√97)⁻¹ ^ (1 / 3 : ℝ)), ← Real.rpow_mul (by positivity)]
     norm_num [root])
+
+/-- The wave `ψ` with the `96` characters at the sizes of `exists_rest_scales`, for the weight decay
+`1`: a network that `eventually_le_jointLoss` and `le_jointLoss_of_near` apply to. -/
+lemma exists_evenTables : ∃ (depth height root : ℝ) (point : AllWeights (ZMod 97)ˣ (ZMod 97)ˣ),
+    0 < depth ∧ 0 < height ∧ 5 < 6 * depth ^ 3 ∧ depth ^ 3 < 1 ∧
+    root ^ 6 = 97 * ({1} : Finset (ZMod 97)ˣ).card ∧
+    1 * (√(864 * ({1} : Finset (ZMod 97)ˣ).card) * root) =
+      9312 * ({1} : Finset (ZMod 97)ˣ).card * (3 * (depth ^ 2 * (1 - depth ^ 3))) ∧
+    1 * height = 9312 * (depth ^ 3 * (1 - depth ^ 3)) ∧
+    EvenTables (Function.Embedding.subtype (· ∈ ({1} : Finset (ZMod 97)ˣ))) depth height point ∧
+    ∀ u ∉ Set.range (Function.Embedding.subtype (· ∈ ({1} : Finset (ZMod 97)ˣ))), ∀ index,
+      point (.inr (u, index)) = 0 := by
+  have count_pos := card_waves_pos (waves := {1})
+  obtain ⟨root, root_pos, root_eq⟩ := exists_root count_pos
+  have pressure := pressure_le (most := 65) count_pos root_eq (by norm_num)
+    (by rw [card_singleton]; norm_num)
+  obtain ⟨depth, first, second, depth_pos, -, second_pos, deep, shallow, rests, product, -, pace⟩ :=
+    exists_rest_scales count_pos one_pos root_pos
+      (by rw [one_mul]; exact pressure.trans_lt (by rw [card_singleton]; norm_num))
+  exact ⟨depth, second ^ 2, root, _, depth_pos, pow_pos second_pos 2, five_lt_cube deep, shallow,
+    root_eq, rests, pace, evenTables_network (Function.Embedding.refl _) _
+      (sharedLines_characters {1}) second_pos (cube_of_product root_pos root_eq product),
+    fun _ outside index => second_shared_eq_zero _ _ _ _ first second outside index⟩
+
+/-- No weights near this network, with one unit in the second layer, have a loss below the bound. -/
+example : ∃ (depth : ℝ) (point : AllWeights (ZMod 97)ˣ (ZMod 97)ˣ), ∀ᶠ weights in 𝓝 point,
+    (∀ u ∉ Set.range (Function.Embedding.subtype (· ∈ ({1} : Finset (ZMod 97)ˣ))), ∀ index,
+      weights (.inr (u, index)) = 0) →
+    451632 + 9312 * ({1} : Finset (ZMod 97)ˣ).card * well 1 depth depth ≤ jointLoss 1 weights := by
+  obtain ⟨depth, height, root, point, depth_pos, height_pos, deep, shallow, root_eq, rests, pace,
+    tables, -⟩ := exists_evenTables
+  exact ⟨depth, point, eventually_le_jointLoss _ depth_pos height_pos one_pos deep shallow root_eq
+    rests pace tables⟩
+
+/-- The network itself meets the hypotheses of `le_jointLoss_of_near`. -/
+example : ∃ (depth : ℝ) (point : AllWeights (ZMod 97)ˣ (ZMod 97)ˣ),
+    451632 + 9312 * ({1} : Finset (ZMod 97)ˣ).card * well 1 depth depth ≤ jointLoss 1 point := by
+  obtain ⟨depth, height, root, point, depth_pos, height_pos, deep, shallow, root_eq, rests, pace,
+    tables, idle⟩ := exists_evenTables
+  have diagonal := tables.meanDiagonal_eq height_pos
+  have h := le_jointLoss_of_near _ zero_le_one root_eq rests idle
+    (fun r wave differs => by rw [tables.aside r wave differs, norm_zero]; exact zero_le_one)
+    (tables.strengthAt_pos height_pos)
+    (fun r => by rw [tables.evenShare_eq height_pos]; norm_num)
+    (by rw [diagonal]; exact pow_pos depth_pos 3)
+    (by rw [tables.unevenness_eq depth_pos height_pos]; simp [frobeniusSq])
+    (tables.near_lt depth_pos height_pos deep shallow pace).le
+    (tables.steep_lt depth_pos height_pos deep rests).le
+  rw [tables.levelAt_eq depth_pos height_pos] at h
+  exact ⟨depth, point, h⟩
 
 end Transformer.TwoBases.SelfFound

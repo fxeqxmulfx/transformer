@@ -1,6 +1,6 @@
 module
 
-public import Transformer.TwoBases.SelfFound.EndsHalves
+public import Transformer.TwoBases.SelfFound.EndsMixtures
 public import Mathlib.GroupTheory.Index
 
 /-!
@@ -13,7 +13,9 @@ characters (`EndsMain`).
   characters. For `48` waves this is false: `exists_shared_not_character`.
 
 A function that a wave turns by a constant is turned by constants by the whole subgroup that these
-waves generate. A proper subgroup of the `96` nonzero residues has at most `48` elements.
+waves generate. A proper subgroup of the `96` nonzero residues has at most `48` elements. What the
+`48` squares leave is two characters in a line at most (`two_characters_of_squares` in
+`EndsAgree`).
 -/
 
 @[expose] public section
@@ -93,25 +95,30 @@ theorem SharedLines.exists_character {waves : Finset (ZMod 97)ˣ}
   rw [MulChar.ofUnitHom_coe, MonoidHom.coe_toHomUnits, mul_comm, h]
   rfl
 
-/-- **For `48` waves this is false**: the waves of the squares share the half lines, and none of
-these is a multiple of a character. -/
+/-- **For `48` waves this is false**: the waves of the squares share the even mixtures of two
+characters (`mixedLine`), and none of these is a multiple of a character. -/
 theorem exists_shared_not_character : ∃ (waves : Finset (ZMod 97)ˣ)
     (line turn : (ZMod 97)ˣ → (ZMod 97)ˣ → ℂ), waves.card = 48 ∧ SharedLines waves line turn ∧
       ∀ i, ¬∃ character : MulChar (ZMod 97) ℂ, ∃ scale, ∀ b : (ZMod 97)ˣ,
         line i b = scale * character (b : ZMod 97) := by
-  refine ⟨squares, halfLine, _, card_squares, sharedLines_halves, ?_⟩
+  refine ⟨squares, mixedLine √(1 / 2) √(1 / 2), _, card_squares,
+    sharedLines_mixed half_add_half, ?_⟩
   rintro i ⟨character, scale, values⟩
   have unimodular (b : (ZMod 97)ˣ) : character (b : ZMod 97) * conj (character (b : ZMod 97)) =
       1 := by
     rw [conj_character, ← MulChar.mul_apply, mul_inv_cancel, MulChar.one_apply_coe]
-  have part := norm_sq_halfLine_le i character
-  have own := sharedLines_halves.orthonormal i i
-  have first : ∑ b, halfLine i b * conj (character (b : ZMod 97)) = 96 * scale := by
+  have part := norm_sq_mixedLine_le √(1 / 2) √(1 / 2) i character
+  rw [max_self, Real.sq_sqrt (by norm_num)] at part
+  have own := (sharedLines_mixed half_add_half).orthonormal i i
+  have first : ∑ b, mixedLine √(1 / 2) √(1 / 2) i b * conj (character (b : ZMod 97)) =
+      96 * scale := by
     simp only [values, mul_assoc, unimodular, mul_one, sum_const, card_univ, card_nonzero,
       nsmul_eq_mul]
     norm_num
-  have second : ∑ b, halfLine i b * conj (halfLine i b) = 96 * (scale * conj scale) := by
-    have term (b : (ZMod 97)ˣ) : halfLine i b * conj (halfLine i b) = scale * conj scale := by
+  have second : ∑ b, mixedLine √(1 / 2) √(1 / 2) i b * conj (mixedLine √(1 / 2) √(1 / 2) i b) =
+      96 * (scale * conj scale) := by
+    have term (b : (ZMod 97)ˣ) : mixedLine √(1 / 2) √(1 / 2) i b *
+        conj (mixedLine √(1 / 2) √(1 / 2) i b) = scale * conj scale := by
       rw [values, map_mul]
       linear_combination scale * conj scale * unimodular b
     simp only [term, sum_const, card_univ, card_nonzero, nsmul_eq_mul]

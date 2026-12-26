@@ -170,8 +170,11 @@ theorem eventually_kept_le {point : AllWeights k l} (quiet : kept first second p
   rw [jointLoss, jointLoss, norm_sq_eq_kept_add first second weights]
   linarith
 
-/-- Around the network without weights, with nothing kept. -/
-example := eventually_kept_le (k := Fin 97) (l := Fin 97) ∅ ∅ (point := 0)
-  (kept_eq_self ∅ ∅ (fun _ _ _ => rfl) fun _ _ _ => rfl) one_pos
+/-- Around a network with one unit in each layer, all of whose weights are `1`, at widths `97` and
+`97` and weight decay `1`. -/
+example := eventually_kept_le (k := Fin 97) (l := Fin 97) {0} {0}
+  (point := kept {0} {0} (WithLp.toLp 2 fun _ => 1))
+  (kept_eq_self _ _ (fun _ outside index => kept_first_idle _ _ _ outside index)
+    fun _ outside index => kept_second_idle _ _ _ outside index) one_pos
 
 end Transformer.TwoBases.SelfFound
