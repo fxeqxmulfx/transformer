@@ -119,7 +119,7 @@ theorem floor_lt_guessLoss (scores : Question → ZMod 97 → ℝ) :
 sum of a function of `(a, b)`, one of `(a, c)` and one of `(b, c)`, each with the candidate, the
 last one also with whether `a = 0`. It says nothing of the number of right answers
 (`exists_ranks_half_near_floor` in `Ranking`). -/
-theorem floor_lt_taskLoss {scores : Question → ZMod 97 → ℝ} (lacks : LacksQuotient scores) :
+theorem floor_lt_taskLoss {scores : Question → ZMod 97 → ℝ} (lacks : LacksJointUse scores) :
     96 / 97 * Real.log 96 < taskLoss scores := by
   rw [taskLoss_eq, signal_eq_zero lacks, zero_div, sub_zero]
   exact floor_lt_guessLoss scores
@@ -128,12 +128,12 @@ theorem floor_lt_taskLoss {scores : Question → ZMod 97 → ℝ} (lacks : Lacks
 def levelScores (level : ℝ) (question : Question) (candidate : ZMod 97) : ℝ :=
   if candidate = question.2 then if question.1.1 = 0 then level else -level else 0
 
-lemma lacksQuotient_levelScores (level : ℝ) : LacksQuotient (levelScores level) :=
+lemma lacksJointUse_levelScores (level : ℝ) : LacksJointUse (levelScores level) :=
   ⟨0, fun numerator summand => levelScores level ((numerator, 1), summand), 0,
     fun question candidate => by simp [levelScores]⟩
 
 example : 96 / 97 * Real.log 96 < taskLoss (levelScores 1) :=
-  floor_lt_taskLoss (lacksQuotient_levelScores 1)
+  floor_lt_taskLoss (lacksJointUse_levelScores 1)
 
 /-- **The scores of the standstill come within `exp (-level)` of the floor.** -/
 theorem taskLoss_levelScores_le (level : ℝ) :
@@ -179,14 +179,14 @@ theorem taskLoss_levelScores_le (level : ℝ) :
         (96 / 97 * Real.log 96 + Real.exp (-level)) * 903264 := by
     rw [sum_by_numerator]
     ring
-  rw [taskLoss_eq, signal_eq_zero (lacksQuotient_levelScores level), zero_div, sub_zero, guessLoss,
+  rw [taskLoss_eq, signal_eq_zero (lacksJointUse_levelScores level), zero_div, sub_zero, guessLoss,
     div_le_iff₀ (by norm_num), ← total]
   exact sum_le_sum fun question _ => single question
 
 /-- **`96 / 97 · log 96` is the greatest lower bound of the loss without `a`, `b` and `c`
 together.** It is not reached: that takes the probability `0` for `c` when `a ≠ 0`. -/
 theorem isGLB_taskLoss :
-    IsGLB (taskLoss '' {scores | LacksQuotient scores}) (96 / 97 * Real.log 96) := by
+    IsGLB (taskLoss '' {scores | LacksJointUse scores}) (96 / 97 * Real.log 96) := by
   refine ⟨?_, fun bound below => ?_⟩
   · rintro _ ⟨scores, lacks, rfl⟩
     exact (floor_lt_taskLoss lacks).le
@@ -194,7 +194,7 @@ theorem isGLB_taskLoss :
         Filter.atTop (nhds (96 / 97 * Real.log 96 + 0)) :=
       (Real.tendsto_exp_neg_atTop_nhds_zero).const_add _
     rw [add_zero] at limit
-    exact ge_of_tendsto' limit fun level => (below ⟨_, lacksQuotient_levelScores level, rfl⟩).trans
+    exact ge_of_tendsto' limit fun level => (below ⟨_, lacksJointUse_levelScores level, rfl⟩).trans
       (taskLoss_levelScores_le level)
 
 end Transformer.TwoBases.Standstill

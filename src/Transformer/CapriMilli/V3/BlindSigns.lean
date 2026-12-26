@@ -100,7 +100,7 @@ lemma signal_oneOrTwo : signal (fun question candidate => oneOrTwo question.1.1 
 theorem signal_signProduct : signal (fun question candidate => numberSign question.1.1 *
     numberSign (question.1.2 : ZMod 97) * numberSign question.2 * numberSign candidate) =
       92 / 3 := by
-  have lacks : LacksQuotient fun question candidate =>
+  have lacks : LacksJointUse fun question candidate =>
       -2 * (numberSign question.1.1 * numberSign (question.1.2 : ZMod 97) * oneOrTwo candidate) +
         4 * (numberSign question.1.1 * oneOrTwo question.2 * oneOrTwo candidate) +
           -8 * (oneOrTwo (question.1.2 : ZMod 97) * oneOrTwo question.2 * oneOrTwo candidate) :=

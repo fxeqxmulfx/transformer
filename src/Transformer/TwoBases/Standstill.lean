@@ -16,7 +16,7 @@ right on 2/97 of the questions. In the order of the argument:
 
 * `Defs`, `Signal`: this guess is the mean of the right answers over `b`. What it misses of the
   labels adds up to `0` over each of `a`, `b`, `c` and the candidate, so scores that never use the
-  three numbers together (`LacksQuotient`) hold nothing of it.
+  three numbers together (`LacksJointUse`) hold nothing of it.
 * `Floor`: the mean cross-entropy of such scores is above `96 / 97 · log 96 ≈ 4.517`, comes as near
   to it as one likes, and never gets there.
 * `Count`, `Ranking`: a reply that does not read `b` is right on 2/97 of the questions at most, and

@@ -12,10 +12,10 @@ parts has a slope to follow."
 
 * `hasDerivAt_taskLoss_sub_guessLoss`: along any path of scores the loss moves as the loss against
   the guess does, less the signal in the velocity of the scores.
-* `hasDerivAt_taskLoss_iff_of_lacksQuotient`: when that velocity does not use `a`, `b` and `c`
+* `hasDerivAt_taskLoss_iff_of_lacksJointUse`: when that velocity does not use `a`, `b` and `c`
   together, the two losses have the same derivative. To first order such a change is worth to the
   network what it would be worth with labels drawn from the guess.
-* `lacksQuotient_of_numerators`, `lacksQuotient_of_denominators`: in the two layers of product units
+* `lacksJointUse_of_numerators`, `lacksJointUse_of_denominators`: in the two layers of product units
   of `SelfFound.Defs`, suppose that the first layer does not tell the nonzero `a` apart, or does not
   read `b`. Then the scores lack the quotient, whatever all the other parts are.
 * `single_part_floor`: so if it does neither, a change of any one of the six parts leaves the loss
@@ -76,10 +76,10 @@ lemma hasFDerivAt_sum_of_forall_eq_zero {E index other : Type*} [NormedAddCommGr
 
 /-- **The signal does not move when every change of the scores lacks the quotient**, for scores that
 depend on any number of weights. -/
-theorem hasFDerivAt_signal_of_lacksQuotient {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+theorem hasFDerivAt_signal_of_lacksJointUse {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {scores : E → Question → ZMod 97 → ℝ} {point : E} (smooth : ∀ question candidate,
       DifferentiableAt ℝ (fun other => scores other question candidate) point)
-    (lacks : ∀ direction, LacksQuotient fun question candidate =>
+    (lacks : ∀ direction, LacksJointUse fun question candidate =>
       fderiv ℝ (fun other => scores other question candidate) point direction) :
     HasFDerivAt (fun other => signal (scores other)) (0 : E →L[ℝ] ℝ) point :=
   hasFDerivAt_sum_of_forall_eq_zero smooth fun direction => signal_eq_zero (lacks direction)
@@ -87,10 +87,10 @@ theorem hasFDerivAt_signal_of_lacksQuotient {E : Type*} [NormedAddCommGroup E] [
 /-- **A change that does not use `a`, `b` and `c` together feels only the guess**: if the scores
 move with such a velocity, the loss has the derivative that it would have with labels drawn from the
 guess of the standstill, and has one when that has. The scores themselves may be any. -/
-theorem hasDerivAt_taskLoss_iff_of_lacksQuotient {path : ℝ → Question → ZMod 97 → ℝ}
+theorem hasDerivAt_taskLoss_iff_of_lacksJointUse {path : ℝ → Question → ZMod 97 → ℝ}
     {velocity : Question → ZMod 97 → ℝ} {time slope : ℝ} (moves : ∀ question candidate,
       HasDerivAt (fun moment => path moment question candidate) (velocity question candidate) time)
-    (lacks : LacksQuotient velocity) :
+    (lacks : LacksJointUse velocity) :
     HasDerivAt (fun moment => taskLoss (path moment)) slope time ↔
       HasDerivAt (fun moment => guessLoss (path moment)) slope time := by
   have difference := hasDerivAt_taskLoss_sub_guessLoss moves
@@ -105,11 +105,11 @@ variable {k l channel : Type*} [Fintype k] [Fintype l] [Fintype channel]
 
 /-- **A first layer that does not tell the nonzero `a` apart gives no quotient**, whatever it reads
 of `b` and whatever the second layer is. -/
-theorem lacksQuotient_of_numerators {numerator : k → ZMod 97 → ℂ}
+theorem lacksJointUse_of_numerators {numerator : k → ZMod 97 → ℂ}
     (alike : ∀ unit first second, first ≠ 0 → second ≠ 0 →
       numerator unit first = numerator unit second) (denominator : k → (ZMod 97)ˣ → ℂ)
     (write : k → channel → ℂ) (read : l → channel → ℂ) (summand out : l → ZMod 97 → ℂ) :
-    LacksQuotient fun question candidate =>
+    LacksJointUse fun question candidate =>
       (twoLayerScores numerator denominator write read summand out question candidate).re := by
   refine ⟨0, 0, fun zero divisor other candidate => (twoLayerScores numerator denominator write read
     summand out ((if zero then 0 else 1, divisor), other) candidate).re,
@@ -122,11 +122,11 @@ theorem lacksQuotient_of_numerators {numerator : k → ZMod 97 → ℂ}
   simp [twoLayerScores, same]
 
 /-- **A first layer that does not read `b` gives no quotient**, whatever else it does. -/
-theorem lacksQuotient_of_denominators (numerator : k → ZMod 97 → ℂ)
+theorem lacksJointUse_of_denominators (numerator : k → ZMod 97 → ℂ)
     {denominator : k → (ZMod 97)ˣ → ℂ}
     (alike : ∀ unit first second, denominator unit first = denominator unit second)
     (write : k → channel → ℂ) (read : l → channel → ℂ) (summand out : l → ZMod 97 → ℂ) :
-    LacksQuotient fun question candidate =>
+    LacksJointUse fun question candidate =>
       (twoLayerScores numerator denominator write read summand out question candidate).re := by
   refine ⟨0, fun dividend other candidate => (twoLayerScores numerator denominator
     write read summand out ((dividend, 1), other) candidate).re, 0, fun question candidate => ?_⟩
@@ -146,9 +146,9 @@ theorem single_part_floor {numerator : k → ZMod 97 → ℂ} {denominator : k �
     ∀ changed : k → (ZMod 97)ˣ → ℂ, 96 / 97 * Real.log 96 < taskLoss fun question candidate =>
       (twoLayerScores numerator changed write read summand out question candidate).re :=
   ⟨fun changed => floor_lt_taskLoss
-      (lacksQuotient_of_denominators changed denominators_alike write read summand out),
+      (lacksJointUse_of_denominators changed denominators_alike write read summand out),
     fun changed => floor_lt_taskLoss
-      (lacksQuotient_of_numerators numerators_alike changed write read summand out)⟩
+      (lacksJointUse_of_numerators numerators_alike changed write read summand out)⟩
 
 /-- **Either reading alone is worth nothing, and both together give every answer.** There are parts
 `write`, `read`, `summand` and `out`, for two layers of 97 units, with which the network that reads
@@ -181,10 +181,10 @@ end ProductUnits
 first layer sees only whether `a = 0`. -/
 
 example (slope : ℝ) :=
-  hasDerivAt_taskLoss_iff_of_lacksQuotient (slope := slope) (path := fun level question candidate =>
+  hasDerivAt_taskLoss_iff_of_lacksJointUse (slope := slope) (path := fun level question candidate =>
     level * levelScores 1 question candidate) (fun question candidate => by
       simpa using (hasDerivAt_id (1 : ℝ)).mul_const (levelScores 1 question candidate))
-    (lacksQuotient_levelScores 1)
+    (lacksJointUse_levelScores 1)
 
 example (write : Fin 2 → Fin 3 → ℂ) (read : Fin 4 → Fin 3 → ℂ)
   (summand out : Fin 4 → ZMod 97 → ℂ) :=

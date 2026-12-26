@@ -97,7 +97,7 @@ theorem signal_valueWeights (activationBound size : ℝ) :
     0 + count * height * (numberSign question.2 * height +
         scale * even * (numberSign question.1.1 + numberSign question.2)) * numberSign candidate +
       count * height * scale * even * numberSign (question.1.2 : ZMod 97) * numberSign candidate
-  have lacks : LacksQuotient apart :=
+  have lacks : LacksJointUse apart :=
     ⟨fun _ _ _ => 0, fun first third candidate => count * height * (numberSign third * height +
         scale * even * (numberSign first + numberSign third)) * numberSign candidate,
       fun _ second _ candidate => count * height * scale * even * numberSign (second : ZMod 97) *

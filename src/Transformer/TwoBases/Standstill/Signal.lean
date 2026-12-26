@@ -8,7 +8,7 @@ public import Transformer.TwoBases.Standstill.Defs
 Source: `experiments/capri_milli_convergence/task.md`, *The standstill* and hypothesis A: "The
 answer hangs on `a`, `b` and `c` together".
 
-* `LacksQuotient`: the scores are a sum of a function of `(a, b)`, one of `(a, c)` and one of
+* `LacksJointUse`: the scores are a sum of a function of `(a, b)`, one of `(a, c)` and one of
   `(b, c)`, where the last may also see whether `a = 0`. No function in the sum has all three
   numbers.
 * `signal`: how much of `missed`, which is what the guess of the standstill misses, some scores
@@ -35,7 +35,7 @@ noncomputable def signal (scores : Question → ZMod 97 → ℝ) : ℝ :=
 /-- **The scores never use `a`, `b` and `c` together**: they are a sum of a function of `(a, b)`,
 one of `(a, c)` and one of `(b, c)`, each with the candidate. The last one may also see whether `a`
 is `0`, but not which other number it is. -/
-def LacksQuotient (scores : Question → ZMod 97 → ℝ) : Prop :=
+def LacksJointUse (scores : Question → ZMod 97 → ℝ) : Prop :=
   ∃ (first : ZMod 97 → (ZMod 97)ˣ → ZMod 97 → ℝ) (second : ZMod 97 → ZMod 97 → ZMod 97 → ℝ)
     (third : Bool → (ZMod 97)ˣ → ZMod 97 → ZMod 97 → ℝ), ∀ question candidate,
       scores question candidate = first question.1.1 question.1.2 candidate +
@@ -61,7 +61,7 @@ lemma signal_of_question (value : Question → ℝ) :
   rw [← sum_mul, sum_missed_candidate, zero_mul]
 
 /-- **Scores that never use `a`, `b` and `c` together hold nothing of what the guess misses.** -/
-theorem signal_eq_zero {scores : Question → ZMod 97 → ℝ} (lacks : LacksQuotient scores) :
+theorem signal_eq_zero {scores : Question → ZMod 97 → ℝ} (lacks : LacksJointUse scores) :
     signal scores = 0 := by
   obtain ⟨first, second, third, holds⟩ := lacks
   have one : ∑ numerator, ∑ denominator, ∑ summand, ∑ candidate,
@@ -112,10 +112,10 @@ theorem signal_eq_zero {scores : Question → ZMod 97 → ℝ} (lacks : LacksQuo
     sum_question, sum_question, sum_question, one, two, three, add_zero, add_zero]
 
 /-- The guess itself never uses `a`, `b` and `c` together. -/
-lemma lacksQuotient_guess : LacksQuotient guess :=
+lemma lacksJointUse_guess : LacksJointUse guess :=
   ⟨0, fun numerator summand => guess ((numerator, 1), summand), 0, fun question candidate => by
     simp [guess]⟩
 
-example : signal guess = 0 := signal_eq_zero lacksQuotient_guess
+example : signal guess = 0 := signal_eq_zero lacksJointUse_guess
 
 end Transformer.TwoBases.Standstill

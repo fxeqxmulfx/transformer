@@ -37,8 +37,8 @@ def wholeSum (question : Question) : ℕ :=
 def wholeScores (question : Question) (candidate : ZMod 97) : ℝ :=
   2 * candidate.val * wholeSum question - (candidate.val : ℝ) ^ 2
 
-lemma lacksQuotient_level_add_whole (level weight : ℝ) :
-    LacksQuotient fun question candidate =>
+lemma lacksJointUse_level_add_whole (level weight : ℝ) :
+    LacksJointUse fun question candidate =>
       levelScores level question candidate + weight * wholeScores question candidate :=
   ⟨fun numerator denominator candidate => weight * (2 * candidate.val *
       ((numerator / (denominator : ZMod 97)).val : ℝ) - (candidate.val : ℝ) ^ 2),
@@ -90,7 +90,7 @@ lemma card_wholeSum_lt : #{question : Question | wholeSum question < 97} = 45628
 put the right answer first at 49/97 of the questions**, 456,288 of 903,264. So the least loss
 `96 / 97 · log 96` does not bound the number of right answers by 2/97. -/
 theorem exists_ranks_half_near_floor {margin : ℝ} (margin_pos : 0 < margin) :
-    ∃ scores, LacksQuotient scores ∧ taskLoss scores < 96 / 97 * Real.log 96 + margin ∧
+    ∃ scores, LacksJointUse scores ∧ taskLoss scores < 96 / 97 * Real.log 96 + margin ∧
       456288 ≤ #{question | ∀ candidate, candidate ≠ answer question →
         scores question candidate < scores question (answer question)} := by
   obtain ⟨level, near, level_nonneg⟩ := ((Real.tendsto_exp_neg_atTop_nhds_zero.eventually
@@ -110,7 +110,7 @@ theorem exists_ranks_half_near_floor {margin : ℝ} (margin_pos : 0 < margin) :
     continuous.eventually (gt_mem_nhds (by simpa using start))
   obtain ⟨weight, small, weight_pos⟩ :=
     ((close.filter_mono nhdsWithin_le_nhds).and (self_mem_nhdsWithin (s := Set.Ioi 0))).exists
-  refine ⟨_, lacksQuotient_level_add_whole level weight, small, ?_⟩
+  refine ⟨_, lacksJointUse_level_add_whole level weight, small, ?_⟩
   rw [← card_wholeSum_lt, card_filter, card_filter]
   refine sum_le_sum fun question _ => ?_
   split_ifs with small right

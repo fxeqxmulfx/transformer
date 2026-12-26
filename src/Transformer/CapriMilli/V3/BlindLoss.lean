@@ -76,9 +76,9 @@ theorem residueScores_eq (read : OnlyZeroRead (WithLp.ofLp point)) (activationBo
   by_cases zero : question.1.1 = 0 <;> simp [Alike, zero]
 
 /-- **When the weights begin to move, the change of the logits lacks the quotient.** -/
-theorem lacksQuotient_fderiv (read : OnlyZeroRead (WithLp.ofLp point)) (activationBound : ℝ)
+theorem lacksJointUse_fderiv (read : OnlyZeroRead (WithLp.ofLp point)) (activationBound : ℝ)
     (direction : EuclideanSpace ℝ (Coordinate (divisionShape shape))) :
-    LacksQuotient fun question candidate => fderiv ℝ (fun other =>
+    LacksJointUse fun question candidate => fderiv ℝ (fun other =>
       residueScores activationBound (WithLp.ofLp other) question candidate) point direction := by
   set change := fun (numerator : ZMod 97) (denominator : (ZMod 97)ˣ)
       (summand candidate : ZMod 97) =>
@@ -121,8 +121,8 @@ theorem gradient_meanLoss_of_onlyZeroRead (read : OnlyZeroRead (WithLp.ofLp poin
   have still : HasFDerivAt (fun other : EuclideanSpace ℝ (Coordinate (divisionShape shape)) =>
       signal (residueScores activationBound (WithLp.ofLp other)))
       (0 : EuclideanSpace ℝ (Coordinate (divisionShape shape)) →L[ℝ] ℝ) point :=
-    hasFDerivAt_signal_of_lacksQuotient (differentiableAt_residueScores activationBound)
-      (lacksQuotient_fderiv read activationBound)
+    hasFDerivAt_signal_of_lacksJointUse (differentiableAt_residueScores activationBound)
+      (lacksJointUse_fderiv read activationBound)
   have split : guessedMeanLoss (shape := shape) activationBound = fun other =>
       meanLoss activationBound univ other +
         signal (residueScores activationBound (WithLp.ofLp other)) * (903264 : ℝ)⁻¹ := by

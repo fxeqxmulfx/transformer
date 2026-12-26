@@ -116,7 +116,7 @@ lemma inner_missedTable (scores : ScoreTable) : ⟪missedTable, scores⟫_ℝ =
 /-- **The tables hold nothing of it.** -/
 theorem inner_missedTable_pairScores (table : PairTables) :
     ⟪missedTable, pairScores table⟫_ℝ = 0 := by
-  have lacks : LacksQuotient fun question candidate => (pairScores table
+  have lacks : LacksJointUse fun question candidate => (pairScores table
     (question, candidate)).re :=
     ⟨fun numerator denominator candidate => (table (.inl (numerator, denominator, candidate))).re,
       fun numerator summand candidate => (table (.inr (.inl (numerator, summand, candidate)))).re,

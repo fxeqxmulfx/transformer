@@ -131,7 +131,7 @@ not use `a`, `b` and `c` together, plus the real parts of the scores of the two 
 weights have the mean size `x`. Then the mean cross-entropy over all questions is above
 `96 / 97 · log 96 - √97 · x ^ 6 / 903264`. This bounds the loss and not the time: in cross-entropy
 the other parts of the network move the units too. -/
-theorem lt_taskLoss_add_units {scores : Question → ZMod 97 → ℝ} (lacks : LacksQuotient scores)
+theorem lt_taskLoss_add_units {scores : Question → ZMod 97 → ℝ} (lacks : LacksJointUse scores)
     (weights : AllWeights k l) :
     96 / 97 * Real.log 96 - √97 * partMean 6 weights ^ 6 / 903264 <
       taskLoss fun question candidate =>
@@ -150,6 +150,6 @@ theorem lt_taskLoss_add_units {scores : Question → ZMod 97 → ℝ} (lacks : L
   linarith
 
 example (weights : AllWeights (Fin 2) (Fin 3)) :=
-  lt_taskLoss_add_units (lacksQuotient_levelScores 8) weights
+  lt_taskLoss_add_units (lacksJointUse_levelScores 8) weights
 
 end Transformer.TwoBases.Standstill
