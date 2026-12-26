@@ -19,8 +19,8 @@ itself, for the training of all units at once in `TrainingJoint`; `adamw` of
   updates as one likes, from some start and at some rate.
 
 **What this does not say.** How small the rates are, or that one of them does for ever. Nothing is
-said about batches here, for which `eventually_fresh` has the condition. And close to a critical
-point the weight decay of AdamW is not little: from there it can raise the loss.
+said about batches here, for which `eventually_fresh` has the condition. And at a critical
+point no weight decay is little: no update that moves the weights is safe there (`not_isSafeStep`).
 -/
 
 @[expose] public section

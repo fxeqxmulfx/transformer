@@ -124,8 +124,8 @@ theorem paid_run_stays_right {decay : ℝ} (decay_pos : 0 < decay) (run : ℕ �
   exact ⟨low, fun decay_le below => picksFirst_of_lt_rightLevel decay_pos.le decay_le
     (low.trans_lt below), (ncard_wrong_le decay_pos.le _).trans (by linarith)⟩
 
-/-- A step up the slope of the loss, from all weights equal to `1`, where every score is far above its
-label. -/
+/-- A step up the slope of the loss, from all weights equal to `1`: every score is far above its
+label there. -/
 example := jointLoss_add_le (k := Fin 97) (l := Fin 97) (decay := 1 / 100) (by norm_num)
   (WithLp.toLp 2 fun _ => 1) (WithLp.toLp 2 fun _ => 1 / 10)
 
