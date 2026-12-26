@@ -1,6 +1,7 @@
 module
 
 public import Transformer.CapriMilli.V3.ActivationTraining
+public import Transformer.CapriMilli.V3.BlindLossCurve
 public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
@@ -62,6 +63,14 @@ is in real arithmetic.
   without holes contradicts the rest of its conditions.
 * `V3.Activation`, `V3.ActivationTraining`: the network with any analytic activation, SiLU among
   them, and the theorems of `V3.Convergence` and `V3.StaysRight` for it.
+* `V3.BlindLoss`, `V3.Blind*`: at a checkpoint whose attentions read of a number only whether it is
+  `0`, the gradient of the loss over all questions is the gradient with labels drawn from the guess
+  of the standstill, and at most 2/97 of the answers are right.
+  `Transformer.TwoBases.Standstill` has the reasons.
+* `V3.BlindGuess`, `V3.BlindGuessAnswers`: one such checkpoint, by hand, that answers 2/97 of the
+  questions right and has nearly the least loss that goes without `a`, `b` and `c` together.
+  `V3.BlindSecondOrder`, `V3.BlindLossCurve`: there the second derivative feels the right answers,
+  and the training loss bends down.
 
 **The statements beside the program.** A second reader compared the files with `struct Reference`
 and `train_division` of v3 and with `Layout`, `wsd`, `finish_backward`, `adamw` and `initial` of v2,
