@@ -13,15 +13,16 @@ clock with all `97` waves, and the hidden pairs are right.
 
 `exists_leads_wrong`: **with this much weight decay a layer can lead by `1` at every pair that is not hidden
 and be wrong at the hidden ones**, for any set of at most `100` hidden pairs modulo 97. There every other
-candidate beats the right answer.
+candidate beats the right answer. `DecayLeadsRecorded` has this for the recorded hidden sets, and the witness.
 
 The reason is that a lead of `1` is cheaper than the labels. The eight waves `8 ^ i mod 97` give it at every
 pair for little more than half of `3 · 97 ^ (4/3)` (`TablePrice.EightWaves`), and the rest pays for one unit
 at each hidden pair that turns its answer round.
 
 **What it does not say.** That the layer of least weight decay among those that lead at the seen pairs is
-wrong at a hidden one. This layer has more than the least. Which layer is the least for leads is open, even
-with every pair seen (`TablePrice.DecayNumbers`), so what it does at hidden pairs is open too.
+wrong at a hidden one. This layer has more than the least: the theorem says so too, by a clock that leads
+everywhere with less. Which layer is the least for leads is open, even with every pair seen
+(`TablePrice.DecayNumbers`), so what it does at hidden pairs is open too.
 -/
 
 @[expose] public section
@@ -43,13 +44,17 @@ noncomputable def answerLayer (hidden : Finset (ZMod 97 × ZMod 97)) : Layer (ZM
   .ofUnits (k := hidden) (fun pair => Pi.single pair.1.1 1) (fun pair => Pi.single pair.1.2 1)
     fun pair q => ((13 / 5 : ℝ) : ℂ) * (Pi.single (pair.1.1 + pair.1.2) 1 : ZMod 97 → ℂ) q
 
-lemma re_scores_eightWaveLayer (x c q : ZMod 97) : (eightWaveLayer.scores x c q).re =
-    (6207 / 1000 : ℝ)⁻¹ * ∑ i, (eightWaves i (q - x - c)).re := by
-  rw [← Complex.re_sum, ← Complex.re_ofReal_mul, eightWaveLayer, Layer.scores_ofUnits, mul_sum]
-  refine congrArg Complex.re (sum_congr rfl fun i _ => ?_)
+lemma scores_eightWaveLayer (x c q : ZMod 97) : eightWaveLayer.scores x c q =
+    (((6207 / 1000 : ℝ)⁻¹ : ℝ) : ℂ) * ∑ i, eightWaves i (q - x - c) := by
+  rw [eightWaveLayer, Layer.scores_ofUnits, mul_sum]
+  refine sum_congr rfl fun i _ => ?_
   rw [sub_eq_add_neg, sub_eq_add_neg, AddChar.map_add_eq_mul, AddChar.map_add_eq_mul,
     AddChar.map_neg_eq_conj, AddChar.map_neg_eq_conj]
   ring
+
+lemma re_scores_eightWaveLayer (x c q : ZMod 97) : (eightWaveLayer.scores x c q).re =
+    (6207 / 1000 : ℝ)⁻¹ * ∑ i, (eightWaves i (q - x - c)).re := by
+  rw [scores_eightWaveLayer, Complex.re_ofReal_mul, Complex.re_sum]
 
 lemma scores_answerLayer (hidden : Finset (ZMod 97 × ZMod 97)) (x c q : ZMod 97) :
     (answerLayer hidden).scores x c q =
@@ -114,22 +119,40 @@ lemma le_power_ninetySeven : (4456 / 10 : ℝ) ≤ (97 : ℝ) ^ (4 / 3 : ℝ) :=
   rw [rpow_four_thirds (by norm_num)]
   linarith
 
+lemma rootSum_answerLayer_pos {hidden : Finset (ZMod 97 × ZMod 97)} (nonempty : hidden.Nonempty) :
+    0 < (answerLayer hidden).rootSum := by
+  rw [answerLayer, Layer.rootSum_ofUnits]
+  simp only [Layer.smul_size _ (show (0 : ℝ) ≤ 13 / 5 by norm_num), size_single, one_mul, mul_one,
+    sum_const, card_univ, Fintype.card_coe, nsmul_eq_mul]
+  have count : (0 : ℝ) < #hidden := Nat.cast_pos.mpr nonempty.card_pos
+  positivity
+
+/-- The eight waves as a clock that leads by `1` at every pair, with three times the sum of the roots. -/
+lemma exists_clock_of_eightWaves : ∃ clock : Layer (ZMod 97), clock.IsClock ∧ clock.Leads univ ∧
+    clock.decay = 3 * eightWaveLayer.rootSum := by
+  obtain ⟨clock, same, -, -, decay⟩ := eightWaveLayer.exists_balanced
+  refine ⟨clock, ⟨fun distance => (((6207 / 1000 : ℝ)⁻¹ : ℝ) : ℂ) * ∑ i, eightWaves i distance,
+    fun x c q => (same x c q).trans (scores_eightWaveLayer x c q)⟩, ?_, decay⟩
+  exact leads_of_waves (by norm_num) eightWaves_gap fun x c q => by rw [same, re_scores_eightWaveLayer]
+
 /-- **With the weight decay of the clock of the labels a layer can lead at the seen pairs and be wrong at the
 hidden ones.** At most `100` pairs modulo 97 are hidden. The layer leads by `1` at all others with less weight
 decay than `3 · 97 ^ (4/3)`, and at each hidden pair every other candidate has a larger score than the right
-answer. When some pair is hidden it does not have the least weight decay among the layers that lead at the
-seen pairs, for the eight waves alone have less. -/
+answer. It is not the least for leads: when some pair is hidden, a clock that leads by `1` at every pair,
+hidden or not, has less weight decay. The number `100` is what this construction gives and not the largest. -/
 theorem exists_leads_wrong {seen : Finset (ZMod 97 × ZMod 97)} (few : #seenᶜ ≤ 100) :
     ∃ layer : Layer (ZMod 97), layer.Leads seen ∧ layer.decay < 3 * (97 : ℝ) ^ (4 / 3 : ℝ) ∧
-      ∀ pair ∉ seen, ∀ answer, answer ≠ pair.1 + pair.2 →
-        (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re < (layer.scores pair.1 pair.2 answer).re := by
+      (∀ pair ∉ seen, ∀ answer, answer ≠ pair.1 + pair.2 →
+        (layer.scores pair.1 pair.2 (pair.1 + pair.2)).re < (layer.scores pair.1 pair.2 answer).re) ∧
+      (seenᶜ.Nonempty → ∃ clock : Layer (ZMod 97), clock.IsClock ∧ clock.Leads univ ∧
+        clock.decay < layer.decay) := by
   obtain ⟨layer, same, -, -, decay⟩ := (eightWaveLayer.less (answerLayer seenᶜ)).exists_balanced
   have value (x c q : ZMod 97) : (layer.scores x c q).re = (eightWaveLayer.scores x c q).re -
       if (x, c) ∉ seen ∧ q = x + c then 13 / 5 else 0 := by
     rw [same, Layer.scores_less, Complex.sub_re, scores_answerLayer]
     simp only [mem_compl]
     split_ifs <;> simp
-  refine ⟨layer, fun pair mem answer wrong => ?_, ?_, fun pair outside answer wrong => ?_⟩
+  refine ⟨layer, fun pair mem answer wrong => ?_, ?_, fun pair outside answer wrong => ?_, fun some_pair => ?_⟩
   · rw [value, value, ite_eq_right fun both => both.1 mem, ite_eq_right fun both => both.1 mem,
       sub_zero, sub_zero]
     exact leads_of_waves (by norm_num) eightWaves_gap re_scores_eightWaveLayer pair (by simp) answer wrong
@@ -152,9 +175,9 @@ theorem exists_leads_wrong {seen : Finset (ZMod 97 × ZMod 97)} (few : #seenᶜ 
     simp only [card_univ, Fintype.card_fin, nsmul_eq_mul] at total
     norm_num at total ⊢
     linarith
-
-/-- The witness: the pairs `(0, 0), …, (0, 96)` of one row are hidden. -/
-example := exists_leads_wrong (seen := (univ.image fun c : ZMod 97 => ((0 : ZMod 97), c))ᶜ)
-  (by rw [compl_compl]; exact card_image_le.trans (by rw [card_univ, ZMod.card]; norm_num))
+  · obtain ⟨clock, is_clock, leads, clock_decay⟩ := exists_clock_of_eightWaves
+    refine ⟨clock, is_clock, leads, ?_⟩
+    rw [clock_decay, decay, Layer.rootSum_less]
+    linarith [rootSum_answerLayer_pos some_pair]
 
 end Transformer.TwoBases.HiddenPairs
