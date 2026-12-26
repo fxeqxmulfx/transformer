@@ -132,6 +132,10 @@ product network stays there, is in `Standstill`. How long AdamW waits, in a mode
 slope is small beside the noise of the batches, is in `AdaptiveStandstill`. With the numbers fitted to
 them the recorded networks do not follow that model at other decays and batches.
 
+Which half of `(a / b) + c` a run learns by rote, the sums `(x, c)` or the divisions `(a, b)`, is the
+question of `TwoRoads`: a network of units of both kinds, what each road costs, how steep it is, which
+one grows first and where each half-learnt state rests.
+
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
 -/

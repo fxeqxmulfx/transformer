@@ -14,7 +14,7 @@ half-learnt states (`both_grow`), for the two lines do not take from each other.
 race is the order:
 
 * `common_first`: from the same start of both roads, by the time at which the common road has the
-  size `1` the other has grown by less than a factor `4`, however small the start was.
+  size `1` the other has grown by at most a factor `4`, however small the start was.
 * `other_first`: if the other road starts at twice the size, it is the other way round.
 
 The size `1` is small: the half-learnt states have `4.6` and `4.1`.

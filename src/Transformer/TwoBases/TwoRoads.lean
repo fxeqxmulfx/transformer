@@ -2,7 +2,7 @@ module
 
 public import Transformer.TwoBases.TwoRoads.Costs
 public import Transformer.TwoBases.TwoRoads.DivisionMemory
-public import Transformer.TwoBases.TwoRoads.First
+public import Transformer.TwoBases.TwoRoads.OtherWay
 public import Transformer.TwoBases.TwoRoads.PriceReal
 public import Transformer.TwoBases.TwoRoads.RoteReal
 
@@ -28,12 +28,14 @@ table of the pairs `(x, c)`, `x = a / b`. 2 of 32 add by a clock and divide by a
   same start there are decays at which the common road grows and the other dies; with twice the
   start of the common road the other one grows.
 * `Ahead`, `First`: without a weight decay both grow, and the common road is first.
+  `OtherWay` has closed examples of the race the other way round.
 * `Bowl`, `UnitBowl`, `HalfLearnt`, `Costs`: the state with one road's steepest unit grown is at
   rest. Without a weight decay it is a saddle, with one a local minimum of the whole network.
 * `NeverAsked`, `Rote`, `RoteReal`: one road trained by itself with a weight decay gives the score
   `0` where the entry in its table was never asked for.
 * `Memory`, `FreeDivisions`, `DivisionMemory`: a memory that takes the same share everywhere slows
-  both roads alike. One of whole divisions favours the other road, once it has more than half.
+  both roads by one factor. One of whole divisions favours the unit of the other road, once it has
+  more than half of them.
 
 **What is not here.** The share of 30 to 2 is not derived, and this network does not have it. How
 the triples known by rote help a wave is not explained: only that taking away an even share of what

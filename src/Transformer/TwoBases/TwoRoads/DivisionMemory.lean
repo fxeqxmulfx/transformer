@@ -8,10 +8,10 @@ public import Transformer.TwoBases.TwoRoads.FreeDivisions
 Source: `experiments/capri_milli_convergence/tracks/roads.md`: "That the table of divisions is made
 from the memory of triples stays a guess."
 
-`Memory` has a memory that leaves the same share everywhere, and it does not turn the race. Here is
-the memory that favours the other road most: it knows whole divisions `a / b`, with every `c`, and
-leaves the set `free` of the divisions to the two roads. Let it leave `count` of the 96 divisions of
-each nonzero quotient.
+`Memory` has a memory that leaves the same share everywhere, and it gives neither road an advantage.
+Here is a memory that does favour the other road: it knows whole divisions `a / b`, with every `c`,
+and leaves the set `free` of the divisions to the two roads. Let it leave `count` of the 96
+divisions of each nonzero quotient.
 
 * `legendre_pull_free`: the unit of the Legendre symbol has the pull `count / 96 · √9312`.
 * `sine_pull_free`: the unit of one sine, with its table cut to the free divisions, has the pull

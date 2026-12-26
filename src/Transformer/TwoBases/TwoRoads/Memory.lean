@@ -18,9 +18,10 @@ standstill misses at each question, and leaves the rest to the roads (`leftScore
 * `mean_leftScores`: if it is a random one that leaves each question to the roads with one and the
   same chance, the same is true on average for the pull on any weights.
 
-So in this network a memory that takes no notice of `a`, `b` and `c` slows both roads alike and does
-not turn the race: this way it does not explain the runs. `DivisionMemory` has a memory of whole
-divisions, which does favour the other road. A head start does so too (`other_alone`).
+So in this network a memory that takes no notice of `a`, `b` and `c` slows both roads by one factor
+and gives the other road no advantage: taking away what is left to learn does not explain the runs.
+`DivisionMemory` has a memory of whole divisions, which does favour the other road. A head start
+does so too (`other_alone`).
 
 **What this does not say.** The memory stands still here and has no weights of its own. That it
 takes part in the building of either table is not in this model.
