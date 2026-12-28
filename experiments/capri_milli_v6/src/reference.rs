@@ -82,6 +82,19 @@ fn attention(shape: Shape, weights: &[f64], layer: usize, inputs: &[Vec<f64>]) -
 
 /// Every row of every depth read, including the initial lookup, for one causal window.
 pub fn states(shape: Shape, weights: &[f64], window: &[u32]) -> Vec<Vec<Vec<f64>>> {
+    trace(shape, weights, window, |_, _, _| {}).0
+}
+
+type Rows = Vec<Vec<Vec<f64>>>;
+
+/// Return the depth reads by branch and normalized sources by position.
+/// The callback receives the number of writes so far and the position in the window.
+pub fn trace(
+    shape: Shape,
+    weights: &[f64],
+    window: &[u32],
+    mut transform: impl FnMut(usize, usize, &mut [f64]),
+) -> (Rows, Rows) {
     let embedding = |token: &u32| {
         let start = *token as usize * shape.width;
         model::rms_norm(&weights[start..start + shape.width], ROW_EPS)
@@ -94,9 +107,12 @@ pub fn states(shape: Shape, weights: &[f64], window: &[u32]) -> Vec<Vec<Vec<f64>
         sources
             .iter_mut()
             .zip(writes)
-            .map(|(history, write)| {
+            .enumerate()
+            .map(|(position, (history, write))| {
                 history.push(model::rms_norm(&write, ROW_EPS));
-                read(history, query, shape.gamma())
+                let mut input = read(history, query, shape.gamma());
+                transform(history.len() - 1, position, &mut input);
+                input
             })
             .collect::<Vec<_>>()
     };
@@ -116,7 +132,7 @@ pub fn states(shape: Shape, weights: &[f64], window: &[u32]) -> Vec<Vec<Vec<f64>
         inputs.push(append(writes));
     }
     assert_eq!(queries.len(), 0);
-    inputs
+    (inputs, sources)
 }
 
 pub fn logits(shape: Shape, weights: &[f64], windows: &[[u32; 3]]) -> Vec<f64> {

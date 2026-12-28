@@ -150,3 +150,57 @@ for seed in 100 101 102; do
     target/release/capri-milli-v6 evaluate "$directory" 160000
 done
 ```
+
+## Can a second pass help a frozen v6?
+
+The [memory probe](examples/memory.rs) uses the checkpoints above. Run it from this directory.
+
+```sh
+cargo test --release --locked --all-targets -- --include-ignored --test-threads=1
+cargo run --release --locked --example memory -- runs/rate-0.001-decay-0.1
+```
+
+For each token, take the mean of the four normalized writes from layers two and three.
+Call this message `m`. This is the memory read at zero query. Replay the model from its
+original input, keeping the entire first pass fixed. At the attention and feed-forward
+inputs of those two layers, replace the current read `x` with a mixture `y = x + a · signal`.
+All three attention projections receive the same mixture. The first and fourth layers
+keep their original rules. The final read sees the nine sources of the new pass only.
+
+We tested three signals and two outputs. Direct uses `y`. Preserve uses
+`y · sqrt((mean(x²) + ε) / (mean(y²) + ε))`, with ε = 10⁻⁵. Both return the exact original
+input at zero coefficient. A separate control applies ordinary RMSNorm to `x` at the same
+four sites with memory disabled. It measures the cost of changing the scale of a trained
+model. The CPU reference uses binary64 throughout, so v6 is rescored alongside every
+variant. Small differences from the BF16 scores above are expected.
+
+For each seed and variant, choose a single shared coefficient by minimum cross-entropy
+on the first 1,024 shuffled training triples. The grid is 0 and ±{1, 2, 4, 8}/64.
+Freeze that choice before scoring all 48,000 hidden triples. No checkpoint weights change.
+
+The message RMS over all three positions of the calibration examples ranged from 0.496
+to 0.505 at initialization and from 0.495 to 0.527 at update 160,000. The corresponding
+four core input RMS values ranged from 1.088 to 1.955 after training. The equal mixture
+is close to the 0.5 estimate from uncorrelated unit writes even at these checkpoints.
+
+Correct answers per seed, pooled accuracy and mean cross-entropy on hidden triples follow.
+The coefficients column gives `64a` in seed order.
+
+| Signal | Output | Coefficients | 100 | 101 | 102 | Accuracy | Loss |
+|---|---|---|---:|---:|---:|---:|---:|
+| v6 | Original | — | 47,284 | 47,980 | 47,114 | 98.874% | 0.037900 |
+| Mean | Direct | −2, 8, −1 | 47,289 | 47,980 | 47,113 | 98.876% | 0.037855 |
+| Mean | Preserve | −2, 8, −1 | 47,292 | 47,981 | 47,119 | 98.883% | 0.037762 |
+| Twice the mean | Direct | −1, 8, 0 | 47,289 | 47,976 | 47,114 | 98.874% | 0.037715 |
+| Twice the mean | Preserve | −1, 8, 0 | 47,292 | 47,980 | 47,114 | 98.879% | 0.037611 |
+| RMSNorm of mean | Direct | −2, 8, 0 | 47,249 | 47,976 | 47,114 | 98.847% | 0.038267 |
+| RMSNorm of mean | Preserve | −2, 8, 0 | 47,258 | 47,980 | 47,114 | 98.856% | 0.038133 |
+| Disabled | RMSNorm of input | 0, 0, 0 | 45,443 | 44,951 | 44,644 | 93.776% | 0.227171 |
+
+Ordinary RMSNorm with memory disabled cost 7,340 correct answers across the three runs.
+The strongest accuracy gain was 14 answers out of 144,000, spread +8, +1, +5 across seeds.
+That margin on a nearly solved task is too small to choose a gate. Doubling the signal
+can be undone exactly by halving the coefficient. Only the grid boundaries and spacing
+distinguish these two families here. A learned query and a separate gate for each projection
+could yield different results. This probe leaves open how extra passes affect lookup depth
+when the model trains with feedback.
