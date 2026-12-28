@@ -157,3 +157,43 @@ target/release/capri-milli-v7 runs/lookup --replicate >>runs/lookup/replication.
 target/release/capri-milli-v7 runs/lookup --replicate --long-baseline >>runs/lookup/replication.log 2>&1
 target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/replication.csv
 ```
+
+## Which dense product fits these projections?
+
+The [standalone comparison](examples/dense.rs) uses 9,216 tokens and the three
+forward projection shapes from the experiment. Run on an idle GPU. Times below
+are microseconds per product on the RTX 5070 Ti, taking the median of three
+processes. Each process warms up for three graph launches and measures the
+median of eleven launches, each repeating the same product 64 times.
+
+```sh
+cargo build --release --locked --example dense
+for trial in 1 2 3; do
+    target/release/examples/dense > "runs/lookup/dense-$trial.csv"
+done
+```
+
+| Kernel | 128 → 128 | 256 → 64 | 64 → 256 |
+|---|---:|---:|---:|
+| cuBLAS as requested by the training runner | 10.882 | 10.732 | 11.235 |
+| Kernite Dense 0.11.0, one warp | 9.044 | 10.314 | 10.133 |
+| Four warps | 14.826 | 12.129 | 25.648 |
+| Shared memory | 13.873 | 18.663 | 14.987 |
+| Packed, repack both operands | 16.223 | 25.466 | 19.351 |
+| Packed, reuse weight panels | 15.469 | 24.671 | 18.566 |
+
+The input is FP32. All methods receive the same BF16-rounded weight values,
+stored in FP32 for cuBLAS and in BF16 for Dense. Weight conversion from an
+optimizer master is outside these timings. Dense's packed kernel works in
+rounds of 192 elements and panels of 128 tokens and 128 output coordinates.
+It pads these short inner dimensions and packs each new input. The unshared
+one-warp kernel has the lowest measured time here. The relative Euclidean
+errors against binary64 sampled across 32 tokens range from 0.00161 to
+0.00167 for the one-warp kernel, 0.00039 to 0.00051 for packed Dense and
+0.00020 to 0.00021 for cuBLAS. Switching would change training arithmetic.
+
+At three passes the forward projections include 48 ordinary products and
+16 of each controller shape. Multiplying the isolated differences by those
+counts gives about 113 µs, under 1% of a measured 13.24 ms training step.
+This estimate excludes backward products, attention, reductions and changes
+in cache behavior. The training backend stayed fixed for every model.

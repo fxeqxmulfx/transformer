@@ -21,6 +21,8 @@ dependencies = [
  "capri-milli-mixed",
  "cudarc",
  "kernite",
+ "kernite-cuda",
+ "kernite-dense",
 ]
 
 [[package]]
@@ -97,6 +99,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e31fbd4182cbcecd8e8e8678307aec59d931222cf663bab061fc09b931ca2f41"
 dependencies = [
  "kernite-launch",
+]
+
+[[package]]
+name = "kernite-dense"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa28070eea9b225a7c2a65b24f418feaafdaada23483abf3a67d4315f902f4d9"
+dependencies = [
+ "kernite-cuda",
+ "kernite-macros",
 ]
 
 [[package]]

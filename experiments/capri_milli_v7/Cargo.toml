@@ -14,3 +14,7 @@ cudarc = { version = "=0.19.10", default-features = false, features = ["std", "d
 
 [profile.release]
 opt-level = 3
+
+[dev-dependencies]
+kernite-cuda = "=0.11.0"
+kernite-dense = "=0.11.0"
