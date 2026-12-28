@@ -13,6 +13,11 @@ fn main() {
     let mut arguments = std::env::args_os().skip(1);
     let directory = arguments.next().expect("supply a run directory");
     let root = std::path::Path::new(&directory);
+    let arguments: Vec<_> = arguments.collect();
+    if arguments == ["--explore"] {
+        race::report::explore(root);
+        return;
+    }
     let mut seeds = [100, 101, 102];
     let mut report = false;
     let mut extended = false;
@@ -21,7 +26,7 @@ fn main() {
             Some("--replicate") => seeds = [103, 104, 105],
             Some("--report") => report = true,
             Some("--long-baseline") => extended = true,
-            _ => panic!("expected --replicate, --report or --long-baseline"),
+            _ => panic!("expected --replicate, --report, --long-baseline or --explore alone"),
         }
     }
     if report { race::report::compare(root, seeds) } else { race::run(root, seeds, extended) }

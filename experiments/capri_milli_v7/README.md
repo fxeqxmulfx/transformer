@@ -158,6 +158,19 @@ target/release/capri-milli-v7 runs/lookup --replicate --long-baseline >>runs/loo
 target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/replication.csv
 ```
 
+## Inspect the paired results
+
+```sh
+target/release/capri-milli-v7 runs/lookup --explore
+```
+
+Open `runs/lookup/lookup-accuracy.html` locally. It starts with D and F at ten
+passes. Select either model, the seed group, the training budget and the v7
+pass count to compare accuracy at each chain length. The difference is the
+second model minus the first in percentage points. The page reads no external
+files. Regenerate it to include new results. Only seeds with all eight runs,
+including the long baseline, are included so every pair uses the same seeds.
+
 ## Which dense product fits these projections?
 
 The [standalone comparison](examples/dense.rs) uses 9,216 tokens and the three

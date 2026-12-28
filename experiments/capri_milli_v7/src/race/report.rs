@@ -4,6 +4,18 @@ use super::{BUDGETS, Path, TEST_QUESTIONS, UPDATES, Variant, budget, fs};
 
 type Counts = [usize; 10];
 
+fn model_name(index: usize) -> &'static str {
+    if index == 7 { "v6-long" } else { Variant::from_index(index).name() }
+}
+
+fn load(root: &Path, name: &str, seed: u64, matched: usize) -> Option<Vec<Counts>> {
+    let path = root.join(format!("{name}-seed-{seed}/scores.csv"));
+    if !path.try_exists().unwrap() {
+        return None;
+    }
+    Some(read(&fs::read_to_string(path).unwrap(), name, seed, matched))
+}
+
 fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
     let mut lines = text.lines();
     let header = lines.next().unwrap();
@@ -53,18 +65,11 @@ pub fn compare(root: &Path, cohort: [u64; 3]) {
     let columns = cohort.map(|seed| format!("seed{seed}")).join(",");
     println!("model,stage,passes,seeds,accuracy,{columns},hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10");
     for index in 0..=7 {
-        let name = if index == 7 { "v6-long" } else { Variant::from_index(index).name() };
-        let runs = cohort.map(|seed| {
-            let path = root.join(format!("{name}-seed-{seed}/scores.csv"));
-            if !path.exists() {
-                return None;
-            }
-            let rows = read(&fs::read_to_string(path).unwrap(), name, seed, limits[(seed - cohort[0]) as usize]);
-            complete += 1;
-            Some(rows)
-        });
+        let name = model_name(index);
+        let runs = cohort.map(|seed| load(root, name, seed, limits[(seed - cohort[0]) as usize]));
         let Some(first) = runs.iter().flatten().next() else { continue };
         let seeds = runs.iter().flatten().count();
+        complete += seeds;
         for condition in 0..first.len() {
             let stage = if index == 7 {
                 "extended"
@@ -96,6 +101,31 @@ pub fn compare(root: &Path, cohort: [u64; 3]) {
         }
     }
     eprintln!("Verified {complete} runs. Matched updates {limits:?}. Extended baseline updates {extended:?}");
+}
+
+/// Keep only complete seed blocks, so changing the pair never changes the sample.
+pub fn explore(root: &Path) {
+    let mut blocks = Vec::new();
+    for seed in 100..=105 {
+        let matched = budget(seed).matched;
+        let Some(models) = (0..=7)
+            .map(|index| {
+                let name = model_name(index);
+                load(root, name, seed, matched).map(|rows| format!(r#""{name}":{rows:?}"#))
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        blocks.push(format!(r#""{seed}":{{{}}}"#, models.join(",")));
+    }
+    assert!(!blocks.is_empty(), "finish all models including the long v6 baseline for at least one seed");
+    let page = include_str!("accuracy.html")
+        .replace("{{scores}}", &blocks.join(","))
+        .replace("{{passes}}", &format!("{BUDGETS:?}"))
+        .replace("{{questions}}", &TEST_QUESTIONS.to_string());
+    super::replace(&root.join("lookup-accuracy.html"), page.as_bytes());
+    eprintln!("Wrote lookup-accuracy.html for {} complete seeds.", blocks.len());
 }
 
 #[test]

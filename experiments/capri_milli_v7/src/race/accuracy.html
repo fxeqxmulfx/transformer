@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Capri-Milli · N-Hop Lookup accuracy</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --first: light-dark(#2355a4, #9fbffd);
+    --second: light-dark(#007561, #69d6ba);
+    --line: color-mix(in srgb, CanvasText 14%, Canvas);
+    font: 100%/1.5 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  body { max-width: 49rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: clamp(1.4rem, 4vw, 2rem); margin: .1rem 0 1rem; }
+  small, footer { font-size: .85rem; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem; }
+  label { display: grid; flex: 1 1 auto; gap: .25rem; font-size: .85rem; }
+  select { font: inherit; font-size: 1rem; color: inherit; background: Canvas;
+    border: 1px solid var(--line); padding: .5rem; border-radius: .4rem; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: right; padding: .45rem; border-bottom: 1px solid var(--line); }
+  th:first-child { text-align: left; }
+  th:nth-child(2), td:nth-child(2) { color: var(--first); }
+  th:nth-child(3), td:nth-child(3) { color: var(--second); }
+  td:nth-child(2), td:nth-child(3) { width: 33%; }
+  th:last-child { width: 20%; }
+  tbody th { font-weight: 400; }
+  tfoot { font-weight: 650; }
+  footer { display: grid; gap: .35rem; }
+  .track { display: block; background: color-mix(in srgb, currentColor 10%, Canvas); }
+  .track span { display: block; background: currentColor; height: .32rem; }
+  @media (max-width: 32rem) {
+    body { margin: 1rem auto; padding: 0 .5rem; }
+    th, td { padding: .4rem .2rem; font-size: .875rem; }
+    td:nth-child(2), td:nth-child(3) { width: 29%; }
+    th:last-child { width: 26%; }
+  }
+  @media (pointer: coarse) { select { min-height: 44px; } }
+</style>
+<main>
+  <small>Capri-Milli · N-Hop Lookup</small>
+  <h1>Accuracy by chain length</h1>
+  <form autocomplete="off">
+    <label>Training budget
+      <select id="budget">
+        <option value="updates">30,000 updates each</option>
+        <option value="matched">Matrix work of v6 at 30,000</option>
+        <option value="extended">Matrix work of v7 at 30,000</option>
+      </select>
+    </label>
+    <label>Training seeds<select id="seeds"></select></label>
+    <label>v7 passes<select id="passes"></select></label>
+  </form>
+  <table>
+    <thead><tr>
+      <th scope="col">Hops</th>
+      <th scope="col"><select id="first" aria-label="First model"></select></th>
+      <th scope="col"><select id="second" aria-label="Second model"></select></th>
+      <th scope="col" id="difference"></th>
+    </tr></thead>
+    <tbody></tbody>
+    <tfoot aria-live="polite"></tfoot>
+  </table>
+  <footer>
+    <span id="sample"></span>
+    <span>Bars show accuracy from 0 to 100%. Chance is 20%. Differences are in percentage points.</span>
+    <span id="schedule"></span>
+  </footer>
+</main>
+<script>
+  const scores = { {{scores}} };
+  const passes = {{passes}};
+  const questions = {{questions}};
+  const control = name => document.getElementById(name);
+  const trainingSeeds = Object.keys(scores);
+  const groups = [trainingSeeds, trainingSeeds.filter(seed => seed < 103), trainingSeeds.filter(seed => seed >= 103)];
+  for (const group of groups) {
+    const value = group.join(", ");
+    if (group.length > 1 && !control("seeds").querySelector('[value="' + value + '"]')) {
+      control("seeds").add(new Option(value, value));
+    }
+  }
+  for (const seed of trainingSeeds) control("seeds").add(new Option(seed, seed));
+  for (const count of passes) control("passes").add(new Option(count, count));
+  for (const model of Object.keys(scores[trainingSeeds[0]])) {
+    if (model === "v6-long") continue;
+    for (const choice of ["first", "second"]) control(choice).add(new Option(model, model));
+  }
+  control("passes").value = "10";
+  control("first").value = "v7-D";
+  control("second").value = "v7-F";
+
+  function refresh() {
+    const budget = control("budget").value;
+    const seeds = control("seeds").value.split(", ");
+    const condition = control("passes").selectedIndex + (budget === "matched" ? 0 : passes.length);
+    const models = [control("first").value, control("second").value];
+    const results = models.map(model => {
+      const name = model === "v6" && budget === "extended" ? "v6-long" : model;
+      const counts = Array(10).fill(0);
+      for (const seed of seeds) {
+        const row = scores[seed][name][model === "v6" ? 0 : condition];
+        row.forEach((count, index) => counts[index] += count);
+      }
+      return counts;
+    });
+    function renderRow(label, counts, total) {
+      const row = document.createElement("tr");
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      heading.textContent = label;
+      row.append(heading);
+      for (const count of counts) {
+        const accuracy = 100 * count / total;
+        const cell = row.insertCell();
+        cell.textContent = accuracy.toFixed(2) + "%";
+        const track = document.createElement("span");
+        track.className = "track";
+        track.appendChild(document.createElement("span")).style.width = accuracy + "%";
+        cell.append(track);
+      }
+      const difference = 100 * (counts[1] - counts[0]) / total;
+      const precision = difference !== 0 && Math.abs(difference) < 0.005 ? 4 : 2;
+      row.insertCell().textContent = (difference > 0 ? "+" : "") + difference.toFixed(precision);
+      return row;
+    }
+    const total = questions * seeds.length;
+    const rows = results[0].map((_, index) => renderRow(index + 1, results.map(counts => counts[index]), total / 10));
+    document.querySelector("tbody").replaceChildren(...rows);
+    const sums = results.map(counts => counts.reduce((sum, count) => sum + count, 0));
+    document.querySelector("tfoot").replaceChildren(renderRow("All", sums, total));
+    const labels = models.map(name => name.replace("v7-", ""));
+    control("difference").textContent = labels[1] + " − " + labels[0];
+    control("sample").textContent = (questions / 10).toLocaleString("en") + " fixed questions per hop · " +
+      seeds.length + (seeds.length === 1 ? " training seed" : " training seeds");
+    control("schedule").textContent = {
+      updates: "v6 uses one pass. At equal updates, v7 uses about three times as much matrix work.",
+      matched: "v6 uses one pass. The v7 checkpoint is near 10,100 updates, before cooldown.",
+      extended: "v6 uses one pass and trains for about 89,000 updates. Both models finish cooldown."
+    }[budget];
+  }
+  document.querySelector("main").addEventListener("change", refresh);
+  window.addEventListener("pageshow", refresh);
+  refresh();
+</script>
+</html>
