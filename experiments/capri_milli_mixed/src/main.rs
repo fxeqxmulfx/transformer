@@ -57,6 +57,7 @@ mod law;
 mod model;
 mod recipe;
 mod rows;
+mod schedule;
 mod spectral;
 mod tensor;
 mod why;
@@ -68,6 +69,7 @@ use engine::{AdamW, Engine};
 use kernite_cuda::Cuda;
 use model::{Activation, Shape};
 use recipe::{Decayed, NONE, Recipe, Trainer};
+use schedule::{scalars, warmed, wsd};
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -76,23 +78,6 @@ const EVERY: usize = 250;
 const SAMPLE: usize = 16_384;
 /// Windows a forward pass of `recipe` scores at a time, as `capri_milli_v2.cu --divide` does.
 const SCORE_WINDOWS: usize = 4096;
-
-/// The rate of update `step` (from 1) of `updates` as a fraction of the peak, as in
-/// `capri_milli_v2.py`: a linear warmup over the first 1% of the updates, then 1, then a cosine to
-/// 0 over the last 10%, the last update included.
-fn wsd(step: usize, updates: usize) -> f64 {
-    warmed(step, updates, ((0.01 * updates as f64).round() as usize).max(1))
-}
-
-/// [`wsd`] with a warmup of `warmup` updates in place of the first 1%.
-fn warmed(step: usize, updates: usize, warmup: usize) -> f64 {
-    let cooldown = updates - (0.10 * updates as f64).round() as usize;
-    if step > cooldown {
-        0.5 * (1.0 + (std::f64::consts::PI * (step - cooldown) as f64 / (updates - cooldown) as f64).cos())
-    } else {
-        (step as f64 / warmup as f64).min(1.0)
-    }
-}
 
 /// `hits/n loss` of `rows`.
 fn scored(engine: &mut Engine, rows: &[Row]) -> Result<String> {
@@ -170,16 +155,6 @@ fn bench(args: &[String]) -> Result<()> {
     }
     println!("{shape:?}: {:.2} ms per update", start.elapsed().as_secs_f64() * 1e3 / updates as f64);
     Ok(())
-}
-
-/// AdamW's scalars of update `step` (from 1) at the fraction `peak` of the rate, as `finish_backward` and `adamw` of
-/// `capri_milli_v2.cu` make them in FP32: the decay's shrink `1 − rate · decay`, the step
-/// `rate / (1 − 0.9^step)` and `√(1 − 0.98^step)`.
-fn scalars(step: usize, peak: f64, rate: f64, decay: f64) -> [f32; 3] {
-    let lr = (rate * peak) as f32;
-    let bc1 = (1.0 - 0.9f64.powi(step as i32)) as f32;
-    let root = (1.0 - 0.98f64.powi(step as i32)).sqrt() as f32;
-    [1.0 - lr * decay as f32, lr / bc1, root]
 }
 
 /// Window `[a, b, c]` of `row`, asked `q` at `c`, or with `quotient` `a / b = q − c` at `b`.

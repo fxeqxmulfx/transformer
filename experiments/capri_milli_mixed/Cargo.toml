@@ -10,6 +10,11 @@ publish = false
 [workspace.metadata.kernite]
 name = "capri_milli_mixed"
 
+# The tests of these modules run with the program, whose others they use.
+[lib]
+test = false
+doctest = false
+
 [dependencies]
 kernite-cpu = "=0.11.0"
 kernite-cuda = "=0.11.0"
