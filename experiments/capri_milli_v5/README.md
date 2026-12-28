@@ -109,3 +109,52 @@ one seed, it answered 99.99% of the held-out half and SiLU 90.3%.
 **What this does not settle.** Eight seeds are few, and v2 has 24 more to pair with, 108 to 131. The runs above stop before the
 cooldown, and all have rate 0.01, where the order of the two functions may not be that at 0.003. How large `Up · x` gets, and so
 whether the bound is ever reached, was not measured.
+
+## AdamW search at update 160,000
+
+How much does the answer on the hidden pairs depend on the peak rate and weight decay?
+We crossed 0.1, 0.01, 0.001 and 0.0001 for each setting, with seeds 100, 101 and 102.
+The split, first weights and batches are paired within a seed. AdamW keeps β₁ = 0.9,
+β₂ = 0.98 and ε = 10⁻⁸. The default cohort above supplies the three runs at 0.01 and 0.01.
+The schedule still spans 441,047 updates. Every comparison stops during its constant phase.
+
+The search paused after 34 of 48 runs to try the strongest observed pair on
+[v6](../capri_milli_v6). These are the means of the complete triples of runs, in percent,
+on the full set of 48,000 hidden triples at the stop. Each run's printed share is rounded
+to four decimal places before averaging.
+
+| Rate ↓ / decay → | 0.1 | 0.01 | 0.001 | 0.0001 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 0.69 | 1.07 | 1.06 | 1.04 |
+| 0.01 | 1.09 | 33.02 | 1.01 | 1.03 |
+| 0.001 | **97.36** | 0.95 | 1.07 | incomplete |
+| 0.0001 | — | — | — | — |
+
+At rate 0.001 and decay 0.0001, only seed 100 finished (0.95%). Dashes mark unstarted
+settings. The best of the eleven completed settings is **rate 0.001, decay 0.1**.
+It is the only one to reach 90% on the hidden pairs on all three seeds at the stop.
+
+| Seed | First sampled 90% on hidden pairs | Final hidden pairs | Final other held-out |
+| ---: | ---: | ---: | ---: |
+| 100 | 62,250 | 96.91% | 98.99% |
+| 101 | 80,000 | 96.74% | 98.94% |
+| 102 | 86,500 | 98.43% | 99.20% |
+| Mean | | 97.36% | 99.04% |
+
+For the selected setting the sampled hidden accuracy averaged 96.63% over the final 40,000
+updates, compared with 2.83% for the defaults. These figures use the 160 reports from 120,250
+to 160,000 inclusive. The defaults cross 90% only at update 159,250 on seed 100.
+The same three seeds selected and scored the settings. This comparison says little about
+unseen seeds or the effect of finishing the schedule.
+
+Run from this directory. The first command after the build summarizes existing logs and
+never trains. The last command starts or resumes the grid. Each completed log is checked
+against the requested shape, seed, rate, decay, schedule and all 640 report steps.
+Resuming starts the interrupted seed from its initial weights and skips completed runs.
+
+```sh
+cargo build --release --locked
+cargo run --release --locked --example optimizer -- --completed-only
+cargo test --release --locked --example optimizer
+cargo run --release --locked --example optimizer
+```
