@@ -20,6 +20,7 @@ Capri-Milli v2 of [`capri_milli_v2`](../capri_milli_v2), rewritten in Kernite tw
 `train` with every number in FP32, and `recipe` in the BF16 recipe of `capri_milli_v2.cu` (below).
 They were written for Kernite 0.10.1 and are built with 0.11.0, whose kernels give the same bits:
 a `recipe` run of 1,000 updates of seed 3 ends in the same weights under both.
+`src/lib.rs` gives the engine of `recipe` to other crates; [`capri_milli_v5`](../capri_milli_v5) is built on it.
 The window is `a, b, c`, the answer is read at `c`, and the RMS-normalized table serves both
 lookup and readout. Each block is
 
