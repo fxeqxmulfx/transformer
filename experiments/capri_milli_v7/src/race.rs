@@ -54,18 +54,29 @@ fn products(commands: &[Command]) -> u64 {
     matrices + 3 * (SAMPLES * 5 * model::WIDTH) as u64
 }
 
-fn budget(seed: u64) -> (usize, u64, u64) {
+#[derive(Debug, Clone, Copy)]
+struct Budget {
+    matched: usize,
+    matched_cost: u64,
+    baseline_cost: u64,
+    extended: usize,
+    full_cost: u64,
+}
+
+fn budget(seed: u64) -> Budget {
     let costs: Vec<_> = (1..=5).map(|passes| products(&model::plan(Variant::from_index(1), passes, true))).collect();
     let target = costs[0] * UPDATES as u64;
     let mut total = 0;
+    let mut matched = 0;
+    let mut matched_cost = 0;
     for update in 1..=UPDATES {
-        let next = total + costs[lookup::passes(seed, update) - 1];
-        if next > target {
-            return (update - 1, total, target);
+        total += costs[lookup::passes(seed, update) - 1];
+        if total <= target {
+            matched = update;
+            matched_cost = total;
         }
-        total = next;
     }
-    unreachable!()
+    Budget { matched, matched_cost, baseline_cost: target, extended: (total / costs[0]) as usize, full_cost: total }
 }
 
 fn score(device: &mut Device, graph: &CudaGraph, seed: u64, bound: usize, questions: usize) -> [usize; 11] {
@@ -90,7 +101,7 @@ fn capture(device: &Device, variant: Variant, passes: usize, training: bool) -> 
     device.capture(&commands)
 }
 
-fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize) {
+fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize, updates: usize) {
     let initial = variant.initial(seed);
     let parameters = initial.len();
     let loops = if variant == Variant::Baseline { 1 } else { 5 };
@@ -112,11 +123,14 @@ fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, mat
         (0, 0)
     };
     let start = Instant::now();
-    println!("start {} seed {seed} parameters {parameters} completed {completed} matched {matched}", variant.name());
-    for update in completed + 1..=UPDATES {
+    println!(
+        "start {} seed {seed} parameters {parameters} completed {completed} matched {matched} updates {updates}",
+        variant.name()
+    );
+    for update in completed + 1..=updates {
         let passes = if loops == 1 { 1 } else { lookup::passes(seed, update) };
         let mut batch = lookup::batch(seed, (update - 1) * WINDOWS, bound, true);
-        batch.extend_from_slice(&scalars(update, wsd(update, UPDATES), 0.001, 0.1));
+        batch.extend_from_slice(&scalars(update, wsd(update, updates), 0.001, 0.1));
         device.upload(INPUT, &batch);
         graphs[passes - 1].launch().unwrap();
         if update % REPORT == 0 {
@@ -137,10 +151,10 @@ fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, mat
             checkpoint(device, &latest, parameters * 3, update, bound);
         }
     }
-    checkpoint(device, &directory.join("final.bin"), parameters, UPDATES, bound);
+    checkpoint(device, &directory.join("final.bin"), parameters, updates, bound);
 }
 
-fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize) {
+fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize, updates: usize) {
     let parameters = variant.initial(seed).len();
     let mut results = String::from(
         "model,seed,stage,update,passes,correct,questions,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10\n",
@@ -150,7 +164,7 @@ fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, 
             continue;
         }
         let (update, _) = load(device, &directory.join(format!("{stage}.bin")), parameters);
-        assert_eq!(update, if stage == "matched" { matched } else { UPDATES });
+        assert_eq!(update, if stage == "matched" { matched } else { updates });
         for passes in BUDGETS {
             if variant == Variant::Baseline && passes != 1 {
                 continue;
@@ -159,8 +173,8 @@ fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, 
             let counts = score(device, &graph, lookup::TEST, 11, TEST_QUESTIONS);
             let correct = counts.iter().sum::<usize>();
             let cells = counts[1..].iter().map(usize::to_string).collect::<Vec<_>>().join(",");
-            let line =
-                format!("{},{seed},{stage},{update},{passes},{correct},{TEST_QUESTIONS},{cells}\n", variant.name());
+            let name = if updates > UPDATES { "v6-long" } else { variant.name() };
+            let line = format!("{name},{seed},{stage},{update},{passes},{correct},{TEST_QUESTIONS},{cells}\n");
             print!("test {line}");
             results.push_str(&line);
         }
@@ -168,24 +182,28 @@ fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, 
     replace(&directory.join("scores.csv"), results.as_bytes());
 }
 
-pub fn run(root: &Path) {
+pub fn run(root: &Path, seeds: [u64; 3], extended: bool) {
     fs::create_dir_all(root).unwrap();
     let mut device = Device::new(false);
-    for seed in 100..=102 {
-        let (matched, cost, target) = budget(seed);
-        println!("budget seed {seed} update {matched} products {cost} target {target}");
-        for index in 0..=6 {
+    for seed in seeds {
+        let Budget { matched, matched_cost, baseline_cost, extended: long, full_cost } = budget(seed);
+        let updates = if extended { long } else { UPDATES };
+        println!(
+            "budget seed {seed} update {matched} products {matched_cost} target {baseline_cost} long {long} full {full_cost}"
+        );
+        for index in 0..=if extended { 0 } else { 6 } {
             let variant = Variant::from_index(index);
-            let directory = root.join(format!("{}-seed-{seed}", variant.name()));
+            let name = if extended { "v6-long" } else { variant.name() };
+            let directory = root.join(format!("{name}-seed-{seed}"));
             fs::create_dir_all(&directory).unwrap();
             if directory.join("scores.csv").exists() {
                 continue;
             }
             if !directory.join("final.bin").exists() {
-                train(&mut device, variant, seed, &directory, matched);
+                train(&mut device, variant, seed, &directory, matched, updates);
             }
-            evaluate(&mut device, variant, seed, &directory, matched);
-            println!("complete {} seed {seed}", variant.name());
+            evaluate(&mut device, variant, seed, &directory, matched, updates);
+            println!("complete {name} seed {seed}");
             std::io::stdout().flush().unwrap();
         }
     }
@@ -195,10 +213,12 @@ pub fn run(root: &Path) {
 fn matched_budget_uses_the_last_affordable_whole_update() {
     let baseline = products(&model::plan(Variant::Baseline, 1, true));
     assert_eq!(baseline, 3 * (lookup::ROWS * (4 * (6 * 128 * 128 + 2 * 144 * 128)) + SAMPLES * 5 * 128) as u64);
-    for seed in 100..=102 {
-        let (matched, total, target) = budget(seed);
+    for seed in 100..=105 {
+        let Budget { matched, matched_cost: total, baseline_cost: target, extended, full_cost } = budget(seed);
         let next = products(&model::plan(Variant::from_index(6), lookup::passes(seed, matched + 1), true));
         assert_eq!(target, UPDATES as u64 * baseline);
         assert!(total <= target && total + next > target);
+        assert!(extended as u64 * baseline <= full_cost && (extended + 1) as u64 * baseline > full_cost);
+        assert!(extended > UPDATES);
     }
 }

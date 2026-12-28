@@ -13,9 +13,16 @@ fn main() {
     let mut arguments = std::env::args_os().skip(1);
     let directory = arguments.next().expect("supply a run directory");
     let root = std::path::Path::new(&directory);
-    match arguments.next() {
-        None => race::run(root),
-        Some(flag) if flag == "--report" && arguments.next().is_none() => race::report::compare(root),
-        _ => panic!("expected a directory and optional --report"),
+    let mut seeds = [100, 101, 102];
+    let mut report = false;
+    let mut extended = false;
+    for flag in arguments {
+        match flag.to_str() {
+            Some("--replicate") => seeds = [103, 104, 105],
+            Some("--report") => report = true,
+            Some("--long-baseline") => extended = true,
+            _ => panic!("expected --replicate, --report or --long-baseline"),
+        }
     }
+    if report { race::report::compare(root, seeds) } else { race::run(root, seeds, extended) }
 }

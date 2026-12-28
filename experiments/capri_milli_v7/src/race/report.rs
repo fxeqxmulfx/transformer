@@ -14,7 +14,7 @@ fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
     let mut counts = Vec::new();
     for stage in ["matched", "final"] {
         for passes in BUDGETS {
-            if name == "v6" && (stage == "matched" || passes != 1) {
+            if name.starts_with("v6") && (stage == "matched" || passes != 1) {
                 continue;
             }
             let line = lines.next().expect("missing test condition");
@@ -23,7 +23,14 @@ fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
             assert_eq!(fields.next().unwrap().parse::<u64>().unwrap(), seed);
             assert_eq!(fields.next().unwrap(), stage);
             let mut numbers = fields.map(|field| field.parse::<usize>().unwrap());
-            assert_eq!(numbers.next(), Some(if stage == "matched" { matched } else { UPDATES }));
+            let expected = if name == "v6-long" {
+                budget(seed).extended
+            } else if stage == "matched" {
+                matched
+            } else {
+                UPDATES
+            };
+            assert_eq!(numbers.next(), Some(expected));
             assert_eq!(numbers.next(), Some(passes));
             let correct = numbers.next().unwrap();
             assert_eq!(numbers.next(), Some(TEST_QUESTIONS));
@@ -38,27 +45,30 @@ fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
     counts
 }
 
-pub fn compare(root: &Path) {
-    let limits = [100, 101, 102].map(|seed| budget(seed).0);
+pub fn compare(root: &Path, cohort: [u64; 3]) {
+    let budgets = cohort.map(budget);
+    let limits = budgets.map(|limit| limit.matched);
+    let extended = budgets.map(|limit| limit.extended);
     let mut complete = 0;
-    println!(
-        "model,stage,passes,seeds,accuracy,seed100,seed101,seed102,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10"
-    );
-    for index in 0..=6 {
-        let name = Variant::from_index(index).name();
-        let runs = [100, 101, 102].map(|seed| {
+    let columns = cohort.map(|seed| format!("seed{seed}")).join(",");
+    println!("model,stage,passes,seeds,accuracy,{columns},hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10");
+    for index in 0..=7 {
+        let name = if index == 7 { "v6-long" } else { Variant::from_index(index).name() };
+        let runs = cohort.map(|seed| {
             let path = root.join(format!("{name}-seed-{seed}/scores.csv"));
             if !path.exists() {
                 return None;
             }
-            let rows = read(&fs::read_to_string(path).unwrap(), name, seed, limits[seed as usize - 100]);
+            let rows = read(&fs::read_to_string(path).unwrap(), name, seed, limits[(seed - cohort[0]) as usize]);
             complete += 1;
             Some(rows)
         });
         let Some(first) = runs.iter().flatten().next() else { continue };
         let seeds = runs.iter().flatten().count();
         for condition in 0..first.len() {
-            let stage = if index == 0 {
+            let stage = if index == 7 {
+                "extended"
+            } else if index == 0 {
                 "both"
             } else if condition < BUDGETS.len() {
                 "matched"
@@ -85,7 +95,7 @@ pub fn compare(root: &Path) {
             println!("{name},{stage},{passes},{seeds},{accuracy:.4},{}", cells.join(","));
         }
     }
-    eprintln!("Verified {complete} of 21 runs. Matched updates by seed {limits:?}");
+    eprintln!("Verified {complete} runs. Matched updates {limits:?}. Extended baseline updates {extended:?}");
 }
 
 #[test]

@@ -132,3 +132,28 @@ The report can also run during training. It reads only complete score files,
 checks every per-hop count against the row total and the requested seed,
 budget, step and pass count, and reports percentages. Empty seed cells mark
 unfinished runs. Only compare pooled percentages once all three seeds are present.
+
+## Follow-up at the full v7 budget
+
+The early matched v7 checkpoint precedes its cooldown. To compare two finished
+schedules at equal matrix work, train a new v6 from the original initialization
+at each seed. Take the sum of the costs of the 30,000 actual v7 updates on
+that seed and divide by the cost of one v6 update, rounding down. Both the
+warmup and cooldown follow the resulting schedule. This gives 89,050, 88,764
+and 89,076 v6 updates for seeds 100, 101 and 102. No v6 run continues from
+a cooled-down checkpoint.
+
+```sh
+target/release/capri-milli-v7 runs/lookup --long-baseline >>runs/lookup/extended.log 2>&1
+target/release/capri-milli-v7 runs/lookup --report >runs/lookup/comparison.csv
+```
+
+The same protocol can be replicated on three new seeds, 103, 104 and 105.
+The replication changes only the seeds of the training draws, pass counts
+and initialization. The validation and test questions stay fixed.
+
+```sh
+target/release/capri-milli-v7 runs/lookup --replicate >>runs/lookup/replication.log 2>&1
+target/release/capri-milli-v7 runs/lookup --replicate --long-baseline >>runs/lookup/replication.log 2>&1
+target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/replication.csv
+```
