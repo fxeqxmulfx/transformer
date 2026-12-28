@@ -1,0 +1,16 @@
+[package]
+name = "capri-milli-v6"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "Capri-Milli v6 with learned reads of normalized residual writes"
+
+[workspace]
+
+[dependencies]
+capri-milli-mixed = { path = "../capri_milli_mixed" }
+kernite-cuda = "=0.11.0"
+
+[profile.release]
+opt-level = 3

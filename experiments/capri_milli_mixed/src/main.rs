@@ -55,7 +55,7 @@ mod gpu;
 mod launches;
 mod law;
 mod model;
-mod recipe;
+pub mod recipe;
 mod rows;
 mod schedule;
 mod spectral;

@@ -7,21 +7,30 @@ use crate::tensor::pack;
 use kernite_cuda::{Buffer, Cuda};
 use std::ops::Range;
 
-/// The sum of the gradients of the slots so far: of the table and the matrices, the gains and the offsets.
-pub struct Total([Buffer<f32>; 3]);
+/// Sums for the table and matrices, gains, offsets and optional depth queries.
+pub struct Total(Vec<Buffer<f32>>);
 
 impl Total {
     /// Room for the gradients of `model`.
     pub fn new(cuda: &Cuda, model: &Recipe) -> Result<Self> {
-        let lengths = [model.g.len(), model.dgain.len(), model.doffset.len()];
-        let [weights, gains, offsets] = lengths.map(|length| cuda.alloc(length));
-        Ok(Self([weights?, gains?, offsets?]))
+        let mut totals = Vec::new();
+        for gradient in model.gradients() {
+            totals.push(cuda.alloc(gradient.len())?);
+        }
+        Ok(Self(totals))
     }
 }
 
 impl Recipe {
+    fn gradients(&self) -> impl Iterator<Item = &Buffer<f32>> {
+        [&self.g, &self.dgain, &self.doffset].into_iter().chain(self.depth.as_ref().map(|history| &history.gradient))
+    }
+
     /// The gradient of the mean loss of the windows of `slots`, where `backward` leaves that of one.
     fn backward_over(&mut self, slots: Range<usize>, total: &mut Total) -> Result<()> {
+        if self.gradients().map(Buffer::len).ne(total.0.iter().map(Buffer::len)) {
+            return Err("gradient accumulator shape mismatch".into());
+        }
         let windows = self.windows;
         // `backward` divides the loss by the model's windows, and here by those of all the slots.
         self.windows = windows * slots.len();
@@ -33,12 +42,16 @@ impl Recipe {
         done?;
         self.g.copy_from(&total.0[0])?;
         self.dgain.copy_from(&total.0[1])?;
-        Ok(self.doffset.copy_from(&total.0[2])?)
+        self.doffset.copy_from(&total.0[2])?;
+        if let Some(history) = &mut self.depth {
+            history.gradient.copy_from(&total.0[3])?;
+        }
+        Ok(())
     }
 
     /// Adds the gradient to `total`, or writes it there if it is the `first`.
     fn add_to(&self, total: &mut Total, first: bool) -> Result<()> {
-        for (sum, one) in total.0.iter_mut().zip([&self.g, &self.dgain, &self.doffset]) {
+        for (sum, one) in total.0.iter_mut().zip(self.gradients()) {
             let (grid, count) = (Grid::of([one.len().div_ceil(256), 1, 1], [256, 1, 1]), one.len() as u32);
             if first {
                 self.k.rows.sum_parts::<0>(grid, sum, one, count, 1, count, 1, count)?;

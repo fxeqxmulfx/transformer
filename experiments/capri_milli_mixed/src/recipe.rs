@@ -373,6 +373,7 @@ pub type Between = Box<dyn FnMut(&[u32], Vec<u32>) -> Option<Vec<u32>>>;
 
 pub struct Recipe {
     shape: Shape,
+    depth: Option<depth::Depth>,
     /// What stands before one block, from 0, in training and in scoring.
     pub between: Option<(usize, Between)>,
     trainer: Trainer,
@@ -455,6 +456,8 @@ fn block(
     kept: &mut Kept,
     at: usize,
     spare: &mut Spare,
+    mut depth: Option<&mut depth::Depth>,
+    training: bool,
 ) -> Result<()> {
     let (r, h) = (s.positions * w, s.ffn);
     let (gamma, eps) = (s.gamma() as f32, ROW_EPS as f32);
@@ -476,9 +479,18 @@ fn block(
                   QK_EPS as f32))?;
         mm!(t, 0, 1, 0, (r, width, width, 1), &kept.a.part(aw..aw + rw)?, &weight(s.out(l), width * width)?,
             &spare.u, &mut v.o.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
-        #[rustfmt::skip]
-        by_run!(fit.run, k.rows, add_norm(by_rows(r), &x, &v.o.part(0..rw)?, &mut kept.x1.part_mut(aw..aw + rw)?,
-                &mut v.ro.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
+        let mut input = kept.x1.part_mut(aw..aw + rw)?;
+        if let Some(history) = depth.as_deref_mut() {
+            let start = (2 * l + 1) * rw;
+            #[rustfmt::skip]
+            by_run!(fit.run, k.rows, norm_rows(by_rows(r), &v.o.part(0..rw)?, &mut history.sources.part_mut(start..start + rw)?,
+                    &mut v.ro.part_mut(0..r)?, r as u32, active, eps, inverse_width))?;
+            history.mix::<0>(p, &mut input, 2 * l, r, training)?;
+        } else {
+            #[rustfmt::skip]
+            by_run!(fit.run, k.rows, add_norm(by_rows(r), &x, &v.o.part(0..rw)?, &mut input,
+                    &mut v.ro.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
+        }
     }
     let (x1, up) = (kept.x1.part(aw..aw + rw)?, weight(s.up(l), h * width)?);
     let (mut u, mut silu) = (v.u.part_mut(0..rh)?, kept.s.part_mut(ah..ah + rh)?);
@@ -490,9 +502,18 @@ fn block(
     }
     mm!(t, 0, 1, 0, (r, h, width, 1), &kept.s.part(ah..ah + rh)?, &weight(s.down(l), width * h)?, &spare.u,
         &mut v.f.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
-    #[rustfmt::skip]
-    by_run!(fit.run, k.rows, add_norm(by_rows(r), &kept.x1.part(aw..aw + rw)?, &v.f.part(0..rw)?,
-            &mut xs.part_mut(y..y + rw)?, &mut v.rf.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
+    let mut output = xs.part_mut(y..y + rw)?;
+    if let Some(history) = depth {
+        let start = (2 * l + 2) * rw;
+        #[rustfmt::skip]
+        by_run!(fit.run, k.rows, norm_rows(by_rows(r), &v.f.part(0..rw)?, &mut history.sources.part_mut(start..start + rw)?,
+                &mut v.rf.part_mut(0..r)?, r as u32, active, eps, inverse_width))?;
+        history.mix::<0>(p, &mut output, 2 * l + 1, r, training)?;
+    } else {
+        #[rustfmt::skip]
+        by_run!(fit.run, k.rows, add_norm(by_rows(r), &kept.x1.part(aw..aw + rw)?, &v.f.part(0..rw)?,
+                &mut output, &mut v.rf.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
+    }
     Ok(())
 }
 
@@ -540,6 +561,7 @@ impl Recipe {
         let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
+            depth: None,
             between: None,
             trainer: Trainer::Recipe,
             decayed: Decayed::All,
@@ -676,7 +698,7 @@ impl Recipe {
     fn forward(&mut self, w: usize, train: Option<usize>) -> Result<()> {
         #[rustfmt::skip]
         let Recipe { shape: s, fit, k, p, low, ang, tn, rt, tokens, stokens, xs, acts, kept, ys, scratch, skept,
-                     logits, spare, between, .. } = self;
+                     logits, spare, between, depth, .. } = self;
         let (s, fit) = (*s, *fit);
         let (r, vocab, words, bands) = (s.positions * w, s.tokens, s.width / 2, s.bands());
         let rw = r * words;
@@ -699,6 +721,11 @@ impl Recipe {
         #[rustfmt::skip]
         by_run!(fit.run, k.rows, embed(by_rows(r), tn, &tokens, &mut stream.part_mut(0..rw)?, r as u32, fit.active,
                 vocab as u32))?;
+        if let Some(history) = depth {
+            #[rustfmt::skip]
+            by_run!(fit.run, k.rows, embed(by_rows(r), tn, &tokens, &mut history.sources.part_mut(0..rw)?,
+                    r as u32, fit.active, vocab as u32))?;
+        }
         for (l, v) in acts.iter_mut().enumerate() {
             let at = (slot(l), slot(l + 1));
             if let Some((_, change)) = between.as_mut().filter(|(block, _)| *block == l) {
@@ -708,8 +735,8 @@ impl Recipe {
                 }
             }
             match train {
-                Some(_) => block(k, s, fit, l, w, p, low, ang, stream, at, v, kept, l * r, spare)?,
-                None => block(k, s, fit, l, w, p, low, ang, stream, at, scratch, skept, 0, spare)?,
+                Some(_) => block(k, s, fit, l, w, p, low, ang, stream, at, v, kept, l * r, spare, depth.as_mut(), true)?,
+                None => block(k, s, fit, l, w, p, low, ang, stream, at, scratch, skept, 0, spare, depth.as_mut(), false)?,
             }
         }
         let top = slot(s.layers);
@@ -808,10 +835,11 @@ impl Recipe {
         let (rw, rh) = (r * words, r * h / 2);
         #[rustfmt::skip]
         let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, xs, acts, kept, grads, dlogits, dx, da,
-                     parts, offset_parts, gain_parts, layer_offsets, tree, spare, side, .. } = self;
+                     parts, offset_parts, gain_parts, layer_offsets, tree, spare, side, depth, .. } = self;
         let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
         let t = &k.ten;
-        let gamma = s.gamma() as f32;
+        // The depth read already accounts for the write's mass in its derivative.
+        let gamma = if depth.is_some() { 1.0 } else { s.gamma() as f32 };
         mm!(t, 0, 0, 0, (r, PADDED, width, 1), &*dlogits, &*tn, &*u, dx, sx, sf)?;
         let top = s.layers * rw;
         let xt = xs.part(top..top + rw)?;
@@ -856,6 +884,9 @@ impl Recipe {
             let mut ds = ds.part_mut(lh..lh + rh)?;
             let mut dout = dout.part_mut(lw..lw + rw)?;
             let mut dqkv = dqkv.part_mut(3 * lw..3 * (lw + rw))?;
+            if let Some(history) = depth {
+                history.backward(&k.rows, p, dx, 2 * l + 1, r)?;
+            }
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.f, &a.rf, &mut df, sf, r as u32, active,
                     inverse_width, gamma))?;
@@ -866,7 +897,13 @@ impl Recipe {
                 Activation::BoundedSilu => mm!(t, 0, 0, 7, (r, width, h, 1), &df, &down, &a.u, &mut ds, sx, sf)?,
             }
             beside!((h, width), &ds, &kept.x1.part(lw..lw + rw)?, s.up(l));
-            mm!(t, 0, 0, 1, (r, h, width, 1), &ds, &weight(s.up(l), h * width)?, &*u, dx, sx, sf)?;
+            let up = weight(s.up(l), h * width)?;
+            if let Some(history) = depth {
+                mm!(t, 0, 0, 0, (r, h, width, 1), &ds, &up, &*u, dx, sx, sf)?;
+                history.backward(&k.rows, p, dx, 2 * l, r)?;
+            } else {
+                mm!(t, 0, 0, 1, (r, h, width, 1), &ds, &up, &*u, dx, sx, sf)?;
+            }
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.o, &a.ro, &mut dout, sf, r as u32, active,
                     inverse_width, gamma))?;
@@ -880,7 +917,15 @@ impl Recipe {
                       &mut gain_parts.part_mut(l * runs..(l + 1) * runs)?, heads as u32, words as u32, slots,
                       QK_EPS as f32))?;
             beside!((3 * width, width), &dqkv, &xs.part(lw..lw + rw)?, s.q(l));
-            mm!(t, 0, 0, 1, (r, 3 * width, width, 1), &dqkv, &weight(s.q(l), 3 * width * width)?, &*u, dx, sx, sf)?;
+            let projection = weight(s.q(l), 3 * width * width)?;
+            if depth.is_some() {
+                mm!(t, 0, 0, 0, (r, 3 * width, width, 1), &dqkv, &projection, &*u, dx, sx, sf)?;
+            } else {
+                mm!(t, 0, 0, 1, (r, 3 * width, width, 1), &dqkv, &projection, &*u, dx, sx, sf)?;
+            }
+        }
+        if let Some(history) = depth {
+            history.finish(dx)?;
         }
         if trainer == Trainer::Fused {
             // SAFETY: a record reaches no memory.
@@ -943,7 +988,7 @@ impl Recipe {
     /// table and the matrices, rounded into their BF16 copies, then of the gains and the offsets.
     fn step(&mut self, i: usize) -> Result<()> {
         let (s, which, frozen) = (self.shape, self.decayed, self.frozen.clone());
-        let Recipe { k, p, m, v, g, low, dgain, doffset, hyper, still, spare, .. } = self;
+        let Recipe { k, p, m, v, g, low, dgain, doffset, hyper, still, spare, depth, .. } = self;
         k.rows.cap(Grid::of([1, 1, 1], [32, 1, 1]), doffset, (s.bands() / 2) as u32)?;
         let hy = hyper.part(3 * i..3 * i + 3)?;
         let without = still.part(3 * i..3 * i + 3)?;
@@ -972,8 +1017,22 @@ impl Recipe {
                          &mut v.part_mut(range.clone())?, &g.part(range.clone())?,
                          &mut low.part_mut(range.start / 2..range.end / 2)?, if decays { &hy } else { &without }, n, n)?;
         }
-        for (range, grad) in [(s.gains()..s.offsets(), &*dgain), (s.offsets()..s.parameters(), &*doffset)] {
+        let queries = depth.as_ref().map(|history| (s.parameters()..p.len(), &history.gradient));
+        let controls = [(s.gains()..s.offsets(), &*dgain), (s.offsets()..s.parameters(), &*doffset)];
+        for (range, grad) in controls.into_iter().chain(queries) {
             let n = range.len();
+            if !range.start.is_multiple_of(2) || !n.is_multiple_of(2) {
+                k.rows.update_controls(
+                    Grid::of([n.div_ceil(256), 1, 1], [256, 1, 1]),
+                    &mut p.part_mut(range.clone())?,
+                    &mut m.part_mut(range.clone())?,
+                    &mut v.part_mut(range)?,
+                    grad,
+                    &without,
+                    n as u32,
+                )?;
+                continue;
+            }
             #[rustfmt::skip]
             k.rows.adamw(pairs(n), &mut p.part_mut(range.clone())?, &mut m.part_mut(range.clone())?,
                          &mut v.part_mut(range)?, grad, &mut spare.w, &without, (n / 2) as u32, 0)?;
@@ -1001,6 +1060,9 @@ impl Recipe {
         let mut out = self.g.read()?;
         out.extend(self.dgain.read()?);
         out.extend(self.doffset.read()?);
+        if let Some(history) = &self.depth {
+            out.extend(history.gradient.read()?);
+        }
         Ok(out)
     }
 
@@ -1079,5 +1141,6 @@ impl Recipe {
 }
 
 pub mod accumulate;
+pub mod depth;
 #[cfg(test)]
 mod tests;

@@ -750,6 +750,60 @@ pub mod kernels {
         label(done);
     }
 
+    /// One coordinate of Adam, shared by packed weights and unpaired controls.
+    fn adaptive_step(weight: f32, first: f32, second: f32, gradient: f32, step: f32, root: f32) {
+        let (difference, denominator): (f32, f32);
+        sub.rn.f32(difference, gradient, first);
+        fma.rn.f32(first, difference, 0.1, first);
+        mul.rn.f32(difference, gradient, 0.02);
+        mul.rn.f32(difference, difference, gradient);
+        fma.rn.f32(second, second, 0.98, difference);
+        sqrt.rn.f32(denominator, second);
+        div.rn.f32(denominator, denominator, root);
+        add.rn.f32(denominator, denominator, 1.0e-8);
+        mul.rn.f32(difference, step, first);
+        div.rn.f32(difference, difference, denominator);
+        sub.rn.f32(weight, weight, difference);
+    }
+
+    /// An odd count of attention gains leaves subsequent offsets and depth queries
+    /// at odd addresses. Update these FP32 controls one coordinate per thread.
+    pub extern "ptx-kernel" fn update_controls(
+        parameters: *mut f32,
+        first_moments: *mut f32,
+        second_moments: *mut f32,
+        gradients: *const f32,
+        scalars: *const f32,
+        count: u32,
+    ) {
+        let (block, size, index): (u32, u32, u32);
+        let (parameter, first_address, second_address, source): (u64, u64, u64, u64);
+        let (weight, first, second, gradient, step, root): (f32, f32, f32, f32, f32, f32);
+        let past: pred;
+        mov.u32(block, ctaid.x);
+        mov.u32(size, ntid.x);
+        mov.u32(index, tid.x);
+        mad.lo.u32(index, block, size, index);
+        setp.ge.u32(past, index, count);
+        if past {
+            ret();
+        }
+        mad.wide.u32(parameter, index, 4, parameters);
+        mad.wide.u32(first_address, index, 4, first_moments);
+        mad.wide.u32(second_address, index, 4, second_moments);
+        mad.wide.u32(source, index, 4, gradients);
+        ld.global.f32(weight, [parameter]);
+        ld.global.f32(first, [first_address]);
+        ld.global.f32(second, [second_address]);
+        ld.global.nc.f32(gradient, [source]);
+        ld.global.nc.f32(step, [scalars + 4]);
+        ld.global.nc.f32(root, [scalars + 8]);
+        adaptive_step(weight, first, second, gradient, step, root);
+        st.global.f32([parameter], weight);
+        st.global.f32([first_address], first);
+        st.global.f32([second_address], second);
+    }
+
     /// AdamW of `capri_milli_v2`, `β = (0.9, 0.98)`, `ε = 10⁻⁸`, on the FP32 masters `p`, moments
     /// `m` and `v` and gradient `g`, two parameters a thread, of `pairs` pairs: of `hyper`, the
     /// decay's shrink `1 − rate · decay`, of the first `decayed` pairs alone, the step `rate /
@@ -768,7 +822,7 @@ pub mod kernels {
         let (past, shrinks): (pred, pred);
         let at: u64;
         let (x, mi, vi, gi): ([f32; 2], [f32; 2], [f32; 2], [f32; 2]);
-        let (shrink, step, root, t, d): (f32, f32, f32, f32, f32);
+        let (shrink, step, root): (f32, f32, f32);
         let packed: bf16x2;
         mov.u32(e, ctaid.x);
         mov.u32(i, ntid.x);
@@ -793,17 +847,7 @@ pub mod kernels {
         ld.global.nc.v2.f32((gi[0], gi[1]), [at]);
         for k in 0..2 {
             mul.rn.f32(x[k], x[k], shrink);
-            sub.rn.f32(t, gi[k], mi[k]);
-            fma.rn.f32(mi[k], t, 0.1, mi[k]);
-            mul.rn.f32(t, gi[k], 0.02);
-            mul.rn.f32(t, t, gi[k]);
-            fma.rn.f32(vi[k], vi[k], 0.98, t);
-            sqrt.rn.f32(d, vi[k]);
-            div.rn.f32(d, d, root);
-            add.rn.f32(d, d, 1.0e-8);
-            mul.rn.f32(t, step, mi[k]);
-            div.rn.f32(t, t, d);
-            sub.rn.f32(x[k], x[k], t);
+            adaptive_step(x[k], mi[k], vi[k], gi[k], step, root);
         }
         mad.wide.u32(at, i, 8, p);
         st.global.v2.f32([at], (x[0], x[1]));
