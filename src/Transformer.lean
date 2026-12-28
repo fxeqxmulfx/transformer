@@ -10,6 +10,7 @@ public import Transformer.ContinuityEq
 public import Transformer.Wiener
 public import Transformer.ALM
 public import Transformer.InklingLoop
+public import Transformer.InklingMini
 public import Transformer.Capri
 public import Transformer.CapriCenti
 public import Transformer.CapriMilli
