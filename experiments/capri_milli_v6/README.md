@@ -112,3 +112,41 @@ The v5 command uses the same flags as v6. The short run checks training and relo
 
 Two v6 runs produced identical final weight files. Reloading reproduced the printed scores.
 The two near-chance results on hidden pairs leave the generalization question open.
+
+## Paired comparison at rate 0.001 and decay 0.1
+
+We used the strongest setting in the [paused v5 search](../capri_milli_v5#adamw-search-at-update-160000)
+and its three seeds. Both versions trained through update 160,000 of the same 441,047-update schedule,
+before cooldown. Only v6 adds the zero-initialized depth queries and replaces each residual sum with a read.
+The first 90% column for each version uses a sample of 16,384 hidden triples scored every 250 updates.
+The final accuracies cover all 48,000 hidden triples and all 403,632 other held-out triples.
+
+| Seed | First 90% v5 | First 90% v6 | Hidden v5 | Hidden v6 | Other held-out v5 | Other held-out v6 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 62,250 | 123,750 | 96.91% | 98.48% | 98.99% | 99.06% |
+| 101 | 80,000 | 51,750 | 96.74% | 99.96% | 98.94% | 99.94% |
+| 102 | 86,500 | 57,750 | 98.43% | 98.14% | 99.20% | 99.16% |
+| Mean accuracy | | | 97.36% | **98.86%** | 99.04% | **99.39%** |
+
+The paired differences on hidden triples were +1.57, +3.22 and −0.29 percentage points, averaging
+**+1.50 points**. The sampled hidden accuracy averaged over the last 40,000 updates was 96.63% for
+v5 and 97.22% for v6. The endpoint difference is larger than the difference over those 160 samples.
+
+The median first crossing fell from 80,000 to 57,750 updates, but seed 100 took almost twice as many
+updates with v6. The time printed at the last report averaged 96.1 seconds for v5 and 158.1 seconds
+for v6 on the RTX 5070 Ti. These timings include intermediate evaluations. The GPU was also used for
+short checks during the v5 search. The comparison fixes the number of updates, with no equal-time
+budget. Three seeds used for choosing the v5 setting give limited evidence about new seeds.
+
+The following commands reproduce the v6 side. For every seed, scoring the saved weights again
+reproduced all printed final losses and accuracies.
+
+```sh
+for seed in 100 101 102; do
+    directory="runs/rate-0.001-decay-0.1/seed-$seed"
+    mkdir -p "$directory"
+    target/release/capri-milli-v6 train --rate 0.001 --decay 0.1 --seed "$seed" \
+        --stop-at 160000 --save "$directory" > "$directory/train.log"
+    target/release/capri-milli-v6 evaluate "$directory" 160000
+done
+```
