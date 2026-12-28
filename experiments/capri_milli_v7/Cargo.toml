@@ -1,0 +1,16 @@
+[package]
+name = "capri-milli-v7"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Paired N-Hop Lookup training of Capri-Milli v6 and six feedback variants"
+
+[workspace]
+
+[dependencies]
+capri-milli-mixed = { path = "../capri_milli_mixed" }
+kernite = "=0.11.0"
+cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "cublas", "nvrtc", "dynamic-loading", "cuda-13000"] }
+
+[profile.release]
+opt-level = 3

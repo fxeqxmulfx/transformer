@@ -1,0 +1,108 @@
+// Controller output is [forget, admit]. The ratios use a common epsilon
+// so that the forward pass at zero control is exactly the identity.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn merge<const REVERSE: usize>(
+    input: *const f32, message: *const f32, controller: *const f32, output: *mut f32,
+    input_gradient: *mut f32, message_gradient: *mut f32, controller_gradient: *mut f32,
+    incoming: *const f32, mode: u32, preserve: u32
+) {
+    let (row,lane,start,place,index,second): (u32,u32,u32,u32,u32,u32);
+    let (normalized,twice,restore): (pred,pred,pred);
+    let (current,signal,forget,admit,mixed,changes): ([f32;4],[f32;4],[f32;4],[f32;4],[f32;4],[f32;4]);
+    let (original,updated,squares,gain,factor,product,value,change,correction,adjust,projection): (
+        f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32
+    );
+    coordinates(row,lane);
+    mad.lo.u32(start,row,128,lane);
+    mad.lo.u32(place,row,256,lane);
+    setp.eq.u32(normalized,mode,2);
+    setp.eq.u32(twice,mode,1);
+    setp.eq.u32(restore,preserve,1);
+    mov.f32(original,0.0);
+    mov.f32(updated,0.0);
+    mov.f32(squares,0.0);
+    mov.f32(product,0.0);
+    for part in 0..4 {
+        add.u32(index,start,(32*part) as u32);
+        fetch(current[part],input,index);
+        fetch(signal[part],message,index);
+        fma.rn.f32(original,current[part],current[part],original);
+        fma.rn.f32(squares,signal[part],signal[part],squares);
+        if REVERSE == 1 { fetch(changes[part],incoming,index); }
+        add.u32(index,place,(32*part) as u32);
+        fetch(value,controller,index);
+        tanh.approx.f32(forget[part],value);
+        add.u32(second,index,128);
+        fetch(value,controller,second);
+        tanh.approx.f32(admit[part],value);
+    }
+    selp.f32(gain,2.0,1.0,twice);
+    if normalized { inverse(gain,squares); }
+    for part in 0..4 {
+        mul.rn.f32(signal[part],signal[part],gain);
+        sub.rn.f32(value,1.0,forget[part]);
+        mul.rn.f32(value,value,current[part]);
+        fma.rn.f32(mixed[part],admit[part],signal[part],value);
+        fma.rn.f32(updated,mixed[part],mixed[part],updated);
+        if REVERSE == 1 { fma.rn.f32(product,mixed[part],changes[part],product); }
+    }
+    mov.f32(factor,1.0);
+    mov.f32(correction,0.0);
+    mov.f32(adjust,0.0);
+    if restore {
+        total(original);
+        total(updated);
+        add.rn.f32(original,original,0.00128);
+        add.rn.f32(updated,updated,0.00128);
+        div.rn.f32(factor,original,updated);
+        sqrt.rn.f32(factor,factor);
+        if REVERSE == 1 {
+            total(product);
+            div.rn.f32(correction,product,updated);
+            div.rn.f32(adjust,product,original);
+            neg.f32(correction,correction);
+            mul.rn.f32(adjust,adjust,factor);
+        }
+    }
+    if REVERSE == 0 {
+        for part in 0..4 {
+            add.u32(index,start,(32*part) as u32);
+            mul.rn.f32(value,mixed[part],factor);
+            put(output,index,value);
+        }
+    }
+    if REVERSE == 1 {
+        mov.f32(projection,0.0);
+        for part in 0..4 {
+            fma.rn.f32(change,correction,mixed[part],changes[part]);
+            mul.rn.f32(change,change,factor);
+            add.u32(index,start,(32*part) as u32);
+            sub.rn.f32(value,1.0,forget[part]);
+            mul.rn.f32(value,value,change);
+            fma.rn.f32(value,adjust,current[part],value);
+            accumulate(input_gradient,index,value);
+            add.u32(index,place,(32*part) as u32);
+            fma.rn.f32(value,forget[part],forget[part],-1.0);
+            mul.rn.f32(value,value,change);
+            mul.rn.f32(value,value,current[part]);
+            put(controller_gradient,index,value);
+            mul.rn.f32(value,admit[part],admit[part]);
+            sub.rn.f32(value,1.0,value);
+            mul.rn.f32(value,value,change);
+            mul.rn.f32(value,value,signal[part]);
+            add.u32(second,index,128);
+            put(controller_gradient,second,value);
+            mul.rn.f32(changes[part],admit[part],change);
+            fma.rn.f32(projection,changes[part],signal[part],projection);
+        }
+        total(projection);
+        mul.rn.f32(projection,projection,-0.0078125);
+        selp.f32(projection,projection,0.0,normalized);
+        for part in 0..4 {
+            add.u32(index,start,(32*part) as u32);
+            fma.rn.f32(value,projection,signal[part],changes[part]);
+            mul.rn.f32(value,value,gain);
+            put(message_gradient,index,value);
+        }
+    }
+}

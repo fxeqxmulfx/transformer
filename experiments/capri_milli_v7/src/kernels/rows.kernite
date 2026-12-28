@@ -1,0 +1,158 @@
+// Each warp visits one token. Lanes own four coordinates at offsets of 32.
+fn coordinates(row: u32, lane: u32) {
+    let (thread, block): (u32, u32);
+    mov.u32(block, ctaid.x);
+    mov.u32(thread, tid.x);
+    and.b32(lane, thread, 31);
+    shr.u32(row, thread, 5);
+    mad.lo.u32(row, block, 4, row);
+}
+fn total(value: f32) {
+    let other: f32;
+    for step in 0..5 {
+        shfl.sync.bfly.b32(other, value, (16 >> step) as u32, 31, 0xffffffff);
+        add.rn.f32(value, value, other);
+    }
+}
+fn inverse(scale: f32, squares: f32) {
+    total(squares);
+    fma.rn.f32(scale, squares, 0.0078125, 0.00001);
+    sqrt.rn.f32(scale, scale);
+    rcp.rn.f32(scale, scale);
+}
+fn fetch(value: f32, pointer: u64, index: u32) {
+    let address: u64;
+    mad.wide.u32(address, index, 4, pointer);
+    ld.global.f32(value, [address]);
+}
+fn put(pointer: u64, index: u32, value: f32) {
+    let address: u64;
+    mad.wide.u32(address, index, 4, pointer);
+    st.global.f32([address], value);
+}
+fn accumulate(pointer: u64, index: u32, value: f32) {
+    let previous: f32;
+    fetch(previous, pointer, index);
+    add.rn.f32(previous, previous, value);
+    put(pointer, index, previous);
+}
+fn contribute(pointer: u64, index: u32, value: f32) {
+    let address: u64;
+    mad.wide.u32(address, index, 4, pointer);
+    red.global.add.f32([address], value);
+}
+
+// A single row, or a concatenation of two independently normalized rows for a gate.
+#[instances((0,1),(1,1),(0,2),(1,2))]
+pub unsafe extern "ptx-kernel" fn normalize<const REVERSE: usize, const COUNT: usize>(
+    first: *const f32, second: *const f32, output: *mut f32,
+    first_gradient: *mut f32, second_gradient: *mut f32, incoming: *const f32
+) {
+    let (row, lane, index, destination, role): (u32,u32,u32,u32,u32);
+    let (source, gradient): (u64,u64);
+    let (squares, product, factor, change): (f32,f32,f32,f32);
+    let (values, changes): ([f32;4],[f32;4]);
+    coordinates(row,lane);
+    mad.lo.u32(destination,row,128,lane);
+    mov.u64(source,first);
+    mov.u64(gradient,first_gradient);
+    if COUNT == 2 {
+        let other: pred;
+        and.b32(role,row,1);
+        shr.u32(row,row,1);
+        setp.ne.u32(other,role,0);
+        selp.u64(source,second,first,other);
+        selp.u64(gradient,second_gradient,first_gradient,other);
+    }
+    mad.lo.u32(index,row,128,lane);
+    mov.f32(squares,0.0);
+    mov.f32(product,0.0);
+    for part in 0..4 {
+        let (place,target): (u32,u32);
+        add.u32(place,index,(part*32) as u32);
+        fetch(values[part],source,place);
+        fma.rn.f32(squares,values[part],values[part],squares);
+        if REVERSE == 1 {
+            add.u32(target,destination,(part*32) as u32);
+            fetch(changes[part],incoming,target);
+            fma.rn.f32(product,changes[part],values[part],product);
+        }
+    }
+    inverse(factor,squares);
+    if REVERSE == 1 {
+        total(product);
+        mul.rn.f32(product,product,-0.0078125);
+        mul.rn.f32(product,product,factor);
+        mul.rn.f32(product,product,factor);
+    }
+    for part in 0..4 {
+        let place: u32;
+        if REVERSE == 0 {
+            add.u32(place,destination,(part*32) as u32);
+            mul.rn.f32(change,values[part],factor);
+            put(output,place,change);
+        }
+        if REVERSE == 1 {
+            add.u32(place,index,(part*32) as u32);
+            fma.rn.f32(change,product,values[part],changes[part]);
+            mul.rn.f32(change,change,factor);
+            if COUNT == 2 { accumulate(gradient,place,change); }
+            if COUNT == 1 { put(gradient,place,change); }
+        }
+    }
+}
+
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn activation<const REVERSE: usize>(
+    input: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32
+) {
+    let (index,thread,block): (u32,u32,u32);
+    let (value,logistic,bounded,change,derivative): (f32,f32,f32,f32,f32);
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(index,block,128,thread);
+    fetch(value,input,index);
+    mul.rn.f32(logistic,value,-1.4426950408889634);
+    ex2.approx.f32(logistic,logistic);
+    add.rn.f32(logistic,logistic,1.0);
+    rcp.rn.f32(logistic,logistic);
+    mul.rn.f32(bounded,value,0.16666666666666666);
+    tanh.approx.f32(bounded,bounded);
+    if REVERSE == 0 {
+        mul.rn.f32(value,logistic,bounded);
+        mul.rn.f32(value,value,6.0);
+        put(output,index,value);
+    }
+    if REVERSE == 1 {
+        fetch(change,incoming,index);
+        sub.rn.f32(derivative,1.0,logistic);
+        mul.rn.f32(derivative,derivative,6.0);
+        sub.rn.f32(derivative,derivative,bounded);
+        fma.rn.f32(derivative,derivative,bounded,1.0);
+        mul.rn.f32(derivative,derivative,logistic);
+        mul.rn.f32(change,change,derivative);
+        put(gradient,index,change);
+    }
+}
+
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn embedding<const REVERSE: usize>(
+    tokens: *const f32, table: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32
+) {
+    let (index,thread,row,token,source): (u32,u32,u32,u32,u32);
+    let value: f32;
+    mov.u32(thread,tid.x);
+    mov.u32(row,ctaid.x);
+    mad.lo.u32(index,row,128,thread);
+    fetch(value,tokens,row);
+    cvt.rzi.u32.f32(token,value);
+    mad.lo.u32(source,token,128,thread);
+    if REVERSE == 0 {
+        fetch(value,table,source);
+        put(output,index,value);
+    }
+    if REVERSE == 1 {
+        fetch(value,incoming,index);
+        contribute(gradient,source,value);
+    }
+}

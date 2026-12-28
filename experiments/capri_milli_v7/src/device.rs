@@ -1,0 +1,178 @@
+//! All addresses are float offsets in one allocation owned by the device.
+//! Capture reads and writes on one stream so the same scratch can serve all pass counts.
+use cudarc::cublas::{result, sys};
+use cudarc::driver::{
+    CudaContext, CudaGraph, CudaModule, CudaSlice, CudaStream, DevicePtr, LaunchConfig, PushKernelArg,
+};
+use std::sync::Arc;
+
+pub const GRADIENT: usize = 1_320_000_000;
+const CAPACITY: usize = GRADIENT * 2;
+
+pub struct Device {
+    stream: Arc<CudaStream>,
+    module: Arc<CudaModule>,
+    storage: CudaSlice<f32>,
+    handle: sys::cublasHandle_t,
+    precise: bool,
+}
+
+#[derive(Debug)]
+pub enum Command {
+    Clear(usize, usize),
+    Kernel { name: String, blocks: usize, addresses: Vec<usize>, scalars: Vec<u32> },
+    Product { left: usize, right: usize, output: usize, dimensions: [usize; 4], transpose: [bool; 2], add: bool },
+}
+
+pub fn kernel(name: &str, parameters: &[usize], blocks: usize, addresses: &[usize], scalars: &[u32]) -> Command {
+    let symbol = if parameters.is_empty() {
+        name.to_string()
+    } else {
+        let suffix: String = parameters.iter().map(|number| format!("Lm{number}E")).collect();
+        format!("_Z{}{name}I{suffix}E", name.len())
+    };
+    Command::Kernel { name: symbol, blocks, addresses: addresses.to_vec(), scalars: scalars.to_vec() }
+}
+
+impl Device {
+    pub fn new(precise: bool) -> Self {
+        let source = concat!(
+            include_str!("kernels/rows.kernite"),
+            include_str!("kernels/reads.kernite"),
+            include_str!("kernels/gate.kernite"),
+            include_str!("kernels/attention.kernite"),
+            include_str!("kernels/objective.kernite")
+        );
+        let assembly = kernite::ptx_str(source).unwrap();
+        let context = CudaContext::new(0).unwrap();
+        // All transfers, graph captures and replays are ordered on this one stream.
+        unsafe {
+            context.disable_event_tracking();
+        }
+        let stream = context.new_stream().unwrap();
+        let module = context.load_module(cudarc::nvrtc::Ptx::from_src(assembly)).unwrap();
+        let handle = result::create_handle().unwrap();
+        // The handle is private to this stream and is destroyed before the stream.
+        unsafe {
+            result::set_stream(handle, stream.cu_stream().cast()).unwrap();
+        }
+        let storage = stream.alloc_zeros(CAPACITY).unwrap();
+        Self { stream, module, handle, storage, precise }
+    }
+
+    pub fn upload(&mut self, offset: usize, values: &[f32]) {
+        let mut destination = self.storage.slice_mut(offset..offset + values.len());
+        self.stream.memcpy_htod(values, &mut destination).unwrap();
+    }
+
+    pub fn download(&self, offset: usize, count: usize) -> Vec<f32> {
+        self.stream.clone_dtoh(&self.storage.slice(offset..offset + count)).unwrap()
+    }
+
+    pub fn wait(&self) {
+        self.stream.synchronize().unwrap();
+    }
+
+    pub fn capture(&self, commands: &[Command]) -> CudaGraph {
+        use cudarc::driver::sys::{CUgraphInstantiate_flags, CUstreamCaptureMode};
+        self.stream.begin_capture(CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL).unwrap();
+        self.execute(commands);
+        self.stream.end_capture(CUgraphInstantiate_flags(0)).unwrap().unwrap()
+    }
+
+    pub fn execute(&self, commands: &[Command]) {
+        use sys::{cublasComputeType_t::*, cublasGemmAlgo_t::*, cublasOperation_t::*, cudaDataType_t::*};
+        let (base, _guard) = self.storage.device_ptr(&self.stream);
+        let address = |offset: usize| {
+            assert!(offset < CAPACITY);
+            base + 4 * offset as u64
+        };
+        for command in commands {
+            match command {
+                &Command::Clear(offset, count) => {
+                    assert!(offset + count <= CAPACITY);
+                    // All offsets and extents refer to this allocation on its creating stream.
+                    unsafe {
+                        cudarc::driver::result::memset_d8_async(address(offset), 0, count * 4, self.stream.cu_stream())
+                            .unwrap();
+                    }
+                }
+                Command::Kernel { name, blocks, addresses, scalars } => {
+                    let function = self.module.load_function(name).unwrap();
+                    let pointers: Vec<_> = addresses.iter().copied().map(address).collect();
+                    let mut launch = self.stream.launch_builder(&function);
+                    for pointer in &pointers {
+                        launch.arg(pointer);
+                    }
+                    for number in scalars {
+                        launch.arg(number);
+                    }
+                    let configuration =
+                        LaunchConfig { grid_dim: (*blocks as u32, 1, 1), block_dim: (128, 1, 1), shared_mem_bytes: 0 };
+                    // The private planner supplies one address per tensor and the exact grids
+                    // for the fixed token, head, sample and parameter extents in these kernels.
+                    unsafe {
+                        launch.launch(configuration).unwrap();
+                    }
+                }
+                &Command::Product {
+                    left,
+                    right,
+                    output,
+                    dimensions: [batch, rows, inner, columns],
+                    transpose: [first, second],
+                    add,
+                } => {
+                    assert!(
+                        left + batch * rows * inner <= CAPACITY
+                            && right + batch * inner * columns <= CAPACITY
+                            && output + batch * rows * columns <= CAPACITY
+                    );
+                    let alpha = 1.0_f32;
+                    let beta = if add { 1.0_f32 } else { 0.0_f32 };
+                    let compute = if self.precise { CUBLAS_COMPUTE_32F } else { CUBLAS_COMPUTE_32F_FAST_16BF };
+                    // Row major multiplication is the transposed column major product in reverse
+                    // order. The planner gives distinct output storage for each product.
+                    unsafe {
+                        result::gemm_strided_batched_ex(
+                            self.handle,
+                            if second { CUBLAS_OP_T } else { CUBLAS_OP_N },
+                            if first { CUBLAS_OP_T } else { CUBLAS_OP_N },
+                            columns as i32,
+                            rows as i32,
+                            inner as i32,
+                            (&alpha as *const f32).cast(),
+                            address(right) as _,
+                            CUDA_R_32F,
+                            if second { inner } else { columns } as i32,
+                            (inner * columns) as i64,
+                            address(left) as _,
+                            CUDA_R_32F,
+                            if first { rows } else { inner } as i32,
+                            (rows * inner) as i64,
+                            (&beta as *const f32).cast(),
+                            address(output) as _,
+                            CUDA_R_32F,
+                            columns as i32,
+                            (rows * columns) as i64,
+                            batch as i32,
+                            compute,
+                            CUBLAS_GEMM_DFALT,
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        // No captured graph may still be executing when its workspace is freed.
+        let _ = self.stream.synchronize();
+        unsafe {
+            let _ = result::destroy_handle(self.handle);
+        }
+    }
+}

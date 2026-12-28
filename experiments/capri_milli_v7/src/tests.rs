@@ -1,0 +1,145 @@
+use crate::{
+    device::{Device, GRADIENT},
+    lookup::{self, ROWS, SAMPLES, WINDOWS},
+    model::{self, INPUT, LOGITS, Variant, WIDTH, plan},
+    reference,
+};
+use capri_milli_mixed::data::Random;
+
+fn score(device: &mut Device, variant: Variant, passes: usize, weights: &[f32]) -> Vec<f32> {
+    device.upload(0, weights);
+    device.execute(&plan(variant, passes, false));
+    device.download(LOGITS, 5 * WINDOWS)
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn reference_closed_gate_and_causality() {
+    let mut device = Device::new(true);
+    let mut batch = lookup::batch(lookup::TEST, 0, 11, false);
+    let baseline = Variant::Baseline.initial(100);
+    let shape = model::shape();
+    let mut nonzero = baseline.clone();
+    nonzero[shape.parameters()..].copy_from_slice(&Random(7).normals(8 * WIDTH, 0.4));
+    device.upload(INPUT, &batch);
+    let expected = score(&mut device, Variant::Baseline, 1, &nonzero);
+    let doubles: Vec<_> = nonzero.iter().copied().map(f64::from).collect();
+    for window in [0, 4, 9] {
+        let tokens: Vec<_> = batch[window * lookup::POSITIONS..=batch[ROWS + window] as usize]
+            .iter()
+            .map(|value| *value as u32)
+            .collect();
+        let inputs = reference::states(shape, &doubles, &tokens);
+        let table = capri_milli_mixed::model::rows(&doubles, shape);
+        let exact = capri_milli_mixed::model::scores(&table[..5], inputs.last().unwrap().last().unwrap());
+        for (actual, target) in expected[5 * window..][..5].iter().zip(exact) {
+            assert!((f64::from(*actual) - target).abs() < 0.003, "{window} {actual} vs {target}");
+        }
+    }
+    for index in 1..=6 {
+        let variant = Variant::from_index(index);
+        let mut weights = variant.initial(100);
+        weights[..baseline.len()].copy_from_slice(&nonzero);
+        for passes in [1, 2, 5, 10] {
+            assert_eq!(score(&mut device, variant, passes, &weights), expected);
+        }
+    }
+    let variant = Variant::from_index(6);
+    let weights = open(variant);
+    let initial = score(&mut device, variant, 1, &weights);
+    let later = score(&mut device, variant, 3, &weights);
+    assert_ne!(initial, later);
+    let position = batch[ROWS] as usize;
+    batch[position + 1..lookup::POSITIONS].fill(7.);
+    device.upload(INPUT, &batch);
+    assert_eq!(score(&mut device, variant, 3, &weights), later);
+    batch[ROWS] = 2.;
+    device.upload(INPUT, &batch);
+    let exact = reference::logits(shape, &doubles, &[[batch[0] as u32, batch[1] as u32, batch[2] as u32]]);
+    let actual = score(&mut device, Variant::Baseline, 1, &nonzero);
+    for index in 0..5 {
+        assert!((f64::from(actual[index]) - exact[index]).abs() < 0.003);
+    }
+}
+
+fn open(variant: Variant) -> Vec<f32> {
+    let mut weights = variant.initial(100);
+    let mut random = Random(9);
+    let start = model::shape().parameters();
+    let count = model::matrices() - start;
+    weights[start..start + count].copy_from_slice(&random.normals(count, 0.15));
+    for gate in weights[model::matrices()..].as_chunks_mut::<32768>().0 {
+        gate[16384..].copy_from_slice(&random.normals(16384, 0.012));
+    }
+    weights
+}
+
+fn objective(device: &mut Device, commands: &[crate::device::Command], weights: &[f32], batch: &[f32]) -> f64 {
+    device.upload(0, weights);
+    device.execute(commands);
+    let scores = device.download(LOGITS, 5 * SAMPLES);
+    scores
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .zip(&batch[ROWS + SAMPLES..])
+        .map(|(row, &target)| {
+            let peak = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            row.iter().map(|value| f64::from(value - peak).exp()).sum::<f64>().ln()
+                + f64::from(peak - row[target as usize])
+        })
+        .sum::<f64>()
+        / SAMPLES as f64
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn backpropagation_through_three_passes() {
+    let mut device = Device::new(true);
+    let batch = lookup::batch(100, 640, 4, true);
+    device.upload(INPUT, &batch);
+    for index in 1..=6 {
+        let variant = Variant::from_index(index);
+        let weights = open(variant);
+        let mut commands = plan(variant, 3, true);
+        commands.truncate(commands.len() - 2);
+        objective(&mut device, &commands, &weights, &batch);
+        let gradients = device.download(GRADIENT, weights.len());
+        assert!(gradients.iter().all(|value| value.is_finite()));
+        let shape = model::shape();
+        let boundaries = [
+            0,
+            shape.q(0),
+            shape.q(1),
+            shape.q(3),
+            shape.gains(),
+            shape.offsets(),
+            shape.parameters(),
+            shape.parameters() + 1024,
+            model::matrices(),
+            weights.len(),
+        ];
+        let stop = commands
+            .iter()
+            .position(|command| matches!(command,crate::device::Command::Kernel{name,..} if name.contains("classify")))
+            .unwrap();
+        commands.truncate(stop + 1);
+        for region in boundaries.windows(2) {
+            let range = region[0]..region[1];
+            let length = gradients[range.clone()].iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+            assert!(length > 1e-7);
+            let distance = 0.002 / (length.max(1.0));
+            let mut difference = |sign: f64| {
+                let mut parameters = weights.clone();
+                for coordinate in range.clone() {
+                    parameters[coordinate] += (sign * distance * f64::from(gradients[coordinate]) / length) as f32;
+                }
+                objective(&mut device, &commands, &parameters, &batch)
+            };
+            let measured = (difference(1.) - difference(-1.)) / (2. * distance);
+            let relative = (measured - length).abs() / length;
+            println!("{} {range:?} {length:.6} measured {measured:.6} relative {relative:.5}", variant.name());
+            assert!((measured - length).abs() < 0.02 * length + 0.0004);
+        }
+    }
+}

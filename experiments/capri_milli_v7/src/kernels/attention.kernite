@@ -1,0 +1,157 @@
+// Split-half LeRoPE. Each warp handles one head at one token. The fourth
+// role undoes the layout change after the probability times value product.
+#[instances((0,0),(1,0),(0,1),(1,1),(0,2),(1,2),(0,3),(1,3))]
+pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>(
+    input: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32,
+    gains: *const f32, offsets: *const f32, gain_gradient: *mut f32, offset_gradient: *mut f32
+) {
+    let (row,lane,window,head,position,band,index,place,group): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
+    let (raw,value,other,change,squares,factor,frequency,angle,sine,cosine,rotated,weight,scale,product,temporary): (
+        f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32
+    );
+    coordinates(row,lane);
+    div.u32(window,row,576);
+    and.b32(head,row,3);
+    shr.u32(position,row,2);
+    rem.u32(position,position,144);
+    mad.lo.u32(index,row,32,lane);
+    mad.lo.u32(group,window,4,head);
+    mad.lo.u32(group,group,144,position);
+    mad.lo.u32(place,group,32,lane);
+    if ROLE == 3 {
+        if REVERSE == 0 { fetch(value,input,place); put(output,index,value); }
+        if REVERSE == 1 { fetch(value,incoming,index); put(gradient,place,value); }
+    }
+    if ROLE == 2 {
+        if REVERSE == 0 { fetch(value,input,index); put(output,place,value); }
+        if REVERSE == 1 { fetch(value,incoming,place); put(gradient,index,value); }
+    }
+    if ROLE < 2 {
+        let first: pred;
+        fetch(raw,input,index);
+        mul.rn.f32(squares,raw,raw);
+        total(squares);
+        fma.rn.f32(squares,squares,0.03125,0.00000011920928955078125);
+        sqrt.rn.f32(factor,squares);
+        rcp.rn.f32(factor,factor);
+        mul.rn.f32(value,raw,factor);
+        and.b32(band,lane,15);
+        fetch(frequency,offsets,band);
+        cvt.rn.f32.u32(temporary,band);
+        fma.rn.f32(frequency,temporary,-0.5756462732485115,frequency);
+        mul.rn.f32(frequency,frequency,1.4426950408889634);
+        ex2.approx.f32(frequency,frequency);
+        cvt.rn.f32.u32(temporary,position);
+        mul.rn.f32(angle,temporary,frequency);
+        sin.approx.f32(sine,angle);
+        cos.approx.f32(cosine,angle);
+        setp.lt.u32(first,lane,16);
+        if first { neg.f32(sine,sine); }
+        shfl.sync.bfly.b32(other,value,16,31,0xffffffff);
+        mul.rn.f32(rotated,value,cosine);
+        fma.rn.f32(rotated,other,sine,rotated);
+        mov.f32(weight,1.0);
+        if ROLE == 0 {
+            fetch(weight,gains,head);
+            add.rn.f32(scale,temporary,2.718281828459045);
+            lg2.approx.f32(scale,scale);
+            mul.rn.f32(scale,scale,0.1225322679335684);
+            mul.rn.f32(weight,weight,scale);
+        }
+        if REVERSE == 0 {
+            mul.rn.f32(rotated,rotated,weight);
+            put(output,place,rotated);
+        }
+        if REVERSE == 1 {
+            fetch(change,incoming,place);
+            if ROLE == 0 {
+                let leader: pred;
+                mul.rn.f32(product,rotated,change);
+                total(product);
+                mul.rn.f32(product,product,scale);
+                setp.eq.u32(leader,lane,0);
+                if leader { contribute(gain_gradient,head,product); }
+            }
+            mul.rn.f32(change,change,weight);
+            shfl.sync.bfly.b32(other,rotated,16,31,0xffffffff);
+            if first { neg.f32(other,other); }
+            mul.rn.f32(product,other,change);
+            shfl.sync.bfly.b32(other,product,16,31,0xffffffff);
+            add.rn.f32(product,product,other);
+            mul.rn.f32(product,product,angle);
+            if first { contribute(offset_gradient,band,product); }
+            shfl.sync.bfly.b32(other,change,16,31,0xffffffff);
+            neg.f32(sine,sine);
+            mul.rn.f32(change,change,cosine);
+            fma.rn.f32(change,other,sine,change);
+            mul.rn.f32(product,value,change);
+            total(product);
+            mul.rn.f32(product,product,-0.03125);
+            fma.rn.f32(change,product,value,change);
+            mul.rn.f32(change,change,factor);
+            put(gradient,index,change);
+        }
+    }
+}
+
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn causal<const REVERSE: usize>(
+    scores: *const f32, probabilities: *mut f32, gradient: *mut f32, incoming: *const f32
+) {
+    let (row,lane,position,column,place): (u32,u32,u32,u32,u32);
+    let (present,visible): (pred,pred);
+    let (values,changes): ([f32;5],[f32;5]);
+    let (highest,denominator,value): (f32,f32,f32);
+    coordinates(row,lane);
+    rem.u32(position,row,144);
+    mov.f32(highest,-3.4028234e38);
+    mov.f32(denominator,0.0);
+    for group in 0..5 {
+        add.u32(column,lane,(32*group) as u32);
+        mad.lo.u32(place,row,144,column);
+        setp.le.u32(visible,column,position);
+        if REVERSE == 0 {
+            mov.f32(values[group],-3.4028234e38);
+            if visible { fetch(values[group],scores,place); }
+            max.f32(highest,highest,values[group]);
+        }
+        if REVERSE == 1 {
+            mov.f32(values[group],0.0);
+            mov.f32(changes[group],0.0);
+            if visible {
+                fetch(values[group],probabilities,place);
+                fetch(changes[group],incoming,place);
+            }
+            fma.rn.f32(denominator,values[group],changes[group],denominator);
+        }
+    }
+    if REVERSE == 0 {
+        for step in 0..5 {
+            shfl.sync.bfly.b32(value,highest,(16 >> step) as u32,31,0xffffffff);
+            max.f32(highest,highest,value);
+        }
+        for group in 0..5 {
+            sub.rn.f32(value,values[group],highest);
+            mul.rn.f32(value,value,1.4426950408889634);
+            ex2.approx.f32(values[group],value);
+            add.rn.f32(denominator,denominator,values[group]);
+        }
+    }
+    total(denominator);
+    for group in 0..5 {
+        add.u32(column,lane,(32*group) as u32);
+        mad.lo.u32(place,row,144,column);
+        setp.lt.u32(present,column,144);
+        if present {
+            if REVERSE == 0 {
+                div.rn.f32(value,values[group],denominator);
+                put(probabilities,place,value);
+            }
+            if REVERSE == 1 {
+                sub.rn.f32(value,changes[group],denominator);
+                mul.rn.f32(value,values[group],value);
+                put(gradient,place,value);
+            }
+        }
+    }
+}

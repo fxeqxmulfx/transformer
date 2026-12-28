@@ -1,0 +1,124 @@
+// Only target positions have logits. Training has 640 distinct positions.
+// Evaluation requests 64 and leaves every training gradient untouched.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn classify<const TRAINING: usize>(
+    positions: *const f32, targets: *const f32, table: *const f32, states: *const f32,
+    logits: *mut f32, table_gradient: *mut f32, state_gradient: *mut f32
+) {
+    let (sample,lane,start,index,position,channel,place,answer): (u32,u32,u32,u32,u32,u32,u32,u32);
+    let (features,changes,scores): ([f32;4],[f32;4],[f32;5]);
+    let (value,score,peak,denominator,change): (f32,f32,f32,f32,f32);
+    let (leader,correct): (pred,pred);
+    coordinates(sample,lane);
+    setp.eq.u32(leader,lane,0);
+    fetch(value,positions,sample);
+    cvt.rzi.u32.f32(position,value);
+    fetch(value,targets,sample);
+    cvt.rzi.u32.f32(answer,value);
+    mad.lo.u32(start,position,128,lane);
+    mov.f32(peak,-3.4028234e38);
+    for part in 0..4 {
+        add.u32(index,start,(part*32) as u32);
+        fetch(features[part],states,index);
+        mov.f32(changes[part],0.0);
+    }
+    for letter in 0..5 {
+        mov.f32(score,0.0);
+        for part in 0..4 {
+            add.u32(channel,lane,(letter*128+part*32) as u32);
+            fetch(value,table,channel);
+            fma.rn.f32(score,value,features[part],score);
+        }
+        total(score);
+        mov.f32(scores[letter],score);
+        max.f32(peak,peak,score);
+        if leader {
+            mad.lo.u32(place,sample,5,letter as u32);
+            put(logits,place,score);
+        }
+    }
+    if TRAINING == 1 {
+        mov.f32(denominator,0.0);
+        for letter in 0..5 {
+            sub.rn.f32(value,scores[letter],peak);
+            mul.rn.f32(value,value,1.4426950408889634);
+            ex2.approx.f32(scores[letter],value);
+            add.rn.f32(denominator,denominator,scores[letter]);
+        }
+        for letter in 0..5 {
+            div.rn.f32(change,scores[letter],denominator);
+            setp.eq.u32(correct,answer,letter as u32);
+            if correct { sub.rn.f32(change,change,1.0); }
+            mul.rn.f32(change,change,0.0015625);
+            for part in 0..4 {
+                add.u32(channel,lane,(letter*128+part*32) as u32);
+                fetch(value,table,channel);
+                fma.rn.f32(changes[part],change,value,changes[part]);
+                mul.rn.f32(value,features[part],change);
+                contribute(table_gradient,channel,value);
+            }
+        }
+        for part in 0..4 {
+            add.u32(index,start,(part*32) as u32);
+            put(state_gradient,index,changes[part]);
+        }
+    }
+}
+
+pub unsafe extern "ptx-kernel" fn limit_offsets(gradient: *mut f32) {
+    let lane: u32;
+    let (change,squares): (f32,f32);
+    let used: pred;
+    mov.u32(lane,tid.x);
+    let outside: pred;
+    setp.ge.u32(outside,lane,32);
+    if outside { ret(); }
+    setp.lt.u32(used,lane,16);
+    mov.f32(change,0.0);
+    if used { fetch(change,gradient,lane); }
+    mul.rn.f32(squares,change,change);
+    total(squares);
+    sqrt.rn.f32(squares,squares);
+    max.f32(squares,squares,1.0);
+    div.rn.f32(change,change,squares);
+    if used { put(gradient,lane,change); }
+}
+
+pub unsafe extern "ptx-kernel" fn optimize(
+    weights: *mut f32, gradients: *const f32, first: *mut f32, second: *mut f32,
+    schedule: *const f32, count: u32, controls: u32, matrices: u32
+) {
+    let (block,thread,index): (u32,u32,u32);
+    let (past,early,late): (pred,pred,pred);
+    let (weight,change,moment,square,denominator,rate,root,decay,adjustment): (f32,f32,f32,f32,f32,f32,f32,f32,f32);
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(index,block,128,thread);
+    setp.ge.u32(past,index,count);
+    if past { ret(); }
+    fetch(weight,weights,index);
+    fetch(change,gradients,index);
+    fetch(moment,first,index);
+    fetch(square,second,index);
+    ld.global.f32(decay,[schedule]);
+    ld.global.f32(rate,[schedule+4]);
+    ld.global.f32(root,[schedule+8]);
+    setp.lt.u32(early,index,controls);
+    setp.ge.u32(late,index,matrices);
+    or.pred(early,early,late);
+    if early { mul.rn.f32(weight,weight,decay); }
+    sub.rn.f32(adjustment,change,moment);
+    fma.rn.f32(moment,adjustment,0.1,moment);
+    mul.rn.f32(adjustment,change,0.02);
+    mul.rn.f32(adjustment,adjustment,change);
+    fma.rn.f32(square,square,0.98,adjustment);
+    sqrt.rn.f32(denominator,square);
+    div.rn.f32(denominator,denominator,root);
+    add.rn.f32(denominator,denominator,1.0e-8);
+    mul.rn.f32(adjustment,rate,moment);
+    div.rn.f32(adjustment,adjustment,denominator);
+    sub.rn.f32(weight,weight,adjustment);
+    put(weights,index,weight);
+    put(first,index,moment);
+    put(second,index,square);
+}
