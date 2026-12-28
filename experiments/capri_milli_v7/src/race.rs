@@ -1,5 +1,6 @@
 //! One independent directory per seed and architecture. A restart begins at the
 //! last complete checkpoint, including both AdamW moments and the curriculum.
+pub mod report;
 use crate::{
     device::{Command, Device},
     lookup::{self, SAMPLES, WINDOWS},

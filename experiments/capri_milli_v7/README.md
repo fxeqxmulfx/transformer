@@ -114,6 +114,7 @@ cargo test --release --locked -- --include-ignored --test-threads=1 --nocapture
 cargo clippy --release --locked --all-targets -- -D warnings
 mkdir -p runs/lookup
 target/release/capri-milli-v7 runs/lookup >>runs/lookup/progress.log 2>&1
+target/release/capri-milli-v7 runs/lookup --report >runs/lookup/comparison.csv
 ```
 
 Use a fresh directory to start over. Run the same command in the existing
@@ -126,3 +127,8 @@ vectors. The [tests](src/tests.rs) compare against the v6 binary64 reference,
 check closed and open feedback, causality, and directional derivatives
 through three passes of all six variants. The generator and budget tests
 also run on CPU alone.
+
+The report can also run during training. It reads only complete score files,
+checks every per-hop count against the row total and the requested seed,
+budget, step and pass count, and reports percentages. Empty seed cells mark
+unfinished runs. Only compare pooled percentages once all three seeds are present.
