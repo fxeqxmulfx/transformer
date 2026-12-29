@@ -15,6 +15,10 @@ regularization when all eight draws fail on a prompt. A uniform target
 at strength 0.3 raised mean final reward from 50.55% to 64.19% on a new
 set of 2,048 seeds with the same draw budget.
 
+The [prefix sampling study](sampling/README.md) replaces the full tree
+with one path per gradient step. It compares drawing fair bits to reusing
+the paths of answers that already failed.
+
 ## What is held fixed?
 
 We use the [same group objectives and diagnostics](../../README.md) as the

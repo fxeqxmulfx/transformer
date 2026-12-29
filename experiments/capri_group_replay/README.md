@@ -20,6 +20,12 @@ asks what to do when every advantage is zero. On fresh seeds, adding a
 penalty toward a uniform policy after eight failures raised the number
 passing all four prompts from 20 to 465 out of 2,048 at strength 0.3.
 
+In the [prefix sampling study](examples/transformer/sampling/README.md),
+one randomly selected failed answer per replay step required 38.41% fewer
+training prefix evaluations than the exact penalty on the four exact
+answers. This changes which prefixes receive the penalty. Across 4,096
+fresh seeds, final reward rose from 64.85% to 66.50%.
+
 ## Where the curvature enters
 
 We maximize the policy objective, with fixed sampled actions and advantages.

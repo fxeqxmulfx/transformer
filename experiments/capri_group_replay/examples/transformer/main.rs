@@ -3,6 +3,7 @@ mod decoder;
 mod exploration;
 mod layers;
 mod report;
+mod sampling;
 mod supervised;
 #[cfg(test)]
 mod tests;
@@ -181,6 +182,12 @@ fn main() -> Result<()> {
         None | Some("--confirmation") => &TASKS,
         Some("--suffixes") => &SUFFIXES,
         Some("--warm-start") => return supervised::compare(directory, seeds),
+        Some("--sampled-prefixes") => {
+            return sampling::run(directory, seeds, sampling::Study::Uniform);
+        }
+        Some("--observed-prefixes") => {
+            return sampling::run(directory, seeds, sampling::Study::Observed);
+        }
         Some("--exploration") => return exploration::run(directory, seeds, Study::Selection),
         Some("--exploration-confirmation") => {
             return exploration::run(directory, seeds, Study::Confirmation);

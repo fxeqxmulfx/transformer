@@ -185,6 +185,10 @@ cover new random seeds on the same four training prompts. They give no
 evidence about unseen prompts. Exact evaluation of every prefix would
 also be expensive for longer answers or a larger vocabulary.
 
+The [prefix sampling follow-up](../sampling/README.md) measures how much
+of this result survives when the decoder evaluates only four prefixes
+per penalty step. It also tests using the observed failures themselves.
+
 ## Reproduce
 
 Run in `experiments/capri_group_replay` with the [parent checks](../README.md#reproduce).

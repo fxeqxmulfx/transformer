@@ -19,6 +19,7 @@ struct Node {
 #[derive(Default)]
 pub struct Tree {
     nodes: [Node; PREFIX_LIMIT],
+    present: [bool; PREFIX_LIMIT],
     pub logits: PrefixValues,
 }
 
@@ -42,55 +43,73 @@ impl Tree {
     pub fn new(parameters: &Parameters, prompt: usize) -> Self {
         let mut tree = Self::default();
         for prefix in ROOT..PREFIX_LIMIT {
-            let mut residual = parameters.tokens[token(prompt, prefix)];
-            accumulate(
-                &mut residual,
-                &parameters.positions[prefix.ilog2() as usize],
-                1.0,
-            );
-            let input = Normalized::new(residual);
-            let query = project(&parameters.queries, &input.values);
-            let node = &mut tree.nodes[prefix];
-            node.input = input;
-            node.query = query;
-            node.key = project(&parameters.keys, &input.values);
-            node.value = project(&parameters.values, &input.values);
-
-            let mut weights = [0.0; LENGTH];
-            let mut maximum = f64::NEG_INFINITY;
-            for (distance, ancestor) in ancestors(prefix) {
-                weights[distance] = scaling() * dot(&query, &tree.nodes[ancestor].key);
-                maximum = maximum.max(weights[distance]);
-            }
-            let mut total = 0.0;
-            for (distance, _) in ancestors(prefix) {
-                weights[distance] = (weights[distance] - maximum).exp();
-                total += weights[distance];
-            }
-            let mut context = [0.0; WIDTH];
-            for (distance, ancestor) in ancestors(prefix) {
-                weights[distance] /= total;
-                accumulate(&mut context, &tree.nodes[ancestor].value, weights[distance]);
-            }
-            let node = &mut tree.nodes[prefix];
-            node.probabilities = weights;
-            node.context = context;
-            accumulate(
-                &mut residual,
-                &project(&parameters.attention_output, &context),
-                1.0,
-            );
-            node.middle = Normalized::new(residual);
-            node.hidden = project(&parameters.expand, &node.middle.values).map(f64::tanh);
-            accumulate(
-                &mut residual,
-                &transpose(&parameters.contract, &node.hidden),
-                1.0,
-            );
-            node.output = Normalized::new(residual);
-            tree.logits[prefix] = scaling() * dot(&parameters.readout, &node.output.values);
+            tree.evaluate(parameters, prompt, prefix);
         }
         tree
+    }
+
+    pub fn count(&self) -> usize {
+        self.present.iter().filter(|&&present| present).count()
+    }
+
+    // Each cache belongs to one prompt at one set of weights. A requested
+    // prefix needs only its ancestors, even when it was absent at sampling.
+    pub fn evaluate(&mut self, parameters: &Parameters, prompt: usize, prefix: usize) -> f64 {
+        if self.present[prefix] {
+            return self.logits[prefix];
+        }
+        if prefix != ROOT && !self.present[prefix / 2] {
+            self.evaluate(parameters, prompt, prefix / 2);
+        }
+        self.present[prefix] = true;
+        let mut residual = parameters.tokens[token(prompt, prefix)];
+        accumulate(
+            &mut residual,
+            &parameters.positions[prefix.ilog2() as usize],
+            1.0,
+        );
+        let input = Normalized::new(residual);
+        let query = project(&parameters.queries, &input.values);
+        let node = &mut self.nodes[prefix];
+        node.input = input;
+        node.query = query;
+        node.key = project(&parameters.keys, &input.values);
+        node.value = project(&parameters.values, &input.values);
+
+        let mut weights = [0.0; LENGTH];
+        let mut maximum = f64::NEG_INFINITY;
+        for (distance, ancestor) in ancestors(prefix) {
+            weights[distance] = scaling() * dot(&query, &self.nodes[ancestor].key);
+            maximum = maximum.max(weights[distance]);
+        }
+        let mut total = 0.0;
+        for (distance, _) in ancestors(prefix) {
+            weights[distance] = (weights[distance] - maximum).exp();
+            total += weights[distance];
+        }
+        let mut context = [0.0; WIDTH];
+        for (distance, ancestor) in ancestors(prefix) {
+            weights[distance] /= total;
+            accumulate(&mut context, &self.nodes[ancestor].value, weights[distance]);
+        }
+        let node = &mut self.nodes[prefix];
+        node.probabilities = weights;
+        node.context = context;
+        accumulate(
+            &mut residual,
+            &project(&parameters.attention_output, &context),
+            1.0,
+        );
+        node.middle = Normalized::new(residual);
+        node.hidden = project(&parameters.expand, &node.middle.values).map(f64::tanh);
+        accumulate(
+            &mut residual,
+            &transpose(&parameters.contract, &node.hidden),
+            1.0,
+        );
+        node.output = Normalized::new(residual);
+        self.logits[prefix] = scaling() * dot(&parameters.readout, &node.output.values);
+        self.logits[prefix]
     }
 
     pub fn backward(
@@ -105,6 +124,10 @@ impl Tree {
         // Reverse prefix order gathers all descendants' key and value changes
         // before propagating through the input at a shared ancestor.
         for prefix in (ROOT..PREFIX_LIMIT).rev() {
+            if !self.present[prefix] {
+                debug_assert_eq!(changes[prefix], 0.0);
+                continue;
+            }
             let node = &self.nodes[prefix];
             let mut residual = [0.0; WIDTH];
             let mut query = [0.0; WIDTH];
