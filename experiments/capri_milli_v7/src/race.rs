@@ -15,6 +15,8 @@ const TEST_QUESTIONS: usize = 40960;
 const REPORT: usize = 250;
 const PERIOD: usize = 2500;
 const BUDGETS: [usize; 5] = [1, 2, 3, 5, 10];
+const SCORE_HEADER: &str =
+    "model,seed,stage,update,passes,correct,questions,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10\n";
 
 fn replace(path: &Path, bytes: &[u8]) {
     let temporary = path.with_extension("partial");
@@ -156,9 +158,7 @@ fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, mat
 
 fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize, updates: usize) {
     let parameters = variant.initial(seed).len();
-    let mut results = String::from(
-        "model,seed,stage,update,passes,correct,questions,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10\n",
-    );
+    let mut results = String::from(SCORE_HEADER);
     for stage in ["matched", "final"] {
         if stage == "matched" && variant == Variant::Baseline {
             continue;
@@ -171,15 +171,68 @@ fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, 
             }
             let graph = capture(device, variant, passes, false);
             let counts = score(device, &graph, lookup::TEST, 11, TEST_QUESTIONS);
-            let correct = counts.iter().sum::<usize>();
-            let cells = counts[1..].iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             let name = if updates > UPDATES { "v6-long" } else { variant.name() };
-            let line = format!("{name},{seed},{stage},{update},{passes},{correct},{TEST_QUESTIONS},{cells}\n");
+            let line = score_line(name, seed, stage, update, passes, counts[1..].try_into().unwrap());
             print!("test {line}");
             results.push_str(&line);
         }
     }
     replace(&directory.join("scores.csv"), results.as_bytes());
+}
+
+fn score_line(name: &str, seed: u64, stage: &str, update: usize, passes: usize, row: report::Counts) -> String {
+    assert!(row.iter().all(|&count| count <= TEST_QUESTIONS / 10));
+    let correct = row.iter().sum::<usize>();
+    let cells = row.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+    format!("{name},{seed},{stage},{update},{passes},{correct},{TEST_QUESTIONS},{cells}\n")
+}
+
+/// Fill the missing pass counts on frozen final weights. Replay five passes
+/// as a control before accepting any extra measurements for this checkpoint.
+pub fn sweep(root: &Path, seeds: [u64; 6], variants: [Variant; 2]) {
+    let mut device = Device::new(false);
+    let limits = seeds.map(|seed| budget(seed).matched);
+    report::header(seeds);
+    for variant in variants {
+        let name = variant.name();
+        let parameters = variant.initial(0).len();
+        let mut rows = [[[0; 10]; 10]; 6];
+        for (index, seed) in seeds.into_iter().enumerate() {
+            let directory = root.join(format!("{name}-seed-{seed}"));
+            let original = report::load(root, name, seed, limits[index]).expect("finish all paired runs first");
+            let (update, _) = load(&mut device, &directory.join("final.bin"), parameters);
+            assert_eq!(update, UPDATES);
+            if index == 0 {
+                device.upload(INPUT, &lookup::batch(lookup::TEST, 0, 11, false));
+                device.execute(&model::plan(variant, 5, false));
+                device.wait();
+            }
+            let mut results = String::from(SCORE_HEADER);
+            for passes in 1..=10 {
+                let previous =
+                    BUDGETS.iter().position(|&count| count == passes).map(|place| original[BUDGETS.len() + place]);
+                let row = match previous {
+                    Some(row) if passes != 5 => row,
+                    _ => {
+                        let graph = capture(&device, variant, passes, false);
+                        let counts = score(&mut device, &graph, lookup::TEST, 11, TEST_QUESTIONS);
+                        let measured: report::Counts = counts[1..].try_into().unwrap();
+                        if let Some(reference) = previous {
+                            assert_eq!(measured, reference, "{name} seed {seed} failed five-pass replay");
+                        }
+                        measured
+                    }
+                };
+                rows[index][passes - 1] = row;
+                results.push_str(&score_line(name, seed, "final", update, passes, row));
+            }
+            replace(&directory.join("passes.csv"), results.as_bytes());
+            eprintln!("Verified five passes and scored the full range for {name} seed {seed}");
+        }
+        for passes in 1..=10 {
+            report::summarize(name, "final", passes, rows.iter().map(|run| Some(run[passes - 1])));
+        }
+    }
 }
 
 pub fn run(root: &Path, seeds: impl IntoIterator<Item = u64>, variants: &[Variant], extended: bool) {
@@ -218,7 +271,7 @@ fn matched_budget_uses_the_last_affordable_whole_update() {
     }
     let baseline = products(&model::plan(Variant::Baseline, 1, true));
     assert_eq!(baseline, 3 * (lookup::ROWS * (4 * (6 * 128 * 128 + 2 * 144 * 128)) + SAMPLES * 5 * 128) as u64);
-    for seed in 100..=105 {
+    for seed in 100..=111 {
         let Budget { matched, matched_cost: total, baseline_cost: target, extended, full_cost } = budget(seed);
         let next = products(&model::plan(Variant::from_index(6), lookup::passes(seed, matched + 1), true));
         assert_eq!(target, UPDATES as u64 * baseline);

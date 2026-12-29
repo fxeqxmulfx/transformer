@@ -271,6 +271,35 @@ target/release/capri-milli-v7 runs/lookup --unnormalized-controller >>runs/looku
 target/release/capri-milli-v7 runs/lookup --unnormalized-controller --report >runs/lookup/controller.csv
 ```
 
+## Is the B3 result stable across training seeds?
+
+Seed 100 supplied almost all the original five-pass errors of B3. Freeze the
+original twelve final checkpoints and fill in the missing pass counts to see
+how quickly that run recovers. Choose one fixed B3 pass count by the highest
+mean accuracy across seeds 100–105, breaking ties in favor of fewer passes.
+Apply the same rule to B. Keep five passes as the primary comparison and
+ten as a separate check of extrapolation.
+
+Train both models from scratch on six new paired seeds, 106–111. Keep the
+optimizer, training budget, curriculum rule, pass sampling and question
+generator unchanged. Compare the two fixed choices on these new training
+seeds. The 40,960 test questions stay fixed throughout, so this checks
+training variability on one test set.
+
+```sh
+target/release/capri-milli-v7 runs/lookup --pass-sweep >runs/lookup/initial-passes.csv
+target/release/capri-milli-v7 runs/lookup --controller-replication >>runs/lookup/stability.log 2>&1
+target/release/capri-milli-v7 runs/lookup --controller-replication --report >runs/lookup/stability.csv
+target/release/capri-milli-v7 runs/lookup --controller-replication --pass-sweep >runs/lookup/replication-passes.csv
+```
+
+Each sweep requires the six pairs of final checkpoints and their original
+`scores.csv` files. It reuses the verified one-, two-, three- and ten-pass
+counts and evaluates four through nine passes on the GPU. It checks the
+five-pass result against the original counts for each hop length before
+writing `passes.csv` in each run directory. The two sweep reports give
+percentages for each seed and each hop length at all ten pass counts.
+
 ## Inspect the paired results
 
 ```sh

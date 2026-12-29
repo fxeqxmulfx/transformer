@@ -2,13 +2,13 @@
 //! since v6 has only one pass and both training budgets coincide.
 use super::{BUDGETS, Path, TEST_QUESTIONS, UPDATES, Variant, budget, fs};
 
-type Counts = [usize; 10];
+pub(super) type Counts = [usize; 10];
 
 pub fn original_models() -> [&'static str; 8] {
     std::array::from_fn(|index| if index == 7 { "v6-long" } else { Variant::from_index(index).name() })
 }
 
-fn load(root: &Path, name: &str, seed: u64, matched: usize) -> Option<Vec<Counts>> {
+pub(super) fn load(root: &Path, name: &str, seed: u64, matched: usize) -> Option<Vec<Counts>> {
     let path = root.join(format!("{name}-seed-{seed}/scores.csv"));
     if !path.try_exists().unwrap() {
         return None;
@@ -57,13 +57,39 @@ fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
     counts
 }
 
+pub(super) fn header<const SEEDS: usize>(cohort: [u64; SEEDS]) {
+    let columns = cohort.map(|seed| format!("seed{seed}")).join(",");
+    println!("model,stage,passes,seeds,accuracy,{columns},hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10");
+}
+
+pub(super) fn summarize(name: &str, stage: &str, passes: usize, rows: impl Iterator<Item = Option<Counts>>) {
+    let mut pooled = [0; 10];
+    let mut cells = Vec::new();
+    let mut seeds = 0;
+    for row in rows {
+        if let Some(row) = row {
+            seeds += 1;
+            for (total, count) in pooled.iter_mut().zip(row) {
+                *total += count;
+            }
+            cells.push(format!("{:.4}", 100.0 * row.iter().sum::<usize>() as f64 / TEST_QUESTIONS as f64));
+        } else {
+            cells.push(String::new());
+        }
+    }
+    assert!(seeds > 0);
+    let percent = 100.0 / (seeds * TEST_QUESTIONS) as f64;
+    let accuracy = pooled.iter().sum::<usize>() as f64 * percent;
+    cells.extend(pooled.iter().map(|&count| format!("{:.4}", count as f64 * percent * 10.0)));
+    println!("{name},{stage},{passes},{seeds},{accuracy:.4},{}", cells.join(","));
+}
+
 pub fn compare<const SEEDS: usize>(root: &Path, cohort: [u64; SEEDS], models: &[&str]) {
     let budgets = cohort.map(budget);
     let limits = budgets.map(|limit| limit.matched);
     let extended = budgets.map(|limit| limit.extended);
     let mut complete = 0;
-    let columns = cohort.map(|seed| format!("seed{seed}")).join(",");
-    println!("model,stage,passes,seeds,accuracy,{columns},hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10");
+    header(cohort);
     for &name in models {
         let runs: [_; SEEDS] = std::array::from_fn(|index| load(root, name, cohort[index], limits[index]));
         let Some(first) = runs.iter().flatten().next() else { continue };
@@ -80,23 +106,7 @@ pub fn compare<const SEEDS: usize>(root: &Path, cohort: [u64; SEEDS], models: &[
                 "final"
             };
             let passes = BUDGETS[condition % BUDGETS.len()];
-            let mut pooled = [0; 10];
-            let mut cells = Vec::new();
-            for run in &runs {
-                if let Some(rows) = run {
-                    let row = rows[condition];
-                    for (total, count) in pooled.iter_mut().zip(row) {
-                        *total += count;
-                    }
-                    cells.push(format!("{:.4}", 100.0 * row.iter().sum::<usize>() as f64 / TEST_QUESTIONS as f64));
-                } else {
-                    cells.push(String::new());
-                }
-            }
-            let percent = 100.0 / (seeds * TEST_QUESTIONS) as f64;
-            let accuracy = pooled.iter().sum::<usize>() as f64 * percent;
-            cells.extend(pooled.iter().map(|&count| format!("{:.4}", count as f64 * percent * 10.0)));
-            println!("{name},{stage},{passes},{seeds},{accuracy:.4},{}", cells.join(","));
+            summarize(name, stage, passes, runs.iter().map(|run| run.as_ref().map(|rows| rows[condition])));
         }
     }
     eprintln!("Verified {complete} runs. Matched updates {limits:?}. Extended baseline updates {extended:?}");
@@ -128,6 +138,20 @@ pub fn explore(root: &Path) {
         .replace("{{questions}}", &TEST_QUESTIONS.to_string());
     super::replace(&root.join("lookup-accuracy.html"), page.as_bytes());
     eprintln!("Wrote lookup-accuracy.html for {} complete seeds.", blocks.len());
+}
+
+#[test]
+fn feedback_score_lines_round_trip_in_checkpoint_order() {
+    let mut data = String::from(super::SCORE_HEADER);
+    let mut expected = Vec::new();
+    for (stage, update) in [("matched", 10_124), ("final", UPDATES)] {
+        for passes in BUDGETS {
+            let row = std::array::from_fn(|index| (update / 100) + passes + index);
+            data.push_str(&super::score_line("v7-B3", 100, stage, update, passes, row));
+            expected.push(row);
+        }
+    }
+    assert_eq!(read(&data, "v7-B3", 100, 10_124), expected);
 }
 
 #[test]
