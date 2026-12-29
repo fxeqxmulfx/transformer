@@ -90,6 +90,14 @@ pub struct Training<'run> {
 }
 
 pub fn train(device: &mut Device, training: Training<'_>) -> Result<()> {
+    train_with_curriculum(device, training, lookup::Curriculum::Original)
+}
+
+pub fn train_with_curriculum(
+    device: &mut Device,
+    training: Training<'_>,
+    curriculum: lookup::Curriculum,
+) -> Result<()> {
     let Training { variant, name, seed, directory, matched, updates, stop_at } = training;
     let initial = variant.initial(seed);
     let parameters = initial.len();
@@ -120,7 +128,7 @@ pub fn train(device: &mut Device, training: Training<'_>) -> Result<()> {
     println!("start {name} seed {seed} parameters {parameters} completed {completed} updates {updates}");
     for update in completed + 1..=stop_at {
         let passes = if loops == 1 { 1 } else { lookup::passes(seed, update) };
-        let mut batch = lookup::batch(seed, (update - 1) * WINDOWS, bound, true);
+        let mut batch = lookup::generate(seed, (update - 1) * WINDOWS, bound, Some(curriculum));
         batch.extend_from_slice(&scalars(update, wsd(update, updates), 0.001, 0.1));
         device.upload(INPUT, &batch);
         graphs[passes - 1].launch().unwrap();

@@ -3,6 +3,7 @@
 //! The model is the B3 configuration of the original controller study.
 //! It takes the current depth read and twice the memory mean directly into the
 //! gate controller, without restoring the magnitude of the mixed output.
+mod curriculum;
 mod device;
 mod engine;
 mod lookup;
@@ -22,6 +23,7 @@ use engine::Training;
 use model::{INPUT, LOGITS, Variant};
 use std::{fs, path::Path};
 
+pub use curriculum::compare_curricula;
 pub use engine::{TEST_QUESTIONS, UPDATES};
 pub use model::MAXIMUM_PASSES;
 pub use race::study;

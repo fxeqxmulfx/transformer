@@ -10,6 +10,7 @@ const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 evaluate CHECKPOINT [--passes 7]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
+  capri-milli-v7 curriculum DIRECTORY SEED
 
 Training saves to runs/v7-seed-SEED by default and resumes a matching run.
 CHECKPOINT accepts a v7 or B3 run directory or a weights file.
@@ -96,6 +97,10 @@ fn main() -> Result<()> {
         Some("train") => return train(&arguments),
         Some("evaluate") => return inference(&arguments, false),
         Some("predict") => return inference(&arguments, true),
+        Some("curriculum") => {
+            let [directory, seed] = arguments.as_slice() else { return Err(USAGE.into()) };
+            return model::compare_curricula(Path::new(directory), seed.to_string_lossy().parse()?);
+        }
         Some("study") => {
             let (root, options) = arguments.split_first().ok_or("supply a study directory")?;
             model::study(Path::new(&root), options.to_owned());

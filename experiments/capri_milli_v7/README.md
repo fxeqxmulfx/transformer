@@ -114,6 +114,44 @@ for seed in 100 101; do
 done
 ```
 
+## Does sampling more long chains help?
+
+The original sampler first draws a table count uniformly from zero to the
+current bound, then draws the starting pool uniformly. At bound b a question
+requires b lookups with probability 1/(b + 1)². The focused sampler forces
+16 of the 64 windows per update to use b tables and start all ten questions
+at the first table. The remaining 48 windows use the original generator.
+At the same seed, update and bound, those windows agree token for token.
+
+| Bound | Original share at the bound | Focused share at the bound |
+| ---: | ---: | ---: |
+| 1 | 25.00% | 43.75% |
+| 7 | 1.56% | 26.17% |
+| 10 | 0.83% | 25.62% |
+
+For each seed, branch at update 500 from the same weights, optimizer
+moments and bound. Keep the pass schedule, 640 questions per update,
+30,000 total updates, optimizer and advancement test identical. Each arm
+advances independently. Compare when each arm passes the one-hop and
+seven-hop tests, whether it reaches bound ten and its final accuracy at
+seven passes. Evaluate five and ten passes as additional checks.
+The command resumes incomplete arms and alternates their order by seed.
+
+```sh
+runner=target/release/capri-milli-v7
+root=runs/curriculum
+mkdir -p "$root"
+for seed in 100 101 102; do
+    "$runner" curriculum "$root" "$seed" >>"$root/pair-$seed.log" 2>&1
+    for policy in original focused; do
+        directory="$root/$policy-$seed"
+        for passes in 5 7 10; do
+            "$runner" evaluate "$directory" --passes "$passes" >"$directory/passes-$passes.csv"
+        done
+    done
+done
+```
+
 ## Architecture study
 
 The following experiments retain their original variant labels, including
