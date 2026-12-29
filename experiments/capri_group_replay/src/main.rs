@@ -1,5 +1,4 @@
-mod policy;
-mod replay;
+use capri_group_replay::{policy, replay};
 #[cfg(test)]
 mod tests;
 
@@ -135,7 +134,9 @@ fn compare(
         for seed in seed_range.clone() {
             let values = match task {
                 Task::Separate => train(task, Separate::default(), seed, setting, score),
-                Task::Shared => train(task, Shared::new(seed), seed, setting, score),
+                Task::Shared | Task::Answer(_) | Task::Suffix(_) => {
+                    train(task, Shared::new(seed), seed, setting, score)
+                }
             };
             write_row(seeds, &format!("{label},{score:?},{seed}"), values)?;
             rows.push(values);

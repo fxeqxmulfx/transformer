@@ -10,13 +10,22 @@ pub type Group = [usize; GROUP_SIZE];
 pub enum Task {
     Separate,
     Shared,
+    Answer([bool; 4]),
+    Suffix([bool; 3]),
 }
 
 impl Task {
+    /// First accepted leaf, with a leading zero token for suffix tasks.
     pub fn target(self) -> usize {
         match self {
             Self::Separate => 0b111,
             Self::Shared => 0b11010,
+            Self::Answer(tokens) => tokens
+                .into_iter()
+                .fold(ROOT, |prefix, token| 2 * prefix + usize::from(token)),
+            Self::Suffix(tokens) => tokens
+                .into_iter()
+                .fold(2 * ROOT, |prefix, token| 2 * prefix + usize::from(token)),
         }
     }
 
@@ -24,20 +33,31 @@ impl Task {
         1 << self.target().ilog2()
     }
 
+    pub fn winners(self) -> impl Iterator<Item = usize> {
+        let first = self.target();
+        std::iter::once(first).chain(matches!(self, Self::Suffix(_)).then_some(first + 8))
+    }
+
     pub fn viable(self, prefix: usize) -> bool {
-        self.target() >> (self.target().ilog2() - prefix.ilog2()) == prefix
+        self.winners()
+            .any(|leaf| leaf >> (leaf.ilog2() - prefix.ilog2()) == prefix)
     }
 
     pub fn reward(self, logits: &PrefixValues) -> f64 {
-        let mut path = self.target();
-        let mut reward = 1.0;
-        while path > ROOT {
-            let logit = logits[path / 2];
-            reward *= sigmoid(if path % 2 == 1 { logit } else { -logit });
-            path /= 2;
-        }
-        reward
+        self.winners()
+            .map(|path| path_probability(path, logits))
+            .sum()
     }
+}
+
+pub fn path_probability(mut path: usize, logits: &PrefixValues) -> f64 {
+    let mut reward = 1.0;
+    while path > ROOT {
+        let logit = logits[path / 2];
+        reward *= sigmoid(if path % 2 == 1 { logit } else { -logit });
+        path /= 2;
+    }
+    reward
 }
 
 // SplitMix64. One stream supplies the draws, a distinct one initializes the network.

@@ -1,5 +1,7 @@
 //! All passes in one round share the trajectories, advantages and sampling policy.
-use crate::policy::{GROUP_SIZE, Group, PREFIX_LIMIT, Policy, PrefixValues, ROOT, Task, sigmoid};
+use crate::policy::{
+    GROUP_SIZE, Group, PREFIX_LIMIT, Policy, PrefixValues, ROOT, Task, path_probability, sigmoid,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Score {
@@ -30,7 +32,7 @@ pub struct Batch {
 
 impl Batch {
     pub fn new(task: Task, group: Group, advantage: Advantage) -> Self {
-        let successes = group.iter().filter(|&&path| path == task.target()).count() as f64;
+        let successes = group.iter().filter(|&&path| task.viable(path)).count() as f64;
         let size = GROUP_SIZE as f64;
         let mean = successes / size;
         // Accumulate K R_i - successes as integers before scaling, including 1/K.
@@ -41,7 +43,7 @@ impl Batch {
         let mut chosen = [0.0; PREFIX_LIMIT];
         let mut mass = [0.0; PREFIX_LIMIT];
         for mut path in group {
-            let numerator = if path == task.target() {
+            let numerator = if task.viable(path) {
                 size - successes
             } else {
                 -successes
@@ -66,6 +68,28 @@ impl Batch {
         })
     }
 
+    pub fn replay_gradient(
+        &self,
+        score: Score,
+        sampling: &PrefixValues,
+        current: &PrefixValues,
+    ) -> PrefixValues {
+        let reference = std::array::from_fn(|prefix| {
+            let centered = match score {
+                Score::Reinforce => false,
+                Score::Capri => true,
+                Score::CenterNegative => self.mass[prefix] < 0.0,
+                Score::CenterPositive => self.mass[prefix] > 0.0,
+            };
+            if centered {
+                sampling[prefix]
+            } else {
+                current[prefix]
+            }
+        });
+        self.gradient(&reference)
+    }
+
     pub fn replay(
         &self,
         policy: &mut impl Policy,
@@ -75,20 +99,10 @@ impl Batch {
     ) -> PrefixValues {
         let mut current = *sampling;
         for _ in 0..setting.passes {
-            let reference = std::array::from_fn(|prefix| {
-                let centered = match score {
-                    Score::Reinforce => false,
-                    Score::Capri => true,
-                    Score::CenterNegative => self.mass[prefix] < 0.0,
-                    Score::CenterPositive => self.mass[prefix] > 0.0,
-                };
-                if centered {
-                    sampling[prefix]
-                } else {
-                    current[prefix]
-                }
-            });
-            policy.ascend(&self.gradient(&reference), setting.rate);
+            policy.ascend(
+                &self.replay_gradient(score, sampling, &current),
+                setting.rate,
+            );
             current = policy.logits();
         }
         current
@@ -140,17 +154,26 @@ impl Measurements {
     pub fn observe(&mut self, task: Task, sampling: &PrefixValues, current: &PrefixValues) {
         self.final_reward = task.reward(current);
         self.reward_sum += self.final_reward;
-        // Failure by a wrong next token or by a later mistake on the target path.
+        // Accepted leaves are unique within each first-token branch. Accumulate
+        // joint success masses and conditional failure probabilities separately
+        // so a near-certain outcome does not round its complement away.
         let mut failure = [1.0; PREFIX_LIMIT];
-        let mut remaining = 0.0;
-        let mut path = task.target();
-        while path > ROOT {
-            let logit = sampling[path / 2];
-            let correct = if path % 2 == 1 { logit } else { -logit };
-            remaining = sigmoid(-correct) + sigmoid(correct) * remaining;
-            path /= 2;
-            failure[path] = remaining;
+        let mut success = [0.0; PREFIX_LIMIT];
+        for mut path in task.winners() {
+            let probability = path_probability(path, sampling);
+            let mut remaining = 0.0;
+            while path / 2 > ROOT {
+                let logit = sampling[path / 2];
+                let correct = if path % 2 == 1 { logit } else { -logit };
+                remaining = sigmoid(-correct) + sigmoid(correct) * remaining;
+                path /= 2;
+                failure[path] = remaining;
+                success[path] = probability;
+            }
+            success[ROOT] += probability;
         }
+        failure[ROOT] =
+            sigmoid(-sampling[ROOT]) * failure[2] + sigmoid(sampling[ROOT]) * failure[3];
         let mut reach = [0.0; PREFIX_LIMIT];
         reach[ROOT] = 1.0;
         let mut dead_count = 0;
@@ -169,7 +192,7 @@ impl Measurements {
             // Average local divergences along old paths conditional on their outcome.
             self.failure_divergence += distance * reach[prefix] * failure[prefix] / failure[ROOT];
             if task.viable(prefix) {
-                self.success_divergence += distance;
+                self.success_divergence += distance * (success[prefix] / success[ROOT]);
                 if prefix == ROOT {
                     self.root_divergence += distance;
                 } else {

@@ -9,6 +9,12 @@ deviation from a fair coin from 0.1222 to 0.0977 after eight passes on one group
 with leave-one-out advantages. The signed mean was zero by symmetry. The
 difference is in how strongly each run takes a side.
 
+The [transformer follow-up](examples/transformer/README.md) tests the same
+four scores with causal attention, four simultaneous prompts and a second
+reward rule where either first token can win. At eight steps of 1/8, centering
+negative prefix sums raised mean four-prompt RLOO reward from 46.43% with
+full Capri to 51.32%. Only 43 of 2,048 runs passed all four prompts.
+
 ## Where the curvature enters
 
 We maximize the policy objective, with fixed sampled actions and advantages.
@@ -188,7 +194,8 @@ to 0.00263 with negative sums only. The corresponding final rewards were
 0.98161, 0.98165 and 0.98131. At this step size even positive-only centering
 reached 0.98188. Removing expansive logit curvature helps explain the smaller
 drift here. It gives no general guarantee of higher reward or stable network
-training, and these runs do not test language models.
+training. The [next experiment](examples/transformer/README.md) asks how
+these effects change when a transformer has to answer several prompts.
 
 ## Reproduce
 
