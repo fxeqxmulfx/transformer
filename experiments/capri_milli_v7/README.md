@@ -526,7 +526,7 @@ done
 
 ### Does reducing weight decay help Norm-E?
 
-Repeat all three Norm-E runs from initialization with AdamW decay 0.01
+Repeat Norm-E from initialization with AdamW decay 0.01
 instead of 0.1. Keep the peak learning rate at 0.001, the schedule,
 initialization, split, minibatches, pass draws and evaluation depths
 unchanged. The [optimizer kernel](src/kernels/objective.kernite) now
@@ -534,6 +534,17 @@ multiplies each decayed weight by 1 − 0.001 × 0.01 = 0.99999 at peak
 rate, compared with 0.9999 in the first runs. The control parameters
 remain exempt from decay. We chose this comparison after observing the
 failure on seed 101.
+
+Only seed 101 completed the reduced-decay comparison. Seed 100 was
+stopped after the report at 14,250 updates and seed 102 was never started.
+At five passes the smaller decay increased training accuracy by 8.86
+percentage points using unrounded counts. Both hidden scores stayed
+near the 1/97 uniform baseline. The comparison covers one selected seed.
+
+| Decay | Training correct / 451,632 | Other held-out correct / 403,632 | Hidden correct / 48,000 | Hidden accuracy |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 68,622 | 7,181 | 561 | 1.17% |
+| 0.01 | 108,650 | 7,086 | 459 | 0.96% |
 
 The `--decay` option comes last on both commands. Pass the same value
 when resuming or evaluating. The trainer checks it in `division.txt`
@@ -543,7 +554,7 @@ before loading weights. A missing decay line means the original 0.1.
 runner=target/release/division
 root=runs/division/decay-0.01
 mkdir -p "$root"
-for seed in 101 100 102; do
+for seed in 101; do
     directory="$root/projections-$seed"
     "$runner" train projections "$seed" "$directory" 160000 --decay 0.01 >>"$directory.log" 2>&1
     for passes in 5 1 3 7 10; do
