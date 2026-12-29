@@ -188,6 +188,10 @@ fn main() -> Result<()> {
         None | Some("--confirmation") => &TASKS,
         Some("--suffixes") => &SUFFIXES,
         Some("--viable-branches") => return branches::run(directory, seeds),
+        Some("--gradient-conflict") => return branches::conflict::run(directory, seeds),
+        Some("--gradient-continuation") => {
+            return branches::conflict::run_continuation(directory, seeds);
+        }
         Some("--warm-start") => return supervised::compare(directory, seeds),
         Some("--replay-timing") => return length::timing::run(directory, seeds),
         Some("--lengths") => return length::run(directory, seeds, length::Study::Sweep),

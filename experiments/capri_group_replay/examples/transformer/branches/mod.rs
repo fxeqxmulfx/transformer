@@ -1,4 +1,5 @@
 //! Does the sign rule still help when a below-average prefix can win?
+pub mod conflict;
 mod diagnostics;
 mod study;
 #[cfg(test)]

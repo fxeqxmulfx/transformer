@@ -12,6 +12,10 @@ raised mean success from 86.95% to 91.60%. Yet on viable negative prefixes
 where no winner was sampled, centering reduced the immediate conditional
 success probability relative to ordinary replay in all four tasks.
 
+The [follow-up](conflict/README.md) measures gradient interference
+between prefixes and switches the score rule after round 64 to test
+how much of the difference survives another 192 rounds.
+
 ## One logit that moves the wrong way
 
 At a prefix `h` let `n` draws pass through and `w` of them win. Write `m`

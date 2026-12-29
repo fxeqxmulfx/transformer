@@ -22,6 +22,13 @@ no dead prefixes, centering negative sums raised mean final success from
 86.95% to 91.60% on 4,096 paired seeds. The study also replays identical
 groups to measure what changes on the very next update cycle.
 
+The [gradient experiment](examples/transformer/branches/conflict/README.md)
+measures dot products across all 600 decoder weights and extends training
+to 256 rounds. On matched pairs with opposite signs of M, v2 reduced
+the mean negative part relative to REINFORCE while the frequency of
+negative products barely changed. Full centering reduced the negative
+part further but finished with lower reward on all four tasks.
+
 The [exploration experiment](examples/transformer/exploration/README.md)
 asks what to do when every advantage is zero. On fresh seeds, adding a
 penalty toward a uniform policy after eight failures raised the number
