@@ -107,7 +107,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.lookup === "accuracy")><LookupAccuracy/></if>
       <if=(section.lookup === "wave")><LookupWave/></if>
       <if=(section.lookup === "ladder")><LookupLadder/></if>
-      <if=section.selectiveReplay><SelectiveReplay lang=lang/></if>
+      <if=section.selectiveReplay><SelectiveReplay/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <if=section.footnotes>

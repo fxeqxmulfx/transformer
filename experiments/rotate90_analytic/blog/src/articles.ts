@@ -1,6 +1,6 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriRL } from "./capri-rl.ts";
-import { selectiveCentering, selectiveCenteringRussian } from "./selective-centering.ts";
+import { selectiveCentering } from "./selective-centering.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
@@ -92,7 +92,6 @@ export const articles: readonly Article[] = [
 
 /** The translations of the notes that have them, by note id. */
 const translations: Readonly<Record<string, Readonly<Partial<Record<Lang, Article>>>>> = {
-  [selectiveCentering.id]: { ru: selectiveCenteringRussian },
   [dirichletClocks.id]: { ru: dirichletClocksRu, fr: dirichletClocksFr, ja: dirichletClocksJa },
 };
 

@@ -29,7 +29,7 @@ describe("navigation", () => {
     expect(routeToHash(routeFromHash("#/notes/capri-nvfp4"))).toBe("#/notes/" + fourBitId);
   });
 
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division, "#/notes/" + dirichletId, "#/notes/" + selectiveCenteringIdentifier, "#/notes/" + selectiveCenteringIdentifier + "/ru"])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division, "#/notes/" + dirichletId, "#/notes/" + selectiveCenteringIdentifier])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );

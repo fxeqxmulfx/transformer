@@ -34,12 +34,12 @@ describe("four answers on a frozen group", () => {
   });
 
   it("keeps the slider position across branch changes and resets on navigation", () => {
-    const initial = initialState("#/notes/capri-rl-v2/ru");
+    const initial = initialState("#/notes/capri-rl-v2");
     const moved = transition(initial, { type: "set-replay-logit", logit: 0.5 });
     const changed = transition(moved, { type: "set-replay-branch", branch: "root" });
     expect(changed.selectiveReplay).toEqual({ branch: "root", logit: 0.5 });
-    expect(replayView(changed.selectiveReplay, "ru").plot.comparison).toBeUndefined();
-    expect(replayView(changed.selectiveReplay, "ru").logit).toContain("0,500");
+    expect(replayView(changed.selectiveReplay).plot.comparison).toBeUndefined();
+    expect(replayView(changed.selectiveReplay).logit).toContain("0.500");
     expect(transition(changed, { type: "set-replay-logit", logit: Number.NaN })).toBe(changed);
     expect(transition(changed, { type: "set-replay-logit", logit: -7 }).selectiveReplay.logit).toBe(-3);
     expect(transition(changed, { type: "show-journal", filter: "all" }).selectiveReplay).toEqual(initial.selectiveReplay);

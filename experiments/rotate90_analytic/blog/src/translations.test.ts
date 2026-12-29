@@ -58,6 +58,10 @@ const translated = articles.flatMap((original) =>
 );
 
 describe("translations", () => {
+  it("offers Capri-RL v2 in English only", () => {
+    expect(articleLanguages("capri-rl-v2")).toEqual(["en"]);
+  });
+
   it("exist for the Dirichlet note in every language", () => {
     expect(articleLanguages("capri-micro-dirichlet-clocks")).toEqual([...languages]);
   });

@@ -1,11 +1,8 @@
 import { send } from "../browser.ts"
-import type { Lang } from "../i18n.ts"
 import { replayView } from "./selective-replay.ts"
 
-export interface Input { lang: Lang }
-
 <store-slice/replay select=(state => state.selectiveReplay)/>
-<const/view=(replayView(replay, input.lang))/>
+<const/view=(replayView(replay))/>
 <figure class="analysis-figure selective-replay">
   <figcaption>${view.caption}</figcaption>
   <div class="analysis-controls" role="group" aria-label=view.prefix>
