@@ -26,6 +26,11 @@ training prefix evaluations than the exact penalty on the four exact
 answers. This changes which prefixes receive the penalty. Across 4,096
 fresh seeds, final reward rose from 64.85% to 66.50%.
 
+The [length study](examples/transformer/length/README.md) found a limit
+to that result. On eight-bit answers, regularizing a failed path at
+strength 0.3 helped when four leading bits had to match and hurt when
+six or eight had to match. All these runs used selective score centering.
+
 ## Where the curvature enters
 
 We maximize the policy objective, with fixed sampled actions and advantages.

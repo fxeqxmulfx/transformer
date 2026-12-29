@@ -2,6 +2,7 @@
 mod decoder;
 mod exploration;
 mod layers;
+mod length;
 mod report;
 mod sampling;
 mod supervised;
@@ -164,7 +165,11 @@ fn compare<const COUNT: usize>(
 
 fn main() -> Result<()> {
     let mut arguments = std::env::args().skip(1);
-    let directory = PathBuf::from(arguments.next().expect("supply a run directory"));
+    let first = arguments.next().expect("supply a run directory");
+    if first == "--time-penalty" {
+        return length::timing::worker(arguments);
+    }
+    let directory = PathBuf::from(first);
     let start: u64 = arguments
         .next()
         .expect("supply the first seed")
@@ -182,6 +187,13 @@ fn main() -> Result<()> {
         None | Some("--confirmation") => &TASKS,
         Some("--suffixes") => &SUFFIXES,
         Some("--warm-start") => return supervised::compare(directory, seeds),
+        Some("--replay-timing") => return length::timing::run(directory, seeds),
+        Some("--lengths") => return length::run(directory, seeds, length::Study::Sweep),
+        Some("--reward-prefix") => return length::run(directory, seeds, length::Study::Prefix),
+        Some("--lengths-exact") => return length::run(directory, seeds, length::Study::Exact),
+        Some("--lengths-adaptive") => {
+            return length::run(directory, seeds, length::Study::Adaptive);
+        }
         Some("--sampled-prefixes") => {
             return sampling::run(directory, seeds, sampling::Study::Uniform);
         }

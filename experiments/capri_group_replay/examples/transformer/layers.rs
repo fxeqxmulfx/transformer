@@ -63,10 +63,12 @@ impl Normalized {
     }
 }
 
-#[derive(Default, Clone)]
-pub struct Parameters {
+pub type Parameters = Weights<LENGTH>;
+
+#[derive(Clone)]
+pub struct Weights<const POSITIONS: usize> {
     pub tokens: Matrix<{ PROMPTS + 2 }>,
-    pub positions: Matrix<LENGTH>,
+    pub positions: Matrix<POSITIONS>,
     pub queries: Matrix<WIDTH>,
     pub keys: Matrix<WIDTH>,
     pub values: Matrix<WIDTH>,
@@ -80,7 +82,23 @@ fn random<const ROWS: usize>(stream: &mut Stream, scale: f64) -> Matrix<ROWS> {
     std::array::from_fn(|_| std::array::from_fn(|_| scale * (2.0 * stream.uniform() - 1.0)))
 }
 
-impl Parameters {
+impl<const POSITIONS: usize> Default for Weights<POSITIONS> {
+    fn default() -> Self {
+        Self {
+            tokens: [[0.0; WIDTH]; PROMPTS + 2],
+            positions: [[0.0; WIDTH]; POSITIONS],
+            queries: [[0.0; WIDTH]; WIDTH],
+            keys: [[0.0; WIDTH]; WIDTH],
+            values: [[0.0; WIDTH]; WIDTH],
+            attention_output: [[0.0; WIDTH]; WIDTH],
+            expand: [[0.0; WIDTH]; HIDDEN],
+            contract: [[0.0; WIDTH]; HIDDEN],
+            readout: [0.0; WIDTH],
+        }
+    }
+}
+
+impl<const POSITIONS: usize> Weights<POSITIONS> {
     pub fn new(seed: u64) -> Self {
         let mut stream = Stream(seed ^ 0x91a82337004ddab9);
         let scale = (3.0 / WIDTH as f64).sqrt();

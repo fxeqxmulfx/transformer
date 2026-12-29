@@ -19,6 +19,11 @@ The [prefix sampling study](sampling/README.md) replaces the full tree
 with one path per gradient step. It compares drawing fair bits to reusing
 the paths of answers that already failed.
 
+The [length study](length/README.md) times both implementations and
+checks the reward at lengths up to 12 bits. On a fixed eight-bit decoder,
+checking six leading bits instead of four reversed the benefit of the
+exploration penalty at strength 0.3.
+
 ## What is held fixed?
 
 We use the [same group objectives and diagnostics](../../README.md) as the

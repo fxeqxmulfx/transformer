@@ -11,6 +11,11 @@ to 12,651. Mean final reward on exact answers moved from 64.66% to 64.11%.
 Each method passed all four prompts in 458 of 2,048 runs. The equal counts
 leave room for differences between the methods.
 
+The [length follow-up](../length/README.md) measures runtime and memory
+with a compact cache. The computational savings extend to longer answers.
+The reward benefit of strength 0.3 reverses on six-bit and eight-bit
+exact targets in the same sampling budget.
+
 ## Why are three bits enough?
 
 As in the [exploration experiment](../exploration/README.md), a prompt
