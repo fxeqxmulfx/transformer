@@ -1,8 +1,7 @@
 //! Capri-Milli v7 for answer-first N-Hop Lookup.
 //!
-//! The B3 controller reads the current depth mixture and twice the memory
-//! mean directly. Norm-E additionally normalizes value heads and projection
-//! columns, and starts the feedback gates closed using eight learned gains.
+//! Norm-E keeps the direct B3 controller and normalizes value heads and
+//! projection columns. Eight learned gains start the feedback gates closed.
 mod checkpoint;
 mod curriculum;
 mod device;
@@ -32,8 +31,8 @@ pub use engine::{TEST_QUESTIONS, UPDATES};
 pub use model::MAXIMUM_PASSES;
 pub use race::study;
 
-/// B3 inference depth selected on N-Hop seeds 100–105. Training samples one to five.
-pub const DEFAULT_PASSES: usize = 7;
+/// Norm-E's best depth on N-Hop seeds 100–102. Training samples one to five.
+pub const DEFAULT_PASSES: usize = 5;
 
 /// Train a single v7 model, preserving the full schedule across interruptions.
 /// The directory stores the run identity and the current optimizer checkpoint.
@@ -158,7 +157,7 @@ impl CapriMilliV7 {
         } else {
             ORIGINAL
         };
-        let passes = passes.unwrap_or(if variant == Variant::NormalizedProjections { 5 } else { DEFAULT_PASSES });
+        let passes = passes.unwrap_or(if variant == Variant::NormalizedProjections { DEFAULT_PASSES } else { 7 });
         // Old ablation weights have identical lengths. Check the original
         // label when the file is still next to its experiment scores.
         let scores = path.with_file_name("scores.csv");

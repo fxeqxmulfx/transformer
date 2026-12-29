@@ -238,7 +238,7 @@ fn main() -> Result<()> {
         "v7" => ARCHITECTURE,
         "original" => ORIGINAL,
         "projections" => Variant::NormalizedProjections,
-        _ => return Err("choose v7, original (B3) or projections (Norm-E)".into()),
+        _ => return Err("choose v7 (Norm-E), projections (Norm-E) or original (B3)".into()),
     };
     let seed = seed.parse::<u32>()? as u64;
     let directory = Path::new(directory);

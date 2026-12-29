@@ -1,20 +1,20 @@
 # Capri-Milli v7
 
-**Capri-Milli v7 uses B3.** The N-Hop Lookup model has 666,144 parameters.
+**Capri-Milli v7 uses Norm-E.** The N-Hop Lookup model has 666,152 parameters.
 It repeats the two middle layers of [v6](../capri_milli_v6) and feeds
 both reads directly into the gate controller. Training draws one to five
-passes per update for 30,000 updates. Inference defaults to **seven passes**.
-In the [twelve-seed study](#is-the-b3-result-stable-across-training-seeds)
-B3 averaged 98.07% overall and 96.40% on ten-hop questions at that depth.
+passes per update for 30,000 updates. Inference defaults to **five passes**.
 
-Norm-E is an optional variant. It adds per-head value RMSNorm, unit
+Norm-E keeps B3's direct gate inputs and adds per-head value RMSNorm, unit
 directions for all 40 projection matrices' columns and eight gate gains.
 The [three paired KL0 runs](#three-paired-kl0-runs-per-architecture)
 gave Norm-E 122,878 correct predictions out of 122,880 (**99.9984%**) on
 the same 40,960 questions at five passes. Five was the best depth for
 each checkpoint in the [pass sweep](#how-many-passes-do-the-norm-e-checkpoints-need).
 The [division experiment](#does-norm-e-transfer-to-modular-division)
-tests how well that result transfers to a different task.
+gave B3 the higher mean at 160,000 updates. Limited model capacity is
+one possible explanation for the difficult runs. We kept width and depth
+fixed, so this comparison cannot isolate its effect.
 
 The previous pass leaves four normalized writes. Each controller reads them
 with its own learned query. With four prior weights of 1/√4 the total weight
@@ -24,13 +24,14 @@ is two. Both the controller and the gate use this scaled memory read.
 input = read(depthSources, depthQuery)
 message = 2 · weighted_sum(softmax(memory · messageQuery / √128), memory)
 hidden = narrow(concatenate(input, message))
-forget, admit = split(expand(hidden))
+forget, admit = split(gain · expand(hidden))
 output = (1 − tanh(forget)) · input + tanh(admit) · message
 ```
 
 The first pass uses the depth read directly. On later passes the gate adds
-no normalization of its inputs or output. The embedding, Q and K per head,
-and each Out and Down write receive RMSNorm. B3 passes the projected
+no normalization of its inputs or output. The embedding, Q, K and V per
+head, and each Out and Down write receive RMSNorm. Norm-E initializes
+the expansion gains to zero. The original B3 control passes projected
 values directly into the attention sum and starts each controller's
 output matrix at zero.
 
@@ -49,16 +50,16 @@ device zero. The trainer and inference runtime use the same GPU workspace size.
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 cargo build --release --locked
 target/release/capri-milli-v7 train --seed 101 --kl0
-target/release/capri-milli-v7 evaluate runs/v7-kl0-seed-101
-target/release/capri-milli-v7 evaluate runs/v7-kl0-seed-101 --passes 5
-target/release/capri-milli-v7 predict runs/v7-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101
+target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101 --passes 7
+target/release/capri-milli-v7 predict runs/v7-norm-e-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
 `train` runs a single v7 model. It defaults to seed 100 and saves under
-`runs/v7-seed-<seed>` or `runs/v7-kl0-seed-<seed>` with `--kl0`.
-`--original` explicitly selects B3. To reproduce Norm-E, add
-`--normalize-projections --kl0`. That run saves to
-`runs/v7-norm-e-kl0-seed-<seed>` and loads with five passes.
+`runs/v7-norm-e-seed-<seed>` or `runs/v7-norm-e-kl0-seed-<seed>` with
+`--kl0` as in the paired study. The explicit `--normalize-projections`
+option still selects Norm-E. Use `--original` to reproduce B3 under
+`runs/v7-seed-<seed>` or `runs/v7-kl0-seed-<seed>`.
 The file `model.txt` records the architecture, seed and
 schedule length. Set `--updates` to change the full schedule. Use
 `--stop-at 2500` to stop early and repeat the command without that option
@@ -397,8 +398,8 @@ half contains 451,632 triples. The split changes with the seed.
 
 | Division variant | Block projections | Value heads | Parameters |
 | --- | --- | --- | ---: |
-| `v7` (alias `original`) | B3 | Raw | 669,856 |
-| `projections` | Norm-E with eight gate gains | RMSNorm | 669,864 |
+| `original` | B3 | Raw | 669,856 |
+| `v7` (alias `projections`) | Norm-E with eight gate gains | RMSNorm | 669,864 |
 
 The [division executable](src/bin/division.rs) uses the shared v7
 planner. It changes the vocabulary to 97 and the context to three
@@ -435,9 +436,9 @@ answers on the 16,384-example hidden sample. A dash means no crossing.
 
 | Model | Seed | First 90% | Training | Other held-out | Hidden | Hidden correct / 48,000 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| v7 (B3) | 100 | 32,750 | 99.998 | 99.999 | 100.000 | 48,000 |
-| v7 (B3) | 101 | 54,500 | 99.985 | 99.986 | 99.304 | 47,666 |
-| v7 (B3) | 102 | — | 77.508 | 76.446 | 46.058 | 22,108 |
+| B3 | 100 | 32,750 | 99.998 | 99.999 | 100.000 | 48,000 |
+| B3 | 101 | 54,500 | 99.985 | 99.986 | 99.304 | 47,666 |
+| B3 | 102 | — | 77.508 | 76.446 | 46.058 | 22,108 |
 | Norm-E | 100 | 48,750 | 99.987 | 99.986 | 99.940 | 47,971 |
 | Norm-E | 101 | — | 15.194 | 1.779 | 1.169 | 561 |
 | Norm-E | 102 | 73,500 | 99.321 | 99.272 | 98.279 | 47,174 |
@@ -455,9 +456,9 @@ the net gain over five was at most 170 correct answers for B3 on seed
 
 | Model | Seed | 1 pass | 3 passes | 5 passes | 7 passes | 10 passes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| v7 (B3) | 100 | 47,971 | 47,999 | 48,000 | 48,000 | 48,000 |
-| v7 (B3) | 101 | 47,417 | 47,668 | 47,666 | 47,666 | 47,665 |
-| v7 (B3) | 102 | 5,013 | 21,419 | 22,108 | 22,278 | 22,252 |
+| B3 | 100 | 47,971 | 47,999 | 48,000 | 48,000 | 48,000 |
+| B3 | 101 | 47,417 | 47,668 | 47,666 | 47,666 | 47,665 |
+| B3 | 102 | 5,013 | 21,419 | 22,108 | 22,278 | 22,252 |
 | Norm-E | 100 | 47,913 | 47,967 | 47,971 | 47,970 | 47,970 |
 | Norm-E | 101 | 541 | 562 | 561 | 561 | 561 |
 | Norm-E | 102 | 44,990 | 47,173 | 47,174 | 47,179 | 47,180 |

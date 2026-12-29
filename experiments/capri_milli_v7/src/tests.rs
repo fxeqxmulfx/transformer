@@ -11,9 +11,9 @@ mod values;
 
 #[test]
 fn canonical_model_and_input_boundaries() {
-    assert_eq!(crate::ARCHITECTURE, Variant::UnnormalizedController);
-    assert_eq!(crate::ARCHITECTURE.parameters(), 666_144);
-    assert_eq!(crate::DEFAULT_PASSES, 7);
+    assert_eq!(crate::ARCHITECTURE, Variant::NormalizedProjections);
+    assert_eq!(crate::ARCHITECTURE.parameters(), 666_152);
+    assert_eq!(crate::DEFAULT_PASSES, 5);
     assert!(crate::prediction_batch(&[]).is_err());
     assert!(crate::prediction_batch(&[0; lookup::POSITIONS + 1]).is_err());
     assert!(crate::prediction_batch(&[lookup::PADDING as u32]).is_err());
@@ -27,8 +27,9 @@ fn canonical_model_and_input_boundaries() {
 
 #[test]
 #[ignore = "uses CUDA"]
-fn train_resume_and_predict_with_the_default_controller() {
-    use crate::{CapriMilliV7, engine, train};
+fn train_resume_and_predict_with_the_historical_controller() {
+    use crate::{CapriMilliV7, engine, train_original};
+    let train = |path: &std::path::Path, seed, updates, stop| train_original(path, seed, updates, stop, false);
     let directory = std::env::temp_dir().join(format!("capri-milli-v7-test-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
     let variant = Variant::UnnormalizedController;
