@@ -211,6 +211,52 @@ for seed in 100 101 102; do
 done
 ```
 
+### Three paired seeds
+
+**The focused sampler helped on longer chains during training. It did
+not speed up the first lookup.** Both policies passed one hop at step
+750 on seeds 101 and 102. Seed 100 took 8,250 more steps with the
+focused sampler. Increasing the one-hop share from
+25% to 43.75% did not reliably resolve that early plateau.
+
+Each entry below is the first update with at least 461 correct answers
+on the 512 validation questions at that length, using five passes.
+A dash means the run never passed that check. Both samplers reached
+bound ten on two seeds. Seed 100 finished at bound six with the
+original sampler and eight with focused sampling.
+
+| Seed | Sampling | 1 hop | 7 hops | 10 hops |
+| ---: | --- | ---: | ---: | ---: |
+| 100 | Original | 10,750 | — | — |
+| 100 | Focused | 19,000 | 29,500 | — |
+| 101 | Original | 750 | 5,250 | 8,500 |
+| 101 | Focused | 750 | 3,250 | 4,250 |
+| 102 | Original | 750 | 5,750 | 7,000 |
+| 102 | Focused | 750 | 3,500 | 4,500 |
+
+Final accuracy in percent on the same 40,960 test questions per run
+depends on how many times the core runs at inference.
+
+| Seed | Original 5 | Focused 5 | Original 7 | Focused 7 | Original 10 | Focused 10 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 60.0269 | 80.2563 | 76.0107 | 83.3374 | 99.6558 | 81.5259 |
+| 101 | 99.9927 | 100.0000 | 84.6802 | 86.8530 | 91.9653 | 99.8779 |
+| 102 | 99.9976 | 100.0000 | 99.9146 | 85.0000 | 99.0894 | 100.0000 |
+| Mean | 86.6724 | 93.4188 | 86.8685 | 85.0635 | 96.9035 | 93.8013 |
+
+At five passes seed 100 contributed 8,286 of the 8,290 extra correct
+answers. At seven passes the gain on seeds 100 and 101 was smaller than
+the loss on seed 102. That focused checkpoint made zero errors at both
+five and ten passes, yet missed 6,144 questions at seven. Extra passes
+need their own evaluation. Keep the original sampler as the default.
+
+These three pairs used the ordinary GPU reductions. The arms share an
+exact starting state, but later gradient sums can differ in rounding.
+Three seeds cannot establish a reliable change in failure probability.
+Focusing also changes the number of tables per window and how often
+questions repeat within a window. The comparison measures those changes
+together.
+
 ## Architecture study
 
 The following experiments retain their original variant labels, including
