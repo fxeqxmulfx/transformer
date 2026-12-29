@@ -21,6 +21,7 @@ const milliV2Id = "capri-milli-v2";
 const dirichletId = "capri-micro-dirichlet-clocks";
 const twoBasesId = "capri-milli-two-bases";
 const milliV3Id = "capri-milli-v3";
+const selectiveCenteringIdentifier = "capri-rl-v2";
 const capriRLId = "capri-rl";
 
 describe("navigation", () => {
@@ -28,7 +29,7 @@ describe("navigation", () => {
     expect(routeToHash(routeFromHash("#/notes/capri-nvfp4"))).toBe("#/notes/" + fourBitId);
   });
 
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division, "#/notes/" + dirichletId])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division, "#/notes/" + dirichletId, "#/notes/" + selectiveCenteringIdentifier, "#/notes/" + selectiveCenteringIdentifier + "/ru"])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -40,9 +41,9 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([capriRLId, milliV3Id, twoBasesId, dirichletId, milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(journal).toEqual([selectiveCenteringIdentifier, capriRLId, milliV3Id, twoBasesId, dirichletId, milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliV3Id, twoBasesId, dirichletId, milliId, siluId, attentionNormId, normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual([capriRLId, milliV2Id, normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([selectiveCenteringIdentifier, capriRLId, milliV2Id, normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {

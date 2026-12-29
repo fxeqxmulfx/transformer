@@ -17,6 +17,7 @@ public import Transformer.CapriMilli.Renaming
 public import Transformer.CapriMilli.V3
 public import Transformer.CapriMilli.Wide
 public import Transformer.CapriRL
+public import Transformer.CapriRL.Selective
 public import Transformer.CapriMilli.V1
 public import Transformer.CapriMilli.V1.ReadoutDerivative
 public import Transformer.CapriMilli.V1.RMSBackward

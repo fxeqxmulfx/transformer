@@ -25,6 +25,7 @@ on:
       - 'src/Transformer/CapriMilli/**'
       - 'src/Transformer/CapriInitialization/**'
       - 'src/Transformer/CapriRL/**'
+      - 'experiments/capri_group_replay/**'
       - 'src/Transformer/Rotate90/Scale/**'
       - 'src/Transformer/Rotate90/CapriMicro/**'
       - 'src/Transformer/Grokking/AdamW/**'
@@ -75,6 +76,7 @@ jobs:
             /src/Transformer/CapriMilli/
             /src/Transformer/CapriInitialization/
             /src/Transformer/CapriRL/
+            /experiments/capri_group_replay/
             /src/Transformer/Rotate90/Scale/
             /src/Transformer/Rotate90/CapriMicro/
             /src/Transformer/Grokking/AdamW/

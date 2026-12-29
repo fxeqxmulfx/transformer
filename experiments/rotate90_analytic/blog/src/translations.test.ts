@@ -42,6 +42,8 @@ function skeleton(article: Article) {
       closing: section.closingParagraphs?.length ?? 0,
       footnotes: section.footnotes?.length ?? 0,
       dirichlet: section.dirichlet,
+      selectiveReplay: section.selectiveReplay,
+      equation: section.equation,
       related: section.relatedArticle,
       sources: section.sources?.map((source) => source.href),
       table: section.table && { headings: section.table.headings.length, rows: section.table.rows.map((row) => row.length) },

@@ -120,6 +120,15 @@ h1, h2, h3, p, figure { margin: 0; }
 .reader-section { margin-top: clamp(2.2rem, 5vw, 3.5rem); }
 .reader-section > h2 { font-size: clamp(1.45rem, 3.7vw, 2.15rem); font-weight: 590; letter-spacing: -.055em; }
 .reader-section > p { margin-top: 1rem; line-height: 1.78; font-size: 1.06rem; }
+.reader-section .article-equation {
+  padding: .8rem;
+  border-left: 3px solid var(--accent);
+  background: #edf1ea;
+  font-family: "Cambria Math", "DejaVu Serif", serif;
+  text-align: center;
+  text-wrap: balance;
+  break-inside: avoid;
+}
 .table-scroll { overflow-x: auto; margin-top: 1.5rem; }
 .article-code {
   margin: 1rem 0;
@@ -295,6 +304,36 @@ h1, h2, h3, p, figure { margin: 0; }
   background: var(--panel);
 }
 .analysis-figure figcaption { font-weight: 650; line-height: 1.4; }
+.selective-replay { font-variant-numeric: tabular-nums; }
+.selective-replay .analysis-controls strong { align-self: center; margin-left: auto; font-size: .9rem; }
+.selective-replay svg { width: 100%; font-size: 13px; fill: var(--muted); }
+.selective-replay line { stroke: var(--line); stroke-width: .65; }
+.selective-replay polyline { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.selective-replay .replay-alternative { stroke: #a04c23; stroke-dasharray: 5 3; }
+.selective-replay .replay-marker { stroke: var(--ink); stroke-dasharray: 2 2; }
+.selective-replay circle { fill: var(--accent); stroke: var(--panel); }
+.replay-legend, .selective-replay output {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  font-size: .88rem;
+  color: var(--accent);
+}
+.replay-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  margin: 0 .4rem .22rem 0;
+  border-top: 3px solid;
+}
+.replay-legend span + span { color: #a04c23; }
+.replay-legend span + span::before { border-top-style: dashed; }
+.selective-replay output { border-top: 1px solid var(--line); padding-top: .65rem; }
+@media (max-width: 34rem) {
+  .selective-replay .analysis-slider { flex-basis: 100%; }
+  .selective-replay .analysis-controls strong { margin-left: 0; }
+  .selective-replay svg { font-size: 15px; }
+}
 .milli-graph {
   --milli-gap: clamp(.72rem, 2.6vw, 1.2rem);
   --milli-wire: #7f9789;

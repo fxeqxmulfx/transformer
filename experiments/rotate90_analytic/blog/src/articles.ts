@@ -1,5 +1,6 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriRL } from "./capri-rl.ts";
+import { selectiveCentering, selectiveCenteringRussian } from "./selective-centering.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
@@ -45,6 +46,7 @@ export interface Article {
     readonly title: string;
     readonly paragraphs: readonly string[];
     readonly pseudocode?: string;
+    readonly equation?: string;
     readonly listing?: { readonly label: string; readonly text: string };
     readonly closingParagraphs?: readonly string[];
     /** Notes printed at the end of the section; the text marks each with ¹, ², …, and so does its note. */
@@ -59,6 +61,7 @@ export interface Article {
     readonly dirichlet?: DirichletFigure;
     readonly twoBases?: TwoBasesFigure;
     readonly lookup?: LookupFigure;
+    readonly selectiveReplay?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -70,6 +73,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  selectiveCentering,
   capriRL,
   capriMilliV3,
   twoBases,
@@ -88,6 +92,7 @@ export const articles: readonly Article[] = [
 
 /** The translations of the notes that have them, by note id. */
 const translations: Readonly<Record<string, Readonly<Partial<Record<Lang, Article>>>>> = {
+  [selectiveCentering.id]: { ru: selectiveCenteringRussian },
   [dirichletClocks.id]: { ru: dirichletClocksRu, fr: dirichletClocksFr, ja: dirichletClocksJa },
 };
 

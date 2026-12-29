@@ -22,6 +22,7 @@ import TwoBasesPairs from "../figures/two-bases-pairs.marko" with { load: "rende
 import LookupAccuracy from "../figures/lookup-accuracy.marko" with { load: "render" }
 import LookupWave from "../figures/lookup-wave.marko" with { load: "render" }
 import LookupLadder from "../figures/lookup-ladder.marko" with { load: "render" }
+import SelectiveReplay from "../figures/selective-replay.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -54,6 +55,9 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
     <section class="reader-section">
       <h2>${section.title}</h2>
       <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
+      <if=section.equation>
+        <p class="article-equation" role="math" dir="ltr">${section.equation}</p>
+      </if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>
@@ -103,6 +107,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.lookup === "accuracy")><LookupAccuracy/></if>
       <if=(section.lookup === "wave")><LookupWave/></if>
       <if=(section.lookup === "ladder")><LookupLadder/></if>
+      <if=section.selectiveReplay><SelectiveReplay lang=lang/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <if=section.footnotes>
