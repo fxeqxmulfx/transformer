@@ -274,6 +274,91 @@ for seed in 100 101 102; do
 done
 ```
 
+### Three paired KL0 runs per architecture
+
+**Norm-E made two errors at five passes across the three seeds.** Seed 100
+missed one nine-hop and one ten-hop question. Seeds 101 and 102 answered
+all 40,960 questions correctly. At the primary seven-pass setting Norm-E
+also had the highest mean. Original v7 led at ten passes.
+
+All entries are final accuracy in percent. Each seed saw the same fixed
+test, so a pooled count covers three predictions per question.
+
+| Model | Seed | 5 passes | 7 passes | 10 passes |
+| --- | ---: | ---: | ---: | ---: |
+| Original v7 | 100 | 77.6807 | 91.3770 | 100.0000 |
+| Original v7 | 101 | 99.9634 | 99.8340 | 99.2871 |
+| Original v7 | 102 | 67.9126 | 83.9380 | 99.9976 |
+| Value RMSNorm | 100 | 60.0415 | 76.0156 | 98.4277 |
+| Value RMSNorm | 101 | 99.9976 | 86.5063 | 93.2275 |
+| Value RMSNorm | 102 | 99.9951 | 99.9097 | 98.4985 |
+| Norm-E | 100 | 99.9951 | 99.9023 | 97.6758 |
+| Norm-E | 101 | 100.0000 | 99.8169 | 99.6387 |
+| Norm-E | 102 | 100.0000 | 99.3604 | 97.1582 |
+| Original v7 | Mean | 81.8522 | 91.7163 | **99.7616** |
+| Value RMSNorm | Mean | 86.6781 | 87.4772 | 96.7179 |
+| Norm-E | Mean | **99.9984** | **99.6932** | 98.1576 |
+
+At seven passes the value-only change lost on seeds 100 and 101 and
+won on 102. Norm-E answered 122,503 of 122,880 correctly, versus 112,701
+for original v7 and 107,492 with value RMSNorm alone. These are new
+checked runs. The twelve historical B3 checkpoints used a different
+reduction order. Three paired seeds give limited evidence about the
+frequency of training failures.
+
+Would more training help? The first update with at least 461 correct
+answers on 512 ten-hop validation questions at five passes is shown
+below. A dash means the run never cleared that threshold.
+
+| Model | Seed 100 | Seed 101 | Seed 102 |
+| --- | ---: | ---: | ---: |
+| Original v7 | — | 8,000 | — |
+| Value RMSNorm | — | 8,500 | 5,000 |
+| Norm-E | 10,500 | 6,500 | 5,750 |
+
+Original v7 on seed 100 cleared six hops at update 29,750, leaving
+only 250 updates for seven hops during the cooldown. Norm-E had at
+least 19,500 updates left after clearing ten hops on every seed. Two
+errors at five passes leave little room for improvement on this test.
+These runs all stopped at 30,000 updates, so they cannot establish
+the effect of a longer schedule.
+
+### How many passes do the Norm-E checkpoints need?
+
+After comparing five, seven and ten passes, we evaluated the other
+seven depths on the same frozen weights. Five passes gave the highest
+accuracy on each seed. A sixth pass raised the pooled error count from
+2 to 15, and a seventh raised it to 377. Training sampled one through
+five passes. The sweep describes these checkpoints on a fixed test and
+does not predict the best depth for a new task.
+
+| Passes | Correct out of 122,880 | Accuracy | Ten-hop accuracy out of 12,288 |
+| ---: | ---: | ---: | ---: |
+| 1 | 61,125 | 49.7437% | 19.6940% |
+| 2 | 83,533 | 67.9793% | 20.8252% |
+| 3 | 103,245 | 84.0210% | 34.7168% |
+| 4 | 118,590 | 96.5088% | 66.5934% |
+| 5 | 122,878 | **99.9984%** | **99.9919%** |
+| 6 | 122,865 | 99.9878% | 99.9756% |
+| 7 | 122,503 | 99.6932% | 99.6826% |
+| 8 | 121,349 | 98.7541% | 96.3135% |
+| 9 | 120,251 | 97.8605% | 89.6159% |
+| 10 | 120,616 | 98.1576% | 88.5498% |
+
+All three Norm-E checkpoints passed the standalone KL0 audit at five
+and seven passes. The following commands complete the sweep above.
+
+```sh
+runner=target/release/capri-milli-v7
+for seed in 100 101 102; do
+    directory="runs/value-normalization/projections-$seed"
+    for passes in 1 2 3 4 6 8 9; do
+        "$runner" evaluate "$directory" --passes "$passes" >"$directory/passes-$passes.csv"
+    done
+    "$runner" kl0 "$directory" --passes 5
+done
+```
+
 ## Does sampling more long chains help?
 
 The original sampler first draws a table count uniformly from zero to the
