@@ -16,6 +16,7 @@ public import Transformer.CapriCenti
 public import Transformer.CapriMilli
 public import Transformer.CapriMilli.Renaming
 public import Transformer.CapriMilli.V3
+public import Transformer.CapriMilli.V7
 public import Transformer.CapriMilli.Wide
 public import Transformer.CapriRL
 public import Transformer.CapriRL.Selective

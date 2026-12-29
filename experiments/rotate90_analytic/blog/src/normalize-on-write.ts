@@ -7,6 +7,10 @@ import projectionKernel from "../../../capri_milli_v7/src/kernels/directions.ker
 import gateKernel from "../../../capri_milli_v7/src/kernels/gate.kernite?url&no-inline";
 import rowKernel from "../../../capri_milli_v7/src/kernels/rows.kernite?url&no-inline";
 import results from "../../../capri_milli_v7/README.md?url&no-inline";
+import writes from "../../../../src/Transformer/CapriMilli/V7/Writers.lean?url&no-inline";
+import layer from "../../../../src/Transformer/CapriMilli/V7/Layer.lean?url&no-inline";
+import scalingProof from "../../../../src/Transformer/CapriMilli/V7/Scaling.lean?url&no-inline";
+import geometryProof from "../../../../src/Transformer/CapriMilli/V7/Geometry.lean?url&no-inline";
 
 export const normalizeOnWrite: Article = {
   id: "normalize-on-write-scale-on-read",
@@ -14,7 +18,7 @@ export const normalizeOnWrite: Article = {
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T20:01:41Z",
+  updatedAt: "2026-12-29T20:18:29Z",
   minutes: 14,
   sections: [
     {
@@ -64,7 +68,10 @@ export const normalizeOnWrite: Article = {
         "All depth queries start at zero. If the weights sum to M, each row with weight w gets the share w/M. Multiplying by M restores its coefficient w. Start v5 and v6 with the same embedding and branch parameters. The first read gives the same input in both, so the first branch writes the same vector. Repeat that argument after each write and it reaches the classifier. This is an identity in real arithmetic. Floating-point evaluation can round the two paths differently.",
         "Once the queries learn, a row can take a bigger share at the expense of another. The sum of the coefficients stays fixed. With four layers and eight completed writes the last reader distributes 1 + 8/√8 ≈ 3.83 across nine rows.",
       ],
-      sources: [{ label: "Capri-Milli v6 · how the reader computes the scale", href: depthRead }],
+      sources: [
+        { label: "Capri-Milli v6 · how the reader computes the scale", href: depthRead },
+        { label: "Lean · the depth and memory readers in v7", href: writes },
+      ],
     },
     {
       title: "How does QK-Norm follow the same rule?",
@@ -92,7 +99,10 @@ score = dot(scale × query, key)`,
         "Which version do we want? In the original B3 model, each head normalizes its keys and keeps its projected values at their original lengths. That gives the token a second way to influence the result. In v7 (Norm-E) we extend the rule to the values and give each one its own RMSNorm. In both versions only the key of the key–value pair gets the position rotation.",
         "We join the head averages and send the result straight to Out. The output of Out becomes a new write in the depth history, so it gets its own RMSNorm. This normalization serves a different reader from the one choosing between tokens.",
       ],
-      sources: [{ label: "The value path · role 4 in the head kernel", href: tokenAttention }],
+      sources: [
+        { label: "The value path · role 4 in the head kernel", href: tokenAttention },
+        { label: "Lean · normalization and attention in a v7 layer", href: layer },
+      ],
     },
     {
       title: "What if the two arrows live in a matrix?",
@@ -113,6 +123,7 @@ score = dot(scale × query, key)`,
       sources: [
         { label: "Norm-E · column directions and controller gains", href: projectionKernel },
         { label: "Projection shapes and scales", href: loopPlan },
+        { label: "Lean · projection energy and the scale of each read", href: scalingProof },
       ],
     },
     {
@@ -138,6 +149,7 @@ score = dot(scale × query, key)`,
         "Select 120°. The green point lands on the dotted arc of RMS one. The green line splits the parallelogram into two equilateral triangles. You can also get the answer by squaring the length of u + v. The two squared lengths contribute 1 each. The two cross terms contribute 2 cos θ, where θ is the angle between the arrows. At 120° the cosine is −½, leaving 1 + 1 − 1 = 1.",
         "This is the limit of what the architecture fixes. It sets the multiplier. The directions of the writes and the shares chosen by the query determine the length of the result.",
       ],
+      sources: [{ label: "Lean · the length of a mixture and the effect of the stabilizer", href: geometryProof }],
     },
     {
       title: "Should the gate get to see that length?",

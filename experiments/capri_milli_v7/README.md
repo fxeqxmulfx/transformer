@@ -41,6 +41,29 @@ That read sees the embedding and 2 + 4 + 2 = 8 branch writes at every
 pass count, so γ stays 1/√8. The recurrent read always sees four writes
 from the preceding pass, keeping its multiplier at 2.
 
+## What can we prove about the loop?
+
+The [Lean model](../../src/Transformer/CapriMilli/V7.lean) uses real arithmetic.
+Its [forward pass](../../src/Transformer/CapriMilli/V7/Replay.lean) counts
+repetitions after the first pass, so five passes use `extra = 4`. With all
+eight gains zero, every pass count produces the single-pass logits. With
+arbitrary gains, [later tokens cannot affect earlier logits](../../src/Transformer/CapriMilli/V7/Causality.lean).
+The [scaling proofs](../../src/Transformer/CapriMilli/V7/Scaling.lean) and
+[geometry proofs](../../src/Transformer/CapriMilli/V7/Geometry.lean) separate
+the fixed read coefficients from the length of the mixture.
+
+The [division proofs](../../src/Transformer/CapriMilli/V7/Division.lean)
+take the measured counts as inputs. At each of the five measured depths,
+omitting seed 101 is the only single omission that reverses the pooled
+lead. These proofs cover neither floating-point kernels nor optimization.
+
+Run the checks from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build Transformer.CapriMilli.V7
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriMilliV7Axioms.lean
+```
+
 ## Train and use v7
 
 Run in this directory with CUDA 13, cuBLAS and at least 11 GiB free on

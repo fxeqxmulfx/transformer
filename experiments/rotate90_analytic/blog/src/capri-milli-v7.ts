@@ -3,6 +3,9 @@ import previousResults from "../../../capri_milli_v6/README.md?url&no-inline";
 import experiment from "../../../capri_milli_v7/README.md?url&no-inline";
 import division from "../../../capri_milli_v7/src/bin/division.rs?url&no-inline";
 import planner from "../../../capri_milli_v7/src/model.rs?url&no-inline";
+import replayProof from "../../../../src/Transformer/CapriMilli/V7/Replay.lean?url&no-inline";
+import causalityProof from "../../../../src/Transformer/CapriMilli/V7/Causality.lean?url&no-inline";
+import divisionProof from "../../../../src/Transformer/CapriMilli/V7/Division.lean?url&no-inline";
 
 export const capriMilliV7: Article = {
   id: "capri-milli-v7",
@@ -10,8 +13,8 @@ export const capriMilliV7: Article = {
   lead: "One model gets 47,666 answers right. The other gets 561. Train them again and the second model wins by 25,066 answers. Which one would you keep?",
   topic: "experiments",
   createdAt: "2026-12-29T19:58:03Z",
-  updatedAt: "2026-12-29T20:01:41Z",
-  minutes: 7,
+  updatedAt: "2026-12-29T20:18:29Z",
+  minutes: 8,
   sections: [
     {
       title: "TL;DR",
@@ -35,12 +38,18 @@ export const capriMilliV7: Article = {
       title: "What does another pass get to see?",
       paragraphs: [
         "Imagine you’ve worked out the quotient and would like to use it on the next pass. Where can you leave it? In v7 the first layer runs once. Layers two and three repeat. The last layer runs once. Each middle layer leaves two vectors per token, one after attention and one after the feed-forward block. Those four vectors are the entire memory passed directly to the next round.",
-        "Each vector gets divided by its own root mean square. The next pass can choose how much of each vector to read. It takes a weighted average and doubles it. Two writes pointing one way and two pointing the opposite way can cancel. B3 gives the gate that small result directly. The length tells it something about the agreement between the writes.",
+        "Each vector goes through RMSNorm. The next pass can choose how much of each vector to read. It takes a weighted average and doubles it. Two writes pointing one way and two pointing the opposite way can cancel. B3 gives the gate that small result directly. The length tells it something about the agreement between the writes.",
         "Norm-E keeps that gate input. It also normalizes the value vector of every attention head and gives each projection column a unit direction with a scale set by the matrix shape. Eight learned gains start the gates closed. That changes several things together, so our comparison can tell us how these two designs behaved as a whole.",
+        "What does a fifth pass buy us before training? Exactly the same scores as the first pass. Each pass starts from the same saved rows. With all eight gains at zero, the gates ignore the only thing that could have changed, the preceding pass’s four writes.",
+        "Once the gates open, can a later token send a hint back to an earlier one? Each gate reads memory at its own position, and attention can look only as far as that position. If two inputs agree up to a token, their four writes agree there and everywhere before it. Repeat that argument one pass at a time. In Lean we checked both claims through the final scores for any number of passes, using real arithmetic.",
         "Why try this? On N-Hop Lookup a question asks the model to follow a chain of references. At five passes, three runs of Norm-E answered 122,878 of 122,880 correctly, against 100,580 for B3. Each run saw the same 40,960 test questions. Would the model that followed the chains so well also learn to combine a quotient with a shift?",
       ],
       relatedArticle: "normalize-on-write-scale-on-read",
-      sources: [{ label: "The four writes and the two paths into the gate", href: planner }],
+      sources: [
+        { label: "The four writes and the two paths into the gate", href: planner },
+        { label: "Lean · why closed gates give the single-pass scores", href: replayProof },
+        { label: "Lean · why future tokens cannot influence a prediction", href: causalityProof },
+      ],
     },
     {
       title: "Which run decides the winner?",
@@ -52,11 +61,15 @@ export const capriMilliV7: Article = {
       closingParagraphs: [
         "On seed 100, B3 leads by 48,000 − 47,971 = 29 answers. On seed 101, it leads by 47,666 − 561 = 47,105. On seed 102 it trails by 47,174 − 22,108 = 25,066. Add those signed differences and you get 29 + 47,105 − 25,066 = 22,068 extra correct answers for B3.",
         "Turn off 101. That leaves 29 − 25,066 = −25,037. Norm-E wins. Leave out 102 instead and B3 wins by 29 + 47,105 = 47,134. We had 144,000 predictions per model, but only three independent training seeds. A single training run moves thousands of answers together. This is why the experiment gives us a much clearer picture of these checkpoints than of the next seed.",
+        "Try changing the number of passes. At each of the five settings, B3 leads with all three seeds and only removing 101 gives Norm-E the lead. That makes 5 × 3 = 15 comparisons. The Lean proof takes the 30 measured counts as inputs and checks all 15 comparisons. It can’t tell us what a fourth seed would do.",
       ],
       footnotes: [
         "Training details. Each update used 2,048 triples and AdamW with peak learning rate 0.001, weight decay 0.1, β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸. We stopped partway through a 441,047-update schedule. Inference at seven and ten passes goes beyond the training range.",
       ],
-      sources: [{ label: "Counts for all thirty combinations of model, seed and pass count", href: experiment }],
+      sources: [
+        { label: "Counts for all thirty combinations of model, seed and pass count", href: experiment },
+        { label: "Lean · which omissions reverse the lead at each depth", href: divisionProof },
+      ],
     },
     {
       title: "Should we give the model more time to think or more time to learn?",

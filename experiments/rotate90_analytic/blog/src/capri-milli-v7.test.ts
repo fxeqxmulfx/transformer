@@ -4,6 +4,7 @@ import { capriMilliV7 } from "./capri-milli-v7.ts";
 import { initialState, transition } from "./core.ts";
 import { compareDivision, divisionPasses, divisionSeeds } from "./figures/paired-division.ts";
 import experiment from "../../../capri_milli_v7/README.md?raw";
+import divisionProof from "../../../../src/Transformer/CapriMilli/V7/Division.lean?raw";
 
 const route = "#/notes/" + capriMilliV7.id;
 const text = JSON.stringify(capriMilliV7);
@@ -24,6 +25,21 @@ describe("Paired Capri-Milli v7 division study", () => {
         const counts = divisionPasses.map(passes =>
           compareDivision([seed], passes).combined.bars[index].correct.toLocaleString("en-US"));
         expect(experiment).toContain(`| ${label} | ${seed} | ${counts.join(" | ")} |`);
+      }
+    }
+  });
+
+  it("uses the Lean observations and agrees on all fifteen single-seed omissions", () => {
+    const names = ["one", "three", "five", "seven", "ten"];
+    for (const [index, passes] of divisionPasses.entries()) {
+      const { rows, combined } = compareDivision(divisionSeeds, passes);
+      const pairs = rows.map(row => "⟨" + row.bars.map(bar => bar.correct).join(", ") + "⟩");
+      expect(divisionProof).toContain("| ." + names[index] + " => ⟨" + pairs.join(", ") + "⟩");
+      expect(combined.difference).toBeGreaterThan(0);
+      for (const omitted of divisionSeeds) {
+        const remaining = divisionSeeds.filter(seed => seed !== omitted);
+        const result = compareDivision(remaining, passes).combined;
+        expect(Math.sign(result.difference)).toBe(omitted === 101 ? -1 : 1);
       }
     }
   });
