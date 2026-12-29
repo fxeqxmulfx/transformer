@@ -409,13 +409,6 @@ examples and the draw of one to five core passes on every update.
 The comparison includes the changes in values, projection columns
 and gate initialization together.
 
-Norm-E reached 90% on the hidden sample in two of three runs.
-At five passes the final checkpoints gave 47,971, 561 and 47,174
-correct answers out of 48,000 on seeds 100, 101 and 102. The mean was
-66.46%. On seed 101 even training accuracy reached only 15.19%.
-Repeating inference at 1, 3, 7 and 10 passes kept hidden accuracy
-between 1.13% and 1.17% on this seed.
-
 Train on batches of 2,048 triples through update 160,000 of the v6
 441,047-update schedule. AdamW uses peak rate 0.001, decay 0.1,
 β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸. At five passes, evaluate the first
@@ -431,6 +424,52 @@ permutation of the inference batch. The [tests](src/division/tests.rs)
 check the split, the original model against the binary64 v6 reference
 with closed gates, and directional derivatives through three Norm-E passes.
 
+### Paired division results at update 160,000
+
+**Each variant passed 90% on two seeds, with a different slow seed.**
+At five passes B3 answered 117,774 of 144,000 hidden triples correctly
+(81.79%). Norm-E answered 95,706 (66.46%). The historical v6 runs reached
+98.86% on average on the same splits. The table shows full-set accuracy
+in percent. First 90% is the first report with at least 14,746 correct
+answers on the 16,384-example hidden sample. A dash means no crossing.
+
+| Model | Seed | First 90% | Training | Other held-out | Hidden | Hidden correct / 48,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v7 (B3) | 100 | 32,750 | 99.998 | 99.999 | 100.000 | 48,000 |
+| v7 (B3) | 101 | 54,500 | 99.985 | 99.986 | 99.304 | 47,666 |
+| v7 (B3) | 102 | — | 77.508 | 76.446 | 46.058 | 22,108 |
+| Norm-E | 100 | 48,750 | 99.987 | 99.986 | 99.940 | 47,971 |
+| Norm-E | 101 | — | 15.194 | 1.779 | 1.169 | 561 |
+| Norm-E | 102 | 73,500 | 99.321 | 99.272 | 98.279 | 47,174 |
+
+On seed 101 Norm-E never exceeded 1.18% on the hidden sample. On seed
+102 B3 was still improving. Its last 160 reports averaged 30.86%, with
+45.85% at the final report. Over the same 40,000 updates the sampled
+mean across seeds was 76.55% for B3 and 66.10% for Norm-E. Three pairs
+cannot establish the probability of convergence on new seeds.
+
+Can more inference passes rescue either slow run? These counts use the
+same frozen weights and the full hidden splits. At seven and ten passes
+the net gain over five was at most 170 correct answers for B3 on seed
+102. The count for Norm-E on seed 101 stayed at 561.
+
+| Model | Seed | 1 pass | 3 passes | 5 passes | 7 passes | 10 passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v7 (B3) | 100 | 47,971 | 47,999 | 48,000 | 48,000 | 48,000 |
+| v7 (B3) | 101 | 47,417 | 47,668 | 47,666 | 47,666 | 47,665 |
+| v7 (B3) | 102 | 5,013 | 21,419 | 22,108 | 22,278 | 22,252 |
+| Norm-E | 100 | 47,913 | 47,967 | 47,971 | 47,970 | 47,970 |
+| Norm-E | 101 | 541 | 562 | 561 | 561 | 561 |
+| Norm-E | 102 | 44,990 | 47,173 | 47,174 | 47,179 | 47,180 |
+
+Training through the last report averaged 1,117.5 seconds for B3 and
+1,134.9 seconds for Norm-E on the RTX 5070 Ti. The historical v6 runs
+averaged 158.1 seconds. Each timing includes intermediate evaluations.
+Reloading all six v7 and Norm-E checkpoints reproduced the five-pass
+scores byte for byte on this GPU.
+
+### Reproduce the paired division runs
+
 ```sh
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 cargo build --release --locked
@@ -442,6 +481,8 @@ for version in projections original; do
     for seed in 100 101 102; do
         directory="$root/$version-$seed"
         "$runner" train "$version" "$seed" "$directory" >>"$directory.log" 2>&1
+        "$runner" evaluate "$version" "$seed" "$directory" 160000 5 >"$directory/replay.csv"
+        tail -n 4 "$directory.log" | cmp - "$directory/replay.csv"
         for passes in 1 3 7 10; do
             "$runner" evaluate "$version" "$seed" "$directory" 160000 "$passes"
         done

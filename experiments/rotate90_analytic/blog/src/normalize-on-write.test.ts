@@ -100,11 +100,21 @@ describe("Normalize on write, scale on read", () => {
     expect(text).toContain("raised it to 377");
   });
 
-  it("counts only visible depth writes and distinguishes the two tasks", () => {
+  it("counts only visible writes when setting the depth scale", () => {
     expect(text).toContain(`2 + 5 × 4 + 2 = ${2 + 5 * 4 + 2}`);
     expect(text).toContain(`2 + 4 + 2 = ${2 + 4 + 2}`);
     expect(text).toContain("γ stays at 1/√8");
-    expect(text).toContain("47,971, 561 and 47,174");
+  });
+
+  it("compares the same three modular division splits at five passes", () => {
+    const table = normalizeOnWrite.sections.find(section => section.table?.headings[0] === "Seed")?.table;
+    const counts = [[48000, 47971], [47666, 561], [22108, 47174]];
+    expect(table?.rows).toEqual(counts.map((pair, index) =>
+      [String(100 + index), ...pair.map(count => count.toLocaleString("en-US"))]));
+    for (const column of [0, 1]) {
+      const correct = counts.reduce((sum, pair) => sum + pair[column], 0);
+      expect(text).toContain((100 * correct / (3 * 48000)).toFixed(2) + "%");
+    }
     expect(text).toContain((100 * 561 / (500 * 96)).toFixed(2) + "%");
     expect(text).toContain((100 * 68622 / 451632).toFixed(2) + "%");
   });

@@ -14,7 +14,7 @@ export const normalizeOnWrite: Article = {
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T18:34:42Z",
+  updatedAt: "2026-12-29T19:25:33Z",
   minutes: 14,
   sections: [
     {
@@ -24,7 +24,7 @@ export const normalizeOnWrite: Article = {
         "Let the reader decide how to read.",
         "Preserve the information you get from the read.",
         "A write is a vector a reader can weight separately from the other sources in a sum. At the level of the residual stream, Capri-Milli v7 (B3) normalizes each write and lets the gate see how strongly the writes agree or cancel.",
-        "How far should we take this rule? B3 leaves the lengths of token values and projection columns free. An experimental variant, Norm-E, normalizes both. It made two errors in 122,880 predictions on N-Hop Lookup at five passes, yet one of its three runs on modular division stayed near chance on hidden pairs.",
+        "How far should we take this rule? B3 leaves the lengths of token values and projection columns free. An experimental variant, Norm-E, normalizes both. It made two errors in 122,880 predictions on N-Hop Lookup at five passes. On modular division both models cleared 90% on two of three seeds by update 160,000. They struggled on different seeds.",
       ],
     },
     {
@@ -202,8 +202,21 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       paragraphs: [
         "Take 12 divided by 3, then add 5. The answer is 9. Now use 28 divided by 7 and add the same 5. Both questions ask us to combine the quotient 4 with the shift 5. What if we hide every way of asking for that combination during training?",
         "We work modulo 97. For each nonzero denominator, multiplying it by 4 gives exactly one numerator with quotient 4, wrapping around at 97. Hiding the pair (4, 5) would therefore remove 96 triples. We hide 500 such pairs per seed, giving 500 × 96 = 48,000 test triples.",
-        "We trained for 160,000 updates and evaluated at five passes. Norm-E answered 47,971, 561 and 47,174 hidden triples correctly on seeds 100, 101 and 102. That middle run got 1.17% on hidden pairs, close to a uniform guess of 1/97 ≈ 1.03%. Even on the training examples it reached only 15.19%. The same weights gave between 1.13% and 1.17% on hidden pairs at one, three, five, seven and ten passes.",
-        "We kept B3 as v7 and Norm-E as a separate experiment. The near-perfect lookup result gives us a reason to keep testing the broader rule. The arithmetic run gives us a reason to ask where it helps.",
+        "Each seed chooses a different split. Within a seed, both models see the same batches and draw the same number of passes at each update. Pause on the last two rows of this table. Which model would you have picked if you had seen only one of them?",
+      ],
+      table: {
+        caption: "Correct answers out of 48,000 hidden triples per seed, after 160,000 updates and five passes at evaluation.",
+        headings: ["Seed", "v7 (B3)", "Norm-E"],
+        rows: [
+          ["100", "48,000", "47,971"],
+          ["101", "47,666", "561"],
+          ["102", "22,108", "47,174"],
+        ],
+      },
+      closingParagraphs: [
+        "On seed 101, Norm-E got 561 out of 48,000, or 1.17%. A uniform guess gives 1/97 ≈ 1.03% in expectation. Even on the training examples it reached only 15.19%. On seed 102 it was B3 that struggled, with 46.06% on hidden triples and 77.51% on training examples.",
+        "Would more passes have helped? Taking B3 from five to seven passes on seed 102 raised its count from 22,108 to 22,278. Norm-E stayed at 561 on seed 101. Running the same weights twice more did little for either model.",
+        "Across the three splits B3 answered 117,774 of 144,000 correctly (81.79%) and Norm-E answered 95,706 (66.46%). Three runs give us little precision about how often either model will learn the task. We kept B3 as v7 and Norm-E as a separate experiment.",
       ],
       sources: [{ label: "Modular division · hidden pairs, optimizer and pass counts", href: results }],
     },
