@@ -74,7 +74,7 @@ fn value_layout_and_adjoint_match_double_precision() {
             let output = ((token / POSITIONS * 4 + head) * POSITIONS + token % POSITIONS) * 32;
             let vector = input[source..source + 32].iter().copied().map(f64::from).collect::<Vec<_>>();
             let changes = incoming[output..output + 32].iter().copied().map(f64::from);
-            let denominator = (vector.iter().map(|value| value * value).sum::<f64>() / 32. + 2_f64.powi(-23)).sqrt();
+            let denominator = (vector.iter().map(|value| value * value).sum::<f64>() / 32. + 1e-5).sqrt();
             let product = vector.iter().zip(changes.clone()).map(|(value, change)| value * change).sum::<f64>();
             for (lane, change) in changes.enumerate() {
                 let normalized = vector[lane] / denominator;

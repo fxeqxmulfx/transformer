@@ -1,10 +1,11 @@
-// One warp per token and head. Use the same epsilon for queries, keys
-// and optionally values. Only queries and keys receive LeRoPE.
+// One warp per token and head. Queries, keys and optionally values use
+// the epsilon 0.00001 of the row norm in rows.kernite (2^-23 before
+// 2026-12-29). Only queries and keys receive LeRoPE.
 fn normalize_head(raw: f32, value: f32, factor: f32) {
     let squares: f32;
     mul.rn.f32(squares,raw,raw);
     total(squares);
-    fma.rn.f32(squares,squares,0.03125,0.00000011920928955078125);
+    fma.rn.f32(squares,squares,0.03125,0.00001);
     sqrt.rn.f32(factor,squares);
     rcp.rn.f32(factor,factor);
     mul.rn.f32(value,raw,factor);

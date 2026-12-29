@@ -35,6 +35,11 @@ the expansion gains to zero. The original B3 control passes projected
 values directly into the attention sum and starts each controller's
 output matrix at zero.
 
+Every RMSNorm divides by √(mean of squares + ε) with ε = 10⁻⁵. The
+checkpoints and results in this README were trained and measured with
+ε = 2⁻²³ in the per-head norms of Q, K and V; the kernels use 10⁻⁵ there
+since 2026-12-29.
+
 Five passes compute 2 + 5 × 4 + 2 = 24 branch writes. Only the last
 pass contributes its four middle-layer writes to the final depth read.
 That read sees the embedding and 2 + 4 + 2 = 8 branch writes at every
@@ -234,9 +239,10 @@ new direction intact.
 | v7 with `--normalize-values` | Per-head RMSNorm | Per-head RMSNorm |
 
 The [head kernel](src/kernels/attention.kernite) divides each 32-coordinate
-value by √(mean of squares + 2⁻²³), using the same denominator formula as
-for queries and keys. Values receive no rotation or learned gain. Both models
-keep the same 666,144 parameters and the B3 controller. Keep `model.txt`
+value by √(mean of squares + 10⁻⁵), using the same denominator formula as
+for queries and keys. The runs in this section used 2⁻²³ in place of 10⁻⁵,
+the head ε before 2026-12-29. Values receive no rotation or learned gain.
+Both models keep the same 666,144 parameters and the B3 controller. Keep `model.txt`
 next to `final.bin` when copying these checkpoints. The loader reads the
 architecture there for evaluation, prediction and KL0. A bare weights file
 of this size without metadata defaults to original B3.
@@ -445,7 +451,7 @@ The trainer uses fixed-order reductions. At the start of training and
 on each checkpoint evaluation, it checks that all 97 logits for 2,048
 triples match bit for bit between the training graph and a cyclic
 permutation of the inference batch. The [tests](src/division/tests.rs)
-check the split, the original model against the binary64 v6 reference
+check the split, the original model against the binary64 [reference](src/reference.rs)
 with closed gates, and directional derivatives through three Norm-E passes.
 
 ### Paired division results at update 160,000
@@ -873,7 +879,8 @@ directory has the latest 2,500-step checkpoint with AdamW moments, the final
 weights, the matched weights for v7, and the per-hop counts in `scores.csv`.
 The binary checkpoints store the update and curriculum bound as little-endian
 32-bit unsigned integers, then the FP32 weights and, for resume, both moment
-vectors. The [tests](src/tests.rs) compare against the v6 binary64 reference,
+vectors. The [tests](src/tests.rs) compare against the binary64
+[reference](src/reference.rs) of the v6 forward pass with the v7 head ε,
 check closed and open feedback, causality, and directional derivatives
 through three passes of all seven feedback variants. They also check the
 exact controller input and gradient accumulation in B3. A restart test

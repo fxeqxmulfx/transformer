@@ -11,7 +11,7 @@ pub mod model;
 #[path = "../ordered.rs"]
 pub mod ordered;
 #[cfg(test)]
-#[path = "../../../capri_milli_v6/src/reference.rs"]
+#[path = "../reference.rs"]
 mod reference;
 #[cfg(test)]
 #[path = "../division/tests.rs"]

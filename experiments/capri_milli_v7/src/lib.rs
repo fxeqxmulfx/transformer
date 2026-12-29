@@ -14,7 +14,6 @@ mod race;
 mod zero_mismatch;
 
 #[cfg(test)]
-#[path = "../../capri_milli_v6/src/reference.rs"]
 mod reference;
 #[cfg(test)]
 mod tests;
