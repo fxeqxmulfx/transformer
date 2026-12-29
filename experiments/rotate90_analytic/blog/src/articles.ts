@@ -3,6 +3,7 @@ import { capriRL } from "./capri-rl.ts";
 import { selectiveCentering } from "./selective-centering.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
+import { capriMilliV7 } from "./capri-milli-v7.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
 import { dirichletClocksFr } from "./dirichlet-clocks-fr.ts";
 import { dirichletClocksJa } from "./dirichlet-clocks-ja.ts";
@@ -63,6 +64,7 @@ export interface Article {
     readonly twoBases?: TwoBasesFigure;
     readonly lookup?: LookupFigure;
     readonly readGeometry?: boolean;
+    readonly pairedDivision?: boolean;
     readonly selectiveReplay?: boolean;
     readonly replayContinuation?: boolean;
     readonly relatedArticle?: string;
@@ -76,6 +78,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  capriMilliV7,
   selectiveCentering,
   normalizeOnWrite,
   capriRL,

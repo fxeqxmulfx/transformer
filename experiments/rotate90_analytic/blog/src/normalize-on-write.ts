@@ -14,7 +14,7 @@ export const normalizeOnWrite: Article = {
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T19:34:19Z",
+  updatedAt: "2026-12-29T20:01:41Z",
   minutes: 14,
   sections: [
     {
@@ -23,8 +23,8 @@ export const normalizeOnWrite: Article = {
         "Normalize what you write.",
         "Let the reader decide how to read.",
         "Preserve the information you get from the read.",
-        "A write is a vector a reader can weight separately from the other sources in a sum. At the level of the residual stream, Capri-Milli v7 (B3) normalizes each write and lets the gate see how strongly the writes agree or cancel.",
-        "How far should we take this rule? B3 leaves the lengths of token values and projection columns free. An experimental variant, Norm-E, normalizes both. It made two errors in 122,880 predictions on N-Hop Lookup at five passes. On modular division both models cleared 90% on two of three seeds by update 160,000. They struggled on different seeds.",
+        "A write is a vector a reader can weight separately from the other sources in a sum. It can be a value produced by a token or a column stored in a projection. Normalize each source before mixing. Keep the length of the mixture available to the next reader.",
+        "Capri-Milli v7 uses Norm-E. It keeps the B3 gate, normalizes token values per head and gives each projection column a unit direction. At five passes it made two errors in 122,880 predictions on N-Hop Lookup. On modular division, both B3 and Norm-E cleared 90% on two of three seeds by update 160,000. They struggled on different seeds.",
       ],
     },
     {
@@ -89,7 +89,7 @@ score = dot(scale × query, key)`,
         "Give two tokens equal scores. Each gets half the attention. In a toy head with two coordinates, let their values be (3, 0) and (0, 1). Which way does the result point?",
         "The average is (1.5, 0.5). The first token contributes three times the length of the second. For a moment let Out be the identity. The RMSNorm after Out divides both coordinates by the same number. Their ratio stays three to one.",
         "Try moving the division inside the sum. Ignoring ε as before, the two RMS values are 3/√2 and 1/√2. The normalized writes are (√2, 0) and (0, √2). Now the average is (√2/2, √2/2). Its coordinates are equal. The first normalization changed the direction that Out gets to see.",
-        "Which version do we want? In v7 (B3), each head normalizes its keys and keeps its projected values at their original lengths. That gives the token a second way to influence the result. In Norm-E we extend the rule to the values and give each one its own RMSNorm. In both versions only the key of the key–value pair gets the position rotation.",
+        "Which version do we want? In the original B3 model, each head normalizes its keys and keeps its projected values at their original lengths. That gives the token a second way to influence the result. In v7 (Norm-E) we extend the rule to the values and give each one its own RMSNorm. In both versions only the key of the key–value pair gets the position rotation.",
         "We join the head averages and send the result straight to Out. The output of Out becomes a new write in the depth history, so it gets its own RMSNorm. This normalization serves a different reader from the one choosing between tokens.",
       ],
       sources: [{ label: "The value path · role 4 in the head kernel", href: tokenAttention }],
@@ -148,11 +148,11 @@ score = dot(scale × query, key)`,
       ],
       pseudocode: `message = read(previousWrites, [½, ½, ½, ½], memoryQuery)
 hidden = narrow(concatenate(current, message))
-forget, admit = split(expand(hidden))
+forget, admit = split(gain × expand(hidden))
 result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
-        "In B3 the expansion matrix starts at zero. Since tanh(0) = 0, the result initially equals the current input. As the gates learn, we keep the mixed result at the length the gate gave it.",
-        "A zero column has no direction to learn from under the Norm-E convention. There we replace expand(hidden) with gain × expand(hidden). We start with random directions and set the eight gains to zero, one for each controller. The gate still starts at the identity. Once a gain moves away from zero, its directions can learn too.",
+        "The original B3 controller started with a zero expansion matrix. A zero column has no direction to learn from under the Norm-E convention. So v7 starts with random directions and sets the eight expansion gains to zero, one per controller.",
+        "Since tanh(0) = 0, the result initially equals the current input. Once a gain moves away from zero, its directions can learn too. We keep the mixed result at the length the gate gave it.",
       ],
       sources: [{ label: "The gate and its two controller inputs", href: gateKernel }],
     },
@@ -183,7 +183,7 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       ],
       table: {
         caption: "N-Hop Lookup accuracy across three KL0 runs per model. Each run answered the same 40,960 questions at each depth.",
-        headings: ["Passes", "v7 · B3", "B3 + value RMSNorm", "Norm-E"],
+        headings: ["Passes", "B3", "B3 + value RMSNorm", "v7 · Norm-E"],
         rows: [
           ["5", "81.8522%", "86.6781%", "99.9984%"],
           ["7", "91.7163%", "87.4772%", "99.6932%"],
@@ -193,7 +193,7 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
         "Seven passes was our original comparison. Value normalization alone lost to B3 on two seeds out of three. Norm-E led on average, with 122,503 correct answers out of 122,880. We changed column scaling and gate initialization together, so we can’t assign that improvement to either one alone.",
         "Now look at five passes, the most the model ever saw in training. Seed 100 missed one nine-hop question and one ten-hop question. Seeds 101 and 102 got every answer right. A sixth pass raised the total error count from 2 to 15. A seventh raised it to 377.",
-        "We checked all ten depths on the frozen Norm-E weights. Five won on each seed, so we chose five for Norm-E after seeing this test. At ten passes B3 had the higher mean. The default for v7 (B3) remains seven passes on N-Hop Lookup, the setting chosen in the earlier controller study.",
+        "We checked all ten depths on the frozen Norm-E weights. Five won on each seed, so we chose five passes as the v7 default after seeing this test. At ten passes B3 had the higher mean. Older B3 checkpoints still load with seven passes, the setting chosen in the earlier controller study.",
       ],
       sources: [{ label: "Three paired KL0 runs and the full one-to-ten-pass sweep", href: results }],
     },
@@ -206,7 +206,7 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       ],
       table: {
         caption: "Correct answers out of 48,000 hidden triples per seed, after 160,000 updates and five passes at evaluation.",
-        headings: ["Seed", "v7 (B3)", "Norm-E"],
+        headings: ["Seed", "B3", "v7 (Norm-E)"],
         rows: [
           ["100", "48,000", "47,971"],
           ["101", "47,666", "561"],
@@ -216,9 +216,10 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
         "On seed 101, Norm-E got 561 out of 48,000, or 1.17%. A uniform guess gives 1/97 ≈ 1.03% in expectation. Even on the training examples it reached only 15.19%. On seed 102 it was B3 that struggled, with 46.06% on hidden triples and 77.51% on training examples.",
         "Would more passes have helped? Taking B3 from five to seven passes on seed 102 raised its count from 22,108 to 22,278. Norm-E stayed at 561 on seed 101. Running the same weights twice more did little for either model.",
-        "Across the three splits B3 answered 117,774 of 144,000 correctly (81.79%) and Norm-E answered 95,706 (66.46%). Three runs give us little precision about how often either model will learn the task. We kept B3 as v7 and Norm-E as a separate experiment.",
+        "Across the three splits B3 answered 117,774 of 144,000 correctly (81.79%) and Norm-E answered 95,706 (66.46%). Three runs give us little precision about how often either model will learn the task. The linked experiment lets you change which seeds count toward the mean.",
         "What if we give the slow B3 run more training? We continued seed 102 alone, keeping its optimizer state. Still using five passes, it got 28,759 answers right at update 200,000 and 33,351 at update 240,000. That’s a rise from 46.06% to 69.48%. We chose this run after seeing the table, so the extra training tells us about this one trajectory.",
       ],
+      relatedArticle: "capri-milli-v7",
       sources: [{ label: "Modular division · hidden pairs, optimizer and pass counts", href: results }],
     },
     {

@@ -6,6 +6,7 @@ import type { Lang } from "./i18n.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 import type { BasisKind } from "./two-bases-math.ts";
+import { divisionSeeds, type DivisionSeed, type DivisionPasses } from "./figures/paired-division.ts";
 
 export type Filter = Topic | "all";
 /** A page; an article without `lang` is the English original. */
@@ -65,6 +66,7 @@ export interface CharacterChoice {
 export interface State {
   readonly route: Route;
   readonly writeAngle: number;
+  readonly pairedDivision: { readonly seeds: readonly DivisionSeed[]; readonly passes: DivisionPasses };
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
@@ -157,13 +159,16 @@ export type Message =
   | { type: "set-lookup-accuracy-run"; label: string }
   | { type: "set-lookup-wave"; label?: string; passes?: number }
   | { type: "set-lookup-ladder-run"; label: string }
-  | { type: "set-write-angle"; degrees: number };
+  | { type: "set-write-angle"; degrees: number }
+  | { type: "toggle-division-seed"; seed: DivisionSeed }
+  | { type: "set-division-passes"; passes: DivisionPasses };
 
 export type Send = (message: Message) => void;
 
 const journal: Route = { page: "journal", filter: "all" };
 const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   writeAngle: 90,
+  pairedDivision: { seeds: divisionSeeds, passes: 5 },
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
@@ -364,6 +369,14 @@ export function transition(state: State, message: Message): State {
       return { ...state, lookup: { ...state.lookup, waveRun: message.label ?? state.lookup.waveRun, wavePasses: message.passes ?? state.lookup.wavePasses } };
     case "set-lookup-ladder-run":
       return { ...state, lookup: { ...state.lookup, ladderRun: message.label } };
+    case "toggle-division-seed": {
+      const selected = state.pairedDivision.seeds;
+      const seeds = divisionSeeds.filter(seed => selected.includes(seed) !== (seed === message.seed));
+      if (!seeds.length) return state;
+      return { ...state, pairedDivision: { ...state.pairedDivision, seeds } };
+    }
+    case "set-division-passes":
+      return { ...state, pairedDivision: { ...state.pairedDivision, passes: message.passes } };
     case "set-write-angle":
       if (!Number.isFinite(message.degrees)) return state;
       return { ...state, writeAngle: Math.max(0, Math.min(180, Math.round(message.degrees))) };

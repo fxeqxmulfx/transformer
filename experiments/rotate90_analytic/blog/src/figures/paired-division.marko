@@ -1,0 +1,46 @@
+import { send } from "../browser.ts"
+import { compareDivision, divisionPasses, divisionSeeds } from "./paired-division.ts"
+
+<store-slice/choice select=(state => state.pairedDivision)/>
+<const/view=compareDivision(choice.seeds, choice.passes)/>
+<figure class="analysis-figure paired-division">
+  <figcaption>One test per seed, 48,000 hidden triples each. Choose which pairs to count.</figcaption>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Include seeds">
+      <span>Seeds</span>
+      <for|seed| of=divisionSeeds>
+        <button type="button" aria-pressed=(choice.seeds.includes(seed) ? "true" : "false")
+          disabled=(choice.seeds.length === 1 && choice.seeds.includes(seed))
+          onClick=(() => send({ type: "toggle-division-seed", seed }))>${seed}</button>
+      </for>
+    </div>
+    <div class="dirichlet-choices" role="group" aria-label="Inference passes">
+      <span>Passes</span>
+      <for|passes| of=divisionPasses>
+        <button type="button" aria-pressed=(choice.passes === passes ? "true" : "false")
+          onClick=(() => send({ type: "set-division-passes", passes }))>${passes}</button>
+      </for>
+    </div>
+  </div>
+  <div class="paired-results">
+    <for|row| of=view.rows>
+      <div class="paired-result" data-included=(row.selected ? "yes" : "no")>
+        <div class="paired-label">Seed ${row.seed}<span>${row.selected ? row.description : "Excluded"}</span></div>
+        <for|bar| of=row.bars>
+          <div class="paired-bar">
+            <span>${bar.label}</span>
+            <div aria-hidden="true"><div style=("width:" + bar.percent + "%")/></div>
+            <strong>${bar.correct.toLocaleString("en-US")}</strong>
+          </div>
+        </for>
+      </div>
+    </for>
+  </div>
+  <output aria-live="polite">
+    <strong>${view.combined.description}</strong>
+    <span>Out of ${view.combined.total.toLocaleString("en-US")}</span>
+    <for|bar| of=view.combined.bars>
+      <span>${bar.label} · ${bar.correct.toLocaleString("en-US")} (${bar.percent.toFixed(2)}%)</span>
+    </for>
+  </output>
+</figure>

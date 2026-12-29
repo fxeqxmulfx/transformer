@@ -23,6 +23,7 @@ import LookupAccuracy from "../figures/lookup-accuracy.marko" with { load: "rend
 import LookupWave from "../figures/lookup-wave.marko" with { load: "render" }
 import LookupLadder from "../figures/lookup-ladder.marko" with { load: "render" }
 import SelectiveReplay from "../figures/selective-replay.marko" with { load: "render" }
+import PairedDivision from "../figures/paired-division.marko" with { load: "render" }
 import ReplayContinuation from "../figures/replay-continuation.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
@@ -113,6 +114,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.replayContinuation><ReplayContinuation/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <if=section.readGeometry><ReadGeometry/></if>
+      <if=section.pairedDivision><PairedDivision/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <if=section.footnotes>
         <div class="article-footnotes"><for|note| of=section.footnotes><p>${note}</p></for></div>

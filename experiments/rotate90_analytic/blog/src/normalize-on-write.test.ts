@@ -89,13 +89,13 @@ describe("Normalize on write, scale on read", () => {
 
   it("keeps the paired KL0 results separate from the historical controller study", () => {
     const percent = (correct: number) => (100 * correct / (3 * 40960)).toFixed(4) + "%";
-    const table = normalizeOnWrite.sections.find(section => section.table?.headings.includes("v7 · B3"))?.table;
+    const table = normalizeOnWrite.sections.find(section => section.table?.headings.includes("v7 · Norm-E"))?.table;
     expect(table?.rows).toEqual([
       ["5", ...[100580, 106510, 122878].map(percent)],
       ["7", ...[112701, 107492, 122503].map(percent)],
       ["10", ...[122587, 118847, 120616].map(percent)],
     ]);
-    expect(text).toContain("v7 (B3) remains seven passes");
+    expect(text).toContain("five passes as the v7 default");
     expect(text).toContain("from 2 to 15");
     expect(text).toContain("raised it to 377");
   });

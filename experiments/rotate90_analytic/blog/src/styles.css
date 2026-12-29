@@ -304,6 +304,31 @@ h1, h2, h3, p, figure { margin: 0; }
   background: var(--panel);
 }
 .analysis-figure figcaption { font-weight: 650; line-height: 1.4; }
+.paired-division { font-variant-numeric: tabular-nums; }
+.paired-division .analysis-controls { justify-content: space-between; row-gap: .7rem; }
+.paired-division .analysis-controls button:disabled { opacity: 1; color: white; }
+.paired-results { display: grid; gap: .85rem; }
+.paired-result { display: grid; gap: .32rem; }
+.paired-label, .paired-division output {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .1rem .8rem;
+  font-size: .87rem;
+  font-weight: 650;
+}
+.paired-label span { font-weight: 450; color: var(--muted); }
+.paired-bar { display: grid; grid-template-columns: 3.6rem 1fr 3.7rem; align-items: center; gap: .4rem; font-size: .83rem; }
+.paired-bar strong { text-align: right; font-weight: 550; }
+.paired-bar > div { background: #e8ede6; border-radius: .16rem; }
+.paired-bar > div > div { height: .7rem; border-radius: inherit; background: #23664e; }
+.paired-bar + .paired-bar > div > div { background: #b55725; }
+.paired-result[data-included="no"] .paired-bar > div > div { background: #a6b1aa; }
+.paired-result[data-included="no"] { color: var(--muted); }
+.paired-division output { border-top: 1px solid var(--line); padding-top: .75rem; color: var(--accent); gap: .4rem 1rem; }
+.paired-division output strong { flex-basis: 100%; font-size: 1.07rem; }
+.paired-division output span:first-of-type { font-weight: 450; }
+.paired-division output span:last-child { color: #92451e; }
 .selective-replay { font-variant-numeric: tabular-nums; }
 .selective-replay .analysis-controls strong { align-self: center; margin-left: auto; font-size: .9rem; }
 .selective-replay svg { width: 100%; font-size: 13px; fill: var(--muted); }
