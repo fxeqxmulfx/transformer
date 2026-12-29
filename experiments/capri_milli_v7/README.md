@@ -17,13 +17,15 @@ passes. Training never calls for more than five.
 | v7-F | RMSNorm of the mean | Preserve | 666,144 |
 | v7-B3 | Twice the mean, no controller RMSNorm | Direct | 666,144 |
 
-## Which checkpoint would we use?
+## Which checkpoint wins on seeds 100–105?
 
 **B at five passes** made 116 mistakes in 245,760 predictions across six
 training seeds. It averaged 99.95% and its lowest seed scored 99.74%. On the
 first three seeds B scored 99.91%. On the three replication seeds it missed
 only one question in 122,880 predictions. All runs used the same 40,960
 test questions, so the six seeds measure training variability on a fixed test.
+The [follow-up on seeds 106–111](#is-the-b3-result-stable-across-training-seeds)
+found two substantially weaker five-pass runs for both B and B3.
 
 At 30,000 updates v6 averaged **36.00%**, compared with **91.90%** for
 five-pass B trained for the same number of matrix multiply-adds. At the
@@ -230,8 +232,8 @@ target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/repl
 
 ## Does B need the two controller normalizations?
 
-**Keep B for five passes.** With ten passes B3 had the highest mean accuracy
-in this experiment. We added B3 after seeing the results for A through F and
+On seeds 100–105 B had the highest mean accuracy at five passes and B3 had
+the highest at ten. We added B3 after seeing the results for A through F and
 reused the same six training seeds and fixed test questions.
 
 | Final accuracy (%) | 1 pass | 2 passes | 3 passes | 5 passes | 10 passes |
@@ -272,6 +274,55 @@ target/release/capri-milli-v7 runs/lookup --unnormalized-controller --report >ru
 ```
 
 ## Is the B3 result stable across training seeds?
+
+**The five-pass ranking reversed.** On the new training seeds, B3 averaged
+94.33% and B averaged 92.29%. Both exceeded 99% on four of the six seeds.
+On seed 107, B3 trailed B by 3.24 percentage points. On seed 110, B3 led
+by 15.49 points. Each of the four other pairs differed by at most one
+answer in 40,960. Pooling all twelve seeds gives B a 0.35-point lead,
+too sensitive to individual runs to establish a clear advantage.
+
+The table shows final accuracy in percent. The first six seeds selected
+**five passes for B and seven for B3**. In the next six, those settings
+scored 92.29% and 96.47% respectively. B3 won only two of those six pairs,
+on seeds 107 and 110. At equal cost in passes, B reached 96.42% at seven,
+leaving a gap of just 0.05 percentage points on the new seeds.
+
+| Passes | B 100–105 | B3 100–105 | B 106–111 | B3 106–111 | B all 12 | B3 all 12 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 42.13 | 45.80 | 45.50 | 43.23 | 43.82 | 44.52 |
+| 2 | 60.44 | 63.94 | 63.32 | 61.28 | 61.88 | 62.61 |
+| 3 | 76.90 | 80.40 | 78.57 | 75.31 | 77.73 | 77.86 |
+| 4 | 88.62 | 89.25 | 87.82 | 85.71 | 88.22 | 87.48 |
+| 5 | 99.95 | 97.22 | 92.29 | 94.33 | 96.12 | 95.77 |
+| 6 | 99.35 | 98.53 | 95.02 | 96.78 | 97.18 | 97.65 |
+| 7 | 96.80 | 99.68 | 96.42 | 96.47 | 96.61 | 98.07 |
+| 8 | 96.23 | 99.39 | 95.39 | 95.72 | 95.81 | 97.56 |
+| 9 | 95.70 | 99.08 | 95.75 | 97.10 | 95.72 | 98.09 |
+| 10 | 95.01 | 98.99 | 94.76 | 97.29 | 94.89 | 98.14 |
+
+At ten passes B3 beat B on nine seeds and tied on one. But taking B3 from
+seven to ten passes added only 0.07 points to the pooled average and lowered
+ten-hop accuracy from 96.40% to 91.38%. Seven passes are the first point
+where pooled B3 accuracy exceeds 98%. Across twelve runs the lowest B3
+accuracy at seven passes was 88.09%. These averages do not guarantee that
+more passes help any particular set of weights.
+
+At inference the first pass uses 4.983 billion matrix multiply-adds per
+batch of 64 questions, including the five-way classifier at one position per
+window. Each extra pass adds 4.907 billion from the repeated core and its
+controllers. Using the projection counts above without the backward pass
+gives 24.61 billion at five passes and 34.43 billion at seven, about 40%
+more matrix work. This estimate excludes normalization and other reductions.
+
+The original seed 100 shows how much a single extra pass can change. With
+five passes B3 got 19.78% on nine-hop questions and 19.85% on ten-hop
+questions. Six passes raised nine-hop accuracy to 96.12% while ten-hop
+accuracy stayed at 19.90%. Seven passes raised ten-hop accuracy to 93.29%.
+The best overall score on this particular checkpoint was 99.96% at
+nine passes.
+
+### Protocol
 
 Seed 100 supplied almost all the original five-pass errors of B3. Freeze the
 original twelve final checkpoints and fill in the missing pass counts to see
