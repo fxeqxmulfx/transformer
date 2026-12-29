@@ -496,6 +496,34 @@ step. The trainer saves weights and AdamW moments every 5,000 updates
 and at the stopping point. The separate `weights-STEP.bin` file and
 `division.txt` identify each evaluation checkpoint.
 
+### Would more training help the slow B3 run?
+
+We continued only B3 seed 102 after inspecting the 160,000-update
+scores. The copy carries both AdamW moments and the original schedule
+with decay 0.1. At five passes, full hidden accuracy rose by 23.42
+percentage points over the next 80,000 updates. The best single sample
+reached 78.09% at update 232,000. The last column averages 160 reports
+on the fixed hidden sample during the 40,000 updates ending at each
+checkpoint. This continuation cannot tell us whether the run will
+eventually clear 90% or how the other models would do at this budget.
+
+| Update | Training | Other held-out | Hidden correct / 48,000 | Hidden | Last 40,000 mean |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 160,000 | 77.51% | 76.45% | 22,108 | 46.06% | 30.86% |
+| 200,000 | 84.72% | 84.01% | 28,759 | 59.91% | 50.27% |
+| 240,000 | 85.33% | 84.77% | 33,351 | 69.48% | 62.45% |
+
+```sh
+source=runs/division/original-102
+directory=runs/division/continued/original-102
+mkdir -p "$directory"
+cp "$source/division.txt" "$source/resume.bin" "$directory/"
+for update in 200000 240000; do
+    target/release/division train original 102 "$directory" "$update" >>"$directory.log" 2>&1
+    cp "$directory/resume.bin" "$directory/resume-$update.bin"
+done
+```
+
 ### Does reducing weight decay help Norm-E?
 
 Repeat all three Norm-E runs from initialization with AdamW decay 0.01

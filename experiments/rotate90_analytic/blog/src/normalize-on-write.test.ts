@@ -117,6 +117,7 @@ describe("Normalize on write, scale on read", () => {
     }
     expect(text).toContain((100 * 561 / (500 * 96)).toFixed(2) + "%");
     expect(text).toContain((100 * 68622 / 451632).toFixed(2) + "%");
+    expect(text).toContain((100 * 33351 / 48000).toFixed(2) + "%");
   });
 
   it("updates only through the reducer and resets the angle on returning", () => {

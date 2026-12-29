@@ -14,7 +14,7 @@ export const normalizeOnWrite: Article = {
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T19:25:33Z",
+  updatedAt: "2026-12-29T19:34:19Z",
   minutes: 14,
   sections: [
     {
@@ -217,6 +217,7 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
         "On seed 101, Norm-E got 561 out of 48,000, or 1.17%. A uniform guess gives 1/97 ≈ 1.03% in expectation. Even on the training examples it reached only 15.19%. On seed 102 it was B3 that struggled, with 46.06% on hidden triples and 77.51% on training examples.",
         "Would more passes have helped? Taking B3 from five to seven passes on seed 102 raised its count from 22,108 to 22,278. Norm-E stayed at 561 on seed 101. Running the same weights twice more did little for either model.",
         "Across the three splits B3 answered 117,774 of 144,000 correctly (81.79%) and Norm-E answered 95,706 (66.46%). Three runs give us little precision about how often either model will learn the task. We kept B3 as v7 and Norm-E as a separate experiment.",
+        "What if we give the slow B3 run more training? We continued seed 102 alone, keeping its optimizer state. Still using five passes, it got 28,759 answers right at update 200,000 and 33,351 at update 240,000. That’s a rise from 46.06% to 69.48%. We chose this run after seeing the table, so the extra training tells us about this one trajectory.",
       ],
       sources: [{ label: "Modular division · hidden pairs, optimizer and pass counts", href: results }],
     },
