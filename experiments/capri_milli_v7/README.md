@@ -43,11 +43,12 @@ restrict that final evaluation to the longest chains, 4,096 questions per seed.
 | Model | Early, 5 passes | Early, 10 passes | Final, 5 passes | Final, 10 passes | 10 hops, 5 passes | 10 hops, 10 passes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A | 85.06 | 83.98 | 93.73 | 94.20 | 86.64 | 78.82 |
-| B | **91.90** | **96.55** | **99.95** | 95.01 | **99.68** | 81.71 |
+| B | 91.90 | 96.55 | **99.95** | 95.01 | **99.68** | 81.71 |
 | C | 74.08 | 81.80 | 77.91 | 84.15 | 59.68 | 74.74 |
 | D | 82.09 | 95.28 | 89.30 | 96.32 | 73.27 | 85.01 |
 | E | 90.70 | 95.72 | 97.10 | 97.70 | 86.58 | 83.64 |
-| F | 87.44 | 96.35 | 90.29 | **98.28** | 73.64 | **92.70** |
+| F | 87.44 | 96.35 | 90.29 | 98.28 | 73.64 | 92.70 |
+| [B3](#does-b-need-the-two-controller-normalizations) | **94.29** | **97.81** | 97.22 | **98.99** | 86.63 | **97.10** |
 
 The same B weights score 42.13%, 60.44%, 76.90% and 99.95% at one, two,
 three and five passes. With one pass the feedback path is closed. Increasing
@@ -228,6 +229,28 @@ target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/repl
 ```
 
 ## Does B need the two controller normalizations?
+
+**Keep B for five passes.** With ten passes B3 had the highest mean accuracy
+in this experiment. We added B3 after seeing the results for A through F and
+reused the same six training seeds and fixed test questions.
+
+| Final accuracy (%) | 1 pass | 2 passes | 3 passes | 5 passes | 10 passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B | 42.13 | 60.44 | 76.90 | **99.95** | 95.01 |
+| B3 | **45.80** | **63.94** | **80.40** | 97.22 | **98.99** |
+
+At five passes, 6,836 of B3's 6,842 errors came from seed 100. Its
+curriculum reached nine hops. It answered 810 of 4,096 nine-hop questions
+and 813 of 4,096 ten-hop questions correctly, close to the 20% chance
+rate. At ten passes those counts rose to 4,096 and 4,071 with the same
+weights. The other five seeds together made six errors at five passes,
+compared with nine for B. The difference in the six-seed mean therefore
+depends on one run. These data cannot establish how often that happens.
+
+At ten passes B3 beat B on five seeds and tied on seed 105. Its lowest
+score was 96.19%, compared with 82.81% for B. Within B3, going from five
+to ten passes gave 6,811 more correct answers on seed 100 and one more on seed 105,
+but reduced accuracy on seeds 101–104.
 
 B3 uses the same four normalized writes and the same learned memory attention
 as B. Let m denote their weighted mean. The signal admitted by the gate is
