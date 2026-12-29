@@ -32,7 +32,12 @@ pub struct Batch {
 
 impl Batch {
     pub fn new(task: Task, group: Group, advantage: Advantage) -> Self {
-        let successes = group.iter().filter(|&&path| task.viable(path)).count() as f64;
+        Self::from_outcomes(group, group.map(|path| task.viable(path)), advantage)
+    }
+
+    /// Use only the observed binary rewards, including for tasks with many winning leaves.
+    pub fn from_outcomes(group: Group, rewards: [bool; GROUP_SIZE], advantage: Advantage) -> Self {
+        let successes = rewards.iter().filter(|&&reward| reward).count() as f64;
         let size = GROUP_SIZE as f64;
         let mean = successes / size;
         // Accumulate K R_i - successes as integers before scaling, including 1/K.
@@ -42,12 +47,8 @@ impl Batch {
         };
         let mut chosen = [0.0; PREFIX_LIMIT];
         let mut mass = [0.0; PREFIX_LIMIT];
-        for mut path in group {
-            let numerator = if task.viable(path) {
-                size - successes
-            } else {
-                -successes
-            };
+        for (mut path, reward) in group.into_iter().zip(rewards) {
+            let numerator = if reward { size - successes } else { -successes };
             while path > ROOT {
                 if path % 2 == 1 {
                     chosen[path / 2] += numerator;

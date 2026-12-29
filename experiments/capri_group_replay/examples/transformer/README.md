@@ -182,6 +182,11 @@ when either first token could win. Even here, most runs missed the threshold
 on at least one prompt. These short exact-match tasks leave open how the
 effect changes with vocabulary size, longer contexts and unseen prompts.
 
+The [multiple-answer study](branches/README.md) isolates the effect of
+centering on viable negative prefixes. It compares these suffixes with
+two different winning continuations, an uneven split of four answers
+and a task where every nonterminal prefix can win.
+
 ## Reproduce
 
 Run from `experiments/capri_group_replay`. The two numbers after the output

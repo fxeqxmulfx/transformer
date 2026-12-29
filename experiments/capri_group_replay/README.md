@@ -15,6 +15,13 @@ reward rule where either first token can win. At eight steps of 1/8, centering
 negative prefix sums raised mean four-prompt RLOO reward from 46.43% with
 full Capri to 51.32%. Only 43 of 2,048 runs passed all four prompts.
 
+The [multiple-answer study](examples/transformer/branches/README.md)
+separates negative prefixes where winning is impossible from those where
+a winning continuation exists. On a task with eight valid answers and
+no dead prefixes, centering negative sums raised mean final success from
+86.95% to 91.60% on 4,096 paired seeds. The study also replays identical
+groups to measure what changes on the very next update cycle.
+
 The [exploration experiment](examples/transformer/exploration/README.md)
 asks what to do when every advantage is zero. On fresh seeds, adding a
 penalty toward a uniform policy after eight failures raised the number

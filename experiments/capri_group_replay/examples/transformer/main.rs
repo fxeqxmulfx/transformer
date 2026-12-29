@@ -1,4 +1,5 @@
 //! Paired replay experiments with one decoder shared by all prompts.
+mod branches;
 mod decoder;
 mod exploration;
 mod layers;
@@ -186,6 +187,7 @@ fn main() -> Result<()> {
     let tasks = match mode.as_deref() {
         None | Some("--confirmation") => &TASKS,
         Some("--suffixes") => &SUFFIXES,
+        Some("--viable-branches") => return branches::run(directory, seeds),
         Some("--warm-start") => return supervised::compare(directory, seeds),
         Some("--replay-timing") => return length::timing::run(directory, seeds),
         Some("--lengths") => return length::run(directory, seeds, length::Study::Sweep),
