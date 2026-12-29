@@ -13,13 +13,15 @@ export const normalizeOnWrite: Article = {
   lead: "A residual connection adds. Attention averages. Can we replace the first with the second and keep every layer’s input exactly the same on day one?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T15:53:14Z",
+  updatedAt: "2026-12-29T16:02:00Z",
   minutes: 9,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Milli normalizes each residual contribution when it writes it. A reader multiplies the attention-weighted average by the sum of the original coefficients. At a zero query this recovers the old residual sum. For four memory writes the multiplier is two. QK-Norm follows the same principle inside token attention, where the scale acts on scores before softmax and changes how much attention each token gets.",
+        "Normalize what you write.",
+        "Let the reader decide how to read.",
+        "Preserve the information you get from the read.",
       ],
     },
     {
