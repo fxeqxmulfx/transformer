@@ -6,7 +6,8 @@ use std::{
 };
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
-  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0] [--normalize-values]
+  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
+                       [--normalize-values | --normalize-projections]
   capri-milli-v7 evaluate CHECKPOINT [--passes 7]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
@@ -17,8 +18,11 @@ Training saves to runs/v7-seed-SEED by default and resumes a matching run.
 CHECKPOINT accepts a v7 or B3 run directory or a weights file.
 Training draws 1–5 passes. Inference accepts 1–10 passes.
 --normalize-values adds per-head RMSNorm to projected values. Keep model.txt with those weights.
+--normalize-projections selects Norm-E, including per-head value RMSNorm and column normalization.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
+
+type TrainingFunction = fn(&Path, u32, usize, usize, bool) -> Result<()>;
 
 fn train(arguments: &[OsString]) -> Result<()> {
     let mut seed = 100;
@@ -26,15 +30,17 @@ fn train(arguments: &[OsString]) -> Result<()> {
     let mut updates = UPDATES;
     let mut stop_at = None;
     let mut checked = false;
-    let mut normalize_values = false;
+    let mut projection_mode = None;
     let mut options = arguments.iter();
     while let Some(flag) = options.next() {
         if flag == "--kl0" {
             checked = true;
             continue;
         }
-        if flag == "--normalize-values" {
-            normalize_values = true;
+        if flag == "--normalize-values" || flag == "--normalize-projections" {
+            if projection_mode.replace(flag).is_some() {
+                return Err("choose one normalization mode".into());
+            }
             continue;
         }
         let value = options.next().ok_or("missing training option value")?;
@@ -46,11 +52,14 @@ fn train(arguments: &[OsString]) -> Result<()> {
             _ => return Err(format!("unknown training option {flag:?}").into()),
         }
     }
-    let prefix = if normalize_values { "v7-normalized-values" } else { "v7" };
+    let (prefix, train): (&str, TrainingFunction) = match projection_mode {
+        Some(mode) if mode == "--normalize-projections" => ("v7-norm-e", model::train_with_normalized_projections),
+        Some(_) => ("v7-normalized-values", model::train_with_normalized_values),
+        None => ("v7", model::train_with_checks),
+    };
     let suffix = if checked { "-kl0" } else { "" };
     let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{suffix}-seed-{seed}")));
     let stop_at = stop_at.unwrap_or(updates);
-    let train = if normalize_values { model::train_with_normalized_values } else { model::train_with_checks };
     train(&directory, seed, updates, stop_at, checked)?;
     let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
     println!("{prefix} seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());

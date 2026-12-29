@@ -1,0 +1,74 @@
+// Every v7 matrix here has 16,384 entries in output-major order. One warp
+// owns a single input column, striding over its 64, 128 or 256 outputs.
+// Controller matrices alternate between narrowing and expanding the input.
+#[instances((0,0),(1,0),(0,1),(1,1))]
+pub unsafe extern "ptx-kernel" fn directions<const REVERSE: usize, const GATED: usize>(
+    raw: *const f32, effective: *mut f32, gradient: *mut f32, incoming: *const f32,
+    gains: *const f32, partials: *mut f32, inputs: u32, spacing: u32, scale: f32
+) {
+    let (column,lane,matrix,channel,base,start,index,stride,end): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
+    let (value,change,squares,product,inverse,factor,projection): (f32,f32,f32,f32,f32,f32,f32);
+    let (more,empty): (pred,pred);
+    coordinates(column,lane);
+    div.u32(matrix,column,inputs);
+    rem.u32(channel,column,inputs);
+    mad.lo.u32(base,matrix,spacing,channel);
+    mad.lo.u32(start,lane,inputs,base);
+    add.u32(end,base,16384);
+    shl.b32(stride,inputs,5);
+    mov.u32(index,start);
+    mov.f32(squares,0.0);
+    mov.f32(product,0.0);
+    label(measure_column);
+    fetch(value,raw,index);
+    fma.rn.f32(squares,value,value,squares);
+    if REVERSE == 1 {
+        fetch(change,incoming,index);
+        fma.rn.f32(product,value,change,product);
+    }
+    add.u32(index,index,stride);
+    setp.lt.u32(more,index,end);
+    if more { bra(measure_column); }
+    total(squares);
+    setp.eq.f32(empty,squares,0.0);
+    sqrt.rn.f32(inverse,squares);
+    rcp.rn.f32(inverse,inverse);
+    if empty { mov.f32(inverse,0.0); }
+    mul.rn.f32(factor,scale,inverse);
+    if REVERSE == 1 {
+        total(product);
+        mul.rn.f32(projection,product,inverse);
+        mul.rn.f32(projection,projection,inverse);
+    }
+    if GATED == 1 {
+        let gain: f32;
+        if REVERSE == 1 {
+            // The gain derivative uses the direction even at zero gain.
+            let place: u32;
+            let leader: pred;
+            mad.lo.u32(place,channel,8,matrix);
+            mul.rn.f32(product,product,factor);
+            setp.eq.u32(leader,lane,0);
+            if leader { put(partials,place,product); }
+        }
+        fetch(gain,gains,matrix);
+        mul.rn.f32(factor,factor,gain);
+    }
+    mov.u32(index,start);
+    label(apply_column);
+    fetch(value,raw,index);
+    if REVERSE == 0 {
+        mul.rn.f32(value,value,factor);
+        put(effective,index,value);
+    }
+    if REVERSE == 1 {
+        fetch(change,incoming,index);
+        neg.f32(value,value);
+        fma.rn.f32(change,value,projection,change);
+        mul.rn.f32(change,change,factor);
+        put(gradient,index,change);
+    }
+    add.u32(index,index,stride);
+    setp.lt.u32(more,index,end);
+    if more { bra(apply_column); }
+}

@@ -6,6 +6,7 @@ use crate::{
 };
 use capri_milli_mixed::data::Random;
 
+mod projections;
 mod values;
 
 #[test]
@@ -215,7 +216,11 @@ fn open(variant: Variant) -> Vec<f32> {
     let start = model::shape().parameters();
     let count = model::matrices() - start;
     weights[start..start + count].copy_from_slice(&random.normals(count, 0.15));
-    for gate in weights[model::matrices()..].as_chunks_mut::<32768>().0 {
+    if variant == Variant::NormalizedProjections {
+        weights[model::matrices()..variant.controller_start()].fill(0.15);
+        return weights;
+    }
+    for gate in weights[variant.controller_start()..].as_chunks_mut::<32768>().0 {
         gate[16384..].copy_from_slice(&random.normals(16384, 0.012));
     }
     weights
@@ -245,7 +250,7 @@ fn backpropagation_through_three_passes() {
     let mut device = Device::new(true);
     let batch = lookup::batch(100, 640, 4, true);
     device.upload(INPUT, &batch);
-    for variant in feedback_variants().chain([Variant::NormalizedValues]) {
+    for variant in feedback_variants().chain([Variant::NormalizedValues, Variant::NormalizedProjections]) {
         let weights = open(variant);
         let mut commands = plan(variant, 3, true);
         commands.truncate(commands.len() - 2);
@@ -263,6 +268,7 @@ fn backpropagation_through_three_passes() {
             shape.parameters(),
             shape.parameters() + 1024,
             model::matrices(),
+            variant.controller_start(),
             weights.len(),
         ];
         let stop = commands
@@ -272,6 +278,9 @@ fn backpropagation_through_three_passes() {
         commands.truncate(stop + 1);
         for region in boundaries.windows(2) {
             let range = region[0]..region[1];
+            if range.is_empty() {
+                continue;
+            }
             let length = gradients[range.clone()].iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
             assert!(length > 1e-7);
             let distance = 0.002 / (length.max(1.0));

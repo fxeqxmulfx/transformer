@@ -57,6 +57,17 @@ pub fn train_with_normalized_values(
     train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedValues)
 }
 
+/// Norm-E also normalizes the columns of every linear projection in the blocks.
+pub fn train_with_normalized_projections(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections)
+}
+
 fn train_variant(
     directory: &Path,
     seed: u32,
@@ -135,6 +146,7 @@ impl CapriMilliV7 {
             match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {
                 Some("B3") => ARCHITECTURE,
                 Some(name) if name == Variant::NormalizedValues.name() => Variant::NormalizedValues,
+                Some(name) if name == Variant::NormalizedProjections.name() => Variant::NormalizedProjections,
                 _ => return Err("unknown architecture in model.txt".into()),
             }
         } else {

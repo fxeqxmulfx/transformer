@@ -12,6 +12,7 @@ const CAPACITY: usize = GRADIENT * 2;
 fn assembly() -> String {
     let source = concat!(
         include_str!("kernels/rows.kernite"),
+        include_str!("kernels/directions.kernite"),
         include_str!("kernels/reads.kernite"),
         include_str!("kernels/gate.kernite"),
         include_str!("kernels/attention.kernite"),
@@ -36,10 +37,12 @@ fn ordered_plans_use_no_atomic_reductions() {
         }
     }
     assert!(atomic.iter().any(|name| name.contains("embedding")));
-    for passes in 1..=crate::MAXIMUM_PASSES {
-        for command in crate::model::ordered_training(crate::ARCHITECTURE, passes) {
-            if let Command::Kernel { name, .. } = command {
-                assert!(!atomic.contains(name.as_str()), "unexpected atomics in {name}");
+    for variant in [crate::ARCHITECTURE, crate::model::Variant::NormalizedProjections] {
+        for passes in 1..=crate::MAXIMUM_PASSES {
+            for command in crate::model::ordered_training(variant, passes) {
+                if let Command::Kernel { name, .. } = command {
+                    assert!(!atomic.contains(name.as_str()), "unexpected atomics in {name}");
+                }
             }
         }
     }

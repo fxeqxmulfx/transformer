@@ -30,11 +30,25 @@ pub enum Variant {
     Feedback { mode: usize, preserve: bool },
     UnnormalizedController,
     NormalizedValues,
+    NormalizedProjections,
 }
 
 impl Variant {
     pub fn parameters(self) -> usize {
-        if self == Self::Baseline { shape().parameters() + 8 * WIDTH } else { matrices() + 16 * GATE_MATRIX }
+        if self == Self::Baseline {
+            shape().parameters() + 8 * WIDTH
+        } else {
+            self.controller_start() + 16 * GATE_MATRIX
+        }
+    }
+
+    // Eight additional gains sit beside the other controls, outside AdamW decay.
+    pub fn controller_start(self) -> usize {
+        matrices() + if self == Self::NormalizedProjections { 8 } else { 0 }
+    }
+
+    pub fn normalizes_values(self) -> bool {
+        matches!(self, Self::NormalizedValues | Self::NormalizedProjections)
     }
 
     pub fn from_index(index: usize) -> Self {
@@ -47,6 +61,7 @@ impl Variant {
             Self::Baseline => "v6",
             Self::UnnormalizedController => "v7-B3",
             Self::NormalizedValues => "v7-normalized-values",
+            Self::NormalizedProjections => "v7-norm-e",
             Self::Feedback { mode, preserve } => {
                 ["v7-A", "v7-B", "v7-C", "v7-D", "v7-E", "v7-F"][mode + 3 * usize::from(preserve)]
             }
@@ -57,11 +72,16 @@ impl Variant {
         let mut weights = data::initial(seed as u32, shape());
         weights.resize(shape().parameters() + 8 * WIDTH, 0.0);
         if self != Self::Baseline {
-            weights.resize(matrices(), 0.0);
+            weights.resize(self.controller_start(), 0.0);
             let mut random = data::Random(seed ^ 0x6761746573);
+            let mut directions = data::Random(seed ^ 0x646972656374);
             for _ in 0..8 {
                 weights.extend(random.normals(GATE_MATRIX, 1.0 / 16.0));
-                weights.resize(weights.len() + GATE_MATRIX, 0.0);
+                if self == Self::NormalizedProjections {
+                    weights.extend(directions.normals(GATE_MATRIX, 1.0 / 8.0));
+                } else {
+                    weights.resize(weights.len() + GATE_MATRIX, 0.0);
+                }
             }
         }
         assert_eq!(weights.len(), self.parameters());
@@ -76,6 +96,7 @@ pub fn matrices() -> usize {
 
 struct Planner {
     variant: Variant,
+    projections: usize,
     ordered: bool,
     cursor: usize,
     forward: Vec<Command>,
@@ -144,7 +165,34 @@ impl Planner {
     }
 
     fn linear(&mut self, input: usize, weights: usize, inner: usize, columns: usize, shared: bool) -> usize {
-        self.product(input, weights, [1, ROWS, inner, columns], true, [shared, true])
+        self.product(input, self.projections + weights, [1, ROWS, inner, columns], true, [shared, true])
+    }
+
+    // Materialize the effective projection matrices once, shared across passes.
+    // Reverse mode first collects all uses, then differentiates each column once.
+    fn prepare_projections(&mut self) {
+        let count = self.variant.parameters();
+        self.projections = self.reserve(count);
+        self.shared(self.projections, count);
+        let partials = self.reserve(8 * RANK);
+        self.backward.push(kernel("sum_groups", &[], 2, &[partials, GRADIENT + matrices()], &[8, RANK as u32]));
+        let controller = self.variant.controller_start();
+        for (start, inputs, copies, spacing, gated) in [
+            (shape().q(0), WIDTH, 24, GATE_MATRIX, 0),
+            (controller, 2 * WIDTH, 8, 2 * GATE_MATRIX, 0),
+            (controller + GATE_MATRIX, RANK, 8, 2 * GATE_MATRIX, 1),
+        ] {
+            let outputs = GATE_MATRIX / inputs;
+            let scale = (outputs as f32 / inputs as f32).sqrt();
+            let effective = self.projections + start;
+            self.pair(
+                "directions",
+                &[gated],
+                copies * inputs / 4,
+                &[start, effective, GRADIENT + start, GRADIENT + effective, matrices(), partials],
+                &[inputs as u32, spacing as u32, scale.to_bits()],
+            );
+        }
     }
 
     fn normalize(&mut self, input: usize, output: usize, rows: usize) {
@@ -176,7 +224,9 @@ impl Planner {
         let Some(memory) = previous else { return input };
         let (mode, preserve, normalize_controller) = match self.variant {
             Variant::Feedback { mode, preserve } => (mode, preserve, true),
-            Variant::UnnormalizedController | Variant::NormalizedValues => (1, false, false),
+            Variant::UnnormalizedController | Variant::NormalizedValues | Variant::NormalizedProjections => {
+                (1, false, false)
+            }
             Variant::Baseline => unreachable!(),
         };
         let gate = 4 * (layer - 1) + role;
@@ -194,7 +244,7 @@ impl Planner {
             &[input, message, joined, GRADIENT + input, GRADIENT + message, GRADIENT + joined],
             &[],
         );
-        let start = matrices() + 2 * gate * GATE_MATRIX;
+        let start = self.variant.controller_start() + 2 * gate * GATE_MATRIX;
         let hidden = self.linear(joined, start, 2 * WIDTH, RANK, false);
         let controller = self.linear(hidden, start + GATE_MATRIX, RANK, 2 * WIDTH, false);
         let output = self.reserve(ELEMENTS);
@@ -238,7 +288,7 @@ impl Planner {
             let channels = self.linear(signal, weights, WIDTH, WIDTH, previous.is_none());
             // Role 4 replaces only the projected value's layout conversion.
             // The feedback controller still uses its original value role.
-            let head_role = if role == 2 && self.variant == Variant::NormalizedValues { 4 } else { role };
+            let head_role = if role == 2 && self.variant.normalizes_values() { 4 } else { role };
             projected[role] = self.heads(channels, layer, head_role);
         }
         let [queries, keys, values] = projected;
@@ -292,8 +342,11 @@ fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) ->
     assert!(variant != Variant::Baseline || passes == 1);
     let parameters = variant.parameters();
     let cursor = if ordered { ordered::END } else { SCRATCH };
-    let mut planner = Planner { variant, ordered, cursor, forward: vec![], backward: vec![] };
+    let mut planner = Planner { variant, projections: 0, ordered, cursor, forward: vec![], backward: vec![] };
     planner.shared(0, parameters);
+    if variant == Variant::NormalizedProjections {
+        planner.prepare_projections();
+    }
     let table = planner.reserve(VOCABULARY * WIDTH);
     planner.shared(table, VOCABULARY * WIDTH);
     planner.normalize(0, table, VOCABULARY);
@@ -334,7 +387,7 @@ fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) ->
             &[],
             parameters.div_ceil(128),
             &[0, GRADIENT, parameters, 2 * parameters, SCHEDULE],
-            &[parameters as u32, shape().gains() as u32, matrices() as u32],
+            &[parameters as u32, shape().gains() as u32, variant.controller_start() as u32],
         ));
     } else {
         planner.forward.retain(|command| !matches!(command, Command::Clear(..)));

@@ -218,6 +218,62 @@ for seed in 100 101 102; do
 done
 ```
 
+## Norm-E · What if each projection stores directions?
+
+Can a reader control the contribution of an input coordinate even when
+the learned column for that coordinate grows longer? Norm-E starts from
+the value-normalized variant above and changes the 24 block projections
+and the 16 controller projections. The historical controller called
+`v7-E` is a separate experiment. The default v7 architecture stays B3.
+
+For a projection with n inputs and m outputs, let each nonzero column
+of the weight matrix have direction uᵢ = wᵢ / ‖wᵢ‖₂. The
+[column kernel](src/kernels/directions.kernite) computes the effective
+weights once per forward pass. All uses of the matrix share them.
+The output is √(m/n) times the sum of the input coordinates times their
+directions. A zero column maps to zero with zero derivative by convention.
+
+Why √(m/n)? For fixed unit directions and uncorrelated inputs with zero
+mean and unit variance, the cross terms in the expected squared length
+vanish. Each of the n terms contributes one. Scaling by √(m/n) changes
+that expected squared length from n to m, or one per output coordinate
+on average. Real residual inputs need not satisfy these assumptions.
+
+| Projection | Inputs → outputs | Multiplier on each unit column |
+| --- | --- | --- |
+| Query, key, value, Out, Up, Down | 128 → 128 | 1 |
+| Controller input | 256 → 64 | ½ |
+| Controller output | 64 → 256 | 2 × learned gain |
+
+The eight controller outputs each have one scalar gain initialized to
+zero. Their directions start from a separate random stream. This keeps
+the initial gate equal to the identity and preserves the original draws
+for all other matrices. At zero gain, only the gain can receive a nonzero
+gradient through that controller. The gain update can then open the gate.
+The gains are excluded from AdamW weight decay along with the other
+controls. Norm-E has **666,152 parameters**, eight more than the
+value-normalized model. A comparison includes the change in gate
+parameterization as well as column normalization.
+
+The tied token table retains its row normalization. The attention head
+gains still start at one. Q, K and V keep their per-head RMSNorm. The
+training schedule, KL0 checks, seeds and evaluation match the value
+experiment. Keep each `model.txt` with its weights.
+
+```sh
+runner=target/release/capri-milli-v7
+root=runs/value-normalization
+mkdir -p "$root"
+for seed in 100 101 102; do
+    directory="$root/projections-$seed"
+    "$runner" train --kl0 --normalize-projections --seed "$seed" --save "$directory" >>"$directory.log" 2>&1
+    for passes in 5 7 10; do
+        "$runner" evaluate "$directory" --passes "$passes" >"$directory/passes-$passes.csv"
+    done
+    "$runner" kl0 "$directory" --passes 7
+done
+```
+
 ## Does sampling more long chains help?
 
 The original sampler first draws a table count uniformly from zero to the
