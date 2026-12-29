@@ -27,11 +27,11 @@ fn hidden_pairs_and_training_draws_match_the_division_protocol() {
 fn three_tokens_match_the_independent_division_reference() {
     let data = Divide::hiding(101, 500);
     let mut device = Device::new(true);
-    let weights = ARCHITECTURE.initial(101);
+    let weights = ORIGINAL.initial(101);
     let reference_weights: Vec<_> = weights[..Variant::Baseline.parameters()].iter().copied().map(f64::from).collect();
     device.upload(0, &weights);
     device.upload(INPUT, &pack(&data.hidden, |index| index));
-    let commands = model::plan(ARCHITECTURE, 5, false);
+    let commands = model::plan(ORIGINAL, 5, false);
     device.execute(&commands);
     let actual = device.download(scores_address(&commands), WINDOWS * VOCABULARY);
     let losses = device.download(LOGITS, WINDOWS);

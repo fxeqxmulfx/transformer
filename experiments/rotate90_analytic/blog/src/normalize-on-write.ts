@@ -3,6 +3,7 @@ import residualSum from "../../../capri_milli_v5/README.md?url&no-inline";
 import depthRead from "../../../capri_milli_mixed/src/recipe/depth.rs?url&no-inline";
 import loopPlan from "../../../capri_milli_v7/src/model.rs?url&no-inline";
 import tokenAttention from "../../../capri_milli_v7/src/kernels/attention.kernite?url&no-inline";
+import projectionKernel from "../../../capri_milli_v7/src/kernels/directions.kernite?url&no-inline";
 import gateKernel from "../../../capri_milli_v7/src/kernels/gate.kernite?url&no-inline";
 import rowKernel from "../../../capri_milli_v7/src/kernels/rows.kernite?url&no-inline";
 import results from "../../../capri_milli_v7/README.md?url&no-inline";
@@ -10,11 +11,11 @@ import results from "../../../capri_milli_v7/README.md?url&no-inline";
 export const normalizeOnWrite: Article = {
   id: "normalize-on-write-scale-on-read",
   title: "Normalize on write, scale on read",
-  lead: "A residual connection adds. Attention averages. Can we replace the first with the second and keep every layer’s input exactly the same on day one?",
+  lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T16:27:46Z",
-  minutes: 9,
+  updatedAt: "2026-12-29T17:48:51Z",
+  minutes: 12,
   sections: [
     {
       title: "TL;DR",
@@ -22,7 +23,8 @@ export const normalizeOnWrite: Article = {
         "Normalize what you write.",
         "Let the reader decide how to read.",
         "Preserve the information you get from the read.",
-        "A write is a source that the model creates during a forward pass and that a reader can weight separately from the others. In token attention, each token writes a key–value pair. Capri-Milli v7 normalizes the key and leaves the value’s length intact.",
+        "A write is a vector that a reader can weight separately from the other vectors in a sum. It can be a value produced by a token or a column stored in a learned projection. Normalize each source before mixing. Keep the length of the mixture available to the next reader.",
+        "Capri-Milli v7 now uses Norm-E. It normalizes keys and values per head and gives each projection column a unit direction. With five passes, three runs made two errors in 122,880 predictions on the same 40,960 N-Hop Lookup questions.",
       ],
     },
     {
@@ -78,9 +80,39 @@ scale = gain × ln(position + e) / √32
 score = dot(scale × query, key)`,
       closingParagraphs: [
         "The code scales the query once because every comparison at this position uses the same multiplier. In real arithmetic, dot(scale × query, key) equals scale × dot(query, key). The same normalized key can therefore serve readers with different scales.",
-        "The value vector V takes a different path. The head averages the projected values using those shares, with no RMSNorm on V. The block joins the heads and applies Out. At that point we have a new residual write, and we know where its RMSNorm goes.",
       ],
       sources: [{ label: "Capri-Milli v7 · per-head QK-Norm, rotary positions and score scaling", href: tokenAttention }],
+    },
+    {
+      title: "Can Out repair an uneven vote?",
+      paragraphs: [
+        "Give two tokens equal scores. Each gets half the attention. In a toy head with two coordinates, let their values be (3, 0) and (0, 1). Which way does the result point?",
+        "The average is (1.5, 0.5). The first token contributes three times the length of the second. For a moment let Out be the identity. The RMSNorm after Out divides both coordinates by the same number. Their ratio stays three to one.",
+        "Try moving the division inside the sum. Ignoring ε as before, the two RMS values are 3/√2 and 1/√2. The normalized writes are (√2, 0) and (0, √2). Now the average is (√2/2, √2/2). Its coordinates are equal. The first normalization changed the direction that Out gets to see.",
+        "In v7, each token writes a key and a value for each head. We apply RMSNorm to both, separately. Only the key gets the position rotation. A head reads the values with the shares it computed from the keys. We join the heads and send the result straight to Out. The output of Out becomes a new write in the depth history, so it gets its own RMSNorm.",
+      ],
+      sources: [{ label: "The value path · role 4 in the head kernel", href: tokenAttention }],
+    },
+    {
+      title: "What if the two arrows live in a matrix?",
+      paragraphs: [
+        "Put (3, 0) and (0, 1) side by side as the columns of a matrix. Feed it (½, ½). The first input coordinate multiplies the first column, the second multiplies the second column, and we add. There’s our (1.5, 0.5) again.",
+        "An input coordinate can be negative, and the coordinates needn’t add up to one. Still, each coordinate says how much of one stored vector to read. In Norm-E we divide each nonzero column by its Euclidean length. Our columns become (1, 0) and (0, 1). The same input now gives (½, ½). A zero column stays zero.",
+        "How long should a column be if we squeeze 256 inputs into 64 outputs? Imagine the inputs have mean zero, variance one and no correlations with each other. Hold the directions fixed. In the squared length of the sum, the cross terms average to zero. Each input contributes its mean square, one, times its column’s squared length, also one.",
+        "That gives an expected squared length of 256 spread over 64 coordinates, or four per coordinate on average. Multiplying the sum by ½ divides its squared length by four. With n inputs and m outputs the expected squared length starts at n. We want m, one per output on average. Multiply by √(m/n), the square root of the output width divided by the input width, and the squared length picks up the factor m/n. Real inputs can be correlated. This calculation sets a reference scale.",
+      ],
+      pseudocode: `project(input, columns):
+    directions = unitLengthByColumn(columns)
+    scale = √(outputWidth / inputWidth)
+    return scale × sum(input[index] × directions[index] for each index)`,
+      closingParagraphs: [
+        "Each of the four layers has six square projections for query, key, value, Out, Up and Down. All 24 have scale one. Eight controllers each narrow 256 coordinates to 64, then expand 64 back to 256. Their scales are ½ and 2. Each expansion also has a learned gain. That makes 24 + 8 × 2 = 40 projections.",
+        "The tied embedding table supplies one vector per token. Those vectors are rows, so we keep the row RMSNorm. For the classifier, each token’s row is the direction we compare with the final depth read. The learned depth queries decide which writes to read. Their lengths can change the softmax shares.",
+      ],
+      sources: [
+        { label: "Norm-E · column directions and controller gains", href: projectionKernel },
+        { label: "Projection shapes and scales", href: loopPlan },
+      ],
     },
     {
       title: "Why does a loop read twice the mean?",
@@ -109,15 +141,15 @@ score = dot(scale × query, key)`,
       title: "Should the gate get to see that length?",
       paragraphs: [
         "Imagine the two pairs almost cancel. The memory message is small. A gate now decides how much of it to admit. Should the network making that decision know how small the message was?",
-        "We trained two versions. Both let the gate admit the same message, twice the weighted mean. In B the controller receives separately normalized copies of the current input and the unscaled mean. In B3, the version we kept for v7, it receives the current input and the same doubled mean that the gate can admit.",
+        "In the original controller study we trained two versions. Both let the gate admit the same message, twice the weighted mean. In B the controller receives separately normalized copies of the current input and the unscaled mean. In B3 it receives the current input and the same doubled mean that the gate can admit. Norm-E keeps this B3 choice.",
         "Each middle layer makes this decision separately for its query, key, value and feed-forward input. The gate works one coordinate at a time. The first term keeps part of the current input or amplifies it. The second can add or subtract part of the message.",
       ],
       pseudocode: `message = read(previousWrites, [½, ½, ½, ½], memoryQuery)
 hidden = narrow(concatenate(current, message))
-result = (1 − tanh(forget(hidden))) × current
-       + tanh(admit(hidden)) × message`,
+forget, admit = split(gain × expand(hidden))
+result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
-        "Both gate projections start at zero. Since tanh(0) = 0, the result initially equals the current input, even when the memory read is large. There is no RMSNorm on the mixed result.",
+        "The original controllers started with a zero output matrix. A zero column has no direction to learn from under our normalization convention. In Norm-E we start with random directions and set the eight expansion gains to zero, one for each controller. Since tanh(0) = 0, the result initially equals the current input. Once a gain moves away from zero, its directions can learn too. We keep the mixed result at the length the gate gave it.",
       ],
       sources: [{ label: "The gate and its two controller inputs", href: gateKernel }],
     },
@@ -139,6 +171,28 @@ result = (1 − tanh(forget(hidden))) × current
         "At five passes B led by 0.35 percentage points. The ranking reversed between the first six seeds and the next six. At seven and ten passes B3 had the higher mean. These are repeated training runs on one test set. Both versions use the factor of two, so this comparison cannot tell us whether two is the best multiplier.",
       ],
       sources: [{ label: "N-Hop Lookup · paired results, pass counts and reproduction commands", href: results }],
+    },
+    {
+      title: "How many passes does v7 need?",
+      paragraphs: [
+        "We ran a second experiment. Keep the B3 controller inputs. First normalize just the value heads in addition to the original normalizations. Then add the 40 column-normalized projections and eight gate gains. This last version is Norm-E, now Capri-Milli v7.",
+        "Each model trained for 30,000 updates on seeds 100, 101 and 102. This time we checked that training and inference produced identical logits on sampled questions before each update and summed gradients in a fixed order. We call this training mode KL0. These changes can affect the training trajectory, so we ran B3 again under the same conditions.",
+      ],
+      table: {
+        caption: "N-Hop Lookup accuracy across three KL0 runs per model. Each run answered the same 40,960 questions at each depth.",
+        headings: ["Passes", "Original B3", "B3 + value RMSNorm", "v7 · Norm-E"],
+        rows: [
+          ["5", "81.8522%", "86.6781%", "99.9984%"],
+          ["7", "91.7163%", "87.4772%", "99.6932%"],
+          ["10", "99.7616%", "96.7179%", "98.1576%"],
+        ],
+      },
+      closingParagraphs: [
+        "Seven passes was our original comparison. Value normalization alone lost to B3 on two seeds out of three. Norm-E led on average, with 122,503 correct answers out of 122,880. We changed column scaling and gate initialization together, so we can’t assign that improvement to either one alone.",
+        "Now look at five passes, the most the model ever saw in training. Seed 100 missed one nine-hop question and one ten-hop question. Seeds 101 and 102 got every answer right. A sixth pass raised the total error count from 2 to 15. A seventh raised it to 377.",
+        "We checked all ten depths on the frozen weights. Five won on each Norm-E seed, so we chose five as the v7 default after seeing this test. At ten passes the original B3 had the higher mean. A loop gives us the option of asking again. Sometimes the first thing we lose by asking again is a correct answer.",
+      ],
+      sources: [{ label: "Three paired KL0 runs and the full one-to-ten-pass sweep", href: results }],
     },
     {
       title: "What changes in the last degree?",

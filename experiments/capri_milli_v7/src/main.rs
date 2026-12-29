@@ -1,5 +1,5 @@
 use capri_milli_mixed::Result;
-use capri_milli_v7::{self as model, CapriMilliV7, DEFAULT_PASSES, TEST_QUESTIONS, UPDATES};
+use capri_milli_v7::{self as model, CapriMilliV7, TEST_QUESTIONS, UPDATES};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -7,18 +7,19 @@ use std::{
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
-                       [--normalize-values | --normalize-projections]
-  capri-milli-v7 evaluate CHECKPOINT [--passes 7]
-  capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
+                       [--original | --normalize-values | --normalize-projections]
+  capri-milli-v7 evaluate CHECKPOINT [--passes COUNT]
+  capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes COUNT]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
   capri-milli-v7 curriculum DIRECTORY SEED [--kl0]
   capri-milli-v7 kl0 CHECKPOINT [--passes COUNT]
 
-Training saves to runs/v7-seed-SEED by default and resumes a matching run.
+Training defaults to Norm-E, saves to runs/v7-norm-e-seed-SEED and resumes a matching run.
 CHECKPOINT accepts a v7 or B3 run directory or a weights file.
-Training draws 1–5 passes. Inference accepts 1–10 passes.
---normalize-values adds per-head RMSNorm to projected values. Keep model.txt with those weights.
---normalize-projections selects Norm-E, including per-head value RMSNorm and column normalization.
+Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older weights.
+--original reproduces historical B3. The curriculum command retains its original B3 study.
+--normalize-values selects B3 with only value RMSNorm. Keep model.txt with those weights.
+--normalize-projections explicitly selects the default Norm-E architecture.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
@@ -37,7 +38,7 @@ fn train(arguments: &[OsString]) -> Result<()> {
             checked = true;
             continue;
         }
-        if flag == "--normalize-values" || flag == "--normalize-projections" {
+        if flag == "--original" || flag == "--normalize-values" || flag == "--normalize-projections" {
             if projection_mode.replace(flag).is_some() {
                 return Err("choose one normalization mode".into());
             }
@@ -53,9 +54,9 @@ fn train(arguments: &[OsString]) -> Result<()> {
         }
     }
     let (prefix, train): (&str, TrainingFunction) = match projection_mode {
-        Some(mode) if mode == "--normalize-projections" => ("v7-norm-e", model::train_with_normalized_projections),
-        Some(_) => ("v7-normalized-values", model::train_with_normalized_values),
-        None => ("v7", model::train_with_checks),
+        Some(mode) if mode == "--original" => ("v7", model::train_original),
+        Some(mode) if mode == "--normalize-values" => ("v7-normalized-values", model::train_with_normalized_values),
+        _ => ("v7-norm-e", model::train_with_checks),
     };
     let suffix = if checked { "-kl0" } else { "" };
     let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{suffix}-seed-{seed}")));
@@ -68,12 +69,12 @@ fn train(arguments: &[OsString]) -> Result<()> {
 
 fn inference(arguments: &[OsString], predict: bool) -> Result<()> {
     let (checkpoint, options) = arguments.split_first().ok_or("supply a checkpoint")?;
-    let mut passes = DEFAULT_PASSES;
+    let mut passes = None;
     let mut tokens = None;
     for pair in options.chunks(2) {
         let [flag, value] = pair else { return Err("missing inference option value".into()) };
         match flag.to_str() {
-            Some("--passes") => passes = value.to_string_lossy().parse()?,
+            Some("--passes") => passes = Some(value.to_string_lossy().parse()?),
             Some("--tokens") if predict => {
                 let values = value.to_string_lossy();
                 tokens = Some(
@@ -89,7 +90,11 @@ fn inference(arguments: &[OsString], predict: bool) -> Result<()> {
     if predict && tokens.is_none() {
         return Err("predict requires --tokens with comma-separated token IDs".into());
     }
-    let mut network = CapriMilliV7::with_passes(Path::new(checkpoint), passes)?;
+    let mut network = match passes {
+        Some(count) => CapriMilliV7::with_passes(Path::new(checkpoint), count)?,
+        None => CapriMilliV7::load(Path::new(checkpoint))?,
+    };
+    let passes = network.passes();
     if let Some(tokens) = tokens {
         println!("{}", network.predict(&tokens)?);
     } else {

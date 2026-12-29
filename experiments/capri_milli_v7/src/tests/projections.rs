@@ -93,7 +93,7 @@ fn checked_column_training_resumes_exactly_and_reloads_the_right_graph() {
     std::fs::create_dir(&root).unwrap();
     let continuous = root.join("continuous");
     let split = root.join("split");
-    train_with_normalized_projections(&continuous, 100, 12, 12, true).unwrap();
+    crate::train_with_checks(&continuous, 100, 12, 12, true).unwrap();
     train_with_normalized_projections(&split, 100, 12, 5, true).unwrap();
     assert!(train_with_normalized_values(&split, 100, 12, 12, true).is_err());
     train_with_normalized_projections(&split, 100, 12, 12, true).unwrap();
@@ -104,6 +104,12 @@ fn checked_column_training_resumes_exactly_and_reloads_the_right_graph() {
     assert!(trained[model::matrices()..PROJECTIONS.controller_start()].iter().all(|gain| *gain != 0.));
     let mut network = CapriMilliV7::load(&split).unwrap();
     assert_eq!(network.name(), PROJECTIONS.name());
+    assert_eq!(network.passes(), 5);
     network.verify_zero_mismatch().unwrap();
+    drop(network);
+    std::fs::copy(split.join("final.bin"), root.join("bare.bin")).unwrap();
+    let bare = CapriMilliV7::load(&root.join("bare.bin")).unwrap();
+    assert_eq!(bare.name(), PROJECTIONS.name());
+    assert_eq!(bare.passes(), 5);
     std::fs::remove_dir_all(root).unwrap();
 }

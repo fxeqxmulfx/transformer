@@ -36,7 +36,7 @@ use dimensions::{ROWS, SAMPLES, VOCABULARY, WINDOWS};
 use model::{INPUT, LOGITS, Variant};
 use std::{fs, path::Path, time::Instant};
 
-const ARCHITECTURE: Variant = Variant::UnnormalizedController;
+const ORIGINAL: Variant = Variant::UnnormalizedController;
 const UPDATES: usize = 441_047;
 const ENDPOINT: usize = 160_000;
 const SAMPLE: usize = 16_384;
@@ -208,12 +208,12 @@ fn evaluate(
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let [command, version, seed, directory, options @ ..] = arguments.as_slice() else {
-        return Err("usage: division train|evaluate original|projections SEED DIRECTORY [UPDATE [PASSES]]".into());
+        return Err("usage: division train|evaluate v7|original SEED DIRECTORY [UPDATE [PASSES]]".into());
     };
     let variant = match version.as_str() {
-        "original" => ARCHITECTURE,
-        "projections" => Variant::NormalizedProjections,
-        _ => return Err("choose original or projections".into()),
+        "original" => ORIGINAL,
+        "v7" | "projections" => Variant::NormalizedProjections,
+        _ => return Err("choose v7 or original".into()),
     };
     let seed = seed.parse::<u32>()? as u64;
     let directory = Path::new(directory);

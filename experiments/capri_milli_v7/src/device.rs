@@ -38,7 +38,7 @@ fn ordered_plans_use_no_atomic_reductions() {
         }
     }
     assert!(atomic.iter().any(|name| name.contains("embedding")));
-    for variant in [crate::ARCHITECTURE, crate::model::Variant::NormalizedProjections] {
+    for variant in [crate::model::Variant::UnnormalizedController, crate::model::Variant::NormalizedProjections] {
         for passes in 1..=crate::model::MAXIMUM_PASSES {
             for command in crate::model::ordered_training(variant, passes) {
                 if let Command::Kernel { name, .. } = command {

@@ -1,11 +1,11 @@
 //! Paired sampling experiment. Start each arm from the same pre-transition
 //! checkpoint, including AdamW moments, and retain the original schedule.
 use crate::{
-    ARCHITECTURE, UPDATES,
+    ORIGINAL, UPDATES,
     device::Device,
     engine::{self, Training},
     lookup::Curriculum,
-    train_with_checks,
+    train_original,
 };
 use capri_milli_mixed::Result;
 use std::{fs, path::Path};
@@ -16,9 +16,9 @@ const BRANCH_UPDATE: usize = 500;
 /// the longest currently allowed chain. Resume each arm independently.
 pub fn compare_curricula(root: &Path, seed: u32, checked: bool) -> Result<()> {
     let shared = root.join(format!("shared-{seed}"));
-    train_with_checks(&shared, seed, UPDATES, BRANCH_UPDATE, checked)?;
+    train_original(&shared, seed, UPDATES, BRANCH_UPDATE, checked)?;
     let checkpoint = shared.join("resume.bin");
-    let (update, bound, _) = engine::read_checkpoint(&checkpoint, ARCHITECTURE.parameters() * 3)?;
+    let (update, bound, _) = engine::read_checkpoint(&checkpoint, ORIGINAL.parameters() * 3)?;
     if update != BRANCH_UPDATE || bound > 1 {
         return Err("expected the shared checkpoint before training on longer chains".into());
     }
@@ -45,7 +45,7 @@ pub fn compare_curricula(root: &Path, seed: u32, checked: bool) -> Result<()> {
             engine::replace(&manifest, identity.as_bytes());
         }
         if finished.try_exists()? {
-            let (completed, _, _) = engine::read_checkpoint(&finished, ARCHITECTURE.parameters())?;
+            let (completed, _, _) = engine::read_checkpoint(&finished, ORIGINAL.parameters())?;
             if completed != UPDATES {
                 return Err("unexpected final checkpoint step".into());
             }
@@ -55,7 +55,7 @@ pub fn compare_curricula(root: &Path, seed: u32, checked: bool) -> Result<()> {
             engine::replace(&resume, &initial);
         }
         let training = Training {
-            variant: ARCHITECTURE,
+            variant: ORIGINAL,
             name,
             seed: u64::from(seed),
             directory: &directory,

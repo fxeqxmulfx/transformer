@@ -11,9 +11,9 @@ mod values;
 
 #[test]
 fn canonical_model_and_input_boundaries() {
-    assert_eq!(crate::ARCHITECTURE, Variant::UnnormalizedController);
-    assert_eq!(crate::ARCHITECTURE.parameters(), 666_144);
-    assert_eq!(crate::DEFAULT_PASSES, 7);
+    assert_eq!(crate::ARCHITECTURE, Variant::NormalizedProjections);
+    assert_eq!(crate::ARCHITECTURE.parameters(), 666_152);
+    assert_eq!(crate::DEFAULT_PASSES, 5);
     assert!(crate::prediction_batch(&[]).is_err());
     assert!(crate::prediction_batch(&[0; lookup::POSITIONS + 1]).is_err());
     assert!(crate::prediction_batch(&[lookup::PADDING as u32]).is_err());
@@ -28,7 +28,8 @@ fn canonical_model_and_input_boundaries() {
 #[test]
 #[ignore = "uses CUDA"]
 fn train_resume_and_predict_with_the_historical_controller() {
-    use crate::{CapriMilliV7, engine, train};
+    use crate::{CapriMilliV7, engine, train_original};
+    let train = |path: &std::path::Path, seed, updates, stop| train_original(path, seed, updates, stop, false);
     let directory = std::env::temp_dir().join(format!("capri-milli-v7-test-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
     let variant = Variant::UnnormalizedController;
@@ -53,6 +54,7 @@ fn train_resume_and_predict_with_the_historical_controller() {
     };
     let mut network = CapriMilliV7::load(&directory).unwrap();
     assert_eq!(network.update(), 8);
+    assert_eq!(network.passes(), 7);
     for window in [0, 4, 9] {
         let tokens = batch[window * lookup::POSITIONS..=batch[ROWS + window] as usize]
             .iter()
@@ -70,7 +72,7 @@ fn train_resume_and_predict_with_the_historical_controller() {
 fn check_resumed_update(directory: &std::path::Path, saved: &[f32]) {
     use crate::engine::{self, Training};
     use capri_milli_mixed::schedule::{scalars, wsd};
-    let variant = crate::ARCHITECTURE;
+    let variant = crate::ORIGINAL;
     let parameters = variant.parameters();
     // Exercise a nonzero curriculum without waiting for validation at step 250.
     let checkpoint = directory.join("resume.bin");

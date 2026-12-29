@@ -1,12 +1,17 @@
 # Capri-Milli v7
 
-**Capri-Milli v7 uses the B3 architecture** with 666,144 parameters. It
-keeps the normalization sites of [v6](../capri_milli_v6) and repeats the
-two middle layers. The defaults are 30,000 training updates with one to
-five passes per update and seven passes at inference. On the twelve paired
-N-Hop Lookup seeds, seven passes reached **98.07%** overall and **96.40%**
-on ten-hop questions. See the [pass sweep](#is-the-b3-result-stable-across-training-seeds)
-for the variation across seeds.
+**Capri-Milli v7 is Norm-E.** The N-Hop Lookup model has 666,152 parameters.
+It repeats the two middle layers of [v6](../capri_milli_v6) with B3's
+direct controller, normalizes each value head and uses unit directions for
+the columns of all 40 block and controller projections. Eight learned
+gains start the controllers at the identity.
+
+Training draws one to five passes per update for 30,000 updates. Inference
+defaults to **five passes**, the best depth on each of the three frozen
+Norm-E checkpoints in the [pass sweep](#how-many-passes-do-the-norm-e-checkpoints-need).
+The [three paired KL0 runs](#three-paired-kl0-runs-per-architecture)
+gave 122,878 correct predictions out of 122,880 (**99.9984%**) on the
+same 40,960 questions. We selected the default after seeing those results.
 
 The previous pass leaves four normalized writes. Each controller reads them
 with its own learned query. With four prior weights of 1/√4 the total weight
@@ -16,11 +21,12 @@ is two. Both the controller and the gate use this scaled memory read.
 input = read(depthSources, depthQuery)
 message = 2 · weighted_sum(softmax(memory · messageQuery / √128), memory)
 hidden = narrow(concatenate(input, message))
-output = (1 − tanh(forget(hidden))) · input + tanh(admit(hidden)) · message
+forget, admit = split(gain · expand(hidden))
+output = (1 − tanh(forget)) · input + tanh(admit) · message
 ```
 
 The first pass uses the depth read directly. On later passes the gate adds
-no normalization of its inputs or output. The embedding, Q and K per head,
+no normalization of its inputs or output. The embedding, Q, K and V per head,
 and each Out and Down write still receive RMSNorm. The depth weight γ
 remains 1/√8 for all pass counts.
 
@@ -32,14 +38,18 @@ device zero. The trainer and inference runtime use the same GPU workspace size.
 ```sh
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 cargo build --release --locked
-target/release/capri-milli-v7 train --seed 101
-target/release/capri-milli-v7 evaluate runs/v7-seed-101
-target/release/capri-milli-v7 evaluate runs/v7-seed-101 --passes 5
-target/release/capri-milli-v7 predict runs/v7-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+target/release/capri-milli-v7 train --seed 101 --kl0
+target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101
+target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101 --passes 7
+target/release/capri-milli-v7 predict runs/v7-norm-e-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
 `train` runs a single v7 model. It defaults to seed 100 and saves under
-`runs/v7-seed-<seed>`. The file `model.txt` records the architecture, seed and
+`runs/v7-norm-e-seed-<seed>` or `runs/v7-norm-e-kl0-seed-<seed>` with
+`--kl0`. The reported Norm-E runs used `--kl0`. The former option
+`--normalize-projections` still selects Norm-E. Use `--original` for the
+original B3 architecture and its `runs/v7-seed-<seed>` directories.
+The file `model.txt` records the architecture, seed and
 schedule length. Set `--updates` to change the full schedule. Use
 `--stop-at 2500` to stop early and repeat the command without that option
 to resume. The trainer saves weights, both AdamW moments and the curriculum
@@ -50,8 +60,10 @@ At completion it writes `final.bin`. A matching completed run is left intact.
 test questions. Both inference commands accept a directory containing
 `final.bin` or the path to a weights file, including historical B3 checkpoints
 such as `runs/lookup/v7-B3-seed-100/final.bin`. They accept `--passes` from 1
-to 10. Keep the study's `scores.csv` beside older checkpoints to identify
-the variant. Bare historical weight files contain no architecture identifier.
+to 10. The loader identifies bare Norm-E weights by their eight extra
+parameters. Keep `model.txt` and any study `scores.csv` beside older
+weights. B3 and the value-only control have identical file sizes and
+default to seven passes. Without metadata this size is treated as B3.
 
 `predict` returns the highest-scoring letter index at the last input position.
 Supply up to 144 unpadded token IDs. The first five pairs associate names
@@ -69,17 +81,18 @@ the normalized embedding table.
 For a local demonstration with the original study artifacts, load the
 selected seed 105 checkpoint directly. It answered all 40,960 questions
 on this fixed test at seven passes. This is the highest score in the
-study, so use the twelve-seed results above to assess typical accuracy.
+study, so use the [twelve-seed results](#is-the-b3-result-stable-across-training-seeds)
+to assess typical B3 accuracy.
 
 ```sh
 target/release/capri-milli-v7 evaluate runs/lookup/v7-B3-seed-105
 target/release/capri-milli-v7 predict runs/lookup/v7-B3-seed-105/final.bin --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
-At the default seven passes, `evaluate` reproduced the original per-hop
+At the B3 default of seven passes, `evaluate` reproduced the original per-hop
 counts in `passes.csv` for all twelve frozen checkpoints (seeds 100–111).
 
-### Standalone training checks
+### Standalone B3 training checks
 
 Two additional training runs used the same 30,000-update schedule. These
 reruns are separate from the twelve original B3 checkpoints. The table
@@ -104,9 +117,9 @@ to 4,096 and 3,315. The run made four mistakes on shorter questions.
 Run the following in a fresh output directory for each seed.
 
 ```sh
-target/release/capri-milli-v7 train --seed 100 --stop-at 2500
-target/release/capri-milli-v7 train --seed 100
-target/release/capri-milli-v7 train --seed 101
+target/release/capri-milli-v7 train --original --seed 100 --stop-at 2500
+target/release/capri-milli-v7 train --original --seed 100
+target/release/capri-milli-v7 train --original --seed 101
 for seed in 100 101; do
     for passes in 5 7 10; do
         target/release/capri-milli-v7 evaluate "runs/v7-seed-$seed" --passes "$passes"
@@ -138,7 +151,7 @@ bound ten, once per pass count from one to ten by default. It checks both
 training paths. During checked training, each update checks one question
 from each of the 64 windows, cycling through the ten question positions.
 A single different bit or a nonfinite value stops the run before AdamW
-changes the weights. Checked runs use `runs/v7-kl0-seed-<seed>` by default.
+changes the weights. Checked B3 runs use `runs/v7-kl0-seed-<seed>` by default.
 Use a separate root for a checked curriculum experiment. A checkpoint
 cannot switch execution modes when resumed.
 
@@ -167,9 +180,9 @@ use fresh directories.
 ```sh
 root=runs/checked-replay
 runner=target/release/capri-milli-v7
-"$runner" train --seed 100 --kl0 --save "$root/continuous" --stop-at 2500
-"$runner" train --seed 100 --kl0 --save "$root/split" --stop-at 750
-"$runner" train --seed 100 --kl0 --save "$root/split" --stop-at 2500
+"$runner" train --original --seed 100 --kl0 --save "$root/continuous" --stop-at 2500
+"$runner" train --original --seed 100 --kl0 --save "$root/split" --stop-at 750
+"$runner" train --original --seed 100 --kl0 --save "$root/split" --stop-at 2500
 cmp "$root/continuous/resume.bin" "$root/split/resume.bin"
 ```
 
@@ -192,7 +205,7 @@ for queries and keys. Values receive no rotation or learned gain. Both models
 keep the same 666,144 parameters and the B3 controller. Keep `model.txt`
 next to `final.bin` when copying these checkpoints. The loader reads the
 architecture there for evaluation, prediction and KL0. A bare weights file
-without metadata defaults to original v7.
+of this size without metadata defaults to original B3.
 
 Compare final accuracy at seven passes on the fixed 40,960 test questions.
 Check five and ten passes separately. Both runs in each pair use identical
@@ -208,7 +221,9 @@ for seed in 100 101 102; do
     for variant in original normalized; do
         directory="$root/$variant-$seed"
         set -- --kl0 --seed "$seed" --save "$directory"
-        if [ "$variant" = normalized ]; then set -- "$@" --normalize-values; fi
+        if [ "$variant" = normalized ]; then set -- "$@" --normalize-values
+        else set -- "$@" --original
+        fi
         "$runner" train "$@" >>"$directory.log" 2>&1
         for passes in 5 7 10; do
             "$runner" evaluate "$directory" --passes "$passes" >"$directory/passes-$passes.csv"
@@ -224,7 +239,7 @@ Can a reader control the contribution of an input coordinate even when
 the learned column for that coordinate grows longer? Norm-E starts from
 the value-normalized variant above and changes the 24 block projections
 and the 16 controller projections. The historical controller called
-`v7-E` is a separate experiment. The default v7 architecture stays B3.
+`v7-E` is a separate experiment. Norm-E retains the B3 controller inputs.
 
 For a projection with n inputs and m outputs, let each nonzero column
 of the weight matrix have direction uᵢ = wᵢ / ‖wᵢ‖₂. The
@@ -373,7 +388,7 @@ half contains 451,632 triples. The split changes with the seed.
 | Division variant | Block projections | Value heads | Parameters |
 | --- | --- | --- | ---: |
 | `original` | Original v7 | Raw | 669,856 |
-| `projections` | Norm-E with eight gate gains | RMSNorm | 669,864 |
+| `v7` (alias `projections`) | Norm-E with eight gate gains | RMSNorm | 669,864 |
 
 The [division executable](src/bin/division.rs) uses the shared v7
 planner. It changes the vocabulary to 97 and the context to three
@@ -424,6 +439,8 @@ and at the stopping point. The separate `weights-STEP.bin` file and
 `division.txt` identify each evaluation checkpoint.
 
 ## Does sampling more long chains help?
+
+The `curriculum` command retains the original B3 architecture in both arms.
 
 The original sampler first draws a table count uniformly from zero to the
 current bound, then draws the starting pool uniformly. At bound b a question
@@ -510,7 +527,7 @@ together.
 ## Architecture study
 
 The following experiments retain their original variant labels, including
-`v7-B3` for the selected model. Use `study DIRECTORY` to reproduce the
+`v7-B3` for the controller selected before Norm-E. Use `study DIRECTORY` to reproduce the
 comparisons. The original directory-first invocation also works for the
 paths below.
 

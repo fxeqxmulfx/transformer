@@ -1,8 +1,8 @@
 //! Capri-Milli v7 for answer-first N-Hop Lookup.
 //!
-//! The model is the B3 configuration of the original controller study.
-//! It takes the current depth read and twice the memory mean directly into the
-//! gate controller, without restoring the magnitude of the mixed output.
+//! The default Norm-E architecture keeps the direct B3 controller, normalizes
+//! each projected value head and each block projection column, and learns
+//! eight gains that start with the feedback gates closed.
 mod checkpoint;
 mod curriculum;
 mod device;
@@ -32,9 +32,10 @@ pub use engine::{TEST_QUESTIONS, UPDATES};
 pub use model::MAXIMUM_PASSES;
 pub use race::study;
 
-const ARCHITECTURE: Variant = Variant::UnnormalizedController;
-/// Inference default selected on seeds 100–105. Training samples one to five.
-pub const DEFAULT_PASSES: usize = 7;
+const ARCHITECTURE: Variant = Variant::NormalizedProjections;
+const ORIGINAL: Variant = Variant::UnnormalizedController;
+/// Norm-E's best depth on all three paired seeds. Training samples one to five.
+pub const DEFAULT_PASSES: usize = 5;
 
 /// Train a single v7 model, preserving the full schedule across interruptions.
 /// The directory stores the run identity and the current optimizer checkpoint.
@@ -46,6 +47,11 @@ pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Res
 /// and gives every shared gradient a fixed reduction order.
 pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
     train_variant(directory, seed, updates, stop_at, checked, ARCHITECTURE)
+}
+
+/// Reproduce training with the original B3 weights and gate initialization.
+pub fn train_original(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, ORIGINAL)
 }
 
 /// Train the B3 control with one additional RMSNorm per projected value head.
@@ -81,7 +87,7 @@ fn train_variant(
     if updates > i32::MAX as usize || !(1..=updates).contains(&stop_at) {
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
     }
-    let architecture = if variant == ARCHITECTURE { "B3" } else { variant.name() };
+    let architecture = if variant == ORIGINAL { "B3" } else { variant.name() };
     let mut identity = format!(
         "Capri-Milli v7\ntask n-hop-lookup\narchitecture {architecture}\nseed {seed}\nupdates {updates}\nparameters {}\n",
         variant.parameters()
@@ -109,15 +115,8 @@ fn train_variant(
         }
         return Ok(());
     }
-    let training = Training {
-        variant,
-        name: if variant == ARCHITECTURE { "v7" } else { variant.name() },
-        seed: u64::from(seed),
-        directory,
-        matched: None,
-        updates,
-        stop_at,
-    };
+    let training =
+        Training { variant, name: variant.name(), seed: u64::from(seed), directory, matched: None, updates, stop_at };
     engine::train_with_curriculum(&mut Device::new(false), training, lookup::Curriculum::Original, checked)
 }
 
@@ -131,9 +130,9 @@ pub struct CapriMilliV7 {
 }
 
 impl CapriMilliV7 {
-    /// Load a v7 or historical B3 weights file at the default inference depth.
+    /// Use five passes for Norm-E and preserve seven for historical weights.
     pub fn load(checkpoint: &Path) -> Result<Self> {
-        Self::with_passes(checkpoint, DEFAULT_PASSES)
+        Self::load_at(checkpoint, None)
     }
 
     /// Load frozen weights with a fixed number of core passes.
@@ -141,26 +140,34 @@ impl CapriMilliV7 {
         if !(1..=MAXIMUM_PASSES).contains(&passes) {
             return Err(format!("passes must be between 1 and {MAXIMUM_PASSES}").into());
         }
+        Self::load_at(checkpoint, Some(passes))
+    }
+
+    fn load_at(checkpoint: &Path, passes: Option<usize>) -> Result<Self> {
         let path = if checkpoint.is_dir() { checkpoint.join("final.bin") } else { checkpoint.to_owned() };
         let manifest = path.with_file_name("model.txt");
         let variant = if manifest.try_exists()? {
             let identity = fs::read_to_string(manifest)?;
             match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {
-                Some("B3") => ARCHITECTURE,
+                Some("B3") => ORIGINAL,
                 Some(name) if name == Variant::NormalizedValues.name() => Variant::NormalizedValues,
                 Some(name) if name == Variant::NormalizedProjections.name() => Variant::NormalizedProjections,
                 _ => return Err("unknown architecture in model.txt".into()),
             }
-        } else {
+        } else if fs::metadata(&path)?.len() == (8 + 4 * ARCHITECTURE.parameters()) as u64 {
+            // The eight additional gains distinguish a bare Norm-E weights file.
             ARCHITECTURE
+        } else {
+            ORIGINAL
         };
+        let passes = passes.unwrap_or(if variant == ARCHITECTURE { DEFAULT_PASSES } else { 7 });
         // Old ablation weights have identical lengths. Check the original
         // label when the file is still next to its experiment scores.
         let scores = path.with_file_name("scores.csv");
         if scores.try_exists()? {
             let contents = fs::read_to_string(scores)?;
             let name = contents.lines().nth(1).and_then(|line| line.split(',').next());
-            if name != Some(variant.name()) && !(variant == ARCHITECTURE && name == Some("v7")) {
+            if name != Some(variant.name()) && !(variant == ORIGINAL && name == Some("v7")) {
                 return Err("expected weights from Capri-Milli v7 or the B3 study".into());
             }
         }
@@ -176,7 +183,11 @@ impl CapriMilliV7 {
     }
 
     pub fn name(&self) -> &'static str {
-        if self.variant == ARCHITECTURE { "v7" } else { self.variant.name() }
+        self.variant.name()
+    }
+
+    pub fn passes(&self) -> usize {
+        self.passes
     }
 
     pub fn update(&self) -> usize {

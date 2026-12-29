@@ -1,5 +1,5 @@
 use crate::{
-    ARCHITECTURE, CapriMilliV7, MAXIMUM_PASSES,
+    CapriMilliV7, MAXIMUM_PASSES, ORIGINAL,
     device::{Command, Device, kernel},
     lookup::{POSITIONS, ROWS},
     model::{Variant, WIDTH, ordered_training, plan},
@@ -15,13 +15,13 @@ fn head_symbol(reverse: usize, role: usize) -> String {
 
 #[test]
 fn only_projected_value_heads_change() {
-    assert_eq!(ARCHITECTURE.initial(100), NORMALIZED.initial(100));
+    assert_eq!(ORIGINAL.initial(100), NORMALIZED.initial(100));
     for passes in 1..=MAXIMUM_PASSES {
         for (training, ordered) in [(false, false), (true, false), (true, true)] {
             let commands = |variant| {
                 if ordered { ordered_training(variant, passes) } else { plan(variant, passes, training) }
             };
-            let mut expected = commands(ARCHITECTURE);
+            let mut expected = commands(ORIGINAL);
             for reverse in 0..=usize::from(training) {
                 let raw = head_symbol(reverse, 2);
                 let mut replacements = 0;

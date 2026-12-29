@@ -33,6 +33,20 @@ describe("Normalize on write, scale on read", () => {
     expect(text).toContain("dot(scale × query, key)");
   });
 
+  it("tracks the same two vectors as token values and projection columns", () => {
+    const lengths = [3, 1];
+    const mean = lengths.map(length => length / 2);
+    expect(text).toContain(`(${mean.join(", ")})`);
+    const head = mean.map((coordinate, index) => coordinate / (lengths[index] / Math.sqrt(2)));
+    const projection = mean.map((coordinate, index) => coordinate / lengths[index]);
+    expect(head).toEqual([Math.SQRT1_2, Math.SQRT1_2]);
+    expect(projection).toEqual([0.5, 0.5]);
+    expect(text).toContain("(√2/2, √2/2)");
+    expect(text).toContain("24 + 8 × 2 = 40 projections");
+    expect(text).toContain("gain × expand(hidden)");
+    expect(text).toContain("√(outputWidth / inputWidth)");
+  });
+
   it("matches the article’s natural-log scale to the head kernel’s base-two logarithm", () => {
     const coefficient = Number(attentionKernel.match(/mul\.rn\.f32\(scale,scale,([\d.]+)\)/)?.[1]);
     for (const position of [0, 1, 31, 143]) {
@@ -71,6 +85,19 @@ describe("Normalize on write, scale on read", () => {
       ["7", percent(474857), percent(482055)],
       ["10", percent(466393), percent(482400)],
     ]);
+  });
+
+  it("keeps the paired KL0 results separate from the historical controller study", () => {
+    const percent = (correct: number) => (100 * correct / (3 * 40960)).toFixed(4) + "%";
+    const table = normalizeOnWrite.sections.find(section => section.table?.headings.includes("v7 · Norm-E"))?.table;
+    expect(table?.rows).toEqual([
+      ["5", ...[100580, 106510, 122878].map(percent)],
+      ["7", ...[112701, 107492, 122503].map(percent)],
+      ["10", ...[122587, 118847, 120616].map(percent)],
+    ]);
+    expect(text).toContain("five as the v7 default");
+    expect(text).toContain("from 2 to 15");
+    expect(text).toContain("raised it to 377");
   });
 
   it("updates only through the reducer and resets the angle on returning", () => {
