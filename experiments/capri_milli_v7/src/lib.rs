@@ -1,0 +1,155 @@
+//! Capri-Milli v7 for answer-first N-Hop Lookup.
+//!
+//! The model is the B3 configuration of the original controller study.
+//! It takes the current depth read and twice the memory mean directly into the
+//! gate controller, without restoring the magnitude of the mixed output.
+mod device;
+mod engine;
+mod lookup;
+mod model;
+mod race;
+
+#[cfg(test)]
+#[path = "../../capri_milli_v6/src/reference.rs"]
+mod reference;
+#[cfg(test)]
+mod tests;
+
+use capri_milli_mixed::Result;
+use cudarc::driver::CudaGraph;
+use device::Device;
+use engine::Training;
+use model::{INPUT, LOGITS, Variant};
+use std::{fs, path::Path};
+
+pub use engine::{TEST_QUESTIONS, UPDATES};
+pub use model::MAXIMUM_PASSES;
+pub use race::study;
+
+const ARCHITECTURE: Variant = Variant::UnnormalizedController;
+/// Inference default selected on seeds 100–105. Training samples one to five.
+pub const DEFAULT_PASSES: usize = 7;
+
+/// Train a single v7 model, preserving the full schedule across interruptions.
+/// The directory stores the run identity and the current optimizer checkpoint.
+pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Result<()> {
+    if updates > i32::MAX as usize || !(1..=updates).contains(&stop_at) {
+        return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
+    }
+    let identity = format!(
+        "Capri-Milli v7\ntask n-hop-lookup\narchitecture B3\nseed {seed}\nupdates {updates}\nparameters {}\n",
+        ARCHITECTURE.parameters()
+    );
+    fs::create_dir_all(directory)?;
+    let manifest = directory.join("model.txt");
+    if manifest.try_exists()? {
+        if fs::read_to_string(&manifest)? != identity {
+            return Err("model, seed or schedule differs from the saved run".into());
+        }
+    } else {
+        if directory.join("resume.bin").try_exists()? || directory.join("final.bin").try_exists()? {
+            return Err("choose a new training directory or resume one with a v7 model.txt".into());
+        }
+        engine::replace(&manifest, identity.as_bytes());
+    }
+    let finished = directory.join("final.bin");
+    if finished.try_exists()? {
+        let (completed, _, _) = engine::read_checkpoint(&finished, ARCHITECTURE.parameters())?;
+        if completed != updates || completed > stop_at {
+            return Err(format!("saved final checkpoint is at update {completed}").into());
+        }
+        return Ok(());
+    }
+    let training = Training {
+        variant: ARCHITECTURE,
+        name: "v7",
+        seed: u64::from(seed),
+        directory,
+        matched: None,
+        updates,
+        stop_at,
+    };
+    engine::train(&mut Device::new(false), training)
+}
+
+/// A trained model with a reusable inference graph for one pass count.
+pub struct CapriMilliV7 {
+    graph: CudaGraph,
+    device: Device,
+    update: usize,
+}
+
+impl CapriMilliV7 {
+    /// Load a v7 or historical B3 weights file at the default inference depth.
+    pub fn load(checkpoint: &Path) -> Result<Self> {
+        Self::with_passes(checkpoint, DEFAULT_PASSES)
+    }
+
+    /// Load frozen weights with a fixed number of core passes.
+    pub fn with_passes(checkpoint: &Path, passes: usize) -> Result<Self> {
+        if !(1..=MAXIMUM_PASSES).contains(&passes) {
+            return Err(format!("passes must be between 1 and {MAXIMUM_PASSES}").into());
+        }
+        let path = if checkpoint.is_dir() { checkpoint.join("final.bin") } else { checkpoint.to_owned() };
+        // Old ablation weights have identical lengths. Check the original
+        // label when the file is still next to its experiment scores.
+        let scores = path.with_file_name("scores.csv");
+        if scores.try_exists()? {
+            let contents = fs::read_to_string(scores)?;
+            let name = contents.lines().nth(1).and_then(|line| line.split(',').next());
+            if name != Some(ARCHITECTURE.name()) && name != Some("v7") {
+                return Err("expected weights from Capri-Milli v7 or the B3 study".into());
+            }
+        }
+        let (update, _, weights) = engine::read_checkpoint(&path, ARCHITECTURE.parameters())?;
+        let mut device = Device::new(false);
+        device.upload(0, &weights);
+        device.upload(INPUT, &lookup::batch(lookup::TEST, 0, 11, false));
+        let plan = model::plan(ARCHITECTURE, passes, false);
+        device.execute(&plan);
+        device.wait();
+        let graph = device.capture(&plan);
+        Ok(Self { graph, device, update })
+    }
+
+    pub fn update(&self) -> usize {
+        self.update
+    }
+
+    /// Correct answers for each hop count from one through ten, 4,096 trials each.
+    pub fn evaluate(&mut self) -> [usize; 10] {
+        let counts = engine::score(&mut self.device, &self.graph, lookup::TEST, 11, TEST_QUESTIONS);
+        counts[1..].try_into().unwrap()
+    }
+
+    /// Five answer logits at the last token of an unpadded input window.
+    pub fn logits(&mut self, tokens: &[u32]) -> Result<[f32; 5]> {
+        let batch = prediction_batch(tokens)?;
+        self.device.upload(INPUT, &batch);
+        self.graph.launch()?;
+        let scores = self.device.download(LOGITS, 5);
+        if !scores.iter().all(|score| score.is_finite()) {
+            return Err("nonfinite prediction".into());
+        }
+        Ok(scores.try_into().unwrap())
+    }
+
+    /// Index of the highest-scoring answer letter, from zero through four.
+    pub fn predict(&mut self, tokens: &[u32]) -> Result<usize> {
+        Ok(engine::answer(&self.logits(tokens)?))
+    }
+}
+
+fn prediction_batch(tokens: &[u32]) -> Result<Vec<f32>> {
+    if !(1..=lookup::POSITIONS).contains(&tokens.len()) || tokens.iter().any(|&token| token as usize >= lookup::PADDING)
+    {
+        return Err("expected 1 to 144 unpadded token IDs in 0..=66".into());
+    }
+    let mut batch = vec![0.; lookup::ROWS + 2 * lookup::SAMPLES];
+    batch[..lookup::ROWS].fill(lookup::PADDING as f32);
+    for (slot, &token) in batch.iter_mut().zip(tokens) {
+        *slot = token as f32;
+    }
+    batch[lookup::ROWS] = (tokens.len() - 1) as f32;
+    Ok(batch)
+}

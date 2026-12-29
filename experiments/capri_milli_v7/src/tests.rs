@@ -6,6 +6,61 @@ use crate::{
 };
 use capri_milli_mixed::data::Random;
 
+#[test]
+fn canonical_model_and_input_boundaries() {
+    assert_eq!(crate::ARCHITECTURE, Variant::UnnormalizedController);
+    assert_eq!(crate::ARCHITECTURE.parameters(), 666_144);
+    assert_eq!(crate::DEFAULT_PASSES, 7);
+    assert!(crate::prediction_batch(&[]).is_err());
+    assert!(crate::prediction_batch(&[0; lookup::POSITIONS + 1]).is_err());
+    assert!(crate::prediction_batch(&[lookup::PADDING as u32]).is_err());
+    assert!(crate::prediction_batch(&[u32::MAX]).is_err());
+    let full = crate::prediction_batch(&[66; lookup::POSITIONS]).unwrap();
+    assert_eq!(full[ROWS], (lookup::POSITIONS - 1) as f32);
+    for passes in [0, 11] {
+        assert!(crate::CapriMilliV7::with_passes(std::path::Path::new("unused"), passes).is_err());
+    }
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn train_resume_and_predict_with_the_historical_controller() {
+    use crate::{CapriMilliV7, engine, train};
+    let directory = std::env::temp_dir().join(format!("capri-milli-v7-test-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let variant = Variant::UnnormalizedController;
+    let parameters = variant.parameters();
+    train(&directory, 100, 8, 3).unwrap();
+    let (update, _, saved) = engine::read_checkpoint(&directory.join("resume.bin"), 3 * parameters).unwrap();
+    assert_eq!(update, 3);
+    assert!(saved[parameters..].iter().any(|&value| value != 0.));
+    assert!(!directory.join("final.bin").exists());
+    assert!(train(&directory, 101, 8, 8).is_err());
+    assert!(train(&directory, 100, 9, 9).is_err());
+    train(&directory, 100, 8, 8).unwrap();
+    let (completed, _, weights) = engine::read_checkpoint(&directory.join("final.bin"), parameters).unwrap();
+    assert_eq!(completed, 8);
+    assert_ne!(&saved[..parameters], weights.as_slice());
+    let batch = lookup::batch(lookup::TEST, 0, 11, false);
+    let expected = {
+        let mut device = Device::new(false);
+        device.upload(INPUT, &batch);
+        score(&mut device, variant, 7, &weights)
+    };
+    let mut network = CapriMilliV7::load(&directory).unwrap();
+    assert_eq!(network.update(), 8);
+    for window in [0, 4, 9] {
+        let tokens = batch[window * lookup::POSITIONS..=batch[ROWS + window] as usize]
+            .iter()
+            .map(|value| *value as u32)
+            .collect::<Vec<_>>();
+        let logits = network.logits(&tokens).unwrap();
+        assert_eq!(logits, expected[window * 5..][..5]);
+        assert_eq!(network.predict(&tokens).unwrap(), engine::answer(&logits));
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 fn feedback_variants() -> impl Iterator<Item = Variant> {
     (1..=6).map(Variant::from_index).chain([Variant::UnnormalizedController])
 }

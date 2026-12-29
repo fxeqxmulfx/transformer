@@ -11,7 +11,7 @@ const LETTERS: usize = 5;
 const NAMES: usize = 60;
 const TABLE: usize = LETTERS + NAMES;
 const QUESTION: usize = TABLE + 1;
-const PADDING: usize = QUESTION + 1;
+pub const PADDING: usize = QUESTION + 1;
 pub const VOCABULARY: usize = PADDING + 1;
 pub const SAMPLES: usize = WINDOWS * QUESTIONS;
 

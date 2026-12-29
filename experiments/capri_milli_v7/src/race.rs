@@ -1,49 +1,16 @@
-//! One independent directory per seed and architecture. A restart begins at the
-//! last complete checkpoint, including both AdamW moments and the curriculum.
-pub mod report;
+//! The original architecture comparisons, kept separate from single-model training.
+mod report;
 use crate::{
     device::{Command, Device},
-    lookup::{self, SAMPLES, WINDOWS},
-    model::{self, INPUT, LOGITS, Variant},
+    engine::{self, TEST_QUESTIONS, Training, UPDATES, capture, load, replace, score},
+    lookup::{self, SAMPLES},
+    model::{self, INPUT, Variant},
 };
-use capri_milli_mixed::schedule::{scalars, wsd};
-use cudarc::driver::CudaGraph;
-use std::{fs, io::Write, path::Path, time::Instant};
+use std::{fs, io::Write, path::Path};
 
-const UPDATES: usize = 30_000;
-const TEST_QUESTIONS: usize = 40960;
-const REPORT: usize = 250;
-const PERIOD: usize = 2500;
 const BUDGETS: [usize; 5] = [1, 2, 3, 5, 10];
 const SCORE_HEADER: &str =
     "model,seed,stage,update,passes,correct,questions,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10\n";
-
-fn replace(path: &Path, bytes: &[u8]) {
-    let temporary = path.with_extension("partial");
-    fs::write(&temporary, bytes).unwrap();
-    fs::rename(temporary, path).unwrap();
-}
-
-fn checkpoint(device: &Device, path: &Path, count: usize, update: usize, bound: usize) {
-    let values = device.download(0, count);
-    assert!(values.iter().all(|value| value.is_finite()), "nonfinite state at {update}");
-    let mut bytes = Vec::with_capacity(8 + 4 * count);
-    bytes.extend_from_slice(&(update as u32).to_le_bytes());
-    bytes.extend_from_slice(&(bound as u32).to_le_bytes());
-    for value in values {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    replace(path, &bytes);
-}
-
-fn load(device: &mut Device, path: &Path, count: usize) -> (usize, usize) {
-    let bytes = fs::read(path).unwrap();
-    assert_eq!(bytes.len(), 8 + count * 4);
-    let values: Vec<f32> = bytes[8..].as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
-    device.upload(0, &values);
-    let header = |start| u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
-    (header(0), header(4))
-}
 
 fn products(commands: &[Command]) -> u64 {
     let matrices: u64 = commands
@@ -81,81 +48,6 @@ fn budget(seed: u64) -> Budget {
     Budget { matched, matched_cost, baseline_cost: target, extended: (total / costs[0]) as usize, full_cost: total }
 }
 
-fn score(device: &mut Device, graph: &CudaGraph, seed: u64, bound: usize, questions: usize) -> [usize; 11] {
-    let mut correct = [0; 11];
-    for first in (0..questions).step_by(WINDOWS) {
-        let batch = lookup::batch(seed, first, bound, false);
-        device.upload(INPUT, &batch);
-        graph.launch().unwrap();
-        let logits = device.download(LOGITS, WINDOWS * 5);
-        for (window, choices) in logits.as_chunks::<5>().0.iter().enumerate() {
-            assert!(choices.iter().all(|score| score.is_finite()), "nonfinite evaluation");
-            let answer = (1..5).fold(0, |best, index| if choices[index] > choices[best] { index } else { best });
-            let hops = if bound > 10 { 1 + (first + window) % 10 } else { bound };
-            correct[hops] += usize::from(answer == batch[lookup::ROWS + SAMPLES + window] as usize);
-        }
-    }
-    correct
-}
-
-fn capture(device: &Device, variant: Variant, passes: usize, training: bool) -> CudaGraph {
-    let commands = model::plan(variant, passes, training);
-    device.capture(&commands)
-}
-
-fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize, updates: usize) {
-    let initial = variant.initial(seed);
-    let parameters = initial.len();
-    let loops = if variant == Variant::Baseline { 1 } else { 5 };
-    let latest = directory.join("resume.bin");
-    let mut fresh = initial;
-    fresh.resize(parameters * 3, 0.);
-    device.upload(0, &fresh);
-    let mut warmup = lookup::batch(seed, 0, 0, true);
-    warmup.extend_from_slice(&[1., 0., 1.]);
-    device.upload(INPUT, &warmup);
-    device.execute(&model::plan(variant, loops, true));
-    device.wait();
-    let graphs: Vec<_> = (1..=loops).map(|passes| capture(device, variant, passes, true)).collect();
-    let validation = capture(device, variant, loops, false);
-    let (completed, mut bound) = if latest.is_file() {
-        load(device, &latest, parameters * 3)
-    } else {
-        device.upload(0, &fresh);
-        (0, 0)
-    };
-    let start = Instant::now();
-    println!(
-        "start {} seed {seed} parameters {parameters} completed {completed} matched {matched} updates {updates}",
-        variant.name()
-    );
-    for update in completed + 1..=updates {
-        let passes = if loops == 1 { 1 } else { lookup::passes(seed, update) };
-        let mut batch = lookup::batch(seed, (update - 1) * WINDOWS, bound, true);
-        batch.extend_from_slice(&scalars(update, wsd(update, updates), 0.001, 0.1));
-        device.upload(INPUT, &batch);
-        graphs[passes - 1].launch().unwrap();
-        if update % REPORT == 0 {
-            let count = score(device, &validation, lookup::VALIDATION, bound, 512)[bound];
-            println!(
-                "step {} {seed} {update} bound {bound} correct {count}/512 seconds {:.2}",
-                variant.name(),
-                start.elapsed().as_secs_f64()
-            );
-            if count * 10 >= 9 * 512 && bound < 10 {
-                bound += 1;
-            }
-        }
-        if update == matched && loops > 1 {
-            checkpoint(device, &directory.join("matched.bin"), parameters, update, bound);
-        }
-        if update % PERIOD == 0 {
-            checkpoint(device, &latest, parameters * 3, update, bound);
-        }
-    }
-    checkpoint(device, &directory.join("final.bin"), parameters, updates, bound);
-}
-
 fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, matched: usize, updates: usize) {
     let parameters = variant.initial(seed).len();
     let mut results = String::from(SCORE_HEADER);
@@ -189,7 +81,7 @@ fn score_line(name: &str, seed: u64, stage: &str, update: usize, passes: usize, 
 
 /// Fill the missing pass counts on frozen final weights. Replay five passes
 /// as a control before accepting any extra measurements for this checkpoint.
-pub fn sweep(root: &Path, seeds: [u64; 6], variants: [Variant; 2]) {
+fn sweep(root: &Path, seeds: [u64; 6], variants: [Variant; 2]) {
     let mut device = Device::new(false);
     let limits = seeds.map(|seed| budget(seed).matched);
     report::header(seeds);
@@ -235,7 +127,7 @@ pub fn sweep(root: &Path, seeds: [u64; 6], variants: [Variant; 2]) {
     }
 }
 
-pub fn run(root: &Path, seeds: impl IntoIterator<Item = u64>, variants: &[Variant], extended: bool) {
+fn run(root: &Path, seeds: impl IntoIterator<Item = u64>, variants: &[Variant], extended: bool) {
     fs::create_dir_all(root).unwrap();
     let mut device = Device::new(false);
     for seed in seeds {
@@ -252,7 +144,19 @@ pub fn run(root: &Path, seeds: impl IntoIterator<Item = u64>, variants: &[Varian
                 continue;
             }
             if !directory.join("final.bin").exists() {
-                train(&mut device, variant, seed, &directory, matched, updates);
+                engine::train(
+                    &mut device,
+                    Training {
+                        variant,
+                        name: variant.name(),
+                        seed,
+                        directory: &directory,
+                        matched: (variant != Variant::Baseline).then_some(matched),
+                        updates,
+                        stop_at: updates,
+                    },
+                )
+                .unwrap();
             }
             evaluate(&mut device, variant, seed, &directory, matched, updates);
             println!("complete {name} seed {seed}");
@@ -278,5 +182,52 @@ fn matched_budget_uses_the_last_affordable_whole_update() {
         assert!(total <= target && total + next > target);
         assert!(extended as u64 * baseline <= full_cost && (extended + 1) as u64 * baseline > full_cost);
         assert!(extended > UPDATES);
+    }
+}
+
+pub fn study(root: &Path, arguments: Vec<std::ffi::OsString>) {
+    if arguments == ["--explore"] {
+        report::explore(root);
+        return;
+    }
+    let mut replicate = false;
+    let mut report = false;
+    let mut extended = false;
+    let mut unnormalized_controller = false;
+    let mut controller_replication = false;
+    let mut pass_sweep = false;
+    for flag in arguments {
+        match flag.to_str() {
+            Some("--replicate") => replicate = true,
+            Some("--report") => report = true,
+            Some("--long-baseline") => extended = true,
+            Some("--unnormalized-controller") => unnormalized_controller = true,
+            Some("--controller-replication") => controller_replication = true,
+            Some("--pass-sweep") => pass_sweep = true,
+            _ => panic!("unknown option {flag:?} or incompatible use of --explore"),
+        }
+    }
+    if unnormalized_controller || controller_replication || pass_sweep {
+        assert!(!extended && !replicate, "controller studies use separate six-seed groups");
+        assert!(!unnormalized_controller || !(controller_replication || pass_sweep));
+        let seeds =
+            if controller_replication { [106, 107, 108, 109, 110, 111] } else { [100, 101, 102, 103, 104, 105] };
+        let pair = [Variant::from_index(2), Variant::UnnormalizedController];
+        if pass_sweep {
+            assert!(!report, "--pass-sweep prints its own report");
+            sweep(root, seeds, pair);
+        } else if report {
+            report::compare(root, seeds, &pair.map(Variant::name));
+        } else {
+            run(root, seeds, if controller_replication { &pair } else { &pair[1..] }, false);
+        }
+        return;
+    }
+    let seeds = if replicate { [103, 104, 105] } else { [100, 101, 102] };
+    if report {
+        report::compare(root, seeds, &report::original_models());
+    } else {
+        let variants = (0..=if extended { 0 } else { 6 }).map(Variant::from_index).collect::<Vec<_>>();
+        run(root, seeds, &variants, extended);
     }
 }

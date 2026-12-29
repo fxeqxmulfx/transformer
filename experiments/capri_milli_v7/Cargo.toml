@@ -3,7 +3,7 @@ name = "capri-milli-v7"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Paired N-Hop Lookup training of Capri-Milli v6 and six feedback variants"
+description = "Capri-Milli v7 with recurrent attention over four normalized writes for N-Hop Lookup"
 
 [workspace]
 

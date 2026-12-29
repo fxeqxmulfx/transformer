@@ -1,5 +1,76 @@
 # Capri-Milli v7
 
+**Capri-Milli v7 uses the B3 architecture** with 666,144 parameters. It
+keeps the normalization sites of [v6](../capri_milli_v6) and repeats the
+two middle layers. The defaults are 30,000 training updates with one to
+five passes per update and seven passes at inference. On the twelve paired
+N-Hop Lookup seeds, seven passes reached **98.07%** overall and **96.40%**
+on ten-hop questions. See the [pass sweep](#is-the-b3-result-stable-across-training-seeds)
+for the variation across seeds.
+
+The previous pass leaves four normalized writes. Each controller reads them
+with its own learned query. With four prior weights of 1/√4 the total weight
+is two. Both the controller and the gate use this scaled memory read.
+
+```text
+input = read(depthSources, depthQuery)
+message = 2 · weighted_sum(softmax(memory · messageQuery / √128), memory)
+hidden = narrow(concatenate(input, message))
+output = (1 − tanh(forget(hidden))) · input + tanh(admit(hidden)) · message
+```
+
+The first pass uses the depth read directly. On later passes the gate adds
+no normalization of its inputs or output. The embedding, Q and K per head,
+and each Out and Down write still receive RMSNorm. The depth weight γ
+remains 1/√8 for all pass counts.
+
+## Train and use v7
+
+Run in this directory with CUDA 13, cuBLAS and at least 11 GiB free on
+device zero. The trainer and inference runtime use the same GPU workspace size.
+
+```sh
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+target/release/capri-milli-v7 train --seed 100 --save runs/v7-seed-100
+target/release/capri-milli-v7 evaluate runs/v7-seed-100
+target/release/capri-milli-v7 evaluate runs/v7-seed-100 --passes 5
+target/release/capri-milli-v7 predict runs/v7-seed-100 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+```
+
+`train` runs a single v7 model. It defaults to seed 100 and saves under
+`runs/v7-seed-<seed>`. The file `model.txt` records the architecture, seed and
+schedule length. Set `--updates` to change the full schedule. Use
+`--stop-at 2500` to stop early and repeat the command without that option
+to resume. The trainer saves weights, both AdamW moments and the curriculum
+bound in `resume.bin` every 2,500 updates and at the requested stopping point.
+At completion it writes `final.bin`. A matching completed run is left intact.
+
+`evaluate` reports accuracy and the ten per-hop counts on the original 40,960
+test questions. Both inference commands accept a directory containing
+`final.bin` or the path to a weights file, including historical B3 checkpoints
+such as `runs/lookup/v7-B3-seed-100/final.bin`. They accept `--passes` from 1
+to 10. Keep the study's `scores.csv` beside older checkpoints to identify
+the variant. Bare historical weight files contain no architecture identifier.
+
+`predict` returns the highest-scoring letter index at the last input position.
+Supply up to 144 unpadded token IDs. The first five pairs associate names
+5–64 with letters 0–4. Each table starts with 65 and contains five name
+pairs, in reverse table order. A question starts with 66 followed by the
+name to look up. In the example, 12 maps to 7 and the answer for 7 is 2.
+
+The [Rust interface](src/lib.rs) exposes `train`, `CapriMilliV7::load` and
+`CapriMilliV7::with_passes`. Reuse the loaded model for `logits`, `predict`
+or `evaluate` calls. The classifier scores the five answer letters using
+the normalized embedding table.
+
+## Architecture study
+
+The following experiments retain their original variant labels, including
+`v7-B3` for the selected model. Use `study DIRECTORY` to reproduce the
+comparisons. The original directory-first invocation also works for the
+paths below.
+
 Can a second attention over depth, reading four writes from the previous pass,
 extend how many lookups the [v6](../capri_milli_v6) model can follow? Compare
 the three message scales below with and without restoring the scale of the
@@ -168,9 +239,9 @@ This comparison measures matrix work. Elapsed time is logged separately.
 Test accuracy uses 4,096 fresh single-question windows per hop count from one
 to ten. A question starts at the first table and chance is 20%. The v6
 prediction is independent of the pass count, so we evaluate it once.
-Every v7 checkpoint is evaluated at 1, 2, 3, 5 and 10 passes.
+The study evaluates each v7 checkpoint at 1, 2, 3, 5 and 10 passes.
 
-## Reproduction
+## Reproduce the architecture study
 
 Run in this directory with CUDA 13, cuBLAS and at least 11 GiB free on device
 zero. The original runs use an RTX 5070 Ti. Run the GPU tests and the cohort
@@ -182,8 +253,8 @@ cargo build --release --locked
 cargo test --release --locked -- --include-ignored --test-threads=1 --nocapture
 cargo clippy --release --locked --all-targets -- -D warnings
 mkdir -p runs/lookup
-target/release/capri-milli-v7 runs/lookup >>runs/lookup/progress.log 2>&1
-target/release/capri-milli-v7 runs/lookup --report >runs/lookup/comparison.csv
+target/release/capri-milli-v7 study runs/lookup >>runs/lookup/progress.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --report >runs/lookup/comparison.csv
 ```
 
 Use a fresh directory to start over. Run the same command in the existing
@@ -214,8 +285,8 @@ and 89,076 v6 updates for seeds 100, 101 and 102. No v6 run continues from
 a cooled-down checkpoint.
 
 ```sh
-target/release/capri-milli-v7 runs/lookup --long-baseline >>runs/lookup/extended.log 2>&1
-target/release/capri-milli-v7 runs/lookup --report >runs/lookup/comparison.csv
+target/release/capri-milli-v7 study runs/lookup --long-baseline >>runs/lookup/extended.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --report >runs/lookup/comparison.csv
 ```
 
 We repeated the full protocol on seeds 103, 104 and 105 after observing
@@ -225,9 +296,9 @@ training draws, pass counts and initialization. The validation and test
 questions stay fixed.
 
 ```sh
-target/release/capri-milli-v7 runs/lookup --replicate >>runs/lookup/replication.log 2>&1
-target/release/capri-milli-v7 runs/lookup --replicate --long-baseline >>runs/lookup/replication.log 2>&1
-target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/replication.csv
+target/release/capri-milli-v7 study runs/lookup --replicate >>runs/lookup/replication.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --replicate --long-baseline >>runs/lookup/replication.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --replicate --report >runs/lookup/replication.csv
 ```
 
 ## Does B need the two controller normalizations?
@@ -269,8 +340,8 @@ and B3. The curriculum can advance at different times. The primary metric
 is test accuracy at five passes after 30,000 updates.
 
 ```sh
-target/release/capri-milli-v7 runs/lookup --unnormalized-controller >>runs/lookup/controller.log 2>&1
-target/release/capri-milli-v7 runs/lookup --unnormalized-controller --report >runs/lookup/controller.csv
+target/release/capri-milli-v7 study runs/lookup --unnormalized-controller >>runs/lookup/controller.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --unnormalized-controller --report >runs/lookup/controller.csv
 ```
 
 ## Is the B3 result stable across training seeds?
@@ -338,10 +409,10 @@ seeds. The 40,960 test questions stay fixed throughout, so this checks
 training variability on one test set.
 
 ```sh
-target/release/capri-milli-v7 runs/lookup --pass-sweep >runs/lookup/initial-passes.csv
-target/release/capri-milli-v7 runs/lookup --controller-replication >>runs/lookup/stability.log 2>&1
-target/release/capri-milli-v7 runs/lookup --controller-replication --report >runs/lookup/stability.csv
-target/release/capri-milli-v7 runs/lookup --controller-replication --pass-sweep >runs/lookup/replication-passes.csv
+target/release/capri-milli-v7 study runs/lookup --pass-sweep >runs/lookup/initial-passes.csv
+target/release/capri-milli-v7 study runs/lookup --controller-replication >>runs/lookup/stability.log 2>&1
+target/release/capri-milli-v7 study runs/lookup --controller-replication --report >runs/lookup/stability.csv
+target/release/capri-milli-v7 study runs/lookup --controller-replication --pass-sweep >runs/lookup/replication-passes.csv
 ```
 
 Each sweep requires the six pairs of final checkpoints and their original
@@ -354,7 +425,7 @@ percentages for each seed and each hop length at all ten pass counts.
 ## Inspect the paired results
 
 ```sh
-target/release/capri-milli-v7 runs/lookup --explore
+target/release/capri-milli-v7 study runs/lookup --explore
 ```
 
 Open `runs/lookup/lookup-accuracy.html` locally. It starts with D and F at ten

@@ -1,61 +1,110 @@
-mod device;
-mod lookup;
-mod model;
+use capri_milli_mixed::Result;
+use capri_milli_v7::{self as model, CapriMilliV7, DEFAULT_PASSES, TEST_QUESTIONS, UPDATES};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
-mod race;
-#[cfg(test)]
-#[path = "../../capri_milli_v6/src/reference.rs"]
-mod reference;
-#[cfg(test)]
-mod tests;
+const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
+  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE]
+  capri-milli-v7 evaluate CHECKPOINT [--passes 7]
+  capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
+  capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
 
-fn main() {
-    let mut arguments = std::env::args_os().skip(1);
-    let directory = arguments.next().expect("supply a run directory");
-    let root = std::path::Path::new(&directory);
-    let arguments: Vec<_> = arguments.collect();
-    if arguments == ["--explore"] {
-        race::report::explore(root);
-        return;
-    }
-    let mut replicate = false;
-    let mut report = false;
-    let mut extended = false;
-    let mut unnormalized_controller = false;
-    let mut controller_replication = false;
-    let mut pass_sweep = false;
-    for flag in arguments {
+Training saves to runs/v7-seed-SEED by default and resumes a matching run.
+CHECKPOINT accepts a v7 or B3 run directory or a weights file.
+Training draws 1–5 passes. Inference accepts 1–10 passes.";
+
+fn train(arguments: &[OsString]) -> Result<()> {
+    let mut seed = 100;
+    let mut directory = None;
+    let mut updates = UPDATES;
+    let mut stop_at = None;
+    for pair in arguments.chunks(2) {
+        let [flag, value] = pair else { return Err("missing training option value".into()) };
         match flag.to_str() {
-            Some("--replicate") => replicate = true,
-            Some("--report") => report = true,
-            Some("--long-baseline") => extended = true,
-            Some("--unnormalized-controller") => unnormalized_controller = true,
-            Some("--controller-replication") => controller_replication = true,
-            Some("--pass-sweep") => pass_sweep = true,
-            _ => panic!("unknown option {flag:?} or incompatible use of --explore"),
+            Some("--seed") => seed = value.to_string_lossy().parse()?,
+            Some("--save") => directory = Some(PathBuf::from(value)),
+            Some("--updates") => updates = value.to_string_lossy().parse()?,
+            Some("--stop-at") => stop_at = Some(value.to_string_lossy().parse()?),
+            _ => return Err(format!("unknown training option {flag:?}").into()),
         }
     }
-    if unnormalized_controller || controller_replication || pass_sweep {
-        assert!(!extended && !replicate, "controller studies use separate six-seed groups");
-        assert!(!unnormalized_controller || !(controller_replication || pass_sweep));
-        let seeds =
-            if controller_replication { [106, 107, 108, 109, 110, 111] } else { [100, 101, 102, 103, 104, 105] };
-        let pair = [model::Variant::from_index(2), model::Variant::UnnormalizedController];
-        if pass_sweep {
-            assert!(!report, "--pass-sweep prints its own report");
-            race::sweep(root, seeds, pair);
-        } else if report {
-            race::report::compare(root, seeds, &pair.map(model::Variant::name));
-        } else {
-            race::run(root, seeds, if controller_replication { &pair } else { &pair[1..] }, false);
+    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/v7-seed-{seed}")));
+    let stop_at = stop_at.unwrap_or(updates);
+    model::train(&directory, seed, updates, stop_at)?;
+    let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
+    println!("v7 seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
+    Ok(())
+}
+
+fn inference(arguments: &[OsString], predict: bool) -> Result<()> {
+    let (checkpoint, options) = arguments.split_first().ok_or("supply a checkpoint")?;
+    let mut passes = DEFAULT_PASSES;
+    let mut tokens = None;
+    for pair in options.chunks(2) {
+        let [flag, value] = pair else { return Err("missing inference option value".into()) };
+        match flag.to_str() {
+            Some("--passes") => passes = value.to_string_lossy().parse()?,
+            Some("--tokens") if predict => {
+                let values = value.to_string_lossy();
+                tokens = Some(
+                    values
+                        .split(',')
+                        .map(|value| value.trim().parse::<u32>())
+                        .collect::<std::result::Result<Vec<_>, _>>()?,
+                );
+            }
+            _ => return Err(format!("unknown inference option {flag:?}").into()),
         }
-        return;
     }
-    let seeds = if replicate { [103, 104, 105] } else { [100, 101, 102] };
-    if report {
-        race::report::compare(root, seeds, &race::report::original_models());
+    if predict && tokens.is_none() {
+        return Err("predict requires --tokens with comma-separated token IDs".into());
+    }
+    let mut network = CapriMilliV7::with_passes(Path::new(checkpoint), passes)?;
+    if let Some(tokens) = tokens {
+        println!("{}", network.predict(&tokens)?);
     } else {
-        let variants = (0..=if extended { 0 } else { 6 }).map(model::Variant::from_index).collect::<Vec<_>>();
-        race::run(root, seeds, &variants, extended);
+        let counts = network.evaluate();
+        let correct = counts.iter().sum::<usize>();
+        println!(
+            "model,update,passes,correct,questions,accuracy_percent,hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10"
+        );
+        let cells = counts.map(|value| value.to_string()).join(",");
+        println!(
+            "v7,{},{passes},{correct},{TEST_QUESTIONS},{:.4},{cells}",
+            network.update(),
+            100. * correct as f64 / TEST_QUESTIONS as f64
+        );
     }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let mut arguments = std::env::args_os().skip(1);
+    let Some(command) = arguments.next() else {
+        println!("{USAGE}");
+        return Ok(());
+    };
+    let arguments: Vec<_> = arguments.collect();
+    if arguments == ["--help"] {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    match command.to_str() {
+        Some("--help" | "help") => println!("{USAGE}"),
+        Some("train") => return train(&arguments),
+        Some("evaluate") => return inference(&arguments, false),
+        Some("predict") => return inference(&arguments, true),
+        Some("study") => {
+            let (root, options) = arguments.split_first().ok_or("supply a study directory")?;
+            model::study(Path::new(&root), options.to_owned());
+        }
+        // Retain the historical directory-first study commands.
+        _ if Path::new(&command).is_dir() || Path::new(&command).components().count() > 1 => {
+            model::study(Path::new(&command), arguments);
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
 }

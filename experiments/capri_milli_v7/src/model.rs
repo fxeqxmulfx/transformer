@@ -9,6 +9,7 @@ use capri_milli_mixed::{
 };
 
 pub const WIDTH: usize = 128;
+pub const MAXIMUM_PASSES: usize = 10;
 const RANK: usize = 64;
 const ELEMENTS: usize = ROWS * WIDTH;
 const GATE_MATRIX: usize = 2 * WIDTH * RANK;
@@ -29,6 +30,10 @@ pub enum Variant {
 }
 
 impl Variant {
+    pub fn parameters(self) -> usize {
+        if self == Self::Baseline { shape().parameters() + 8 * WIDTH } else { matrices() + 16 * GATE_MATRIX }
+    }
+
     pub fn from_index(index: usize) -> Self {
         assert!(index <= 6);
         if index == 0 { Self::Baseline } else { Self::Feedback { mode: (index - 1) % 3, preserve: index > 3 } }
@@ -55,6 +60,7 @@ impl Variant {
                 weights.resize(weights.len() + GATE_MATRIX, 0.0);
             }
         }
+        assert_eq!(weights.len(), self.parameters());
         assert!(3 * weights.len() <= INPUT);
         weights
     }
@@ -263,9 +269,9 @@ impl Planner {
 }
 
 pub fn plan(variant: Variant, passes: usize, training: bool) -> Vec<Command> {
-    assert!((1..=10).contains(&passes));
+    assert!((1..=MAXIMUM_PASSES).contains(&passes));
     assert!(variant != Variant::Baseline || passes == 1);
-    let parameters = variant.initial(0).len();
+    let parameters = variant.parameters();
     let mut planner = Planner { variant, cursor: SCRATCH, forward: vec![], backward: vec![] };
     planner.shared(0, parameters);
     let table = planner.reserve(VOCABULARY * WIDTH);
