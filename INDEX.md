@@ -10925,19 +10925,19 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`continued_training`](src/Transformer/CapriMilli/V7/Division.lean#L101) | theorem | proved |
 | [`decay_counts`](src/Transformer/CapriMilli/V7/Division.lean#L111) | theorem | proved |
 
-**[Transformer.CapriMilli.V7.Geometry](src/Transformer/CapriMilli/V7/Geometry.lean)** — 108 lines
+**[Transformer.CapriMilli.V7.Geometry](src/Transformer/CapriMilli/V7/Geometry.lean)** — 107 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`stabilized_square`](src/Transformer/CapriMilli/V7/Geometry.lean#L24) | theorem | proved |
 | [`write_bounds`](src/Transformer/CapriMilli/V7/Geometry.lean#L43) | theorem | proved |
-| [`message_perpendicular`](src/Transformer/CapriMilli/V7/Geometry.lean#L53) | theorem | proved |
-| [`axes`](src/Transformer/CapriMilli/V7/Geometry.lean#L66) | def |  |
-| [`message_pairs`](src/Transformer/CapriMilli/V7/Geometry.lean#L79) | theorem | proved |
-| [`message_pairs_square`](src/Transformer/CapriMilli/V7/Geometry.lean#L88) | theorem | proved |
-| [`message_extremes`](src/Transformer/CapriMilli/V7/Geometry.lean#L102) | theorem | proved |
+| [`message_perpendicular`](src/Transformer/CapriMilli/V7/Geometry.lean#L52) | theorem | proved |
+| [`axes`](src/Transformer/CapriMilli/V7/Geometry.lean#L65) | def |  |
+| [`message_pairs`](src/Transformer/CapriMilli/V7/Geometry.lean#L78) | theorem | proved |
+| [`message_pairs_square`](src/Transformer/CapriMilli/V7/Geometry.lean#L87) | theorem | proved |
+| [`message_extremes`](src/Transformer/CapriMilli/V7/Geometry.lean#L101) | theorem | proved |
 
-**[Transformer.CapriMilli.V7.Layer](src/Transformer/CapriMilli/V7/Layer.lean)** — 112 lines
+**[Transformer.CapriMilli.V7.Layer](src/Transformer/CapriMilli/V7/Layer.lean)** — 113 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -10945,17 +10945,17 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`Projection`](src/Transformer/CapriMilli/V7/Layer.lean#L22) | abbrev |  |
 | [`Offsets`](src/Transformer/CapriMilli/V7/Layer.lean#L25) | abbrev |  |
 | [`rotate`](src/Transformer/CapriMilli/V7/Layer.lean#L29) | def |  |
-| [`headWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L43) | def |  |
-| [`concatenate`](src/Transformer/CapriMilli/V7/Layer.lean#L48) | def |  |
-| [`tokenRead`](src/Transformer/CapriMilli/V7/Layer.lean#L53) | def |  |
-| [`boundedSilu`](src/Transformer/CapriMilli/V7/Layer.lean#L62) | def |  |
-| [`Layer`](src/Transformer/CapriMilli/V7/Layer.lean#L67) | structure |  |
-| [`Layer.head`](src/Transformer/CapriMilli/V7/Layer.lean#L78) | def |  |
-| [`Layer.attentionWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L87) | def |  |
-| [`Layer.feedForwardWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L92) | def |  |
-| [`Layer.run`](src/Transformer/CapriMilli/V7/Layer.lean#L99) | def |  |
-| [`ReaderLayer`](src/Transformer/CapriMilli/V7/Layer.lean#L105) | structure |  |
-| [`ReaderLayer.run`](src/Transformer/CapriMilli/V7/Layer.lean#L108) | def |  |
+| [`headWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L44) | def |  |
+| [`concatenate`](src/Transformer/CapriMilli/V7/Layer.lean#L49) | def |  |
+| [`tokenRead`](src/Transformer/CapriMilli/V7/Layer.lean#L54) | def |  |
+| [`boundedSilu`](src/Transformer/CapriMilli/V7/Layer.lean#L63) | def |  |
+| [`Layer`](src/Transformer/CapriMilli/V7/Layer.lean#L68) | structure |  |
+| [`Layer.head`](src/Transformer/CapriMilli/V7/Layer.lean#L79) | def |  |
+| [`Layer.attentionWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L88) | def |  |
+| [`Layer.feedForwardWrite`](src/Transformer/CapriMilli/V7/Layer.lean#L93) | def |  |
+| [`Layer.run`](src/Transformer/CapriMilli/V7/Layer.lean#L100) | def |  |
+| [`ReaderLayer`](src/Transformer/CapriMilli/V7/Layer.lean#L106) | structure |  |
+| [`ReaderLayer.run`](src/Transformer/CapriMilli/V7/Layer.lean#L109) | def |  |
 
 **[Transformer.CapriMilli.V7.Replay](src/Transformer/CapriMilli/V7/Replay.lean)** — 153 lines
 

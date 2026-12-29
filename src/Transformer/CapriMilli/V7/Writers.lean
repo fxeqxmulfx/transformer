@@ -38,7 +38,7 @@ def project (columns : Columns inputs outputs) (input : Vector inputs) : Vector 
     ∑ index, input index * direction (columns index) channel
 
 /-- Tables, attention outputs and feed-forward outputs share this write
-rule. The stabilizer in `rows.kernite` differs from the head stabilizer. -/
+rule. The stabilizer 10⁻⁵ of `rows.kernite` is also that of each head. -/
 def write (row : State) : State := rmsNorm (1 / 100000) row
 
 def similarity (query row : Vector width) : ℝ :=

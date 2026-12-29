@@ -36,16 +36,15 @@ theorem stabilized_square {width : ℕ} (row : Vector width) {epsilon : ℝ}
   rw [exactValue, div_lt_one denominator]
   linarith
 
-example : (0 : ℝ) < 1 / 100000 ∧ (0 : ℝ) < 1 / 8388608 := by norm_num
+example : (0 : ℝ) < 1 / 100000 := by norm_num
 
 /-- The depth write and every head write satisfy the strict bound.
-Source: `rows.kernite` and `attention.kernite`, the two stabilizers. -/
+Source: `rows.kernite` and `attention.kernite`, both with stabilizer 10⁻⁵. -/
 theorem write_bounds (row : State) (head : Fin 4) :
     meanSquare (write row) < 1 ∧ meanSquare (headWrite row head) < 1 := by
+  have positive : (0 : ℝ) < 1 / 100000 := by norm_num
   unfold write headWrite
-  constructor
-  · exact (stabilized_square row (by norm_num : (0 : ℝ) < 1 / 100000)).2
-  · exact (stabilized_square _ (by norm_num : (0 : ℝ) < 1 / 8388608)).2
+  exact ⟨(stabilized_square row positive).2, (stabilized_square _ positive).2⟩
 
 /-- Four perpendicular rows with RMS one yield a message with RMS one.
 The hypothesis describes the ideal reference rows from Field Notes,

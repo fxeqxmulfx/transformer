@@ -38,10 +38,11 @@ def rotate (offsets : Offsets) (position : ℕ) (row : Head) : Head :=
     else
       first * Real.sin angle + second * Real.cos angle
 
-/-- Queries, keys and values all use the head stabilizer 2⁻²³.
+/-- Queries, keys and values all use the stabilizer 10⁻⁵ of `write`,
+as `normalize_head` in `attention.kernite` does since 2026-12-29.
 The position rotation below is applied only to queries and keys. -/
 def headWrite (row : State) (head : Fin 4) : Head :=
-  rmsNorm (1 / 8388608) (fun channel : Fin 32 =>
+  rmsNorm (1 / 100000) (fun channel : Fin 32 =>
     row ⟨32 * head.val + channel.val, by omega⟩)
 
 /-- The head selector and lane are the quotient and remainder by 32. -/
