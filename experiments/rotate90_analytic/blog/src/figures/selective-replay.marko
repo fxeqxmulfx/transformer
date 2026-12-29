@@ -1,0 +1,47 @@
+import { send } from "../browser.ts"
+import { replayView } from "./selective-replay.ts"
+
+<store-slice/replay select=(state => state.selectiveReplay)/>
+<const/view=(replayView(replay))/>
+<figure class="analysis-figure selective-replay">
+  <figcaption>${view.caption}</figcaption>
+  <div class="analysis-controls" role="group" aria-label=view.prefix>
+    <for|branch| of=view.branches>
+      <button type="button" aria-pressed=(replay.branch === branch.key ? "true" : "false")
+        onClick=(() => send({ type: "set-replay-branch", branch: branch.key }))>${branch.name}</button>
+    </for>
+    <strong>${view.mass}</strong>
+  </div>
+  <div class="replay-legend">
+    <span>${view.legend}</span>
+    <if=view.plot.comparison><span>${view.alternative}</span></if>
+  </div>
+  <svg viewBox="0 0 430 253" role="img" aria-label=view.description>
+    <for|level| of=view.levels>
+      <line x1=40 x2=400 y1=level.position y2=level.position/>
+      <text x=31 y=(level.position + 4) text-anchor="end">${level.label}</text>
+    </for>
+    <for|tick| of=view.ticks>
+      <line x1=tick.position x2=tick.position y1=14 y2=230/>
+      <text x=tick.position y=245 text-anchor="middle">${tick.label}</text>
+    </for>
+    <text x=14 y=16>ΔJ</text>
+    <text x=418 y=245>z</text>
+    <if=view.plot.comparison><polyline class="replay-alternative" points=view.plot.comparison/></if>
+    <polyline points=view.plot.selected/>
+    <line class="replay-marker" x1=view.marker.horizontal x2=view.marker.horizontal y1=14 y2=230/>
+    <circle cx=view.marker.horizontal cy=view.marker.vertical r=4/>
+  </svg>
+  <div class="analysis-controls">
+    <label class="analysis-slider">
+      <span>${view.logit}</span>
+      <input type="range" min="-3" max="3" step="0.001" value=replay.logit
+        valueChange=((value) => send({ type: "set-replay-logit", logit: Number(value) }))/>
+    </label>
+    <button type="button" onClick=(() => send({ type: "set-replay-logit", logit: 0 }))>z = 0</button>
+    <button type="button" onClick=(() => send({ type: "set-replay-logit", logit: Math.log(4) }))>z = ln 4</button>
+  </div>
+  <output aria-live="polite">
+    <for|reading| of=view.readout><span>${reading}</span></for>
+  </output>
+</figure>

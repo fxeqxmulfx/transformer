@@ -100,6 +100,11 @@ export interface State {
     /** The peak rate and weight decay, `rate/decay`, whose runs Figure 4 brings forward. */
     readonly pairsSetting: string;
   };
+  readonly selectiveReplay: {
+    readonly branch: "root" | "zero" | "one";
+    readonly logit: number;
+  };
+  readonly initialReplayMethod: "selective" | "ordinary" | "full";
   readonly lookup: {
     /** The seed whose test Figure 1 of the Capri-Milli v3 note shows, by its label in the runs. */
     readonly accuracyRun: string;
@@ -146,6 +151,9 @@ export type Message =
   | { type: "set-two-bases-seed"; seed: number }
   | { type: "set-two-bases-units-seed"; seed: number }
   | { type: "set-two-bases-pairs-setting"; setting: string }
+  | { type: "set-replay-branch"; branch: State["selectiveReplay"]["branch"] }
+  | { type: "set-replay-logit"; logit: number }
+  | { type: "set-initial-replay-method"; method: State["initialReplayMethod"] }
   | { type: "set-lookup-accuracy-run"; label: string }
   | { type: "set-lookup-wave"; label?: string; passes?: number }
   | { type: "set-lookup-ladder-run"; label: string }
@@ -173,6 +181,8 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   },
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
   twoBases: { kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" },
+  selectiveReplay: { branch: "zero", logit: Math.log(4) },
+  initialReplayMethod: "selective",
   lookup: { accuracyRun: "v3-bounded-silu-decay0.01-seed0", waveRun: "v3-bounded-silu-decay0.01-seed4", wavePasses: 5, ladderRun: "v3-bounded-silu-decay0.01-seed1" },
 };
 
@@ -339,6 +349,15 @@ export function transition(state: State, message: Message): State {
       return { ...state, twoBases: { ...state.twoBases, unitsSeed: message.seed } };
     case "set-two-bases-pairs-setting":
       return { ...state, twoBases: { ...state.twoBases, pairsSetting: message.setting } };
+    case "set-replay-branch":
+      return { ...state, selectiveReplay: { ...state.selectiveReplay, branch: message.branch } };
+    case "set-initial-replay-method":
+      return { ...state, initialReplayMethod: message.method };
+    case "set-replay-logit": {
+      if (!Number.isFinite(message.logit)) return state;
+      const logit = Math.max(-3, Math.min(3, message.logit));
+      return { ...state, selectiveReplay: { ...state.selectiveReplay, logit } };
+    }
     case "set-lookup-accuracy-run":
       return { ...state, lookup: { ...state.lookup, accuracyRun: message.label } };
     case "set-lookup-wave":

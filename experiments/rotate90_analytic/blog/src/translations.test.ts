@@ -42,6 +42,9 @@ function skeleton(article: Article) {
       closing: section.closingParagraphs?.length ?? 0,
       footnotes: section.footnotes?.length ?? 0,
       dirichlet: section.dirichlet,
+      selectiveReplay: section.selectiveReplay,
+      replayContinuation: section.replayContinuation,
+      equation: section.equation,
       related: section.relatedArticle,
       sources: section.sources?.map((source) => source.href),
       table: section.table && { headings: section.table.headings.length, rows: section.table.rows.map((row) => row.length) },
@@ -56,6 +59,10 @@ const translated = articles.flatMap((original) =>
 );
 
 describe("translations", () => {
+  it("offers Capri-RL v2 in English only", () => {
+    expect(articleLanguages("capri-rl-v2")).toEqual(["en"]);
+  });
+
   it("exist for the Dirichlet note in every language", () => {
     expect(articleLanguages("capri-micro-dirichlet-clocks")).toEqual([...languages]);
   });

@@ -1,5 +1,6 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriRL } from "./capri-rl.ts";
+import { selectiveCentering } from "./selective-centering.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
@@ -46,6 +47,7 @@ export interface Article {
     readonly title: string;
     readonly paragraphs: readonly string[];
     readonly pseudocode?: string;
+    readonly equation?: string;
     readonly listing?: { readonly label: string; readonly text: string };
     readonly closingParagraphs?: readonly string[];
     /** Notes printed at the end of the section; the text marks each with ¹, ², …, and so does its note. */
@@ -61,6 +63,8 @@ export interface Article {
     readonly twoBases?: TwoBasesFigure;
     readonly lookup?: LookupFigure;
     readonly readGeometry?: boolean;
+    readonly selectiveReplay?: boolean;
+    readonly replayContinuation?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -72,6 +76,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  selectiveCentering,
   normalizeOnWrite,
   capriRL,
   capriMilliV3,
