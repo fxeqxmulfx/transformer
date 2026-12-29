@@ -4,8 +4,8 @@ use super::{BUDGETS, Path, TEST_QUESTIONS, UPDATES, Variant, budget, fs};
 
 type Counts = [usize; 10];
 
-fn model_name(index: usize) -> &'static str {
-    if index == 7 { "v6-long" } else { Variant::from_index(index).name() }
+pub fn original_models() -> [&'static str; 8] {
+    std::array::from_fn(|index| if index == 7 { "v6-long" } else { Variant::from_index(index).name() })
 }
 
 fn load(root: &Path, name: &str, seed: u64, matched: usize) -> Option<Vec<Counts>> {
@@ -57,23 +57,22 @@ fn read(text: &str, name: &str, seed: u64, matched: usize) -> Vec<Counts> {
     counts
 }
 
-pub fn compare(root: &Path, cohort: [u64; 3]) {
+pub fn compare<const SEEDS: usize>(root: &Path, cohort: [u64; SEEDS], models: &[&str]) {
     let budgets = cohort.map(budget);
     let limits = budgets.map(|limit| limit.matched);
     let extended = budgets.map(|limit| limit.extended);
     let mut complete = 0;
     let columns = cohort.map(|seed| format!("seed{seed}")).join(",");
     println!("model,stage,passes,seeds,accuracy,{columns},hop1,hop2,hop3,hop4,hop5,hop6,hop7,hop8,hop9,hop10");
-    for index in 0..=7 {
-        let name = model_name(index);
-        let runs = cohort.map(|seed| load(root, name, seed, limits[(seed - cohort[0]) as usize]));
+    for &name in models {
+        let runs: [_; SEEDS] = std::array::from_fn(|index| load(root, name, cohort[index], limits[index]));
         let Some(first) = runs.iter().flatten().next() else { continue };
         let seeds = runs.iter().flatten().count();
         complete += seeds;
         for condition in 0..first.len() {
-            let stage = if index == 7 {
+            let stage = if name == "v6-long" {
                 "extended"
-            } else if index == 0 {
+            } else if name == "v6" {
                 "both"
             } else if condition < BUDGETS.len() {
                 "matched"
@@ -106,13 +105,16 @@ pub fn compare(root: &Path, cohort: [u64; 3]) {
 /// Keep only complete seed blocks, so changing the pair never changes the sample.
 pub fn explore(root: &Path) {
     let mut blocks = Vec::new();
+    let mut names = original_models().to_vec();
+    let controller = Variant::UnnormalizedController.name();
+    if (100..=105).all(|seed| root.join(format!("{controller}-seed-{seed}/scores.csv")).is_file()) {
+        names.push(controller);
+    }
     for seed in 100..=105 {
         let matched = budget(seed).matched;
-        let Some(models) = (0..=7)
-            .map(|index| {
-                let name = model_name(index);
-                load(root, name, seed, matched).map(|rows| format!(r#""{name}":{rows:?}"#))
-            })
+        let Some(models) = names
+            .iter()
+            .map(|&name| load(root, name, seed, matched).map(|rows| format!(r#""{name}":{rows:?}"#)))
             .collect::<Option<Vec<_>>>()
         else {
             continue;

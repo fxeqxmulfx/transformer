@@ -25,6 +25,7 @@ pub fn shape() -> Shape {
 pub enum Variant {
     Baseline,
     Feedback { mode: usize, preserve: bool },
+    UnnormalizedController,
 }
 
 impl Variant {
@@ -36,6 +37,7 @@ impl Variant {
     pub fn name(self) -> &'static str {
         match self {
             Self::Baseline => "v6",
+            Self::UnnormalizedController => "v7-B3",
             Self::Feedback { mode, preserve } => {
                 ["v7-A", "v7-B", "v7-C", "v7-D", "v7-E", "v7-F"][mode + 3 * usize::from(preserve)]
             }
@@ -155,15 +157,26 @@ impl Planner {
 
     fn merge(&mut self, input: usize, previous: Option<usize>, layer: usize, role: usize) -> usize {
         let Some(memory) = previous else { return input };
-        let Variant::Feedback { mode, preserve } = self.variant else { unreachable!() };
+        let (mode, preserve) = match self.variant {
+            Variant::Feedback { mode, preserve } => (mode, preserve),
+            Variant::UnnormalizedController => (1, false),
+            Variant::Baseline => unreachable!(),
+        };
         let gate = 4 * (layer - 1) + role;
         let query = shape().parameters() + (8 + gate) * WIDTH;
         let message = self.read(memory, memory + 3 * ELEMENTS, query, 4, true);
         let joined = self.reserve(2 * ELEMENTS);
+        // The memory read returns the unit-mass mean. B3 uses twice that mean
+        // independently in the controller and in the same direct merge as B.
+        let (operation, instances, blocks) = if self.variant == Variant::UnnormalizedController {
+            ("join", &[][..], ROWS)
+        } else {
+            ("normalize", &[2][..], ROWS / 2)
+        };
         self.pair(
-            "normalize",
-            &[2],
-            ROWS / 2,
+            operation,
+            instances,
+            blocks,
             &[input, message, joined, GRADIENT + input, GRADIENT + message, GRADIENT + joined],
             &[],
         );

@@ -6,6 +6,52 @@ use crate::{
 };
 use capri_milli_mixed::data::Random;
 
+fn feedback_variants() -> impl Iterator<Item = Variant> {
+    (1..=6).map(Variant::from_index).chain([Variant::UnnormalizedController])
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn controller_receives_raw_input_and_twice_the_memory_mean() {
+    let variant = Variant::UnnormalizedController;
+    assert_eq!(variant.initial(100), Variant::from_index(2).initial(100));
+    let mut device = Device::new(true);
+    let commands = plan(variant, 2, true);
+    let joins = commands
+        .iter()
+        .filter_map(|command| match command {
+            crate::device::Command::Kernel { name, addresses, .. } if name.contains("join") => {
+                Some((command, addresses))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(joins.len(), 16);
+    let (forward, addresses) = joins[0];
+    let [input, message, joined, input_gradient, message_gradient, incoming] = addresses[..] else { unreachable!() };
+    let current = (0..2 * WIDTH).map(|index| index as f32 - 31.0).collect::<Vec<_>>();
+    let mean = current.iter().map(|value| value * 0.25).collect::<Vec<_>>();
+    device.upload(input, &current);
+    device.upload(message, &mean);
+    device.execute(std::slice::from_ref(forward));
+    let expected = current
+        .as_chunks::<WIDTH>()
+        .0
+        .iter()
+        .flat_map(|row| row.iter().copied().chain(row.iter().map(|value| value * 0.5)))
+        .collect::<Vec<_>>();
+    assert_eq!(device.download(joined, 4 * WIDTH), expected);
+    device.upload(input_gradient, &[1.0; 2 * WIDTH]);
+    device.upload(message_gradient, &[3.0; 2 * WIDTH]);
+    device.upload(incoming, &expected);
+    device.execute(std::slice::from_ref(joins.last().unwrap().0));
+    assert_eq!(device.download(input_gradient, 2 * WIDTH), current.iter().map(|value| value + 1.).collect::<Vec<_>>());
+    assert_eq!(
+        device.download(message_gradient, 2 * WIDTH),
+        current.iter().map(|value| value + 3.).collect::<Vec<_>>()
+    );
+}
+
 fn score(device: &mut Device, variant: Variant, passes: usize, weights: &[f32]) -> Vec<f32> {
     device.upload(0, weights);
     device.execute(&plan(variant, passes, false));
@@ -36,8 +82,7 @@ fn reference_closed_gate_and_causality() {
             assert!((f64::from(*actual) - target).abs() < 0.003, "{window} {actual} vs {target}");
         }
     }
-    for index in 1..=6 {
-        let variant = Variant::from_index(index);
+    for variant in feedback_variants() {
         let mut weights = variant.initial(100);
         weights[..baseline.len()].copy_from_slice(&nonzero);
         for passes in [1, 2, 5, 10] {
@@ -98,8 +143,7 @@ fn backpropagation_through_three_passes() {
     let mut device = Device::new(true);
     let batch = lookup::batch(100, 640, 4, true);
     device.upload(INPUT, &batch);
-    for index in 1..=6 {
-        let variant = Variant::from_index(index);
+    for variant in feedback_variants() {
         let weights = open(variant);
         let mut commands = plan(variant, 3, true);
         commands.truncate(commands.len() - 2);

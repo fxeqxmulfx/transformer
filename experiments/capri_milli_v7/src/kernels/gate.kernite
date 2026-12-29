@@ -1,3 +1,33 @@
+// B3 concatenates input and twice the memory mean. The direct gate path
+// already contributes both gradients before this adjoint runs.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn join<const REVERSE: usize>(
+    input: *const f32, message: *const f32, output: *mut f32,
+    input_gradient: *mut f32, message_gradient: *mut f32, incoming: *const f32
+) {
+    let (row,thread,index,first,second): (u32,u32,u32,u32,u32);
+    let (current,signal): (f32,f32);
+    mov.u32(row,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(index,row,128,thread);
+    mad.lo.u32(first,row,256,thread);
+    add.u32(second,first,128);
+    if REVERSE == 0 {
+        fetch(current,input,index);
+        fetch(signal,message,index);
+        mul.rn.f32(signal,signal,2.0);
+        put(output,first,current);
+        put(output,second,signal);
+    }
+    if REVERSE == 1 {
+        fetch(current,incoming,first);
+        fetch(signal,incoming,second);
+        mul.rn.f32(signal,signal,2.0);
+        accumulate(input_gradient,index,current);
+        accumulate(message_gradient,index,signal);
+    }
+}
+
 // Controller output is [forget, admit]. The ratios use a common epsilon
 // so that the forward pass at zero control is exactly the identity.
 #[instances(0,1)]

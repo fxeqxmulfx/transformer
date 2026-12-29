@@ -182,7 +182,7 @@ fn evaluate(device: &mut Device, variant: Variant, seed: u64, directory: &Path, 
     replace(&directory.join("scores.csv"), results.as_bytes());
 }
 
-pub fn run(root: &Path, seeds: [u64; 3], extended: bool) {
+pub fn run(root: &Path, seeds: impl IntoIterator<Item = u64>, variants: &[Variant], extended: bool) {
     fs::create_dir_all(root).unwrap();
     let mut device = Device::new(false);
     for seed in seeds {
@@ -191,8 +191,7 @@ pub fn run(root: &Path, seeds: [u64; 3], extended: bool) {
         println!(
             "budget seed {seed} update {matched} products {matched_cost} target {baseline_cost} long {long} full {full_cost}"
         );
-        for index in 0..=if extended { 0 } else { 6 } {
-            let variant = Variant::from_index(index);
+        for &variant in variants {
             let name = if extended { "v6-long" } else { variant.name() };
             let directory = root.join(format!("{name}-seed-{seed}"));
             fs::create_dir_all(&directory).unwrap();
@@ -211,6 +210,12 @@ pub fn run(root: &Path, seeds: [u64; 3], extended: bool) {
 
 #[test]
 fn matched_budget_uses_the_last_affordable_whole_update() {
+    for passes in 1..=5 {
+        assert_eq!(
+            products(&model::plan(Variant::UnnormalizedController, passes, true)),
+            products(&model::plan(Variant::from_index(2), passes, true))
+        );
+    }
     let baseline = products(&model::plan(Variant::Baseline, 1, true));
     assert_eq!(baseline, 3 * (lookup::ROWS * (4 * (6 * 128 * 128 + 2 * 144 * 128)) + SAMPLES * 5 * 128) as u64);
     for seed in 100..=105 {

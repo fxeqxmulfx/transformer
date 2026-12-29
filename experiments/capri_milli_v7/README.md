@@ -15,6 +15,7 @@ passes. Training never calls for more than five.
 | v7-D | Mean under learned attention | Preserve | 666,144 |
 | v7-E | Twice the mean | Preserve | 666,144 |
 | v7-F | RMSNorm of the mean | Preserve | 666,144 |
+| v7-B3 | Twice the mean, no controller RMSNorm | Direct | 666,144 |
 
 ## Which checkpoint would we use?
 
@@ -109,7 +110,8 @@ matrix projections are coordinatewise.
 
 ```text
 message = weighted_sum(softmax(memory · messageQuery / √128), memory)
-hidden = narrow(concatenate(N(x), N(message)))
+hidden = narrow(concatenate(N(x), N(message)))     for A through F
+hidden = narrow(concatenate(x, 2 · message))        for B3
 mixed = (1 − tanh(forget(hidden))) · x + tanh(admit(hidden)) · signal(message)
 direct = mixed
 preserve = mixed · sqrt((mean(x²) + ε) / (mean(mixed²) + ε))
@@ -189,8 +191,9 @@ The binary checkpoints store the update and curriculum bound as little-endian
 32-bit unsigned integers, then the FP32 weights and, for resume, both moment
 vectors. The [tests](src/tests.rs) compare against the v6 binary64 reference,
 check closed and open feedback, causality, and directional derivatives
-through three passes of all six variants. The generator and budget tests
-also run on CPU alone.
+through three passes of all seven feedback variants. They also check the
+exact controller input and gradient accumulation in B3. The generator
+and budget tests also run on CPU alone.
 
 The report can also run during training. It reads only complete score files,
 checks every per-hop count against the row total and the requested seed,
@@ -224,6 +227,27 @@ target/release/capri-milli-v7 runs/lookup --replicate --long-baseline >>runs/loo
 target/release/capri-milli-v7 runs/lookup --replicate --report >runs/lookup/replication.csv
 ```
 
+## Does B need the two controller normalizations?
+
+B3 uses the same four normalized writes and the same learned memory attention
+as B. Let m denote their weighted mean. The signal admitted by the gate is
+2m in both variants. Only the input to the controller changes.
+The narrow projection in B takes the concatenation of N(x) and N(m), while
+B3 takes x and 2m. This factor of two puts the same memory signal on both
+paths in B3. The output projection still starts at zero. Neither variant
+rescales the mixed output.
+
+Train B3 from scratch with the same six seeds as B. The second command
+compares both variants using the B runs from the two original cohorts.
+Each seed has the same initialization, pass schedule and matrix work in B
+and B3. The curriculum can advance at different times. The primary metric
+is test accuracy at five passes after 30,000 updates.
+
+```sh
+target/release/capri-milli-v7 runs/lookup --unnormalized-controller >>runs/lookup/controller.log 2>&1
+target/release/capri-milli-v7 runs/lookup --unnormalized-controller --report >runs/lookup/controller.csv
+```
+
 ## Inspect the paired results
 
 ```sh
@@ -234,8 +258,9 @@ Open `runs/lookup/lookup-accuracy.html` locally. It starts with D and F at ten
 passes. Select either model, the seed group, the training budget and the v7
 pass count to compare accuracy at each chain length. The difference is the
 second model minus the first in percentage points. The page reads no external
-files. Regenerate it to include new results. Only seeds with all eight runs,
-including the long baseline, are included so every pair uses the same seeds.
+files. Regenerate it to include new results. Only seeds with all eight original
+runs, including the long baseline, are included so every pair uses the same
+seeds. B3 becomes available once its six runs are complete.
 
 ## Which dense product fits these projections?
 
