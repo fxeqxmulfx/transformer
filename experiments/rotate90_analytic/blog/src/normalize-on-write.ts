@@ -13,7 +13,7 @@ export const normalizeOnWrite: Article = {
   lead: "A residual connection adds. Attention averages. Can we replace the first with the second and keep every layer’s input exactly the same on day one?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T16:02:00Z",
+  updatedAt: "2026-12-29T16:27:46Z",
   minutes: 9,
   sections: [
     {
@@ -22,6 +22,7 @@ export const normalizeOnWrite: Article = {
         "Normalize what you write.",
         "Let the reader decide how to read.",
         "Preserve the information you get from the read.",
+        "A write is a source that the model creates during a forward pass and that a reader can weight separately from the others. In token attention, each token writes a key–value pair. Capri-Milli v7 normalizes the key and leaves the value’s length intact.",
       ],
     },
     {
@@ -68,7 +69,7 @@ export const normalizeOnWrite: Article = {
       paragraphs: [
         "So far one token has been reading its own history across layers. Now let it look across tokens. Suppose two visible tokens get the same scores we used above, 0 and log ½. Their shares are ⅔ and ⅓. What happens if we double the scores?",
         "The second score becomes 2 log ½ = log ¼. Exponentiating gives 1 and ¼, so the shares become ⅘ and ⅕. Doubling the average after softmax would have kept the two-to-one ratio. Doubling the scores before softmax turned it into four to one.",
-        "Follow a single key. A head projects a token into a key vector and immediately applies RMSNorm. That key can take part in many comparisons. Where do the queries come from? The depth reader above shares one learned query across tokens. Here the head produces a fresh query at each token and immediately applies RMSNorm to it, too. That’s the write part of the rule for Q and K.",
+        "Follow a single key. A head projects a token into a key vector and immediately applies RMSNorm. That key can take part in many comparisons. Where do the queries come from? The depth reader above shares one learned query across tokens. Here the head produces a fresh query at each token and immediately applies RMSNorm to it, too. The key belongs to the write. The query belongs to the reader, who sets the scale of the comparison separately.",
         "For the read, the head rotates each normalized vector according to its token’s position, then compares the query with every visible key. In v7 each head has 32 coordinates. SSMax sets the scale for each query position n, counting from zero. Take the head’s learned gain, multiply by ln(n + e) and divide by √32. Here e is Euler’s number, so the logarithm starts at one.",
       ],
       pseudocode: `query = rotate(RMSNorm(projectedQuery), position)
