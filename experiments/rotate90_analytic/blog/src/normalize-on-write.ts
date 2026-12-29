@@ -2,6 +2,7 @@ import type { Article } from "./articles.ts";
 import residualSum from "../../../capri_milli_v5/README.md?url&no-inline";
 import depthRead from "../../../capri_milli_mixed/src/recipe/depth.rs?url&no-inline";
 import loopPlan from "../../../capri_milli_v7/src/model.rs?url&no-inline";
+import tokenAttention from "../../../capri_milli_v7/src/kernels/attention.kernite?url&no-inline";
 import gateKernel from "../../../capri_milli_v7/src/kernels/gate.kernite?url&no-inline";
 import rowKernel from "../../../capri_milli_v7/src/kernels/rows.kernite?url&no-inline";
 import results from "../../../capri_milli_v7/README.md?url&no-inline";
@@ -12,13 +13,13 @@ export const normalizeOnWrite: Article = {
   lead: "A residual connection adds. Attention averages. Can we replace the first with the second and keep every layer’s input exactly the same on day one?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T15:44:12Z",
-  minutes: 8,
+  updatedAt: "2026-12-29T15:53:14Z",
+  minutes: 9,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Milli normalizes each contribution when it writes it. A reader takes an attention-weighted average and multiplies by the sum of the original coefficients. At a zero query this recovers the old residual sum. In the recurrent model the same rule gives a factor of two for four memory writes. How much survives that read depends on how the writes line up.",
+        "Capri-Milli normalizes each residual contribution when it writes it. A reader multiplies the attention-weighted average by the sum of the original coefficients. At a zero query this recovers the old residual sum. For four memory writes the multiplier is two. QK-Norm follows the same principle inside token attention, where the scale acts on scores before softmax and changes how much attention each token gets.",
       ],
     },
     {
@@ -57,9 +58,26 @@ export const normalizeOnWrite: Article = {
       closingParagraphs: [
         "All depth queries start at zero. If the weights sum to M, each row with weight w gets the share w/M. Multiplying by M restores its coefficient w. Start v5 and v6 with the same embedding and branch parameters. The first read gives the same input in both, so the first branch writes the same vector. Repeat that argument after each write and it reaches the classifier. This is an identity in real arithmetic. Floating-point evaluation can round the two paths differently.",
         "Once the queries learn, a row can take a bigger share at the expense of another. The sum of the coefficients stays fixed. With four layers and eight completed writes the last reader distributes 1 + 8/√8 ≈ 3.83 across nine rows.",
-        "There are two kinds of attention here. We just chose among earlier writes at one token. Inside the attention block, that token can also look at earlier tokens. The projected query and key in each head still get their own RMSNorm there.",
       ],
       sources: [{ label: "Capri-Milli v6 · how the reader computes the scale", href: depthRead }],
+    },
+    {
+      title: "How does QK-Norm follow the same rule?",
+      paragraphs: [
+        "So far one token has been reading its own history across layers. Now let it look across tokens. Suppose two visible tokens get the same scores we used above, 0 and log ½. Their shares are ⅔ and ⅓. What happens if we double the scores?",
+        "The second score becomes 2 log ½ = log ¼. Exponentiating gives 1 and ¼, so the shares become ⅘ and ⅕. Doubling the average after softmax would have kept the two-to-one ratio. Doubling the scores before softmax turned it into four to one.",
+        "Follow a single key. A head projects a token into a key vector and immediately applies RMSNorm. That key can take part in many comparisons. Where do the queries come from? The depth reader above shares one learned query across tokens. Here the head produces a fresh query at each token and immediately applies RMSNorm to it, too. That’s the write part of the rule for Q and K.",
+        "For the read, the head rotates each normalized vector according to its token’s position, then compares the query with every visible key. In v7 each head has 32 coordinates. SSMax sets the scale for each query position n, counting from zero. Take the head’s learned gain, multiply by ln(n + e) and divide by √32. Here e is Euler’s number, so the logarithm starts at one.",
+      ],
+      pseudocode: `query = rotate(RMSNorm(projectedQuery), position)
+key = rotate(RMSNorm(projectedKey), keyPosition)
+scale = gain × ln(position + e) / √32
+score = dot(scale × query, key)`,
+      closingParagraphs: [
+        "The code scales the query once because every comparison at this position uses the same multiplier. In real arithmetic, dot(scale × query, key) equals scale × dot(query, key). The same normalized key can therefore serve readers with different scales.",
+        "The value vector V takes a different path. The head averages the projected values using those shares, with no RMSNorm on V. The block joins the heads and applies Out. At that point we have a new residual write, and we know where its RMSNorm goes.",
+      ],
+      sources: [{ label: "Capri-Milli v7 · per-head QK-Norm, rotary positions and score scaling", href: tokenAttention }],
     },
     {
       title: "Why does a loop read twice the mean?",

@@ -3,6 +3,7 @@ import { findArticle } from "./articles.ts";
 import { initialState, transition } from "./core.ts";
 import { readGeometry } from "./figures/read-geometry.ts";
 import { normalizeOnWrite } from "./normalize-on-write.ts";
+import attentionKernel from "../../../capri_milli_v7/src/kernels/attention.kernite?raw";
 
 const text = JSON.stringify(normalizeOnWrite);
 const route = "#/notes/" + normalizeOnWrite.id;
@@ -22,6 +23,21 @@ describe("Normalize on write, scale on read", () => {
     const read = [(shares[0] + shares[1]) * mass, (shares[0] - shares[1]) * mass];
     expect(text).toContain(`(${read.join(", ")})`);
     expect(text).toContain((1 + 8 / Math.sqrt(8)).toFixed(2));
+  });
+
+  it("distinguishes doubling the scores from doubling the weighted mean", () => {
+    const firstShare = (scale: number) => 1 / (1 + Math.exp(scale * Math.log(1 / 2)));
+    expect(firstShare(1)).toBeCloseTo(2 / 3, 14);
+    expect(firstShare(2)).toBeCloseTo(4 / 5, 14);
+    expect(text).toContain("⅘ and ⅕");
+    expect(text).toContain("dot(scale × query, key)");
+  });
+
+  it("matches the article’s natural-log scale to the head kernel’s base-two logarithm", () => {
+    const coefficient = Number(attentionKernel.match(/mul\.rn\.f32\(scale,scale,([\d.]+)\)/)?.[1]);
+    for (const position of [0, 1, 31, 143]) {
+      expect(Math.log2(position + Math.E) * coefficient).toBeCloseTo(Math.log(position + Math.E) / Math.sqrt(32), 14);
+    }
   });
 
   it("keeps the two unit writes on the circle and the mean at their midpoint", () => {

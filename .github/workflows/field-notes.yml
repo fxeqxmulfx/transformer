@@ -37,6 +37,7 @@ on:
       - 'experiments/capri_milli_v5/README.md'
       - 'experiments/capri_milli_mixed/src/recipe/depth.rs'
       - 'experiments/capri_milli_v7/src/model.rs'
+      - 'experiments/capri_milli_v7/src/kernels/attention.kernite'
       - 'experiments/capri_milli_v7/src/kernels/gate.kernite'
       - 'experiments/capri_milli_v7/src/kernels/rows.kernite'
       - 'experiments/capri_milli_v7/README.md'
@@ -93,6 +94,7 @@ jobs:
             /experiments/capri_milli_v5/README.md
             /experiments/capri_milli_mixed/src/recipe/depth.rs
             /experiments/capri_milli_v7/src/model.rs
+            /experiments/capri_milli_v7/src/kernels/attention.kernite
             /experiments/capri_milli_v7/src/kernels/gate.kernite
             /experiments/capri_milli_v7/src/kernels/rows.kernite
             /experiments/capri_milli_v7/README.md
