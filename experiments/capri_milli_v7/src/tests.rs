@@ -37,6 +37,7 @@ fn train_resume_and_predict_with_the_historical_controller() {
     assert!(!directory.join("final.bin").exists());
     assert!(train(&directory, 101, 8, 8).is_err());
     assert!(train(&directory, 100, 9, 9).is_err());
+    check_resumed_update(&directory, &saved);
     train(&directory, 100, 8, 8).unwrap();
     let (completed, _, weights) = engine::read_checkpoint(&directory.join("final.bin"), parameters).unwrap();
     assert_eq!(completed, 8);
@@ -59,6 +60,50 @@ fn train_resume_and_predict_with_the_historical_controller() {
         assert_eq!(network.predict(&tokens).unwrap(), engine::answer(&logits));
     }
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Check the first resumed AdamW step against a host calculation. Its actual
+/// gradient is read back to avoid relying on deterministic atomic reductions.
+fn check_resumed_update(directory: &std::path::Path, saved: &[f32]) {
+    use crate::engine::{self, Training};
+    use capri_milli_mixed::schedule::{scalars, wsd};
+    let variant = crate::ARCHITECTURE;
+    let parameters = variant.parameters();
+    // Exercise a nonzero curriculum without waiting for validation at step 250.
+    let checkpoint = directory.join("resume.bin");
+    let mut bytes = std::fs::read(&checkpoint).unwrap();
+    bytes[4..8].copy_from_slice(&3u32.to_le_bytes());
+    std::fs::write(&checkpoint, bytes).unwrap();
+    let mut device = Device::new(false);
+    let training = |stop_at| Training { variant, name: "v7", seed: 100, directory, matched: None, updates: 8, stop_at };
+    engine::train(&mut device, training(3)).unwrap();
+    for (index, (&actual, &expected)) in device.download(0, saved.len()).iter().zip(saved).enumerate() {
+        assert_eq!(actual, expected, "restored slot {index}");
+    }
+    engine::train(&mut device, training(4)).unwrap();
+    let (update, bound, resumed) = engine::read_checkpoint(&checkpoint, saved.len()).unwrap();
+    assert_eq!((update, bound), (4, 3));
+    let [decay, rate, root] = scalars(4, wsd(4, 8), 0.001, 0.1);
+    let mut batch = lookup::batch(100, 3 * WINDOWS, bound, true);
+    batch.extend_from_slice(&[decay, rate, root]);
+    assert!(device.download(INPUT, batch.len()) == batch);
+    let gradients = device.download(GRADIENT, parameters);
+    let controls = model::shape().gains()..model::matrices();
+    // At this step the gate matrices have zero gradient but nonzero history.
+    assert_eq!(lookup::passes(100, 4), 1);
+    assert!(gradients[controls.end..].iter().all(|&value| value == 0.));
+    assert!(saved[parameters + controls.end..2 * parameters].iter().any(|&value| value != 0.));
+    for (index, gradient) in gradients.into_iter().enumerate() {
+        let first = saved[parameters + index];
+        let second = saved[2 * parameters + index];
+        let moment = (gradient - first).mul_add(0.1, first);
+        let square = second.mul_add(0.98, gradient * 0.02 * gradient);
+        let previous = if controls.contains(&index) { saved[index] } else { saved[index] * decay };
+        let weight = previous - rate * moment / (square.sqrt() / root + 1.0e-8);
+        assert_eq!(resumed[index], weight, "weight {index}");
+        assert_eq!(resumed[parameters + index], moment, "first moment {index}");
+        assert_eq!(resumed[2 * parameters + index], square, "second moment {index}");
+    }
 }
 
 fn feedback_variants() -> impl Iterator<Item = Variant> {

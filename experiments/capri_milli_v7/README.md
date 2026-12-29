@@ -32,10 +32,10 @@ device zero. The trainer and inference runtime use the same GPU workspace size.
 ```sh
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 cargo build --release --locked
-target/release/capri-milli-v7 train --seed 100 --save runs/v7-seed-100
-target/release/capri-milli-v7 evaluate runs/v7-seed-100
-target/release/capri-milli-v7 evaluate runs/v7-seed-100 --passes 5
-target/release/capri-milli-v7 predict runs/v7-seed-100 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+target/release/capri-milli-v7 train --seed 101
+target/release/capri-milli-v7 evaluate runs/v7-seed-101
+target/release/capri-milli-v7 evaluate runs/v7-seed-101 --passes 5
+target/release/capri-milli-v7 predict runs/v7-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
 `train` runs a single v7 model. It defaults to seed 100 and saves under
@@ -63,6 +63,56 @@ The [Rust interface](src/lib.rs) exposes `train`, `CapriMilliV7::load` and
 `CapriMilliV7::with_passes`. Reuse the loaded model for `logits`, `predict`
 or `evaluate` calls. The classifier scores the five answer letters using
 the normalized embedding table.
+
+### Using the existing B3 weights
+
+For a local demonstration with the original study artifacts, load the
+selected seed 105 checkpoint directly. It answered all 40,960 questions
+on this fixed test at seven passes. This is the highest score in the
+study, so use the twelve-seed results above to assess typical accuracy.
+
+```sh
+target/release/capri-milli-v7 evaluate runs/lookup/v7-B3-seed-105
+target/release/capri-milli-v7 predict runs/lookup/v7-B3-seed-105/final.bin --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+```
+
+At the default seven passes, `evaluate` reproduced the original per-hop
+counts in `passes.csv` for all twelve frozen checkpoints (seeds 100–111).
+
+### Standalone training checks
+
+Two additional training runs used the same 30,000-update schedule. These
+reruns are separate from the twelve original B3 checkpoints. The table
+gives accuracy on the 40,960 fixed questions in percent.
+
+| Seed | Training | Final curriculum bound | 5 passes | 7 passes | 10 passes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 100 | Restart after update 2,500 | 1 | 19.68 | 19.78 | 19.89 |
+| 101 | Uninterrupted | 7 | 67.95 | 84.08 | 98.08 |
+
+Seed 100 stayed near chance. Its validation counts already differed from
+the original B3 run at update 250, before the restart. The two runs here
+use different seeds and cannot isolate the effect of restarting. GPU
+gradient accumulation uses atomic additions, so fixing the seed does
+not fix the training trajectory.
+
+At seven passes seed 101 answered all 32,768 questions of lengths one
+through eight correctly. It answered 854 of 4,096 nine-hop and 818 of
+4,096 ten-hop questions correctly. At ten passes those counts rose
+to 4,096 and 3,315. The run made four mistakes on shorter questions.
+
+Run the following in a fresh output directory for each seed.
+
+```sh
+target/release/capri-milli-v7 train --seed 100 --stop-at 2500
+target/release/capri-milli-v7 train --seed 100
+target/release/capri-milli-v7 train --seed 101
+for seed in 100 101; do
+    for passes in 5 7 10; do
+        target/release/capri-milli-v7 evaluate "runs/v7-seed-$seed" --passes "$passes"
+    done
+done
+```
 
 ## Architecture study
 
@@ -266,8 +316,11 @@ The binary checkpoints store the update and curriculum bound as little-endian
 vectors. The [tests](src/tests.rs) compare against the v6 binary64 reference,
 check closed and open feedback, causality, and directional derivatives
 through three passes of all seven feedback variants. They also check the
-exact controller input and gradient accumulation in B3. The generator
-and budget tests also run on CPU alone.
+exact controller input and gradient accumulation in B3. A restart test
+checks every restored weight and AdamW moment, the next batch at a nonzero
+curriculum bound, and the next optimizer step against a CPU calculation
+using the actual GPU gradients. The generator and budget tests run on CPU
+alone.
 
 The report can also run during training. It reads only complete score files,
 checks every per-hop count against the row total and the requested seed,
