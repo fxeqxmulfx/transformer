@@ -1033,3 +1033,19 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 .lookup-rung { stroke: var(--line); stroke-width: .15px; }
 .lookup-climb polyline { fill: none; stroke: #9aa5a2; stroke-width: .35px; stroke-linejoin: round; }
 .lookup-climb-chosen polyline { stroke: var(--dirichlet-ink); stroke-width: .9px; }
+
+.read-geometry svg { display: block; width: 100%; max-width: 34rem; margin-inline: auto; }
+.read-key, .read-geometry output {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+.read-key span { display: inline-flex; align-items: center; gap: .32rem; }
+.read-key span::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: #207046; }
+.read-key span:first-child::before { width: 1.1rem; height: .18rem; border-radius: 0; background: #365d8f; }
+.read-key span:nth-child(2)::before { background: #b4581a; }
+.read-geometry output { border-top: 1px solid var(--line); padding-top: .8rem; font-weight: 600; }
+.read-geometry output span { color: var(--accent); }

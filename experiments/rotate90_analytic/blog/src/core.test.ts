@@ -22,6 +22,7 @@ const dirichletId = "capri-micro-dirichlet-clocks";
 const twoBasesId = "capri-milli-two-bases";
 const milliV3Id = "capri-milli-v3";
 const capriRLId = "capri-rl";
+const readScaleId = "normalize-on-write-scale-on-read";
 
 describe("navigation", () => {
   it("resolves the previous Capri NVFP4 URL to the renamed article", () => {
@@ -40,9 +41,9 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([capriRLId, milliV3Id, twoBasesId, dirichletId, milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(journal).toEqual([readScaleId, capriRLId, milliV3Id, twoBasesId, dirichletId, milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliV3Id, twoBasesId, dirichletId, milliId, siluId, attentionNormId, normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual([capriRLId, milliV2Id, normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([readScaleId, capriRLId, milliV2Id, normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {

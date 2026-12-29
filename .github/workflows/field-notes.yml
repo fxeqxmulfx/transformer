@@ -34,6 +34,12 @@ on:
       - 'experiments/capri_milli_v2/README.md'
       - 'experiments/capri_milli_v3/README.md'
       - 'experiments/capri_milli_v3/capri_milli_v3.cu'
+      - 'experiments/capri_milli_v5/README.md'
+      - 'experiments/capri_milli_mixed/src/recipe/depth.rs'
+      - 'experiments/capri_milli_v7/src/model.rs'
+      - 'experiments/capri_milli_v7/src/kernels/gate.kernite'
+      - 'experiments/capri_milli_v7/src/kernels/rows.kernite'
+      - 'experiments/capri_milli_v7/README.md'
       - 'experiments/capri_milli_mixed/python/two_bases.py'
       - 'experiments/capri_milli_mixed/python/pyproject.toml'
   workflow_dispatch:
@@ -84,6 +90,12 @@ jobs:
             /experiments/capri_milli_v2/README.md
             /experiments/capri_milli_v3/README.md
             /experiments/capri_milli_v3/capri_milli_v3.cu
+            /experiments/capri_milli_v5/README.md
+            /experiments/capri_milli_mixed/src/recipe/depth.rs
+            /experiments/capri_milli_v7/src/model.rs
+            /experiments/capri_milli_v7/src/kernels/gate.kernite
+            /experiments/capri_milli_v7/src/kernels/rows.kernite
+            /experiments/capri_milli_v7/README.md
             /experiments/capri_milli_mixed/python/two_bases.py
             /experiments/capri_milli_mixed/python/pyproject.toml
       - uses: actions/setup-node@v6

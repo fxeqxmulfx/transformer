@@ -15,6 +15,7 @@ import { capriFourBitTraining } from "./capri-four-bit-training.ts";
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 import { normAfterSilu } from "./norm-after-silu.ts";
+import { normalizeOnWrite } from "./normalize-on-write.ts";
 import type { ResidualComparisonKind } from "./core.ts";
 import { languages } from "./i18n.ts";
 import type { Lang } from "./i18n.ts";
@@ -59,6 +60,7 @@ export interface Article {
     readonly dirichlet?: DirichletFigure;
     readonly twoBases?: TwoBasesFigure;
     readonly lookup?: LookupFigure;
+    readonly readGeometry?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -70,6 +72,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  normalizeOnWrite,
   capriRL,
   capriMilliV3,
   twoBases,

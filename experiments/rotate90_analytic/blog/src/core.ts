@@ -64,6 +64,7 @@ export interface CharacterChoice {
 }
 export interface State {
   readonly route: Route;
+  readonly writeAngle: number;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
@@ -147,12 +148,14 @@ export type Message =
   | { type: "set-two-bases-pairs-setting"; setting: string }
   | { type: "set-lookup-accuracy-run"; label: string }
   | { type: "set-lookup-wave"; label?: string; passes?: number }
-  | { type: "set-lookup-ladder-run"; label: string };
+  | { type: "set-lookup-ladder-run"; label: string }
+  | { type: "set-write-angle"; degrees: number };
 
 export type Send = (message: Message) => void;
 
 const journal: Route = { page: "journal", filter: "all" };
 const initialInteractions: Omit<State, "route" | "divisionResults"> = {
+  writeAngle: 90,
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
@@ -342,6 +345,9 @@ export function transition(state: State, message: Message): State {
       return { ...state, lookup: { ...state.lookup, waveRun: message.label ?? state.lookup.waveRun, wavePasses: message.passes ?? state.lookup.wavePasses } };
     case "set-lookup-ladder-run":
       return { ...state, lookup: { ...state.lookup, ladderRun: message.label } };
+    case "set-write-angle":
+      if (!Number.isFinite(message.degrees)) return state;
+      return { ...state, writeAngle: Math.max(0, Math.min(180, Math.round(message.degrees))) };
   }
 }
 

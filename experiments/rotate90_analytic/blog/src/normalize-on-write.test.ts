@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { findArticle } from "./articles.ts";
+import { initialState, transition } from "./core.ts";
+import { readGeometry } from "./figures/read-geometry.ts";
+import { normalizeOnWrite } from "./normalize-on-write.ts";
+
+const text = JSON.stringify(normalizeOnWrite);
+const route = "#/notes/" + normalizeOnWrite.id;
+
+describe("Normalize on write, scale on read", () => {
+  it("registers a methods note with a summary and a working diagram", () => {
+    expect(findArticle(normalizeOnWrite.id)).toBe(normalizeOnWrite);
+    expect(normalizeOnWrite.sections[0].title).toBe("TL;DR");
+    expect(normalizeOnWrite.sections.filter(section => section.readGeometry)).toHaveLength(1);
+    expect(text).not.toMatch(/NaN|undefined|Infinity|\[object|\$\{/);
+  });
+
+  it("recovers both coordinates of the two-layer residual with a zero query", () => {
+    const weights = [1, 1 / Math.sqrt(2 * 2)];
+    const mass = weights[0] + weights[1];
+    const shares = weights.map(weight => Math.exp(Math.log(weight)) / mass);
+    const read = [(shares[0] + shares[1]) * mass, (shares[0] - shares[1]) * mass];
+    expect(text).toContain(`(${read.join(", ")})`);
+    expect(text).toContain((1 + 8 / Math.sqrt(8)).toFixed(2));
+  });
+
+  it("keeps the two unit writes on the circle and the mean at their midpoint", () => {
+    for (let degrees = 0; degrees <= 180; degrees++) {
+      const view = readGeometry(degrees);
+      expect(Math.hypot(view.tipHorizontal, view.readVertical)).toBeCloseTo(132, 10);
+      expect(view.readHorizontal).toBeCloseTo(132 + view.tipHorizontal, 10);
+      expect(Math.hypot(view.readHorizontal, view.readVertical) / 132).toBeCloseTo(view.length, 10);
+      expect(view.mean).toBeCloseTo(Math.cos(degrees * Math.PI / 360), 10);
+      expect(view.length).toBeCloseTo(2 * view.mean, 10);
+    }
+    expect(readGeometry(0).length).toBe(2);
+    expect(readGeometry(120).length).toBeCloseTo(1, 14);
+    expect(readGeometry(180).length).toBe(0);
+  });
+
+  it("checks the inputs to the two controllers before complete cancellation", () => {
+    for (const angle of [170, 179]) {
+      const { mean, length } = readGeometry(angle);
+      const normalized = mean / Math.sqrt(mean * mean + 0.00001);
+      expect(text).toContain(length.toFixed(3));
+      expect(text).toContain(normalized.toFixed(3));
+    }
+  });
+
+  it("matches the twelve pairs of original final checkpoints", () => {
+    const percent = (correct: number) => (100 * correct / (12 * 40960)).toFixed(2) + "%";
+    const table = normalizeOnWrite.sections.find(section => section.table)?.table;
+    expect(table?.rows).toEqual([
+      ["5", percent(472458), percent(470751)],
+      ["7", percent(474857), percent(482055)],
+      ["10", percent(466393), percent(482400)],
+    ]);
+  });
+
+  it("updates only through the reducer and resets the angle on returning", () => {
+    const initial = initialState(route);
+    const change = (degrees: number) => transition(initial, { type: "set-write-angle", degrees });
+    expect(initial.writeAngle).toBe(90);
+    expect(change(-10).writeAngle).toBe(0);
+    expect(change(250).writeAngle).toBe(180);
+    expect(change(Number.NaN)).toBe(initial);
+    const edited = change(120);
+    expect(edited.writeAngle).toBe(120);
+    const journal = transition(edited, { type: "show-journal" });
+    expect(transition(journal, { type: "location-changed", hash: route })).toEqual(initial);
+  });
+});

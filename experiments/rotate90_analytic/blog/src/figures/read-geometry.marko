@@ -1,0 +1,40 @@
+import { send } from "../browser.ts"
+import { readGeometry } from "./read-geometry.ts"
+
+<store-slice/degrees select=(state => state.writeAngle)/>
+<const/view=readGeometry(degrees)/>
+<figure class="analysis-figure read-geometry">
+  <figcaption>Four writes, two directions. Each arrow stands for two identical writes of RMS one.</figcaption>
+  <svg viewBox="0 0 460 196" role="img" aria-label=view.description>
+    <g transform="translate(162 166)">
+      <path d="M-132 0 A132 132 0 0 1 132 0" fill="none" stroke="#c0cdc9" stroke-width="1.5" stroke-dasharray="3 4"/>
+      <path d="M0 -145 V12 M-145 0 H278" fill="none" stroke="#d5ddd5"/>
+      <path d=("M132 0 L" + view.readHorizontal + " " + view.readVertical + " H" + view.tipHorizontal + " Z") fill="#cedfe0" fill-opacity=".28" stroke="#8a9e9b" stroke-dasharray="4 4"/>
+      <line x1="0" y1="0" x2=view.readHorizontal y2=view.readVertical stroke="#207046" stroke-width="4"/>
+      <for|rotation| of=[0, -degrees]>
+        <g transform=("rotate(" + rotation + ")")>
+          <path d="M0 0 H121" stroke="#365d8f" stroke-width="3" fill="none"/>
+          <path d="M132 0 L118 -5.5 L118 5.5 Z" fill="#365d8f"/>
+        </g>
+      </for>
+      <circle r="3.5" fill="#182528"/>
+      <circle cx=view.readHorizontal cy=view.readVertical r="7.5" fill="#207046" stroke="#fbfcf8" stroke-width="1.5"/>
+      <circle cx=(view.readHorizontal / 2) cy=(view.readVertical / 2) r="4.5" fill="#b4581a" stroke="#fbfcf8" stroke-width="1.5"/>
+    </g>
+  </svg>
+  <div class="read-key">
+    <span>Paired writes</span><span>Mean</span><span>Read</span>
+  </div>
+  <div class="analysis-controls">
+    <label class="analysis-slider">
+      Angle between writes · ${degrees}°
+      <input type="range" min="0" max="180" step="1" value=degrees aria-valuetext=(degrees + " degrees") valueChange=((value) => send({ type: "set-write-angle", degrees: Number(value) }))/>
+    </label>
+    <div class="dirichlet-choices" role="group" aria-label="Preset angles">
+      <for|angle| of=[0, 90, 120, 180]>
+        <button type="button" aria-pressed=(degrees === angle ? "true" : "false") onClick=(() => send({type: "set-write-angle", degrees: angle}))>${angle}°</button>
+      </for>
+    </div>
+  </div>
+  <output aria-live="polite">Mean RMS ${view.mean.toFixed(4)} × 2 <span>→ Read RMS ${view.length.toFixed(3)}</span></output>
+</figure>
