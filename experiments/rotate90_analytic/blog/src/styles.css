@@ -329,7 +329,20 @@ h1, h2, h3, p, figure { margin: 0; }
 .replay-legend span + span { color: #a04c23; }
 .replay-legend span + span::before { border-top-style: dashed; }
 .selective-replay output { border-top: 1px solid var(--line); padding-top: .65rem; }
+.replay-continuation { font-variant-numeric: tabular-nums; }
+.replay-continuation .analysis-controls span { align-self: center; font-size: .87rem; }
+.replay-continuation svg { display: block; width: 100%; font-size: 15px; fill: var(--ink); }
+.replay-continuation line { stroke: var(--line); }
+.replay-continuation g { color: var(--accent); fill: currentColor; font-weight: 600; }
+.replay-continuation [data-method="ordinary"] { color: #9b461e; }
+.replay-continuation [data-method="full"] { color: #305883; }
+.replay-continuation polyline { fill: none; stroke: currentColor; stroke-width: 2.5; }
+.replay-continuation text { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.replay-continuation p { color: var(--muted); font-size: .85rem; line-height: 1.5; }
 @media (max-width: 34rem) {
+  .replay-continuation .analysis-controls span { flex-basis: 100%; }
+  .replay-continuation .analysis-controls { gap: .4rem; }
+  .replay-continuation .analysis-controls button { padding-inline: .28rem; }
   .selective-replay .analysis-slider { flex-basis: 100%; }
   .selective-replay .analysis-controls strong { margin-left: 0; }
   .selective-replay svg { font-size: 15px; }

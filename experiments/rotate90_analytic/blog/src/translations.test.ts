@@ -43,6 +43,7 @@ function skeleton(article: Article) {
       footnotes: section.footnotes?.length ?? 0,
       dirichlet: section.dirichlet,
       selectiveReplay: section.selectiveReplay,
+      replayContinuation: section.replayContinuation,
       equation: section.equation,
       related: section.relatedArticle,
       sources: section.sources?.map((source) => source.href),

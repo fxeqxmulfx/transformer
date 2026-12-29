@@ -62,6 +62,7 @@ export interface Article {
     readonly twoBases?: TwoBasesFigure;
     readonly lookup?: LookupFigure;
     readonly selectiveReplay?: boolean;
+    readonly replayContinuation?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
