@@ -14,12 +14,12 @@ const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 curriculum DIRECTORY SEED [--kl0]
   capri-milli-v7 kl0 CHECKPOINT [--passes COUNT]
 
-Training defaults to Norm-E, saves to runs/v7-norm-e-seed-SEED and resumes a matching run.
-CHECKPOINT accepts a v7 or B3 run directory or a weights file.
-Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older weights.
---original reproduces historical B3. The curriculum command retains its original B3 study.
+Training defaults to B3, saves to runs/v7-seed-SEED and resumes a matching run.
+CHECKPOINT accepts a v7 run directory or a weights file.
+Training draws 1–5 passes. Inference defaults to 7 for B3 and 5 for Norm-E.
+--original explicitly selects B3.
 --normalize-values selects B3 with only value RMSNorm. Keep model.txt with those weights.
---normalize-projections explicitly selects the default Norm-E architecture.
+--normalize-projections selects Norm-E with normalized values and projection columns.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
@@ -56,7 +56,8 @@ fn train(arguments: &[OsString]) -> Result<()> {
     let (prefix, train): (&str, TrainingFunction) = match projection_mode {
         Some(mode) if mode == "--original" => ("v7", model::train_original),
         Some(mode) if mode == "--normalize-values" => ("v7-normalized-values", model::train_with_normalized_values),
-        _ => ("v7-norm-e", model::train_with_checks),
+        Some(mode) if mode == "--normalize-projections" => ("v7-norm-e", model::train_with_normalized_projections),
+        _ => ("v7", model::train_with_checks),
     };
     let suffix = if checked { "-kl0" } else { "" };
     let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{suffix}-seed-{seed}")));

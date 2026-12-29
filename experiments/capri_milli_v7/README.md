@@ -1,17 +1,20 @@
 # Capri-Milli v7
 
-**Capri-Milli v7 is Norm-E.** The N-Hop Lookup model has 666,152 parameters.
-It repeats the two middle layers of [v6](../capri_milli_v6) with B3's
-direct controller, normalizes each value head and uses unit directions for
-the columns of all 40 block and controller projections. Eight learned
-gains start the controllers at the identity.
+**Capri-Milli v7 uses B3.** The N-Hop Lookup model has 666,144 parameters.
+It repeats the two middle layers of [v6](../capri_milli_v6) and feeds
+both reads directly into the gate controller. Training draws one to five
+passes per update for 30,000 updates. Inference defaults to **seven passes**.
+In the [twelve-seed study](#is-the-b3-result-stable-across-training-seeds)
+B3 averaged 98.07% overall and 96.40% on ten-hop questions at that depth.
 
-Training draws one to five passes per update for 30,000 updates. Inference
-defaults to **five passes**, the best depth on each of the three frozen
-Norm-E checkpoints in the [pass sweep](#how-many-passes-do-the-norm-e-checkpoints-need).
+Norm-E is an optional variant. It adds per-head value RMSNorm, unit
+directions for all 40 projection matrices' columns and eight gate gains.
 The [three paired KL0 runs](#three-paired-kl0-runs-per-architecture)
-gave 122,878 correct predictions out of 122,880 (**99.9984%**) on the
-same 40,960 questions. We selected the default after seeing those results.
+gave Norm-E 122,878 correct predictions out of 122,880 (**99.9984%**) on
+the same 40,960 questions at five passes. Five was the best depth for
+each checkpoint in the [pass sweep](#how-many-passes-do-the-norm-e-checkpoints-need).
+The [division experiment](#does-norm-e-transfer-to-modular-division)
+tests how well that result transfers to a different task.
 
 The previous pass leaves four normalized writes. Each controller reads them
 with its own learned query. With four prior weights of 1/√4 the total weight
@@ -21,14 +24,21 @@ is two. Both the controller and the gate use this scaled memory read.
 input = read(depthSources, depthQuery)
 message = 2 · weighted_sum(softmax(memory · messageQuery / √128), memory)
 hidden = narrow(concatenate(input, message))
-forget, admit = split(gain · expand(hidden))
+forget, admit = split(expand(hidden))
 output = (1 − tanh(forget)) · input + tanh(admit) · message
 ```
 
 The first pass uses the depth read directly. On later passes the gate adds
-no normalization of its inputs or output. The embedding, Q, K and V per head,
-and each Out and Down write still receive RMSNorm. The depth weight γ
-remains 1/√8 for all pass counts.
+no normalization of its inputs or output. The embedding, Q and K per head,
+and each Out and Down write receive RMSNorm. B3 passes the projected
+values directly into the attention sum and starts each controller's
+output matrix at zero.
+
+Five passes compute 2 + 5 × 4 + 2 = 24 branch writes. Only the last
+pass contributes its four middle-layer writes to the final depth read.
+That read sees the embedding and 2 + 4 + 2 = 8 branch writes at every
+pass count, so γ stays 1/√8. The recurrent read always sees four writes
+from the preceding pass, keeping its multiplier at 2.
 
 ## Train and use v7
 
@@ -39,16 +49,16 @@ device zero. The trainer and inference runtime use the same GPU workspace size.
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 cargo build --release --locked
 target/release/capri-milli-v7 train --seed 101 --kl0
-target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101
-target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101 --passes 7
-target/release/capri-milli-v7 predict runs/v7-norm-e-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
+target/release/capri-milli-v7 evaluate runs/v7-kl0-seed-101
+target/release/capri-milli-v7 evaluate runs/v7-kl0-seed-101 --passes 5
+target/release/capri-milli-v7 predict runs/v7-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
 `train` runs a single v7 model. It defaults to seed 100 and saves under
-`runs/v7-norm-e-seed-<seed>` or `runs/v7-norm-e-kl0-seed-<seed>` with
-`--kl0`. The reported Norm-E runs used `--kl0`. The former option
-`--normalize-projections` still selects Norm-E. Use `--original` for the
-original B3 architecture and its `runs/v7-seed-<seed>` directories.
+`runs/v7-seed-<seed>` or `runs/v7-kl0-seed-<seed>` with `--kl0`.
+`--original` explicitly selects B3. To reproduce Norm-E, add
+`--normalize-projections --kl0`. That run saves to
+`runs/v7-norm-e-kl0-seed-<seed>` and loads with five passes.
 The file `model.txt` records the architecture, seed and
 schedule length. Set `--updates` to change the full schedule. Use
 `--stop-at 2500` to stop early and repeat the command without that option
@@ -387,8 +397,8 @@ half contains 451,632 triples. The split changes with the seed.
 
 | Division variant | Block projections | Value heads | Parameters |
 | --- | --- | --- | ---: |
-| `original` | Original v7 | Raw | 669,856 |
-| `v7` (alias `projections`) | Norm-E with eight gate gains | RMSNorm | 669,864 |
+| `v7` (alias `original`) | B3 | Raw | 669,856 |
+| `projections` | Norm-E with eight gate gains | RMSNorm | 669,864 |
 
 The [division executable](src/bin/division.rs) uses the shared v7
 planner. It changes the vocabulary to 97 and the context to three
@@ -398,6 +408,13 @@ state over all 97 answers. The original and Norm-E runs share training
 examples and the draw of one to five core passes on every update.
 The comparison includes the changes in values, projection columns
 and gate initialization together.
+
+Norm-E reached 90% on the hidden sample in two of three runs.
+At five passes the final checkpoints gave 47,971, 561 and 47,174
+correct answers out of 48,000 on seeds 100, 101 and 102. The mean was
+66.46%. On seed 101 even training accuracy reached only 15.19%.
+Repeating inference at 1, 3, 7 and 10 passes kept hidden accuracy
+between 1.13% and 1.17% on this seed.
 
 Train on batches of 2,048 triples through update 160,000 of the v6
 441,047-update schedule. AdamW uses peak rate 0.001, decay 0.1,

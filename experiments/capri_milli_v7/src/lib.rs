@@ -1,8 +1,8 @@
 //! Capri-Milli v7 for answer-first N-Hop Lookup.
 //!
-//! The default Norm-E architecture keeps the direct B3 controller, normalizes
-//! each projected value head and each block projection column, and learns
-//! eight gains that start with the feedback gates closed.
+//! The B3 controller reads the current depth mixture and twice the memory
+//! mean directly. Norm-E additionally normalizes value heads and projection
+//! columns, and starts the feedback gates closed using eight learned gains.
 mod checkpoint;
 mod curriculum;
 mod device;
@@ -24,7 +24,7 @@ use capri_milli_mixed::Result;
 use cudarc::driver::CudaGraph;
 use device::Device;
 use engine::Training;
-use model::{INPUT, LOGITS, Variant};
+use model::{ARCHITECTURE, INPUT, LOGITS, ORIGINAL, Variant};
 use std::{fs, path::Path};
 
 pub use curriculum::compare_curricula;
@@ -32,10 +32,8 @@ pub use engine::{TEST_QUESTIONS, UPDATES};
 pub use model::MAXIMUM_PASSES;
 pub use race::study;
 
-const ARCHITECTURE: Variant = Variant::NormalizedProjections;
-const ORIGINAL: Variant = Variant::UnnormalizedController;
-/// Norm-E's best depth on all three paired seeds. Training samples one to five.
-pub const DEFAULT_PASSES: usize = 5;
+/// B3 inference depth selected on N-Hop seeds 100–105. Training samples one to five.
+pub const DEFAULT_PASSES: usize = 7;
 
 /// Train a single v7 model, preserving the full schedule across interruptions.
 /// The directory stores the run identity and the current optimizer checkpoint.
@@ -130,7 +128,7 @@ pub struct CapriMilliV7 {
 }
 
 impl CapriMilliV7 {
-    /// Use five passes for Norm-E and preserve seven for historical weights.
+    /// Use seven passes for B3 and the value-only control, five for Norm-E.
     pub fn load(checkpoint: &Path) -> Result<Self> {
         Self::load_at(checkpoint, None)
     }
@@ -154,13 +152,13 @@ impl CapriMilliV7 {
                 Some(name) if name == Variant::NormalizedProjections.name() => Variant::NormalizedProjections,
                 _ => return Err("unknown architecture in model.txt".into()),
             }
-        } else if fs::metadata(&path)?.len() == (8 + 4 * ARCHITECTURE.parameters()) as u64 {
+        } else if fs::metadata(&path)?.len() == (8 + 4 * Variant::NormalizedProjections.parameters()) as u64 {
             // The eight additional gains distinguish a bare Norm-E weights file.
-            ARCHITECTURE
+            Variant::NormalizedProjections
         } else {
             ORIGINAL
         };
-        let passes = passes.unwrap_or(if variant == ARCHITECTURE { DEFAULT_PASSES } else { 7 });
+        let passes = passes.unwrap_or(if variant == Variant::NormalizedProjections { 5 } else { DEFAULT_PASSES });
         // Old ablation weights have identical lengths. Check the original
         // label when the file is still next to its experiment scores.
         let scores = path.with_file_name("scores.csv");

@@ -93,8 +93,9 @@ fn checked_column_training_resumes_exactly_and_reloads_the_right_graph() {
     std::fs::create_dir(&root).unwrap();
     let continuous = root.join("continuous");
     let split = root.join("split");
-    crate::train_with_checks(&continuous, 100, 12, 12, true).unwrap();
+    train_with_normalized_projections(&continuous, 100, 12, 12, true).unwrap();
     train_with_normalized_projections(&split, 100, 12, 5, true).unwrap();
+    assert!(crate::train_with_checks(&split, 100, 12, 12, true).is_err());
     assert!(train_with_normalized_values(&split, 100, 12, 12, true).is_err());
     train_with_normalized_projections(&split, 100, 12, 12, true).unwrap();
     for file in ["resume.bin", "final.bin"] {

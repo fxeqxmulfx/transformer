@@ -33,6 +33,10 @@ pub enum Variant {
     NormalizedProjections,
 }
 
+pub const ORIGINAL: Variant = Variant::UnnormalizedController;
+/// Both N-Hop and modular division resolve the v7 name here.
+pub const ARCHITECTURE: Variant = ORIGINAL;
+
 impl Variant {
     pub fn parameters(self) -> usize {
         if self == Self::Baseline {

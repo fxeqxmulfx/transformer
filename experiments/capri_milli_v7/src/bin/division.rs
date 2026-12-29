@@ -33,10 +33,9 @@ use capri_milli_mixed::{
 use cudarc::driver::CudaGraph;
 use device::{Command, Device};
 use dimensions::{ROWS, SAMPLES, VOCABULARY, WINDOWS};
-use model::{INPUT, LOGITS, Variant};
+use model::{ARCHITECTURE, INPUT, LOGITS, ORIGINAL, Variant};
 use std::{fs, path::Path, time::Instant};
 
-const ORIGINAL: Variant = Variant::UnnormalizedController;
 const UPDATES: usize = 441_047;
 const ENDPOINT: usize = 160_000;
 const SAMPLE: usize = 16_384;
@@ -208,12 +207,13 @@ fn evaluate(
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let [command, version, seed, directory, options @ ..] = arguments.as_slice() else {
-        return Err("usage: division train|evaluate v7|original SEED DIRECTORY [UPDATE [PASSES]]".into());
+        return Err("usage: division train|evaluate v7|original|projections SEED DIRECTORY [UPDATE [PASSES]]".into());
     };
     let variant = match version.as_str() {
+        "v7" => ARCHITECTURE,
         "original" => ORIGINAL,
-        "v7" | "projections" => Variant::NormalizedProjections,
-        _ => return Err("choose v7 or original".into()),
+        "projections" => Variant::NormalizedProjections,
+        _ => return Err("choose v7, original (B3) or projections (Norm-E)".into()),
     };
     let seed = seed.parse::<u32>()? as u64;
     let directory = Path::new(directory);

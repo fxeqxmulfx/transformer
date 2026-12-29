@@ -89,15 +89,24 @@ describe("Normalize on write, scale on read", () => {
 
   it("keeps the paired KL0 results separate from the historical controller study", () => {
     const percent = (correct: number) => (100 * correct / (3 * 40960)).toFixed(4) + "%";
-    const table = normalizeOnWrite.sections.find(section => section.table?.headings.includes("v7 · Norm-E"))?.table;
+    const table = normalizeOnWrite.sections.find(section => section.table?.headings.includes("v7 · B3"))?.table;
     expect(table?.rows).toEqual([
       ["5", ...[100580, 106510, 122878].map(percent)],
       ["7", ...[112701, 107492, 122503].map(percent)],
       ["10", ...[122587, 118847, 120616].map(percent)],
     ]);
-    expect(text).toContain("five as the v7 default");
+    expect(text).toContain("v7 (B3) remains seven passes");
     expect(text).toContain("from 2 to 15");
     expect(text).toContain("raised it to 377");
+  });
+
+  it("counts only visible depth writes and distinguishes the two tasks", () => {
+    expect(text).toContain(`2 + 5 × 4 + 2 = ${2 + 5 * 4 + 2}`);
+    expect(text).toContain(`2 + 4 + 2 = ${2 + 4 + 2}`);
+    expect(text).toContain("γ stays at 1/√8");
+    expect(text).toContain("47,971, 561 and 47,174");
+    expect(text).toContain((100 * 561 / (500 * 96)).toFixed(2) + "%");
+    expect(text).toContain((100 * 68622 / 451632).toFixed(2) + "%");
   });
 
   it("updates only through the reducer and resets the angle on returning", () => {

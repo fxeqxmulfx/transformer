@@ -14,8 +14,8 @@ export const normalizeOnWrite: Article = {
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",
-  updatedAt: "2026-12-29T17:48:51Z",
-  minutes: 12,
+  updatedAt: "2026-12-29T18:34:42Z",
+  minutes: 14,
   sections: [
     {
       title: "TL;DR",
@@ -23,8 +23,8 @@ export const normalizeOnWrite: Article = {
         "Normalize what you write.",
         "Let the reader decide how to read.",
         "Preserve the information you get from the read.",
-        "A write is a vector that a reader can weight separately from the other vectors in a sum. It can be a value produced by a token or a column stored in a learned projection. Normalize each source before mixing. Keep the length of the mixture available to the next reader.",
-        "Capri-Milli v7 now uses Norm-E. It normalizes keys and values per head and gives each projection column a unit direction. With five passes, three runs made two errors in 122,880 predictions on the same 40,960 N-Hop Lookup questions.",
+        "A write is a vector a reader can weight separately from the other sources in a sum. At the level of the residual stream, Capri-Milli v7 (B3) normalizes each write and lets the gate see how strongly the writes agree or cancel.",
+        "How far should we take this rule? B3 leaves the lengths of token values and projection columns free. An experimental variant, Norm-E, normalizes both. It made two errors in 122,880 predictions on N-Hop Lookup at five passes, yet one of its three runs on modular division stayed near chance on hidden pairs.",
       ],
     },
     {
@@ -89,7 +89,8 @@ score = dot(scale × query, key)`,
         "Give two tokens equal scores. Each gets half the attention. In a toy head with two coordinates, let their values be (3, 0) and (0, 1). Which way does the result point?",
         "The average is (1.5, 0.5). The first token contributes three times the length of the second. For a moment let Out be the identity. The RMSNorm after Out divides both coordinates by the same number. Their ratio stays three to one.",
         "Try moving the division inside the sum. Ignoring ε as before, the two RMS values are 3/√2 and 1/√2. The normalized writes are (√2, 0) and (0, √2). Now the average is (√2/2, √2/2). Its coordinates are equal. The first normalization changed the direction that Out gets to see.",
-        "In v7, each token writes a key and a value for each head. We apply RMSNorm to both, separately. Only the key gets the position rotation. A head reads the values with the shares it computed from the keys. We join the heads and send the result straight to Out. The output of Out becomes a new write in the depth history, so it gets its own RMSNorm.",
+        "Which version do we want? In v7 (B3), each head normalizes its keys and keeps its projected values at their original lengths. That gives the token a second way to influence the result. In Norm-E we extend the rule to the values and give each one its own RMSNorm. In both versions only the key of the key–value pair gets the position rotation.",
+        "We join the head averages and send the result straight to Out. The output of Out becomes a new write in the depth history, so it gets its own RMSNorm. This normalization serves a different reader from the one choosing between tokens.",
       ],
       sources: [{ label: "The value path · role 4 in the head kernel", href: tokenAttention }],
     },
@@ -106,7 +107,7 @@ score = dot(scale × query, key)`,
     scale = √(outputWidth / inputWidth)
     return scale × sum(input[index] × directions[index] for each index)`,
       closingParagraphs: [
-        "Each of the four layers has six square projections for query, key, value, Out, Up and Down. All 24 have scale one. Eight controllers each narrow 256 coordinates to 64, then expand 64 back to 256. Their scales are ½ and 2. Each expansion also has a learned gain. That makes 24 + 8 × 2 = 40 projections.",
+        "Norm-E applies this rule to six square projections in each of four layers, for query, key, value, Out, Up and Down. All 24 have scale one. Eight controllers each narrow 256 coordinates to 64, then expand 64 back to 256. Their scales are ½ and 2. Each expansion also has a learned gain. That makes 24 + 8 × 2 = 40 projections. B3 learns the lengths of the columns along with their directions.",
         "The tied embedding table supplies one vector per token. Those vectors are rows, so we keep the row RMSNorm. For the classifier, each token’s row is the direction we compare with the final depth read. The learned depth queries decide which writes to read. Their lengths can change the softmax shares.",
       ],
       sources: [
@@ -121,7 +122,8 @@ score = dot(scale × query, key)`,
         "At each token, keep four rows from the pass that just finished. They are Out and Down from layer two, followed by Out and Down from layer three. All four have already been normalized. On the first pass there is no previous memory, so the model skips this read.",
         "Apply the same square-root rule to these four writes. Each gets weight 1/√4 = ½. The four weights sum to 2. Their equal log weights cancel inside softmax, but that outside factor survives. At a zero query the message is twice the ordinary mean. Later it is twice the learned weighted mean.",
         "There is a choice hidden here. Giving each row weight 1 would produce exactly the same probabilities and twice as large a message. Softmax alone cannot tell us whether to use 2 or 4. We chose 2 so four perpendicular writes of RMS one would again give a message of RMS one at initialization.",
-        "The ordinary depth read still uses γ = 1/√8. Every new pass starts from the embedding and the two writes of layer one. Only the last pass contributes its four middle-layer writes to layer four. Running ten passes leaves the final reader with the same nine rows to choose from as running one pass, though their contents can change.",
+        "Should five passes change γ? Count the writes we compute. The first layer gives us two, the five passes give us twenty, and the last layer gives us two. That makes 2 + 5 × 4 + 2 = 24.",
+        "Now count the writes the final reader can choose between. Each pass starts from the embedding and the two writes of layer one. Only the last pass contributes its four middle-layer writes to layer four. Add the final two writes and we have 2 + 4 + 2 = 8, plus the embedding. That’s why γ stays at 1/√8. Earlier passes can change what those rows say through the gates. They leave the number of rows unchanged.",
       ],
       sources: [{ label: "Capri-Milli v7 · the two paths through the stored rows", href: loopPlan }],
     },
@@ -146,10 +148,11 @@ score = dot(scale × query, key)`,
       ],
       pseudocode: `message = read(previousWrites, [½, ½, ½, ½], memoryQuery)
 hidden = narrow(concatenate(current, message))
-forget, admit = split(gain × expand(hidden))
+forget, admit = split(expand(hidden))
 result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
-        "The original controllers started with a zero output matrix. A zero column has no direction to learn from under our normalization convention. In Norm-E we start with random directions and set the eight expansion gains to zero, one for each controller. Since tanh(0) = 0, the result initially equals the current input. Once a gain moves away from zero, its directions can learn too. We keep the mixed result at the length the gate gave it.",
+        "In B3 the expansion matrix starts at zero. Since tanh(0) = 0, the result initially equals the current input. As the gates learn, we keep the mixed result at the length the gate gave it.",
+        "A zero column has no direction to learn from under the Norm-E convention. There we replace expand(hidden) with gain × expand(hidden). We start with random directions and set the eight gains to zero, one for each controller. The gate still starts at the identity. Once a gain moves away from zero, its directions can learn too.",
       ],
       sources: [{ label: "The gate and its two controller inputs", href: gateKernel }],
     },
@@ -173,14 +176,14 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       sources: [{ label: "N-Hop Lookup · paired results, pass counts and reproduction commands", href: results }],
     },
     {
-      title: "How many passes does v7 need?",
+      title: "Does the best number of passes change with normalization?",
       paragraphs: [
-        "We ran a second experiment. Keep the B3 controller inputs. First normalize just the value heads in addition to the original normalizations. Then add the 40 column-normalized projections and eight gate gains. This last version is Norm-E, now Capri-Milli v7.",
+        "We ran a second experiment. Keep the B3 controller inputs. First add RMSNorm to the value heads. Then add the 40 column-normalized projections and eight gate gains. That gives us Norm-E.",
         "Each model trained for 30,000 updates on seeds 100, 101 and 102. This time we checked that training and inference produced identical logits on sampled questions before each update and summed gradients in a fixed order. We call this training mode KL0. These changes can affect the training trajectory, so we ran B3 again under the same conditions.",
       ],
       table: {
         caption: "N-Hop Lookup accuracy across three KL0 runs per model. Each run answered the same 40,960 questions at each depth.",
-        headings: ["Passes", "Original B3", "B3 + value RMSNorm", "v7 · Norm-E"],
+        headings: ["Passes", "v7 · B3", "B3 + value RMSNorm", "Norm-E"],
         rows: [
           ["5", "81.8522%", "86.6781%", "99.9984%"],
           ["7", "91.7163%", "87.4772%", "99.6932%"],
@@ -190,9 +193,19 @@ result = (1 − tanh(forget)) × current + tanh(admit) × message`,
       closingParagraphs: [
         "Seven passes was our original comparison. Value normalization alone lost to B3 on two seeds out of three. Norm-E led on average, with 122,503 correct answers out of 122,880. We changed column scaling and gate initialization together, so we can’t assign that improvement to either one alone.",
         "Now look at five passes, the most the model ever saw in training. Seed 100 missed one nine-hop question and one ten-hop question. Seeds 101 and 102 got every answer right. A sixth pass raised the total error count from 2 to 15. A seventh raised it to 377.",
-        "We checked all ten depths on the frozen weights. Five won on each Norm-E seed, so we chose five as the v7 default after seeing this test. At ten passes the original B3 had the higher mean. A loop gives us the option of asking again. Sometimes the first thing we lose by asking again is a correct answer.",
+        "We checked all ten depths on the frozen Norm-E weights. Five won on each seed, so we chose five for Norm-E after seeing this test. At ten passes B3 had the higher mean. The default for v7 (B3) remains seven passes on N-Hop Lookup, the setting chosen in the earlier controller study.",
       ],
       sources: [{ label: "Three paired KL0 runs and the full one-to-ten-pass sweep", href: results }],
+    },
+    {
+      title: "Will the same rule travel to arithmetic?",
+      paragraphs: [
+        "Take 12 divided by 3, then add 5. The answer is 9. Now use 28 divided by 7 and add the same 5. Both questions ask us to combine the quotient 4 with the shift 5. What if we hide every way of asking for that combination during training?",
+        "We work modulo 97. For each nonzero denominator, multiplying it by 4 gives exactly one numerator with quotient 4, wrapping around at 97. Hiding the pair (4, 5) would therefore remove 96 triples. We hide 500 such pairs per seed, giving 500 × 96 = 48,000 test triples.",
+        "We trained for 160,000 updates and evaluated at five passes. Norm-E answered 47,971, 561 and 47,174 hidden triples correctly on seeds 100, 101 and 102. That middle run got 1.17% on hidden pairs, close to a uniform guess of 1/97 ≈ 1.03%. Even on the training examples it reached only 15.19%. The same weights gave between 1.13% and 1.17% on hidden pairs at one, three, five, seven and ten passes.",
+        "We kept B3 as v7 and Norm-E as a separate experiment. The near-perfect lookup result gives us a reason to keep testing the broader rule. The arithmetic run gives us a reason to ask where it helps.",
+      ],
+      sources: [{ label: "Modular division · hidden pairs, optimizer and pass counts", href: results }],
     },
     {
       title: "What changes in the last degree?",
