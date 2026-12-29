@@ -6,23 +6,32 @@ use std::{
 };
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
-  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE]
+  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
   capri-milli-v7 evaluate CHECKPOINT [--passes 7]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
-  capri-milli-v7 curriculum DIRECTORY SEED
+  capri-milli-v7 curriculum DIRECTORY SEED [--kl0]
+  capri-milli-v7 kl0 CHECKPOINT [--passes COUNT]
 
 Training saves to runs/v7-seed-SEED by default and resumes a matching run.
 CHECKPOINT accepts a v7 or B3 run directory or a weights file.
-Training draws 1–5 passes. Inference accepts 1–10 passes.";
+Training draws 1–5 passes. Inference accepts 1–10 passes.
+--kl0 checks 64 questions before each update and uses fixed gradient reductions.
+kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
 fn train(arguments: &[OsString]) -> Result<()> {
     let mut seed = 100;
     let mut directory = None;
     let mut updates = UPDATES;
     let mut stop_at = None;
-    for pair in arguments.chunks(2) {
-        let [flag, value] = pair else { return Err("missing training option value".into()) };
+    let mut checked = false;
+    let mut options = arguments.iter();
+    while let Some(flag) = options.next() {
+        if flag == "--kl0" {
+            checked = true;
+            continue;
+        }
+        let value = options.next().ok_or("missing training option value")?;
         match flag.to_str() {
             Some("--seed") => seed = value.to_string_lossy().parse()?,
             Some("--save") => directory = Some(PathBuf::from(value)),
@@ -31,9 +40,10 @@ fn train(arguments: &[OsString]) -> Result<()> {
             _ => return Err(format!("unknown training option {flag:?}").into()),
         }
     }
-    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/v7-seed-{seed}")));
+    let prefix = if checked { "v7-kl0" } else { "v7" };
+    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}-seed-{seed}")));
     let stop_at = stop_at.unwrap_or(updates);
-    model::train(&directory, seed, updates, stop_at)?;
+    model::train_with_checks(&directory, seed, updates, stop_at, checked)?;
     let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
     println!("v7 seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
     Ok(())
@@ -97,9 +107,30 @@ fn main() -> Result<()> {
         Some("train") => return train(&arguments),
         Some("evaluate") => return inference(&arguments, false),
         Some("predict") => return inference(&arguments, true),
+        Some("kl0") => {
+            let (checkpoint, options) = arguments.split_first().ok_or("supply a checkpoint")?;
+            let range = match options {
+                [] => 1..=model::MAXIMUM_PASSES,
+                [flag, value] if flag == "--passes" => {
+                    let passes = value.to_string_lossy().parse::<usize>()?;
+                    passes..=passes
+                }
+                _ => return Err(USAGE.into()),
+            };
+            for passes in range {
+                let mut network = CapriMilliV7::with_passes(Path::new(checkpoint), passes)?;
+                network.verify_zero_mismatch()?;
+                println!("KL0 passed at depth {passes} on 640 questions with both training paths");
+            }
+        }
         Some("curriculum") => {
-            let [directory, seed] = arguments.as_slice() else { return Err(USAGE.into()) };
-            return model::compare_curricula(Path::new(directory), seed.to_string_lossy().parse()?);
+            let [directory, seed, options @ ..] = arguments.as_slice() else { return Err(USAGE.into()) };
+            let checked = match options {
+                [] => false,
+                [flag] if flag == "--kl0" => true,
+                _ => return Err(USAGE.into()),
+            };
+            return model::compare_curricula(Path::new(directory), seed.to_string_lossy().parse()?, checked);
         }
         Some("study") => {
             let (root, options) = arguments.split_first().ok_or("supply a study directory")?;

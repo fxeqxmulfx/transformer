@@ -9,6 +9,42 @@ use std::sync::Arc;
 pub const GRADIENT: usize = 1_320_000_000;
 const CAPACITY: usize = GRADIENT * 2;
 
+fn assembly() -> String {
+    let source = concat!(
+        include_str!("kernels/rows.kernite"),
+        include_str!("kernels/reads.kernite"),
+        include_str!("kernels/gate.kernite"),
+        include_str!("kernels/attention.kernite"),
+        include_str!("kernels/objective.kernite"),
+        include_str!("kernels/ordered.kernite")
+    );
+    kernite::ptx_str(source).unwrap()
+}
+
+#[test]
+fn ordered_plans_use_no_atomic_reductions() {
+    let code = assembly();
+    let mut current = "";
+    let mut atomic = std::collections::BTreeSet::new();
+    for line in code.lines() {
+        let instruction = line.split("//").next().unwrap().trim();
+        if let Some(entry) = instruction.strip_prefix(".visible .entry ") {
+            current = entry.split('(').next().unwrap();
+        }
+        if instruction.contains("red.global.") || instruction.contains("atom.global.") {
+            atomic.insert(current);
+        }
+    }
+    assert!(atomic.iter().any(|name| name.contains("embedding")));
+    for passes in 1..=crate::MAXIMUM_PASSES {
+        for command in crate::model::ordered_training(crate::ARCHITECTURE, passes) {
+            if let Command::Kernel { name, .. } = command {
+                assert!(!atomic.contains(name.as_str()), "unexpected atomics in {name}");
+            }
+        }
+    }
+}
+
 pub struct Device {
     stream: Arc<CudaStream>,
     module: Arc<CudaModule>,
@@ -36,14 +72,7 @@ pub fn kernel(name: &str, parameters: &[usize], blocks: usize, addresses: &[usiz
 
 impl Device {
     pub fn new(precise: bool) -> Self {
-        let source = concat!(
-            include_str!("kernels/rows.kernite"),
-            include_str!("kernels/reads.kernite"),
-            include_str!("kernels/gate.kernite"),
-            include_str!("kernels/attention.kernite"),
-            include_str!("kernels/objective.kernite")
-        );
-        let assembly = kernite::ptx_str(source).unwrap();
+        let assembly = assembly();
         let context = CudaContext::new(0).unwrap();
         // All transfers, graph captures and replays are ordered on this one stream.
         unsafe {

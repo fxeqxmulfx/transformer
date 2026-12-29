@@ -114,6 +114,65 @@ for seed in 100 101; do
 done
 ```
 
+## KL0 and reproducible training
+
+The [Capri-RL definition](../../src/Transformer/CapriRL/Mismatch.lean)
+requires identical sampler and trainer distributions at the same weights.
+N-Hop uses supervised labels and predicts by argmax. Its KL0 check compares
+the five FP32 logits and probabilities used for training with those from
+inference on the same prefix and pass count. Both paths use the
+[same classifier](src/kernels/objective.kernite). To expose mistakes in
+causal masking and batch indexing, inference removes later questions and
+shifts every prefix to a different window.
+
+```sh
+runner=target/release/capri-milli-v7
+"$runner" kl0 runs/lookup/v7-B3-seed-105
+"$runner" kl0 runs/v7-seed-101 --passes 7
+"$runner" train --seed 100 --kl0
+"$runner" curriculum runs/checked-curriculum 100 --kl0
+```
+
+The standalone audit replays all 640 questions in a fixed batch sampled at
+bound ten, once per pass count from one to ten by default. It checks both
+training paths. During checked training, each update checks one question
+from each of the 64 windows, cycling through the ten question positions.
+A single different bit or a nonfinite value stops the run before AdamW
+changes the weights. Checked runs use `runs/v7-kl0-seed-<seed>` by default.
+Use a separate root for a checked curriculum experiment. A checkpoint
+cannot switch execution modes when resumed.
+
+Forward equality alone does not ensure identical gradient sums. The
+checked mode also replaces atomic gradient additions for the embedding,
+classifier, gains, rotary offsets and read queries with
+[fixed-order reductions](src/kernels/ordered.kernite). Each group owns
+32 rows. A warp combines the group sums for one output coordinate in a
+fixed order. The restart check compares raw checkpoint bytes, including
+both AdamW moments and the curriculum bound. Reproducibility here concerns
+repeated runs on the same GPU and software stack. Changing the reduction
+order can change the training trajectory relative to the original mode.
+
+On the RTX 5070 Ti the original B3 seed 105 checkpoint passed the audit
+at all ten pass counts. The two training classifiers also matched
+inference at seven passes on each of the six curriculum checkpoints.
+For checked training, two independent seed 100 runs agreed byte for
+byte after 2,500 updates, including when the second run resumed after
+update 750. Each run checked 160,000 question prefixes before updates.
+Both runs were still at bound one at that point. Matching trajectories
+alone does not address slow learning.
+
+To repeat the restart check with the 30,000-step learning rate schedule,
+use fresh directories.
+
+```sh
+root=runs/checked-replay
+runner=target/release/capri-milli-v7
+"$runner" train --seed 100 --kl0 --save "$root/continuous" --stop-at 2500
+"$runner" train --seed 100 --kl0 --save "$root/split" --stop-at 750
+"$runner" train --seed 100 --kl0 --save "$root/split" --stop-at 2500
+cmp "$root/continuous/resume.bin" "$root/split/resume.bin"
+```
+
 ## Does sampling more long chains help?
 
 The original sampler first draws a table count uniformly from zero to the

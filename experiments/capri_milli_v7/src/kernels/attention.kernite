@@ -1,6 +1,6 @@
 // Split-half LeRoPE. Each warp handles one head at one token. The fourth
 // role undoes the layout change after the probability times value product.
-#[instances((0,0),(1,0),(0,1),(1,1),(0,2),(1,2),(0,3),(1,3))]
+#[instances((0,0),(1,0),(2,0),(0,1),(1,1),(2,1),(0,2),(1,2),(0,3),(1,3))]
 pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>(
     input: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32,
     gains: *const f32, offsets: *const f32, gain_gradient: *mut f32, offset_gradient: *mut f32
@@ -62,7 +62,7 @@ pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>
             mul.rn.f32(rotated,rotated,weight);
             put(output,place,rotated);
         }
-        if REVERSE == 1 {
+        if REVERSE > 0 {
             fetch(change,incoming,place);
             if ROLE == 0 {
                 let leader: pred;
@@ -70,7 +70,12 @@ pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>
                 total(product);
                 mul.rn.f32(product,product,scale);
                 setp.eq.u32(leader,lane,0);
-                if leader { contribute(gain_gradient,head,product); }
+                if REVERSE == 1 {
+                    if leader { contribute(gain_gradient,head,product); }
+                }
+                if REVERSE == 2 {
+                    if leader { put(gain_gradient,row,product); }
+                }
             }
             mul.rn.f32(change,change,weight);
             shfl.sync.bfly.b32(other,rotated,16,31,0xffffffff);
@@ -79,7 +84,14 @@ pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>
             shfl.sync.bfly.b32(other,product,16,31,0xffffffff);
             add.rn.f32(product,product,other);
             mul.rn.f32(product,product,angle);
-            if first { contribute(offset_gradient,band,product); }
+            if REVERSE == 1 {
+                if first { contribute(offset_gradient,band,product); }
+            }
+            if REVERSE == 2 {
+                let destination: u32;
+                mad.lo.u32(destination,row,16,band);
+                if first { put(offset_gradient,destination,product); }
+            }
             shfl.sync.bfly.b32(other,change,16,31,0xffffffff);
             neg.f32(sine,sine);
             mul.rn.f32(change,change,cosine);

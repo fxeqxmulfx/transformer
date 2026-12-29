@@ -3,6 +3,7 @@
 //! every use of the shared prelude, the tied table and the previous core.
 use crate::device::{Command, GRADIENT, kernel};
 use crate::lookup::{POSITIONS, ROWS, SAMPLES, VOCABULARY, WINDOWS};
+use crate::ordered;
 use capri_milli_mixed::{
     data,
     model::{Activation, Shape},
@@ -14,6 +15,7 @@ const RANK: usize = 64;
 const ELEMENTS: usize = ROWS * WIDTH;
 const GATE_MATRIX: usize = 2 * WIDTH * RANK;
 pub const INPUT: usize = 2_100_000;
+pub const PROBABILITIES: usize = INPUT - 5 * SAMPLES;
 pub const SCHEDULE: usize = INPUT + ROWS + 2 * SAMPLES;
 pub const LOGITS: usize = SCHEDULE + 16;
 pub const SCRATCH: usize = LOGITS + 5 * SAMPLES;
@@ -61,7 +63,7 @@ impl Variant {
             }
         }
         assert_eq!(weights.len(), self.parameters());
-        assert!(3 * weights.len() <= INPUT);
+        assert!(3 * weights.len() <= PROBABILITIES);
         weights
     }
 }
@@ -72,6 +74,7 @@ pub fn matrices() -> usize {
 
 struct Planner {
     variant: Variant,
+    ordered: bool,
     cursor: usize,
     forward: Vec<Command>,
     backward: Vec<Command>,
@@ -93,6 +96,12 @@ impl Planner {
         let mut parameters = vec![0];
         parameters.extend_from_slice(instance);
         self.forward.push(kernel(name, &parameters, blocks, addresses, scalars));
+        if self.ordered
+            && let Some(commands) = ordered::adjoint(name, instance, blocks, addresses, scalars)
+        {
+            self.backward.extend(commands.into_iter().rev());
+            return;
+        }
         parameters[0] = 1;
         self.backward.push(kernel(name, &parameters, blocks, addresses, scalars));
     }
@@ -269,10 +278,19 @@ impl Planner {
 }
 
 pub fn plan(variant: Variant, passes: usize, training: bool) -> Vec<Command> {
+    build_plan(variant, passes, training, false)
+}
+
+pub fn ordered_training(variant: Variant, passes: usize) -> Vec<Command> {
+    build_plan(variant, passes, true, true)
+}
+
+fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) -> Vec<Command> {
     assert!((1..=MAXIMUM_PASSES).contains(&passes));
     assert!(variant != Variant::Baseline || passes == 1);
     let parameters = variant.parameters();
-    let mut planner = Planner { variant, cursor: SCRATCH, forward: vec![], backward: vec![] };
+    let cursor = if ordered { ordered::END } else { SCRATCH };
+    let mut planner = Planner { variant, ordered, cursor, forward: vec![], backward: vec![] };
     planner.shared(0, parameters);
     let table = planner.reserve(VOCABULARY * WIDTH);
     planner.shared(table, VOCABULARY * WIDTH);
@@ -295,13 +313,17 @@ pub fn plan(variant: Variant, passes: usize, training: bool) -> Vec<Command> {
     let output = planner.read(saved, last, shape().parameters() + 7 * WIDTH, 9, false);
     planner.shared(output, ELEMENTS);
     let positions = INPUT + ROWS;
+    let table_gradient = if ordered { ordered::VALUES } else { table + GRADIENT };
     planner.forward.push(kernel(
         "classify",
-        &[usize::from(training)],
+        &[if ordered { 2 } else { usize::from(training) }],
         if training { SAMPLES / 4 } else { WINDOWS / 4 },
-        &[positions, positions + SAMPLES, table, output, LOGITS, table + GRADIENT, output + GRADIENT],
+        &[positions, positions + SAMPLES, table, output, LOGITS, table_gradient, output + GRADIENT, PROBABILITIES],
         &[],
     ));
+    if ordered {
+        planner.forward.extend(ordered::classifier(table + GRADIENT));
+    }
     if training {
         planner.forward.extend(planner.backward.into_iter().rev());
         planner.forward.push(kernel("limit_offsets", &[], 1, &[GRADIENT + shape().offsets()], &[]));

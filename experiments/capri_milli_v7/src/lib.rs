@@ -8,7 +8,9 @@ mod device;
 mod engine;
 mod lookup;
 mod model;
+mod ordered;
 mod race;
+mod zero_mismatch;
 
 #[cfg(test)]
 #[path = "../../capri_milli_v6/src/reference.rs"]
@@ -35,18 +37,27 @@ pub const DEFAULT_PASSES: usize = 7;
 /// Train a single v7 model, preserving the full schedule across interruptions.
 /// The directory stores the run identity and the current optimizer checkpoint.
 pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Result<()> {
+    train_with_checks(directory, seed, updates, stop_at, false)
+}
+
+/// Checked training verifies the inference distribution before every update
+/// and gives every shared gradient a fixed reduction order.
+pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
     if updates > i32::MAX as usize || !(1..=updates).contains(&stop_at) {
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
     }
-    let identity = format!(
+    let mut identity = format!(
         "Capri-Milli v7\ntask n-hop-lookup\narchitecture B3\nseed {seed}\nupdates {updates}\nparameters {}\n",
         ARCHITECTURE.parameters()
     );
+    if checked {
+        identity.push_str("execution kl0\n");
+    }
     fs::create_dir_all(directory)?;
     let manifest = directory.join("model.txt");
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != identity {
-            return Err("model, seed or schedule differs from the saved run".into());
+            return Err("model, seed, schedule or execution mode differs from the saved run".into());
         }
     } else {
         if directory.join("resume.bin").try_exists()? || directory.join("final.bin").try_exists()? {
@@ -71,7 +82,7 @@ pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Res
         updates,
         stop_at,
     };
-    engine::train(&mut Device::new(false), training)
+    engine::train_with_curriculum(&mut Device::new(false), training, lookup::Curriculum::Original, checked)
 }
 
 /// A trained model with a reusable inference graph for one pass count.
@@ -79,6 +90,7 @@ pub struct CapriMilliV7 {
     graph: CudaGraph,
     device: Device,
     update: usize,
+    passes: usize,
 }
 
 impl CapriMilliV7 {
@@ -111,11 +123,16 @@ impl CapriMilliV7 {
         device.execute(&plan);
         device.wait();
         let graph = device.capture(&plan);
-        Ok(Self { graph, device, update })
+        Ok(Self { graph, device, update, passes })
     }
 
     pub fn update(&self) -> usize {
         self.update
+    }
+
+    /// Check 640 training questions against independently packed inference prefixes.
+    pub fn verify_zero_mismatch(&mut self) -> Result<()> {
+        zero_mismatch::audit(&mut self.device, &self.graph, self.passes)
     }
 
     /// Correct answers for each hop count from one through ten, 4,096 trials each.
@@ -139,6 +156,16 @@ impl CapriMilliV7 {
     /// Index of the highest-scoring answer letter, from zero through four.
     pub fn predict(&mut self, tokens: &[u32]) -> Result<usize> {
         Ok(engine::answer(&self.logits(tokens)?))
+    }
+
+    /// The FP32 distribution calculated by the same classifier used for training.
+    pub fn probabilities(&mut self, tokens: &[u32]) -> Result<[f32; 5]> {
+        self.logits(tokens)?;
+        let distribution: [f32; 5] = self.device.download(model::PROBABILITIES, 5).try_into().unwrap();
+        if !distribution.iter().all(|value| value.is_finite()) {
+            return Err("nonfinite probabilities".into());
+        }
+        Ok(distribution)
     }
 }
 

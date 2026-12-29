@@ -1,0 +1,69 @@
+// One thread per column per group of 32 rows. The row order is fixed.
+// All grids have an exact multiple of 128 threads.
+pub unsafe extern "ptx-kernel" fn sum_rows(
+    rows: *const f32, partials: *mut f32, columns: u32
+) {
+    let (thread,block,index,group,channel,source): (u32,u32,u32,u32,u32,u32);
+    let (value,sum): (f32,f32);
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(index,block,128,thread);
+    div.u32(group,index,columns);
+    rem.u32(channel,index,columns);
+    shl.b32(group,group,5);
+    mad.lo.u32(source,group,columns,channel);
+    mov.f32(sum,0.0);
+    for part in 0..32 {
+        fetch(value,rows,source);
+        add.rn.f32(sum,sum,value);
+        add.u32(source,source,columns);
+    }
+    put(partials,index,sum);
+}
+
+// Each block owns 32 tokens and a private, cleared gradient table.
+// Only one thread ever updates a given column of this table.
+pub unsafe extern "ptx-kernel" fn embedding_groups(
+    tokens: *const f32, incoming: *const f32, partials: *mut f32
+) {
+    let (column,group,row,source,token,start,destination): (u32,u32,u32,u32,u32,u32,u32);
+    let value: f32;
+    mov.u32(column,tid.x);
+    mov.u32(group,ctaid.x);
+    shl.b32(row,group,5);
+    mad.lo.u32(start,group,8704,column);
+    for part in 0..32 {
+        fetch(value,tokens,row);
+        cvt.rzi.u32.f32(token,value);
+        mad.lo.u32(destination,token,128,start);
+        mad.lo.u32(source,row,128,column);
+        fetch(value,incoming,source);
+        accumulate(partials,destination,value);
+        add.u32(row,row,1);
+    }
+}
+
+// One warp owns one output column. First accumulate groups by lane, then
+// combine the lanes with the same fixed shuffle tree as the forward pass.
+pub unsafe extern "ptx-kernel" fn sum_groups(
+    partials: *const f32, destination: *mut f32, columns: u32, groups: u32
+) {
+    let (column,lane,group,index): (u32,u32,u32,u32);
+    let (value,sum): (f32,f32);
+    let (finished,leader): (pred,pred);
+    coordinates(column,lane);
+    mov.u32(group,lane);
+    mov.f32(sum,0.0);
+    label(visiting);
+    setp.ge.u32(finished,group,groups);
+    if finished { bra(combine); }
+    mad.lo.u32(index,group,columns,column);
+    fetch(value,partials,index);
+    add.rn.f32(sum,sum,value);
+    add.u32(group,group,32);
+    bra(visiting);
+    label(combine);
+    total(sum);
+    setp.eq.u32(leader,lane,0);
+    if leader { accumulate(destination,column,sum); }
+}

@@ -1,9 +1,9 @@
 // Only target positions have logits. Training has 640 distinct positions.
 // Evaluation requests 64 and leaves every training gradient untouched.
-#[instances(0,1)]
+#[instances(0,1,2)]
 pub unsafe extern "ptx-kernel" fn classify<const TRAINING: usize>(
     positions: *const f32, targets: *const f32, table: *const f32, states: *const f32,
-    logits: *mut f32, table_gradient: *mut f32, state_gradient: *mut f32
+    logits: *mut f32, table_gradient: *mut f32, state_gradient: *mut f32, probabilities: *mut f32
 ) {
     let (sample,lane,start,index,position,channel,place,answer): (u32,u32,u32,u32,u32,u32,u32,u32);
     let (features,changes,scores): ([f32;4],[f32;4],[f32;5]);
@@ -37,16 +37,24 @@ pub unsafe extern "ptx-kernel" fn classify<const TRAINING: usize>(
             put(logits,place,score);
         }
     }
-    if TRAINING == 1 {
-        mov.f32(denominator,0.0);
-        for letter in 0..5 {
-            sub.rn.f32(value,scores[letter],peak);
-            mul.rn.f32(value,value,1.4426950408889634);
-            ex2.approx.f32(scores[letter],value);
-            add.rn.f32(denominator,denominator,scores[letter]);
+    // Use the same FP32 probability for inference and the training derivative.
+    mov.f32(denominator,0.0);
+    for letter in 0..5 {
+        sub.rn.f32(value,scores[letter],peak);
+        mul.rn.f32(value,value,1.4426950408889634);
+        ex2.approx.f32(scores[letter],value);
+        add.rn.f32(denominator,denominator,scores[letter]);
+    }
+    for letter in 0..5 {
+        div.rn.f32(scores[letter],scores[letter],denominator);
+        if leader {
+            mad.lo.u32(place,sample,5,letter as u32);
+            put(probabilities,place,scores[letter]);
         }
+    }
+    if TRAINING > 0 {
         for letter in 0..5 {
-            div.rn.f32(change,scores[letter],denominator);
+            mov.f32(change,scores[letter]);
             setp.eq.u32(correct,answer,letter as u32);
             if correct { sub.rn.f32(change,change,1.0); }
             mul.rn.f32(change,change,0.0015625);
@@ -55,7 +63,11 @@ pub unsafe extern "ptx-kernel" fn classify<const TRAINING: usize>(
                 fetch(value,table,channel);
                 fma.rn.f32(changes[part],change,value,changes[part]);
                 mul.rn.f32(value,features[part],change);
-                contribute(table_gradient,channel,value);
+                if TRAINING == 1 { contribute(table_gradient,channel,value); }
+                if TRAINING == 2 {
+                    mad.lo.u32(index,sample,640,channel);
+                    put(table_gradient,index,value);
+                }
             }
         }
         for part in 0..4 {

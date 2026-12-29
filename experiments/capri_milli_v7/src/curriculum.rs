@@ -5,7 +5,7 @@ use crate::{
     device::Device,
     engine::{self, Training},
     lookup::Curriculum,
-    train,
+    train_with_checks,
 };
 use capri_milli_mixed::Result;
 use std::{fs, path::Path};
@@ -14,9 +14,9 @@ const BRANCH_UPDATE: usize = 500;
 
 /// Compare the original sampler with a quarter of the windows forced to
 /// the longest currently allowed chain. Resume each arm independently.
-pub fn compare_curricula(root: &Path, seed: u32) -> Result<()> {
+pub fn compare_curricula(root: &Path, seed: u32, checked: bool) -> Result<()> {
     let shared = root.join(format!("shared-{seed}"));
-    train(&shared, seed, UPDATES, BRANCH_UPDATE)?;
+    train_with_checks(&shared, seed, UPDATES, BRANCH_UPDATE, checked)?;
     let checkpoint = shared.join("resume.bin");
     let (update, bound, _) = engine::read_checkpoint(&checkpoint, ARCHITECTURE.parameters() * 3)?;
     if update != BRANCH_UPDATE || bound > 1 {
@@ -63,7 +63,7 @@ pub fn compare_curricula(root: &Path, seed: u32) -> Result<()> {
             updates: UPDATES,
             stop_at: UPDATES,
         };
-        engine::train_with_curriculum(&mut device, training, policy)?;
+        engine::train_with_curriculum(&mut device, training, policy, checked)?;
     }
     Ok(())
 }

@@ -287,3 +287,82 @@ fn backpropagation_through_three_passes() {
         }
     }
 }
+
+#[test]
+#[ignore = "uses CUDA"]
+fn ordered_gradients_match_the_original_and_repeat_bit_for_bit() {
+    use crate::{ARCHITECTURE, zero_mismatch::Step};
+    use capri_milli_mixed::schedule::{scalars, wsd};
+    let mut device = Device::new(false);
+    let mut batch = lookup::batch(100, 0, 10, true);
+    batch.extend_from_slice(&scalars(1, wsd(1, 30000), 0.001, 0.1));
+    let mut initial = open(ARCHITECTURE);
+    let count = initial.len();
+    initial.resize(3 * count, 0.);
+    let passes = 5;
+    device.upload(0, &initial);
+    device.upload(INPUT, &batch);
+    device.execute(&plan(ARCHITECTURE, passes, true));
+    let reference = device.download(GRADIENT, count);
+    let graph = Step::capture(&device, ARCHITECTURE, passes, true);
+    let mut run = || {
+        device.upload(0, &initial);
+        graph.advance(&mut device, &batch, 1).unwrap();
+        (device.download(GRADIENT, count), device.download(0, initial.len()))
+    };
+    let (gradients, state) = run();
+    let (repeated, restored) = run();
+    for (left, right) in gradients.iter().chain(&state).zip(repeated.iter().chain(&restored)) {
+        assert!(left.is_finite());
+        assert_eq!(left.to_bits(), right.to_bits());
+    }
+    let shape = model::shape();
+    let groups = [
+        0,
+        shape.q(0),
+        shape.gains(),
+        shape.offsets(),
+        shape.parameters(),
+        shape.parameters() + 8 * WIDTH,
+        model::matrices(),
+        count,
+    ];
+    for pair in groups.windows(2) {
+        let range = pair[0]..pair[1];
+        let mut error = 0.;
+        let mut norm = 0.;
+        for index in range.clone() {
+            error += f64::from(gradients[index] - reference[index]).powi(2);
+            norm += f64::from(reference[index]).powi(2);
+        }
+        let relative = (error / norm).sqrt();
+        println!("ordered gradient {range:?} relative difference {relative:e}");
+        assert!(relative < 0.0001, "{range:?}: {relative:e}");
+    }
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn checked_training_matches_a_restart_and_audits_frozen_weights() {
+    use crate::{CapriMilliV7, train, train_with_checks};
+    let root = std::env::temp_dir().join(format!("capri-replay-test-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let continuous = root.join("continuous");
+    let split = root.join("split");
+    train_with_checks(&continuous, 100, 12, 12, true).unwrap();
+    train_with_checks(&split, 100, 12, 3, true).unwrap();
+    assert!(train(&split, 100, 12, 12).is_err());
+    train_with_checks(&split, 100, 12, 12, true).unwrap();
+    for name in ["resume.bin", "final.bin"] {
+        assert!(std::fs::read(continuous.join(name)).unwrap() == std::fs::read(split.join(name)).unwrap());
+    }
+    let mut network = CapriMilliV7::load(&continuous).unwrap();
+    let tokens = [5, 0, 6, 1, 7, 2, 8, 3, 9, 4, 66, 7];
+    let before = network.probabilities(&tokens).unwrap();
+    network.verify_zero_mismatch().unwrap();
+    let after = network.probabilities(&tokens).unwrap();
+    assert_eq!(before.map(f32::to_bits), after.map(f32::to_bits));
+    assert!(before.iter().all(|value| (0.0..=1.0).contains(value)));
+    assert!((before.iter().sum::<f32>() - 1.).abs() < 1.0e-6);
+    std::fs::remove_dir_all(root).unwrap();
+}

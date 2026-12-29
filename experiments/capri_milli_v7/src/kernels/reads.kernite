@@ -1,6 +1,6 @@
 // A source is a matrix of 9216 tokens by 128 channels. The first three
 // matrices are shared by all passes. For memory, both spans address the old core.
-#[instances(0,1)]
+#[instances(0,1,2)]
 pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
     saved: *const f32, core: *const f32, query: *const f32, output: *mut f32,
     saved_gradient: *mut f32, core_gradient: *mut f32, query_gradient: *mut f32,
@@ -17,7 +17,7 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
         add.u32(channel,lane,(part*32) as u32);
         fetch(context[part],query,channel);
         mov.f32(derivatives[part],0.0);
-        if REVERSE == 1 {
+        if REVERSE > 0 {
             add.u32(index,start,(part*32) as u32);
             fetch(changes[part],incoming,index);
         }
@@ -25,7 +25,7 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
     mov.f32(highest,-3.4028234e38);
     mov.f32(denominator,0.0);
     mov.f32(product,0.0);
-    if REVERSE == 1 {
+    if REVERSE > 0 {
         for part in 0..4 {
             add.u32(index,start,(part*32) as u32);
             fetch(value,output,index);
@@ -79,7 +79,7 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
             put(output,index,value);
         }
     }
-    if REVERSE == 1 {
+    if REVERSE > 0 {
         mov.u32(source,0);
         label(returning);
         setp.lt.u32(early,source,3);
@@ -122,7 +122,11 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
         if done { bra(returning); }
         for part in 0..4 {
             add.u32(channel,lane,(part*32) as u32);
-            contribute(query_gradient,channel,derivatives[part]);
+            if REVERSE == 1 { contribute(query_gradient,channel,derivatives[part]); }
+            if REVERSE == 2 {
+                mad.lo.u32(index,row,128,channel);
+                put(query_gradient,index,derivatives[part]);
+            }
         }
     }
 }

@@ -90,13 +90,14 @@ pub struct Training<'run> {
 }
 
 pub fn train(device: &mut Device, training: Training<'_>) -> Result<()> {
-    train_with_curriculum(device, training, lookup::Curriculum::Original)
+    train_with_curriculum(device, training, lookup::Curriculum::Original, false)
 }
 
 pub fn train_with_curriculum(
     device: &mut Device,
     training: Training<'_>,
     curriculum: lookup::Curriculum,
+    checked: bool,
 ) -> Result<()> {
     let Training { variant, name, seed, directory, matched, updates, stop_at } = training;
     let initial = variant.initial(seed);
@@ -109,9 +110,11 @@ pub fn train_with_curriculum(
     let mut warmup = lookup::batch(seed, 0, 0, true);
     warmup.extend_from_slice(&[1., 0., 1.]);
     device.upload(INPUT, &warmup);
-    device.execute(&model::plan(variant, loops, true));
+    let warmup_plan = if checked { model::ordered_training(variant, loops) } else { model::plan(variant, loops, true) };
+    device.execute(&warmup_plan);
     device.wait();
-    let graphs: Vec<_> = (1..=loops).map(|passes| capture(device, variant, passes, true)).collect();
+    let graphs: Vec<_> =
+        (1..=loops).map(|passes| crate::zero_mismatch::Step::capture(device, variant, passes, checked)).collect();
     let validation = capture(device, variant, loops, false);
     let (completed, mut bound) = if latest.is_file() {
         let (completed, bound, values) = read_checkpoint(&latest, parameters * 3)?;
@@ -130,8 +133,7 @@ pub fn train_with_curriculum(
         let passes = if loops == 1 { 1 } else { lookup::passes(seed, update) };
         let mut batch = lookup::generate(seed, (update - 1) * WINDOWS, bound, Some(curriculum));
         batch.extend_from_slice(&scalars(update, wsd(update, updates), 0.001, 0.1));
-        device.upload(INPUT, &batch);
-        graphs[passes - 1].launch().unwrap();
+        graphs[passes - 1].advance(device, &batch, update)?;
         if update % REPORT == 0 {
             let count = score(device, &validation, lookup::VALIDATION, bound, 512)[bound];
             println!(
