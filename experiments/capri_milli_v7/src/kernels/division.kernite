@@ -1,0 +1,140 @@
+// A warp owns the three positions of a single head. Recompute the three
+// causal softmax rows in reverse mode so all key and value sums stay local.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn triple_attention<const REVERSE: usize>(
+    queries: *const f32, keys: *const f32, values: *const f32, output: *mut f32,
+    query_gradient: *mut f32, key_gradient: *mut f32, value_gradient: *mut f32, incoming: *const f32
+) {
+    let (group,lane,start,index,column,position): (u32,u32,u32,u32,u32,u32);
+    let (key,value,key_change,value_change,shares): ([f32;3],[f32;3],[f32;3],[f32;3],[f32;3]);
+    let (query,peak,denominator,score,mixed,change,query_change,product,delta): (f32,f32,f32,f32,f32,f32,f32,f32,f32);
+    let visible: pred;
+    coordinates(group,lane);
+    mad.lo.u32(start,group,96,lane);
+    for source in 0..3 {
+        add.u32(index,start,(source*32) as u32);
+        fetch(key[source],keys,index);
+        fetch(value[source],values,index);
+        mov.f32(key_change[source],0.0);
+        mov.f32(value_change[source],0.0);
+    }
+    for token in 0..3 {
+        mov.u32(position,token as u32);
+        add.u32(index,start,(token*32) as u32);
+        fetch(query,queries,index);
+        mov.f32(peak,-3.4028234e38);
+        for source in 0..3 {
+            mov.u32(column,source as u32);
+            setp.le.u32(visible,column,position);
+            mul.rn.f32(score,query,key[source]);
+            total(score);
+            mov.f32(shares[source],-3.4028234e38);
+            if visible { mov.f32(shares[source],score); }
+            max.f32(peak,peak,shares[source]);
+        }
+        mov.f32(denominator,0.0);
+        for source in 0..3 {
+            sub.rn.f32(score,shares[source],peak);
+            mul.rn.f32(score,score,1.4426950408889634);
+            ex2.approx.f32(shares[source],score);
+            add.rn.f32(denominator,denominator,shares[source]);
+        }
+        mov.f32(mixed,0.0);
+        for source in 0..3 {
+            div.rn.f32(shares[source],shares[source],denominator);
+            fma.rn.f32(mixed,shares[source],value[source],mixed);
+        }
+        if REVERSE == 0 { put(output,index,mixed); }
+        if REVERSE == 1 {
+            fetch(change,incoming,index);
+            mov.f32(query_change,0.0);
+            for source in 0..3 {
+                sub.rn.f32(delta,value[source],mixed);
+                mul.rn.f32(product,delta,change);
+                total(product);
+                mul.rn.f32(product,product,shares[source]);
+                fma.rn.f32(query_change,product,key[source],query_change);
+                fma.rn.f32(key_change[source],product,query,key_change[source]);
+                fma.rn.f32(value_change[source],shares[source],change,value_change[source]);
+            }
+            put(query_gradient,index,query_change);
+        }
+    }
+    if REVERSE == 1 {
+        for source in 0..3 {
+            add.u32(index,start,(source*32) as u32);
+            put(key_gradient,index,key_change[source]);
+            put(value_gradient,index,value_change[source]);
+        }
+    }
+}
+
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn last_token<const REVERSE: usize>(
+    states: *const f32, selected: *mut f32, gradient: *mut f32, incoming: *const f32
+) {
+    let (window,thread,place,source): (u32,u32,u32,u32);
+    let value: f32;
+    mov.u32(window,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(place,window,128,thread);
+    mad.lo.u32(source,window,384,thread);
+    add.u32(source,source,256);
+    if REVERSE == 0 { fetch(value,states,source); put(selected,place,value); }
+    if REVERSE == 1 { fetch(value,incoming,place); put(gradient,source,value); }
+}
+
+// Mean cross-entropy over 2,048 labeled triples. Each warp owns 97 classes.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn division_loss<const TRAINING: usize>(
+    scores: *const f32, targets: *const f32, losses: *mut f32, gradient: *mut f32
+) {
+    let (sample,lane,start,index,channel,answer): (u32,u32,u32,u32,u32,u32);
+    let (present,correct,leader): (pred,pred,pred);
+    let terms: [f32;4];
+    let (value,peak,denominator,target,loss): (f32,f32,f32,f32,f32);
+    coordinates(sample,lane);
+    mul.lo.u32(start,sample,97);
+    fetch(value,targets,sample);
+    cvt.rzi.u32.f32(answer,value);
+    add.u32(index,start,answer);
+    fetch(target,scores,index);
+    mov.f32(peak,-3.4028234e38);
+    for part in 0..4 {
+        add.u32(channel,lane,(part*32) as u32);
+        add.u32(index,start,channel);
+        setp.lt.u32(present,channel,97);
+        mov.f32(terms[part],-3.4028234e38);
+        if present { fetch(terms[part],scores,index); }
+        max.f32(peak,peak,terms[part]);
+    }
+    for step in 0..5 {
+        shfl.sync.bfly.b32(value,peak,(16 >> step) as u32,31,0xffffffff);
+        max.f32(peak,peak,value);
+    }
+    mov.f32(denominator,0.0);
+    for part in 0..4 {
+        sub.rn.f32(value,terms[part],peak);
+        mul.rn.f32(value,value,1.4426950408889634);
+        ex2.approx.f32(terms[part],value);
+        add.rn.f32(denominator,denominator,terms[part]);
+    }
+    total(denominator);
+    sub.rn.f32(loss,peak,target);
+    lg2.approx.f32(value,denominator);
+    fma.rn.f32(loss,value,0.6931471805599453,loss);
+    setp.eq.u32(leader,lane,0);
+    if leader { put(losses,sample,loss); }
+    if TRAINING == 1 {
+        for part in 0..4 {
+            add.u32(channel,lane,(part*32) as u32);
+            add.u32(index,start,channel);
+            setp.lt.u32(present,channel,97);
+            setp.eq.u32(correct,channel,answer);
+            div.rn.f32(value,terms[part],denominator);
+            if correct { sub.rn.f32(value,value,1.0); }
+            mul.rn.f32(value,value,0.00048828125);
+            if present { put(gradient,index,value); }
+        }
+    }
+}

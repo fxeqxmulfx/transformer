@@ -24,14 +24,14 @@ pub unsafe extern "ptx-kernel" fn sum_rows(
 // Each block owns 32 tokens and a private, cleared gradient table.
 // Only one thread ever updates a given column of this table.
 pub unsafe extern "ptx-kernel" fn embedding_groups(
-    tokens: *const f32, incoming: *const f32, partials: *mut f32
+    tokens: *const f32, incoming: *const f32, partials: *mut f32, elements: u32
 ) {
     let (column,group,row,source,token,start,destination): (u32,u32,u32,u32,u32,u32,u32);
     let value: f32;
     mov.u32(column,tid.x);
     mov.u32(group,ctaid.x);
     shl.b32(row,group,5);
-    mad.lo.u32(start,group,8704,column);
+    mad.lo.u32(start,group,elements,column);
     for part in 0..32 {
         fetch(value,tokens,row);
         cvt.rzi.u32.f32(token,value);

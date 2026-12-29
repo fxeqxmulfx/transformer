@@ -46,13 +46,18 @@ fn contribute(pointer: u64, index: u32, value: f32) {
 #[instances((0,1),(1,1),(0,2),(1,2))]
 pub unsafe extern "ptx-kernel" fn normalize<const REVERSE: usize, const COUNT: usize>(
     first: *const f32, second: *const f32, output: *mut f32,
-    first_gradient: *mut f32, second_gradient: *mut f32, incoming: *const f32
+    first_gradient: *mut f32, second_gradient: *mut f32, incoming: *const f32, rows: u32
 ) {
     let (row, lane, index, destination, role): (u32,u32,u32,u32,u32);
     let (source, gradient): (u64,u64);
     let (squares, product, factor, change): (f32,f32,f32,f32);
     let (values, changes): ([f32;4],[f32;4]);
     coordinates(row,lane);
+    if COUNT == 1 {
+        let outside: pred;
+        setp.ge.u32(outside,row,rows);
+        if outside { ret(); }
+    }
     mad.lo.u32(destination,row,128,lane);
     mov.u64(source,first);
     mov.u64(gradient,first_gradient);

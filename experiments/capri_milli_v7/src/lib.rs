@@ -3,10 +3,12 @@
 //! The model is the B3 configuration of the original controller study.
 //! It takes the current depth read and twice the memory mean directly into the
 //! gate controller, without restoring the magnitude of the mixed output.
+mod checkpoint;
 mod curriculum;
 mod device;
 mod engine;
 mod lookup;
+use lookup as dimensions;
 mod model;
 mod ordered;
 mod race;

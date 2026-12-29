@@ -1,10 +1,10 @@
-// A source is a matrix of 9216 tokens by 128 channels. The first three
+// A source is a matrix of tokens by 128 channels. The first three
 // matrices are shared by all passes. For memory, both spans address the old core.
 #[instances(0,1,2)]
 pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
     saved: *const f32, core: *const f32, query: *const f32, output: *mut f32,
     saved_gradient: *mut f32, core_gradient: *mut f32, query_gradient: *mut f32,
-    incoming: *const f32, count: u32, prior: f32, mass: f32
+    incoming: *const f32, count: u32, prior: f32, mass: f32, elements: u32
 ) {
     let (row,lane,start,source,index,offset,channel): (u32,u32,u32,u32,u32,u32,u32);
     let (base,gradient): (u64,u64);
@@ -40,7 +40,7 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
     selp.u64(base,saved,core,early);
     sub.u32(offset,source,3);
     selp.u32(offset,source,offset,early);
-    mad.lo.u32(offset,offset,1179648,start);
+    mad.lo.u32(offset,offset,elements,start);
     mov.f32(score,0.0);
     let values: [f32;4];
     for part in 0..4 {
@@ -87,7 +87,7 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
         selp.u64(gradient,saved_gradient,core_gradient,early);
         sub.u32(offset,source,3);
         selp.u32(offset,source,offset,early);
-        mad.lo.u32(offset,offset,1179648,start);
+        mad.lo.u32(offset,offset,elements,start);
         mov.f32(score,0.0);
         mov.f32(change,0.0);
         for part in 0..4 {

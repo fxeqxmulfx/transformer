@@ -16,6 +16,7 @@ fn assembly() -> String {
         include_str!("kernels/reads.kernite"),
         include_str!("kernels/gate.kernite"),
         include_str!("kernels/attention.kernite"),
+        include_str!("kernels/division.kernite"),
         include_str!("kernels/objective.kernite"),
         include_str!("kernels/ordered.kernite")
     );
@@ -38,7 +39,7 @@ fn ordered_plans_use_no_atomic_reductions() {
     }
     assert!(atomic.iter().any(|name| name.contains("embedding")));
     for variant in [crate::ARCHITECTURE, crate::model::Variant::NormalizedProjections] {
-        for passes in 1..=crate::MAXIMUM_PASSES {
+        for passes in 1..=crate::model::MAXIMUM_PASSES {
             for command in crate::model::ordered_training(variant, passes) {
                 if let Command::Kernel { name, .. } = command {
                     assert!(!atomic.contains(name.as_str()), "unexpected atomics in {name}");
@@ -162,7 +163,12 @@ impl Device {
                     );
                     let alpha = 1.0_f32;
                     let beta = if add { 1.0_f32 } else { 0.0_f32 };
-                    let compute = if self.precise { CUBLAS_COMPUTE_32F } else { CUBLAS_COMPUTE_32F_FAST_16BF };
+                    // Use full precision for the 97-class tied division classifier and both adjoints.
+                    let compute = if self.precise || [rows, inner, columns].contains(&97) {
+                        CUBLAS_COMPUTE_32F
+                    } else {
+                        CUBLAS_COMPUTE_32F_FAST_16BF
+                    };
                     // Row major multiplication is the transposed column major product in reverse
                     // order. The planner gives distinct output storage for each product.
                     unsafe {

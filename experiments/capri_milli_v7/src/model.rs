@@ -2,7 +2,7 @@
 //! together. Reversing the adjoints differentiates through all passes, including
 //! every use of the shared prelude, the tied table and the previous core.
 use crate::device::{Command, GRADIENT, kernel};
-use crate::lookup::{POSITIONS, ROWS, SAMPLES, VOCABULARY, WINDOWS};
+use crate::dimensions::{POSITIONS, ROWS, SAMPLES, VOCABULARY, WINDOWS};
 use crate::ordered;
 use capri_milli_mixed::{
     data,
@@ -196,13 +196,12 @@ impl Planner {
     }
 
     fn normalize(&mut self, input: usize, output: usize, rows: usize) {
-        assert_eq!(rows % 4, 0);
         self.pair(
             "normalize",
             &[1],
-            rows / 4,
+            rows.div_ceil(4),
             &[input, input, output, GRADIENT + input, GRADIENT + input, GRADIENT + output],
-            &[],
+            &[rows as u32],
         );
     }
 
@@ -215,7 +214,7 @@ impl Planner {
             &[],
             ROWS / 4,
             &[saved, core, query, output, GRADIENT + saved, GRADIENT + core, GRADIENT + query, GRADIENT + output],
-            &[count as u32, prior.to_bits(), mass.to_bits()],
+            &[count as u32, prior.to_bits(), mass.to_bits(), ELEMENTS as u32],
         );
         output
     }
@@ -242,7 +241,7 @@ impl Planner {
             instances,
             blocks,
             &[input, message, joined, GRADIENT + input, GRADIENT + message, GRADIENT + joined],
-            &[],
+            if normalize_controller { &[ROWS as u32] } else { &[] },
         );
         let start = self.variant.controller_start() + 2 * gate * GATE_MATRIX;
         let hidden = self.linear(joined, start, 2 * WIDTH, RANK, false);
@@ -276,7 +275,7 @@ impl Planner {
             &[role],
             ROWS,
             &[input, output, GRADIENT + input, GRADIENT + output, gains, offsets, GRADIENT + gains, GRADIENT + offsets],
-            &[],
+            &[POSITIONS as u32],
         );
         output
     }
@@ -292,6 +291,27 @@ impl Planner {
             projected[role] = self.heads(channels, layer, head_role);
         }
         let [queries, keys, values] = projected;
+        if POSITIONS == 3 {
+            let mixed = self.reserve(ELEMENTS);
+            self.pair(
+                "triple_attention",
+                &[],
+                WINDOWS,
+                &[
+                    queries,
+                    keys,
+                    values,
+                    mixed,
+                    GRADIENT + queries,
+                    GRADIENT + keys,
+                    GRADIENT + values,
+                    GRADIENT + mixed,
+                ],
+                &[],
+            );
+            let joined = self.heads(mixed, layer, 3);
+            return self.linear(joined, shape().out(layer), WIDTH, WIDTH, false);
+        }
         let scores = self.product(queries, keys, [WINDOWS * 4, POSITIONS, 32, POSITIONS], true, [false, false]);
         let probabilities = self.reserve(ROWS * 4 * POSITIONS);
         self.pair("causal", &[], ROWS, &[scores, probabilities, GRADIENT + scores, GRADIENT + probabilities], &[]);
@@ -368,16 +388,29 @@ fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) ->
     let output = planner.read(saved, last, shape().parameters() + 7 * WIDTH, 9, false);
     planner.shared(output, ELEMENTS);
     let positions = INPUT + ROWS;
-    let table_gradient = if ordered { ordered::VALUES } else { table + GRADIENT };
-    planner.forward.push(kernel(
-        "classify",
-        &[if ordered { 2 } else { usize::from(training) }],
-        if training { SAMPLES / 4 } else { WINDOWS / 4 },
-        &[positions, positions + SAMPLES, table, output, LOGITS, table_gradient, output + GRADIENT, PROBABILITIES],
-        &[],
-    ));
-    if ordered {
-        planner.forward.extend(ordered::classifier(table + GRADIENT));
+    if POSITIONS == 3 {
+        let selected = planner.reserve(WINDOWS * WIDTH);
+        planner.pair("last_token", &[], WINDOWS, &[output, selected, GRADIENT + output, GRADIENT + selected], &[]);
+        let scores = planner.product(selected, table, [1, WINDOWS, WIDTH, VOCABULARY], true, [false, true]);
+        planner.forward.push(kernel(
+            "division_loss",
+            &[usize::from(training)],
+            WINDOWS / 4,
+            &[scores, positions + SAMPLES, LOGITS, GRADIENT + scores],
+            &[],
+        ));
+    } else {
+        let table_gradient = if ordered { ordered::VALUES } else { table + GRADIENT };
+        planner.forward.push(kernel(
+            "classify",
+            &[if ordered { 2 } else { usize::from(training) }],
+            if training { SAMPLES / 4 } else { WINDOWS / 4 },
+            &[positions, positions + SAMPLES, table, output, LOGITS, table_gradient, output + GRADIENT, PROBABILITIES],
+            &[],
+        ));
+        if ordered {
+            planner.forward.extend(ordered::classifier(table + GRADIENT));
+        }
     }
     if training {
         planner.forward.extend(planner.backward.into_iter().rev());

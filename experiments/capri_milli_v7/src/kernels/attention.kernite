@@ -22,20 +22,20 @@ fn differentiate_head(value: f32, factor: f32, change: f32) {
 #[instances((0,0),(1,0),(2,0),(0,1),(1,1),(2,1),(0,2),(1,2),(0,3),(1,3),(0,4),(1,4))]
 pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>(
     input: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32,
-    gains: *const f32, offsets: *const f32, gain_gradient: *mut f32, offset_gradient: *mut f32
+    gains: *const f32, offsets: *const f32, gain_gradient: *mut f32, offset_gradient: *mut f32, positions: u32
 ) {
     let (row,lane,window,head,position,band,index,place,group): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
     let (raw,value,other,change,factor,frequency,angle,sine,cosine,rotated,weight,scale,product,temporary): (
         f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32
     );
     coordinates(row,lane);
-    div.u32(window,row,576);
     and.b32(head,row,3);
     shr.u32(position,row,2);
-    rem.u32(position,position,144);
+    div.u32(window,position,positions);
+    rem.u32(position,position,positions);
     mad.lo.u32(index,row,32,lane);
     mad.lo.u32(group,window,4,head);
-    mad.lo.u32(group,group,144,position);
+    mad.lo.u32(group,group,positions,position);
     mad.lo.u32(place,group,32,lane);
     if ROLE == 3 {
         if REVERSE == 0 { fetch(value,input,place); put(output,index,value); }

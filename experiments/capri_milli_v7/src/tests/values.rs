@@ -61,7 +61,11 @@ fn value_layout_and_adjoint_match_double_precision() {
     }
     device.upload(addresses[0], &input);
     device.upload(addresses[3], &incoming);
-    device.execute(&[kernel("heads", &[0, 4], ROWS, &addresses, &[]), kernel("heads", &[1, 4], ROWS, &addresses, &[])]);
+    let positions = [POSITIONS as u32];
+    device.execute(&[
+        kernel("heads", &[0, 4], ROWS, &addresses, &positions),
+        kernel("heads", &[1, 4], ROWS, &addresses, &positions),
+    ]);
     let actual = device.download(addresses[1], elements);
     let gradient = device.download(addresses[2], elements);
     for token in tokens {

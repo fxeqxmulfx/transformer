@@ -2,7 +2,7 @@
 //! Reuse these two scratch ranges only after a complete reduction on the stream.
 use crate::{
     device::{Command, kernel},
-    lookup::{ROWS, SAMPLES, VOCABULARY},
+    dimensions::{ROWS, SAMPLES, VOCABULARY},
     model::{SCRATCH, WIDTH},
 };
 
@@ -45,7 +45,13 @@ pub fn adjoint(
             let &[tokens, _, _, gradient, incoming] = addresses else { unreachable!() };
             Some(vec![
                 Command::Clear(PARTIALS, END - PARTIALS),
-                kernel("embedding_groups", &[], ROWS / GROUP, &[tokens, incoming, PARTIALS], &[]),
+                kernel(
+                    "embedding_groups",
+                    &[],
+                    ROWS / GROUP,
+                    &[tokens, incoming, PARTIALS],
+                    &[(VOCABULARY * WIDTH) as u32],
+                ),
                 finish(gradient, VOCABULARY * WIDTH, ROWS / GROUP),
             ])
         }

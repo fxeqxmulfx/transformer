@@ -359,6 +359,70 @@ for seed in 100 101 102; do
 done
 ```
 
+## Does Norm-E transfer to modular division?
+
+Can the model predict `(a / b + c) mod 97` when the pair consisting of
+the quotient and the shift never appeared in training? Use the
+[v6 split and optimizer protocol](../capri_milli_v6#paired-comparison-at-rate-0001-and-decay-01).
+For each seed the [generator](../capri_milli_mixed/src/data.rs) holds
+out 500 pairs in full. For a given quotient, each of the 96 nonzero
+denominators determines one numerator. This gives 48,000 hidden
+triples, in addition to 403,632 other held-out triples. The training
+half contains 451,632 triples. The split changes with the seed.
+
+| Division variant | Block projections | Value heads | Parameters |
+| --- | --- | --- | ---: |
+| `original` | Original v7 | Raw | 669,856 |
+| `projections` | Norm-E with eight gate gains | RMSNorm | 669,864 |
+
+The [division executable](src/bin/division.rs) uses the shared v7
+planner. It changes the vocabulary to 97 and the context to three
+positions. A [three-token causal attention kernel](src/kernels/division.kernite)
+handles each head. The normalized token table also classifies the last
+state over all 97 answers. The original and Norm-E runs share training
+examples and the draw of one to five core passes on every update.
+The comparison includes the changes in values, projection columns
+and gate initialization together.
+
+Train on batches of 2,048 triples through update 160,000 of the v6
+441,047-update schedule. AdamW uses peak rate 0.001, decay 0.1,
+β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸. At five passes, evaluate the first
+16,384 shuffled hidden triples every 250 updates and all three splits
+at the endpoint. Also evaluate frozen weights at 1, 3, 7 and 10 passes.
+The primary comparison fixes five passes for both variants. Matching
+updates to the older single-pass v6 runs does not match compute.
+
+The trainer uses fixed-order reductions. At the start of training and
+on each checkpoint evaluation, it checks that all 97 logits for 2,048
+triples match bit for bit between the training graph and a cyclic
+permutation of the inference batch. The [tests](src/division/tests.rs)
+check the split, the original model against the binary64 v6 reference
+with closed gates, and directional derivatives through three Norm-E passes.
+
+```sh
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+cargo test --release --locked -- --include-ignored --test-threads=1
+runner=target/release/division
+root=runs/division
+mkdir -p "$root"
+for version in projections original; do
+    for seed in 100 101 102; do
+        directory="$root/$version-$seed"
+        "$runner" train "$version" "$seed" "$directory" >>"$directory.log" 2>&1
+        for passes in 1 3 7 10; do
+            "$runner" evaluate "$version" "$seed" "$directory" 160000 "$passes"
+        done
+    done
+done
+```
+
+An optional last argument to `train` changes the stopping update on
+the same schedule. Repeat the command to resume at the last saved
+step. The trainer saves weights and AdamW moments every 5,000 updates
+and at the stopping point. The separate `weights-STEP.bin` file and
+`division.txt` identify each evaluation checkpoint.
+
 ## Does sampling more long chains help?
 
 The original sampler first draws a table count uniformly from zero to the
