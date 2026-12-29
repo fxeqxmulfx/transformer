@@ -6,6 +6,8 @@ use crate::{
 };
 use capri_milli_mixed::data::Random;
 
+mod values;
+
 #[test]
 fn canonical_model_and_input_boundaries() {
     assert_eq!(crate::ARCHITECTURE, Variant::UnnormalizedController);
@@ -243,7 +245,7 @@ fn backpropagation_through_three_passes() {
     let mut device = Device::new(true);
     let batch = lookup::batch(100, 640, 4, true);
     device.upload(INPUT, &batch);
-    for variant in feedback_variants() {
+    for variant in feedback_variants().chain([Variant::NormalizedValues]) {
         let weights = open(variant);
         let mut commands = plan(variant, 3, true);
         commands.truncate(commands.len() - 2);

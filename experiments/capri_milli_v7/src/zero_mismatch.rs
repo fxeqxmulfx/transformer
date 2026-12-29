@@ -107,15 +107,13 @@ impl Step {
 
 /// Replay every question from one training batch through both classifier
 /// variants at a frozen checkpoint, without applying a training step.
-pub fn audit(device: &mut Device, inference: &CudaGraph, passes: usize) -> Result<()> {
+pub fn audit(device: &mut Device, inference: &CudaGraph, variant: Variant, passes: usize) -> Result<()> {
     let batch = lookup::batch(lookup::VALIDATION, 0, 10, true);
     let mut references = Vec::with_capacity(QUESTIONS);
     for question in 0..QUESTIONS {
         references.push(infer(device, inference, &batch, question)?);
     }
-    for commands in
-        [model::plan(crate::ARCHITECTURE, passes, true), model::ordered_training(crate::ARCHITECTURE, passes)]
-    {
+    for commands in [model::plan(variant, passes, true), model::ordered_training(variant, passes)] {
         let last = commands
             .iter()
             .position(|command| matches!(command, Command::Kernel {name, ..} if name.contains("classify")))

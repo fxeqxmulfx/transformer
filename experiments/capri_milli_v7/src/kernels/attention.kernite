@@ -1,13 +1,32 @@
-// Split-half LeRoPE. Each warp handles one head at one token. The fourth
-// role undoes the layout change after the probability times value product.
-#[instances((0,0),(1,0),(2,0),(0,1),(1,1),(2,1),(0,2),(1,2),(0,3),(1,3))]
+// One warp per token and head. Use the same epsilon for queries, keys
+// and optionally values. Only queries and keys receive LeRoPE.
+fn normalize_head(raw: f32, value: f32, factor: f32) {
+    let squares: f32;
+    mul.rn.f32(squares,raw,raw);
+    total(squares);
+    fma.rn.f32(squares,squares,0.03125,0.00000011920928955078125);
+    sqrt.rn.f32(factor,squares);
+    rcp.rn.f32(factor,factor);
+    mul.rn.f32(value,raw,factor);
+}
+fn differentiate_head(value: f32, factor: f32, change: f32) {
+    let product: f32;
+    mul.rn.f32(product,value,change);
+    total(product);
+    mul.rn.f32(product,product,-0.03125);
+    fma.rn.f32(change,product,value,change);
+    mul.rn.f32(change,change,factor);
+}
+// Roles 2 and 4 prepare raw and normalized values respectively. Role 3
+// undoes the layout change after the probability times value product.
+#[instances((0,0),(1,0),(2,0),(0,1),(1,1),(2,1),(0,2),(1,2),(0,3),(1,3),(0,4),(1,4))]
 pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>(
     input: *const f32, output: *mut f32, gradient: *mut f32, incoming: *const f32,
     gains: *const f32, offsets: *const f32, gain_gradient: *mut f32, offset_gradient: *mut f32
 ) {
     let (row,lane,window,head,position,band,index,place,group): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
-    let (raw,value,other,change,squares,factor,frequency,angle,sine,cosine,rotated,weight,scale,product,temporary): (
-        f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32
+    let (raw,value,other,change,factor,frequency,angle,sine,cosine,rotated,weight,scale,product,temporary): (
+        f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32
     );
     coordinates(row,lane);
     div.u32(window,row,576);
@@ -26,15 +45,20 @@ pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>
         if REVERSE == 0 { fetch(value,input,index); put(output,place,value); }
         if REVERSE == 1 { fetch(value,incoming,place); put(gradient,index,value); }
     }
+    if ROLE == 4 {
+        fetch(raw,input,index);
+        normalize_head(raw,value,factor);
+        if REVERSE == 0 { put(output,place,value); }
+        if REVERSE == 1 {
+            fetch(change,incoming,place);
+            differentiate_head(value,factor,change);
+            put(gradient,index,change);
+        }
+    }
     if ROLE < 2 {
         let first: pred;
         fetch(raw,input,index);
-        mul.rn.f32(squares,raw,raw);
-        total(squares);
-        fma.rn.f32(squares,squares,0.03125,0.00000011920928955078125);
-        sqrt.rn.f32(factor,squares);
-        rcp.rn.f32(factor,factor);
-        mul.rn.f32(value,raw,factor);
+        normalize_head(raw,value,factor);
         and.b32(band,lane,15);
         fetch(frequency,offsets,band);
         cvt.rn.f32.u32(temporary,band);
@@ -96,11 +120,7 @@ pub unsafe extern "ptx-kernel" fn heads<const REVERSE: usize, const ROLE: usize>
             neg.f32(sine,sine);
             mul.rn.f32(change,change,cosine);
             fma.rn.f32(change,other,sine,change);
-            mul.rn.f32(product,value,change);
-            total(product);
-            mul.rn.f32(product,product,-0.03125);
-            fma.rn.f32(change,product,value,change);
-            mul.rn.f32(change,change,factor);
+            differentiate_head(value,factor,change);
             put(gradient,index,change);
         }
     }

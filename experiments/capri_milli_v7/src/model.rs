@@ -29,6 +29,7 @@ pub enum Variant {
     Baseline,
     Feedback { mode: usize, preserve: bool },
     UnnormalizedController,
+    NormalizedValues,
 }
 
 impl Variant {
@@ -45,6 +46,7 @@ impl Variant {
         match self {
             Self::Baseline => "v6",
             Self::UnnormalizedController => "v7-B3",
+            Self::NormalizedValues => "v7-normalized-values",
             Self::Feedback { mode, preserve } => {
                 ["v7-A", "v7-B", "v7-C", "v7-D", "v7-E", "v7-F"][mode + 3 * usize::from(preserve)]
             }
@@ -172,9 +174,9 @@ impl Planner {
 
     fn merge(&mut self, input: usize, previous: Option<usize>, layer: usize, role: usize) -> usize {
         let Some(memory) = previous else { return input };
-        let (mode, preserve) = match self.variant {
-            Variant::Feedback { mode, preserve } => (mode, preserve),
-            Variant::UnnormalizedController => (1, false),
+        let (mode, preserve, normalize_controller) = match self.variant {
+            Variant::Feedback { mode, preserve } => (mode, preserve, true),
+            Variant::UnnormalizedController | Variant::NormalizedValues => (1, false, false),
             Variant::Baseline => unreachable!(),
         };
         let gate = 4 * (layer - 1) + role;
@@ -183,11 +185,8 @@ impl Planner {
         let joined = self.reserve(2 * ELEMENTS);
         // The memory read returns the unit-mass mean. B3 uses twice that mean
         // independently in the controller and in the same direct merge as B.
-        let (operation, instances, blocks) = if self.variant == Variant::UnnormalizedController {
-            ("join", &[][..], ROWS)
-        } else {
-            ("normalize", &[2][..], ROWS / 2)
-        };
+        let (operation, instances, blocks) =
+            if normalize_controller { ("normalize", &[2][..], ROWS / 2) } else { ("join", &[][..], ROWS) };
         self.pair(
             operation,
             instances,
@@ -237,7 +236,10 @@ impl Planner {
         for (role, weights) in [shape().q(layer), shape().k(layer), shape().v(layer)].into_iter().enumerate() {
             let signal = self.merge(input, previous, layer, role);
             let channels = self.linear(signal, weights, WIDTH, WIDTH, previous.is_none());
-            projected[role] = self.heads(channels, layer, role);
+            // Role 4 replaces only the projected value's layout conversion.
+            // The feedback controller still uses its original value role.
+            let head_role = if role == 2 && self.variant == Variant::NormalizedValues { 4 } else { role };
+            projected[role] = self.heads(channels, layer, head_role);
         }
         let [queries, keys, values] = projected;
         let scores = self.product(queries, keys, [WINDOWS * 4, POSITIONS, 32, POSITIONS], true, [false, false]);

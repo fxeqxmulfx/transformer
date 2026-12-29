@@ -173,6 +173,51 @@ runner=target/release/capri-milli-v7
 cmp "$root/continuous/resume.bin" "$root/split/resume.bin"
 ```
 
+## Does normalizing each value head help?
+
+How much of a token's contribution should its value length control? If two
+tokens get equal attention and one value is twice as long, the corresponding
+term in the weighted sum is twice as long. If this changes the direction
+of the Out projection, dividing that projection by one scalar leaves the
+new direction intact.
+
+| Run | Projected queries and keys | Projected values before the weighted sum |
+| --- | --- | --- |
+| Original v7 (B3) | Per-head RMSNorm | Raw |
+| v7 with `--normalize-values` | Per-head RMSNorm | Per-head RMSNorm |
+
+The [head kernel](src/kernels/attention.kernite) divides each 32-coordinate
+value by √(mean of squares + 2⁻²³), using the same denominator formula as
+for queries and keys. Values receive no rotation or learned gain. Both models
+keep the same 666,144 parameters and the B3 controller. Keep `model.txt`
+next to `final.bin` when copying these checkpoints. The loader reads the
+architecture there for evaluation, prediction and KL0. A bare weights file
+without metadata defaults to original v7.
+
+Compare final accuracy at seven passes on the fixed 40,960 test questions.
+Check five and ten passes separately. Both runs in each pair use identical
+initial parameters, pass draws, the original sampler and 30,000 updates
+with KL0 and fixed reductions. Each run advances its own curriculum, so
+the actual questions can diverge once the bounds differ.
+
+```sh
+runner=target/release/capri-milli-v7
+root=runs/value-normalization
+mkdir -p "$root"
+for seed in 100 101 102; do
+    for variant in original normalized; do
+        directory="$root/$variant-$seed"
+        set -- --kl0 --seed "$seed" --save "$directory"
+        if [ "$variant" = normalized ]; then set -- "$@" --normalize-values; fi
+        "$runner" train "$@" >>"$directory.log" 2>&1
+        for passes in 5 7 10; do
+            "$runner" evaluate "$directory" --passes "$passes" >"$directory/passes-$passes.csv"
+        done
+        "$runner" kl0 "$directory" --passes 7
+    done
+done
+```
+
 ## Does sampling more long chains help?
 
 The original sampler first draws a table count uniformly from zero to the

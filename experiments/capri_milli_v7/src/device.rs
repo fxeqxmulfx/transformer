@@ -53,7 +53,7 @@ pub struct Device {
     precise: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Clear(usize, usize),
     Kernel { name: String, blocks: usize, addresses: Vec<usize>, scalars: Vec<u32> },

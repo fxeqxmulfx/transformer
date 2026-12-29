@@ -6,7 +6,7 @@ use std::{
 };
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
-  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
+  capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0] [--normalize-values]
   capri-milli-v7 evaluate CHECKPOINT [--passes 7]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes 7]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
@@ -16,6 +16,7 @@ const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
 Training saves to runs/v7-seed-SEED by default and resumes a matching run.
 CHECKPOINT accepts a v7 or B3 run directory or a weights file.
 Training draws 1–5 passes. Inference accepts 1–10 passes.
+--normalize-values adds per-head RMSNorm to projected values. Keep model.txt with those weights.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
@@ -25,10 +26,15 @@ fn train(arguments: &[OsString]) -> Result<()> {
     let mut updates = UPDATES;
     let mut stop_at = None;
     let mut checked = false;
+    let mut normalize_values = false;
     let mut options = arguments.iter();
     while let Some(flag) = options.next() {
         if flag == "--kl0" {
             checked = true;
+            continue;
+        }
+        if flag == "--normalize-values" {
+            normalize_values = true;
             continue;
         }
         let value = options.next().ok_or("missing training option value")?;
@@ -40,12 +46,14 @@ fn train(arguments: &[OsString]) -> Result<()> {
             _ => return Err(format!("unknown training option {flag:?}").into()),
         }
     }
-    let prefix = if checked { "v7-kl0" } else { "v7" };
-    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}-seed-{seed}")));
+    let prefix = if normalize_values { "v7-normalized-values" } else { "v7" };
+    let suffix = if checked { "-kl0" } else { "" };
+    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{suffix}-seed-{seed}")));
     let stop_at = stop_at.unwrap_or(updates);
-    model::train_with_checks(&directory, seed, updates, stop_at, checked)?;
+    let train = if normalize_values { model::train_with_normalized_values } else { model::train_with_checks };
+    train(&directory, seed, updates, stop_at, checked)?;
     let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
-    println!("v7 seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
+    println!("{prefix} seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
     Ok(())
 }
 
@@ -83,7 +91,8 @@ fn inference(arguments: &[OsString], predict: bool) -> Result<()> {
         );
         let cells = counts.map(|value| value.to_string()).join(",");
         println!(
-            "v7,{},{passes},{correct},{TEST_QUESTIONS},{:.4},{cells}",
+            "{},{},{passes},{correct},{TEST_QUESTIONS},{:.4},{cells}",
+            network.name(),
             network.update(),
             100. * correct as f64 / TEST_QUESTIONS as f64
         );

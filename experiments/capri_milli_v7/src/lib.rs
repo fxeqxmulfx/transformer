@@ -43,12 +43,35 @@ pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Res
 /// Checked training verifies the inference distribution before every update
 /// and gives every shared gradient a fixed reduction order.
 pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, ARCHITECTURE)
+}
+
+/// Train the B3 control with one additional RMSNorm per projected value head.
+pub fn train_with_normalized_values(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedValues)
+}
+
+fn train_variant(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+    variant: Variant,
+) -> Result<()> {
     if updates > i32::MAX as usize || !(1..=updates).contains(&stop_at) {
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
     }
+    let architecture = if variant == ARCHITECTURE { "B3" } else { variant.name() };
     let mut identity = format!(
-        "Capri-Milli v7\ntask n-hop-lookup\narchitecture B3\nseed {seed}\nupdates {updates}\nparameters {}\n",
-        ARCHITECTURE.parameters()
+        "Capri-Milli v7\ntask n-hop-lookup\narchitecture {architecture}\nseed {seed}\nupdates {updates}\nparameters {}\n",
+        variant.parameters()
     );
     if checked {
         identity.push_str("execution kl0\n");
@@ -67,15 +90,15 @@ pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: u
     }
     let finished = directory.join("final.bin");
     if finished.try_exists()? {
-        let (completed, _, _) = engine::read_checkpoint(&finished, ARCHITECTURE.parameters())?;
+        let (completed, _, _) = engine::read_checkpoint(&finished, variant.parameters())?;
         if completed != updates || completed > stop_at {
             return Err(format!("saved final checkpoint is at update {completed}").into());
         }
         return Ok(());
     }
     let training = Training {
-        variant: ARCHITECTURE,
-        name: "v7",
+        variant,
+        name: if variant == ARCHITECTURE { "v7" } else { variant.name() },
         seed: u64::from(seed),
         directory,
         matched: None,
@@ -89,6 +112,7 @@ pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: u
 pub struct CapriMilliV7 {
     graph: CudaGraph,
     device: Device,
+    variant: Variant,
     update: usize,
     passes: usize,
 }
@@ -105,25 +129,40 @@ impl CapriMilliV7 {
             return Err(format!("passes must be between 1 and {MAXIMUM_PASSES}").into());
         }
         let path = if checkpoint.is_dir() { checkpoint.join("final.bin") } else { checkpoint.to_owned() };
+        let manifest = path.with_file_name("model.txt");
+        let variant = if manifest.try_exists()? {
+            let identity = fs::read_to_string(manifest)?;
+            match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {
+                Some("B3") => ARCHITECTURE,
+                Some(name) if name == Variant::NormalizedValues.name() => Variant::NormalizedValues,
+                _ => return Err("unknown architecture in model.txt".into()),
+            }
+        } else {
+            ARCHITECTURE
+        };
         // Old ablation weights have identical lengths. Check the original
         // label when the file is still next to its experiment scores.
         let scores = path.with_file_name("scores.csv");
         if scores.try_exists()? {
             let contents = fs::read_to_string(scores)?;
             let name = contents.lines().nth(1).and_then(|line| line.split(',').next());
-            if name != Some(ARCHITECTURE.name()) && name != Some("v7") {
+            if name != Some(variant.name()) && !(variant == ARCHITECTURE && name == Some("v7")) {
                 return Err("expected weights from Capri-Milli v7 or the B3 study".into());
             }
         }
-        let (update, _, weights) = engine::read_checkpoint(&path, ARCHITECTURE.parameters())?;
+        let (update, _, weights) = engine::read_checkpoint(&path, variant.parameters())?;
         let mut device = Device::new(false);
         device.upload(0, &weights);
         device.upload(INPUT, &lookup::batch(lookup::TEST, 0, 11, false));
-        let plan = model::plan(ARCHITECTURE, passes, false);
+        let plan = model::plan(variant, passes, false);
         device.execute(&plan);
         device.wait();
         let graph = device.capture(&plan);
-        Ok(Self { graph, device, update, passes })
+        Ok(Self { graph, device, variant, update, passes })
+    }
+
+    pub fn name(&self) -> &'static str {
+        if self.variant == ARCHITECTURE { "v7" } else { self.variant.name() }
     }
 
     pub fn update(&self) -> usize {
@@ -132,7 +171,7 @@ impl CapriMilliV7 {
 
     /// Check 640 training questions against independently packed inference prefixes.
     pub fn verify_zero_mismatch(&mut self) -> Result<()> {
-        zero_mismatch::audit(&mut self.device, &self.graph, self.passes)
+        zero_mismatch::audit(&mut self.device, &self.graph, self.variant, self.passes)
     }
 
     /// Correct answers for each hop count from one through ten, 4,096 trials each.
