@@ -10,6 +10,11 @@ Both numbers use leave-one-out advantages, eight passes per group, a step of
 over full Capri in both settings. The single prompt hides how easily the
 decoder can lose the reward signal on other prompts.
 
+The [next experiment](exploration/README.md) tests two directions of KL
+regularization when all eight draws fail on a prompt. A uniform target
+at strength 0.3 raised mean final reward from 50.55% to 64.19% on a new
+set of 2,048 seeds with the same draw budget.
+
 ## What is held fixed?
 
 We use the [same group objectives and diagnostics](../../README.md) as the

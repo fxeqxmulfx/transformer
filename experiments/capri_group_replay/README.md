@@ -15,6 +15,11 @@ reward rule where either first token can win. At eight steps of 1/8, centering
 negative prefix sums raised mean four-prompt RLOO reward from 46.43% with
 full Capri to 51.32%. Only 43 of 2,048 runs passed all four prompts.
 
+The [exploration experiment](examples/transformer/exploration/README.md)
+asks what to do when every advantage is zero. On fresh seeds, adding a
+penalty toward a uniform policy after eight failures raised the number
+passing all four prompts from 20 to 465 out of 2,048 at strength 0.3.
+
 ## Where the curvature enters
 
 We maximize the policy objective, with fixed sampled actions and advantages.

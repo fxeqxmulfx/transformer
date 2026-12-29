@@ -1,5 +1,6 @@
 //! Paired replay experiments with one decoder shared by all prompts.
 mod decoder;
+mod exploration;
 mod layers;
 mod report;
 mod supervised;
@@ -9,6 +10,7 @@ mod tests;
 use capri_group_replay::policy::{GROUP_SIZE, Stream, Task};
 use capri_group_replay::replay::{Advantage, Batch, Measurements, Score, Setting};
 use decoder::Tree;
+use exploration::{BASELINE, Diversity, Study, Treatment};
 use layers::{PROMPTS, Parameters};
 use report::{Report, Results};
 use std::io::Result;
@@ -27,6 +29,7 @@ const SUFFIXES: [Task; PROMPTS] = [
     Task::Suffix([false, true, true]),
 ];
 const ROUNDS: usize = 64;
+const RECENT_ROUNDS: usize = 16;
 const SCORES: [Score; 4] = [
     Score::Reinforce,
     Score::Capri,
@@ -35,12 +38,24 @@ const SCORES: [Score; 4] = [
 ];
 
 fn train<const COUNT: usize>(
-    mut parameters: Parameters,
+    parameters: Parameters,
     tasks: &[Task; PROMPTS],
     seed: u64,
     setting: Setting,
     score: Score,
 ) -> Results {
+    train_with::<COUNT>(parameters, tasks, seed, setting, score, BASELINE).0
+}
+
+fn train_with<const COUNT: usize>(
+    mut parameters: Parameters,
+    tasks: &[Task; PROMPTS],
+    seed: u64,
+    setting: Setting,
+    score: Score,
+    treatment: Treatment,
+) -> (Results, Diversity) {
+    let mut diversity = Diversity::default();
     let mut stream = Stream(seed);
     let mut measurements: [Measurements; COUNT] = std::array::from_fn(|_| Measurements::default());
     let mut trees: [Tree; COUNT] = std::array::from_fn(|prompt| Tree::new(&parameters, prompt));
@@ -50,27 +65,33 @@ fn train<const COUNT: usize>(
     for round in 0..ROUNDS {
         let sampling: [_; COUNT] = std::array::from_fn(|prompt| trees[prompt].logits);
         let mut active = [false; COUNT];
+        let mut penalties = [None; COUNT];
         let batches: [_; COUNT] = std::array::from_fn(|prompt| {
             let task = tasks[prompt];
             let group = stream.draw(task, &sampling[prompt]);
             let successes = group.iter().filter(|&&path| task.viable(path)).count();
             active[prompt] = (1..GROUP_SIZE).contains(&successes);
-            if round >= ROUNDS - 16 && successes > 0 {
+            penalties[prompt] = treatment.for_group(round, successes, group);
+            diversity.observe(round, group, &sampling[prompt], penalties[prompt].is_some());
+            if round >= ROUNDS - RECENT_ROUNDS && successes > 0 {
                 recent_success[prompt] = true;
             }
             Batch::new(task, group, setting.advantage)
         });
         informative += active.iter().filter(|&&present| present).count();
-        if active.contains(&true) {
+        if active.contains(&true) || penalties.iter().any(Option::is_some) {
             for _ in 0..setting.passes {
                 let mut gradient = Parameters::default();
                 for prompt in 0..COUNT {
-                    if active[prompt] {
-                        let changes = batches[prompt].replay_gradient(
+                    if active[prompt] || penalties[prompt].is_some() {
+                        let mut changes = batches[prompt].replay_gradient(
                             score,
                             &sampling[prompt],
                             &trees[prompt].logits,
                         );
+                        if let Some(penalty) = penalties[prompt] {
+                            penalty.adjust(&trees[prompt].logits, &mut changes);
+                        }
                         trees[prompt].backward(&parameters, prompt, &changes, &mut gradient);
                     }
                 }
@@ -79,6 +100,8 @@ fn train<const COUNT: usize>(
                     *tree = Tree::new(&parameters, prompt);
                 }
             }
+        }
+        if active.contains(&true) {
             first_move.get_or_insert_with(|| {
                 let mut initial = Measurements::default();
                 for prompt in 0..COUNT {
@@ -91,12 +114,13 @@ fn train<const COUNT: usize>(
             measurements[prompt].observe(tasks[prompt], &sampling[prompt], &trees[prompt].logits);
         }
     }
-    Results::new(
+    let results = Results::new(
         measurements.map(|record| record.finish(ROUNDS)),
         informative,
         recent_success,
         first_move,
-    )
+    );
+    (results, diversity)
 }
 
 fn map_seeds<Item: Send>(
@@ -157,7 +181,14 @@ fn main() -> Result<()> {
         None | Some("--confirmation") => &TASKS,
         Some("--suffixes") => &SUFFIXES,
         Some("--warm-start") => return supervised::compare(directory, seeds),
-        _ => panic!("expected --confirmation, --suffixes or --warm-start"),
+        Some("--exploration") => return exploration::run(directory, seeds, Study::Selection),
+        Some("--exploration-confirmation") => {
+            return exploration::run(directory, seeds, Study::Confirmation);
+        }
+        Some("--exploration-repetitions") => {
+            return exploration::run(directory, seeds, Study::Repetitions);
+        }
+        _ => panic!("unknown experiment mode {mode:?}"),
     };
     let mut output = Report::open(directory)?;
     for (advantage, passes, rate) in [
