@@ -40,6 +40,7 @@ const UPDATES: usize = 441_047;
 const ENDPOINT: usize = 160_000;
 const SAMPLE: usize = 16_384;
 const REPORT: usize = 250;
+const DEFAULT_DECAY: f64 = 0.1;
 
 fn pack(rows: &[Row], select: impl Fn(usize) -> usize) -> Vec<f32> {
     let mut batch = vec![0.; ROWS + 2 * SAMPLES];
@@ -51,9 +52,9 @@ fn pack(rows: &[Row], select: impl Fn(usize) -> usize) -> Vec<f32> {
     batch
 }
 
-fn training_batch(training: &[Row], seed: u64, update: usize) -> Vec<f32> {
+fn training_batch(training: &[Row], seed: u64, update: usize, decay: f64) -> Vec<f32> {
     let mut batch = pack(training, |window| drawn(seed, (update - 1) as u64, WINDOWS, window, training.len()));
-    batch.extend(scalars(update, wsd(update, UPDATES), 0.001, 0.1));
+    batch.extend(scalars(update, wsd(update, UPDATES), 0.001, decay));
     batch
 }
 
@@ -126,7 +127,15 @@ fn audit(device: &mut Device, variant: Variant, passes: usize, rows: &[Row]) -> 
     Ok(())
 }
 
-fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, data: &Divide, stop: usize) -> Result<()> {
+fn train(
+    device: &mut Device,
+    variant: Variant,
+    seed: u64,
+    directory: &Path,
+    data: &Divide,
+    stop: usize,
+    decay: f64,
+) -> Result<()> {
     let path = directory.join("resume.bin");
     let count = variant.parameters();
     let (completed, _, state) = if path.try_exists()? {
@@ -143,7 +152,7 @@ fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, dat
     if completed == stop {
         return Ok(());
     }
-    device.upload(INPUT, &training_batch(&data.seen, seed, 1));
+    device.upload(INPUT, &training_batch(&data.seen, seed, 1, decay));
     device.execute(&model::ordered_training(variant, 5));
     device.wait();
     device.upload(0, &state);
@@ -152,7 +161,7 @@ fn train(device: &mut Device, variant: Variant, seed: u64, directory: &Path, dat
     let validation = Evaluation::new(device, variant, 5);
     let start = Instant::now();
     for update in completed + 1..=stop {
-        let batch = training_batch(&data.seen, seed, update);
+        let batch = training_batch(&data.seen, seed, update, decay);
         device.upload(INPUT, &batch);
         graphs[lookup::passes(seed, update) - 1].launch()?;
         if update % REPORT == 0 || update == stop {
@@ -204,10 +213,26 @@ fn evaluate(
     Ok(())
 }
 
+fn decay_option(options: &[String]) -> Result<(&[String], f64)> {
+    if let [remaining @ .., flag, value] = options
+        && flag == "--decay"
+    {
+        let decay = value.parse::<f64>()?;
+        if !decay.is_finite() || decay < 0. {
+            return Err("expected finite nonnegative decay".into());
+        }
+        return Ok((remaining, decay));
+    }
+    Ok((options, DEFAULT_DECAY))
+}
+
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let [command, version, seed, directory, options @ ..] = arguments.as_slice() else {
-        return Err("usage: division train|evaluate v7|original|projections SEED DIRECTORY [UPDATE [PASSES]]".into());
+        return Err(
+            "usage: division train|evaluate v7|original|projections SEED DIRECTORY [UPDATE [PASSES]] [--decay VALUE]"
+                .into(),
+        );
     };
     let variant = match version.as_str() {
         "v7" => ARCHITECTURE,
@@ -217,11 +242,16 @@ fn main() -> Result<()> {
     };
     let seed = seed.parse::<u32>()? as u64;
     let directory = Path::new(directory);
-    let identity = format!(
+    let (options, decay) = decay_option(options)?;
+    let mut identity = format!(
         "division modulo 97\nmodel {}\nseed {seed}\nupdates {UPDATES}\nwindows {WINDOWS}\nparameters {}\n",
         variant.name(),
         variant.parameters()
     );
+    // Original manifests implicitly use decay 0.1. Keep them byte-compatible.
+    if decay != DEFAULT_DECAY {
+        identity.push_str(&format!("decay {decay}\n"));
+    }
     let manifest = directory.join("division.txt");
     let update = options.first().map(|value| value.parse()).transpose()?.unwrap_or(ENDPOINT);
     let passes = options.get(1).map(|value| value.parse()).transpose()?.unwrap_or(5);
@@ -245,7 +275,7 @@ fn main() -> Result<()> {
     let data = Divide::hiding(seed, 500);
     let mut device = Device::new(false);
     if command == "train" {
-        train(&mut device, variant, seed, directory, &data, update)?;
+        train(&mut device, variant, seed, directory, &data, update, decay)?;
     }
     evaluate(&mut device, variant, seed, directory, &data, update, passes)
 }

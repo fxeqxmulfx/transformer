@@ -13,13 +13,29 @@ fn hidden_pairs_and_training_draws_match_the_division_protocol() {
     }
     assert_eq!(hidden.iter().filter(|&&count| count == 96).count(), 500);
     assert!(data.seen.iter().all(|row| hidden[pair(row)] == 0));
-    let batch = training_batch(&data.seen, 100, 160000);
+    let batch = training_batch(&data.seen, 100, 160000, DEFAULT_DECAY);
     for window in 0..WINDOWS {
         let row = data.seen[drawn(100, 159999, 2048, window, 451632)].map(|value| value as f32);
         assert_eq!(batch[3 * window..3 * window + 3], row[..3]);
         assert_eq!(batch[ROWS + SAMPLES + window], row[3]);
     }
     assert_eq!(batch[ROWS + 2 * SAMPLES..], scalars(160000, 1., 0.001, 0.1));
+    let reduced = training_batch(&data.seen, 100, 160000, 0.01);
+    let shrink = ROWS + 2 * SAMPLES;
+    assert_eq!(batch[..shrink], reduced[..shrink]);
+    assert_eq!(batch[shrink + 1..], reduced[shrink + 1..]);
+    assert_eq!(reduced[shrink], 0.99999);
+    assert!(reduced[shrink] > batch[shrink]);
+}
+
+#[test]
+fn decay_preserves_positional_arguments_and_rejects_invalid_values() {
+    let options = ["160000", "5", "--decay", "0.01"].map(String::from);
+    assert_eq!(decay_option(&options).unwrap(), (&options[..2], 0.01));
+    assert_eq!(decay_option(&options[..2]).unwrap(), (&options[..2], 0.1));
+    for invalid in ["NaN", "inf", "-0.1", "bad"] {
+        assert!(decay_option(&["--decay".into(), invalid.into()]).is_err());
+    }
 }
 
 #[test]
@@ -55,7 +71,7 @@ fn directional_derivatives_include_the_tied_table_and_loop() {
     let variant = Variant::NormalizedProjections;
     let mut weights = variant.initial(100);
     weights[model::matrices()..variant.controller_start()].fill(0.1);
-    let batch = training_batch(&data.seen, 100, 15);
+    let batch = training_batch(&data.seen, 100, 15, DEFAULT_DECAY);
     device.upload(INPUT, &batch);
     device.upload(0, &weights);
     let mut commands = model::ordered_training(variant, 3);

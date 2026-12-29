@@ -496,6 +496,35 @@ step. The trainer saves weights and AdamW moments every 5,000 updates
 and at the stopping point. The separate `weights-STEP.bin` file and
 `division.txt` identify each evaluation checkpoint.
 
+### Does reducing weight decay help Norm-E?
+
+Repeat all three Norm-E runs from initialization with AdamW decay 0.01
+instead of 0.1. Keep the peak learning rate at 0.001, the schedule,
+initialization, split, minibatches, pass draws and evaluation depths
+unchanged. The [optimizer kernel](src/kernels/objective.kernite) now
+multiplies each decayed weight by 1 − 0.001 × 0.01 = 0.99999 at peak
+rate, compared with 0.9999 in the first runs. The control parameters
+remain exempt from decay. We chose this comparison after observing the
+failure on seed 101.
+
+The `--decay` option comes last on both commands. Pass the same value
+when resuming or evaluating. The trainer checks it in `division.txt`
+before loading weights. A missing decay line means the original 0.1.
+
+```sh
+runner=target/release/division
+root=runs/division/decay-0.01
+mkdir -p "$root"
+for seed in 101 100 102; do
+    directory="$root/projections-$seed"
+    "$runner" train projections "$seed" "$directory" 160000 --decay 0.01 >>"$directory.log" 2>&1
+    for passes in 5 1 3 7 10; do
+        "$runner" evaluate projections "$seed" "$directory" 160000 "$passes" --decay 0.01
+    done
+    tail -n 4 "$directory.log" | cmp - "$directory/scores-160000-5.csv"
+done
+```
+
 ## Does sampling more long chains help?
 
 The `curriculum` command retains the original B3 architecture in both arms.
