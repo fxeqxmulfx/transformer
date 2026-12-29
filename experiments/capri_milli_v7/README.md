@@ -16,6 +16,70 @@ passes. Training never calls for more than five.
 | v7-E | Twice the mean | Preserve | 666,144 |
 | v7-F | RMSNorm of the mean | Preserve | 666,144 |
 
+## Which checkpoint would we use?
+
+**B at five passes** made 116 mistakes in 245,760 predictions across six
+training seeds. It averaged 99.95% and its lowest seed scored 99.74%. On the
+first three seeds B scored 99.91%. On the three replication seeds it missed
+only one question in 122,880 predictions. All runs used the same 40,960
+test questions, so the six seeds measure training variability on a fixed test.
+
+At 30,000 updates v6 averaged **36.00%**, compared with **91.90%** for
+five-pass B trained for the same number of matrix multiply-adds. At the
+larger budget of 30,000 v7 updates, v6 averaged **38.65%** after retraining
+for about 89,000 updates. On ten-hop questions that longer v6 averaged
+20.06%, close to chance, and B scored 99.68%. This comparison matches
+training matrix work only. The v7 models have more parameters and five
+passes cost more at inference than one. The experiment compares the whole
+feedback design with v6 and does not isolate the contribution of the second
+attention from the gates or weight sharing.
+
+Each entry is a percentage averaged across seeds 100–105. The first two
+columns use the early checkpoint at the matrix work of 30,000 v6 updates.
+The next two use the final checkpoint after 30,000 v7 updates. The last two
+restrict that final evaluation to the longest chains, 4,096 questions per seed.
+
+| Model | Early, 5 passes | Early, 10 passes | Final, 5 passes | Final, 10 passes | 10 hops, 5 passes | 10 hops, 10 passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 85.06 | 83.98 | 93.73 | 94.20 | 86.64 | 78.82 |
+| B | **91.90** | **96.55** | **99.95** | 95.01 | **99.68** | 81.71 |
+| C | 74.08 | 81.80 | 77.91 | 84.15 | 59.68 | 74.74 |
+| D | 82.09 | 95.28 | 89.30 | 96.32 | 73.27 | 85.01 |
+| E | 90.70 | 95.72 | 97.10 | 97.70 | 86.58 | 83.64 |
+| F | 87.44 | 96.35 | 90.29 | **98.28** | 73.64 | **92.70** |
+
+The same B weights score 42.13%, 60.44%, 76.90% and 99.95% at one, two,
+three and five passes. With one pass the feedback path is closed. Increasing
+the pass count beyond the training range hurts B on five seeds and ties on
+the sixth. On seed 103, for example, nine-hop accuracy falls from 99.98% to
+36.45% at ten passes, while ten-hop accuracy falls from 100% to 94.38%.
+
+### D versus F
+
+Both preserve the current input scale and feed a normalized message to the
+controller. F also normalizes the message being admitted to the stream.
+The following percentages cover all chain lengths at the final checkpoint.
+
+| Training seeds | D, 5 passes | F, 5 passes | D, 10 passes | F, 10 passes |
+| --- | ---: | ---: | ---: | ---: |
+| Original, 100–102 | 89.22 | 93.89 | 92.67 | 99.11 |
+| Replication, 103–105 | 89.38 | 86.69 | 99.97 | 97.45 |
+| All six | 89.30 | 90.29 | 96.32 | 98.28 |
+| Lowest individual score | 67.71 | 60.08 | 87.86 | 96.06 |
+
+At ten passes D won four of six paired comparisons, including every replication
+seed. D lost enough on seeds 100 and 101 to give F the higher mean. This is
+why we would choose F for a fixed ten passes if the priority is avoiding poor
+runs. Six seeds give limited evidence for a general advantage.
+
+The curriculum helps interpret the spread. D finished at a bound of seven
+hops on seeds 102 and 103. Its five-pass accuracy on ten-hop questions was
+19.56% and 20.48%, close to chance. Running the same weights for ten passes
+raised those scores to 99.39% and 99.80%. Conversely, on seed 101 D reached
+the full curriculum and its ten-hop accuracy fell from 99.98% to 26.56%
+with the extra passes. The curriculum adapts to each run, so this association
+alone cannot tell us why the effect reverses.
+
 ## One token across passes
 
 The model has width 128, four heads and four layers, each with feed-forward
@@ -148,9 +212,11 @@ target/release/capri-milli-v7 runs/lookup --long-baseline >>runs/lookup/extended
 target/release/capri-milli-v7 runs/lookup --report >runs/lookup/comparison.csv
 ```
 
-The same protocol can be replicated on three new seeds, 103, 104 and 105.
-The replication changes only the seeds of the training draws, pass counts
-and initialization. The validation and test questions stay fixed.
+We repeated the full protocol on seeds 103, 104 and 105 after observing
+variation in the first group. The long v6 schedules used 89,081, 89,536 and
+89,381 updates respectively. The replication changes only the seeds of the
+training draws, pass counts and initialization. The validation and test
+questions stay fixed.
 
 ```sh
 target/release/capri-milli-v7 runs/lookup --replicate >>runs/lookup/replication.log 2>&1
