@@ -58,13 +58,17 @@ pub(crate) struct TrainingPlans {
 }
 
 impl TrainingPlans {
-    pub fn new(variant: Variant, ordered: bool) -> Self {
+    pub fn new(variant: Variant, ordered: bool, rounding: Option<crate::Nvfp4>) -> Self {
         let loops = if variant == Variant::Baseline { 1 } else { 5 };
         let mut training = Vec::new();
         let mut inference = Vec::new();
         let mut elements = 0;
         for passes in 1..=loops {
-            let step = Plan::new(variant, passes, true, ordered);
+            let mut step = Plan::new(variant, passes, true, ordered);
+            if let Some(policy) = rounding {
+                assert_eq!(variant, model::ARCHITECTURE);
+                crate::nvfp4::apply(&mut step, policy, true, true);
+            }
             let score = Plan::new(variant, passes, false, false);
             assert!(step.forward_end <= step.elements && score.forward_end <= score.elements);
             elements = elements.max(step.elements).max(score.elements);

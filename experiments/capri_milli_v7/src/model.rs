@@ -144,6 +144,7 @@ impl Planner {
             output,
             dimensions,
             transpose: [false, transpose],
+            decoded: false,
             add: false,
         });
         self.backward.push(Command::Product {
@@ -152,6 +153,7 @@ impl Planner {
             output: left + GRADIENT,
             dimensions: [batch, rows, columns, inner],
             transpose: [false, !transpose],
+            decoded: false,
             add: add[0],
         });
         let (first, second, shape) = if transpose {
@@ -165,6 +167,7 @@ impl Planner {
             output: right + GRADIENT,
             dimensions: shape,
             transpose: [true, false],
+            decoded: false,
             add: add[1],
         });
         output

@@ -9,6 +9,7 @@ mod engine;
 mod lookup;
 use lookup as dimensions;
 mod model;
+mod nvfp4;
 mod ordered;
 mod race;
 mod workspace;
@@ -29,6 +30,7 @@ use std::{fs, path::Path};
 pub use curriculum::compare_curricula;
 pub use engine::{TEST_QUESTIONS, UPDATES};
 pub use model::MAXIMUM_PASSES;
+pub use nvfp4::Nvfp4;
 pub use race::study;
 
 /// Norm-E's best depth on N-Hop seeds 100–102. Training samples one to five.
@@ -43,12 +45,12 @@ pub fn train(directory: &Path, seed: u32, updates: usize, stop_at: usize) -> Res
 /// Checked training verifies the inference distribution before every update
 /// and gives every shared gradient a fixed reduction order.
 pub fn train_with_checks(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
-    train_variant(directory, seed, updates, stop_at, checked, ARCHITECTURE)
+    train_variant(directory, seed, updates, stop_at, checked, ARCHITECTURE, None)
 }
 
 /// Reproduce training with the original B3 weights and gate initialization.
 pub fn train_original(directory: &Path, seed: u32, updates: usize, stop_at: usize, checked: bool) -> Result<()> {
-    train_variant(directory, seed, updates, stop_at, checked, ORIGINAL)
+    train_variant(directory, seed, updates, stop_at, checked, ORIGINAL, None)
 }
 
 /// Train the B3 control with one additional RMSNorm per projected value head.
@@ -59,7 +61,7 @@ pub fn train_with_normalized_values(
     stop_at: usize,
     checked: bool,
 ) -> Result<()> {
-    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedValues)
+    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedValues, None)
 }
 
 /// Norm-E also normalizes the columns of every linear projection in the blocks.
@@ -70,7 +72,19 @@ pub fn train_with_normalized_projections(
     stop_at: usize,
     checked: bool,
 ) -> Result<()> {
-    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections)
+    train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections, None)
+}
+
+/// Norm-E training with decoded NVFP4 operands in every projection adjoint.
+pub fn train_nvfp4(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+    policy: Nvfp4,
+) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, ARCHITECTURE, Some(policy))
 }
 
 fn train_variant(
@@ -80,6 +94,7 @@ fn train_variant(
     stop_at: usize,
     checked: bool,
     variant: Variant,
+    rounding: Option<Nvfp4>,
 ) -> Result<()> {
     if updates > i32::MAX as usize || !(1..=updates).contains(&stop_at) {
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
@@ -91,6 +106,9 @@ fn train_variant(
     );
     if checked {
         identity.push_str("execution kl0\n");
+    }
+    if let Some(policy) = rounding {
+        identity.push_str(&format!("projection-backward nvfp4-{}-v1\n", policy.name()));
     }
     fs::create_dir_all(directory)?;
     let manifest = directory.join("model.txt");
@@ -114,7 +132,7 @@ fn train_variant(
     }
     let training =
         Training { variant, name: variant.name(), seed: u64::from(seed), directory, matched: None, updates, stop_at };
-    let plans = workspace::TrainingPlans::new(variant, checked);
+    let plans = workspace::TrainingPlans::new(variant, checked, rounding);
     let mut device = Device::with_capacity(false, plans.elements);
     engine::train_planned(&mut device, training, lookup::Curriculum::Original, checked, plans)
 }

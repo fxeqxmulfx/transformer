@@ -7,7 +7,7 @@ use std::{
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
-                       [--original | --normalize-values | --normalize-projections]
+                       [--original | --normalize-values | --normalize-projections] [--nvfp4 cover|weights|fit]
   capri-milli-v7 evaluate CHECKPOINT [--passes COUNT]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes COUNT]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
@@ -20,6 +20,7 @@ Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older 
 --original reproduces historical B3. The curriculum command retains its original B3 study.
 --normalize-values selects B3 with only value RMSNorm. Keep model.txt with those weights.
 --normalize-projections explicitly selects the default Norm-E architecture.
+--nvfp4 uses decoded four-bit projection operands in Norm-E backpropagation.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
@@ -32,6 +33,7 @@ fn train(arguments: &[OsString]) -> Result<()> {
     let mut stop_at = None;
     let mut checked = false;
     let mut projection_mode = None;
+    let mut rounding = None;
     let mut options = arguments.iter();
     while let Some(flag) = options.next() {
         if flag == "--kl0" {
@@ -46,6 +48,17 @@ fn train(arguments: &[OsString]) -> Result<()> {
         }
         let value = options.next().ok_or("missing training option value")?;
         match flag.to_str() {
+            Some("--nvfp4") => {
+                let policy = match value.to_str() {
+                    Some("cover") => model::Nvfp4::Cover,
+                    Some("weights") => model::Nvfp4::Weights,
+                    Some("fit") => model::Nvfp4::Fit,
+                    _ => return Err("expected --nvfp4 cover, weights or fit".into()),
+                };
+                if rounding.replace(policy).is_some() {
+                    return Err("choose one NVFP4 scale policy".into());
+                }
+            }
             Some("--seed") => seed = value.to_string_lossy().parse()?,
             Some("--save") => directory = Some(PathBuf::from(value)),
             Some("--updates") => updates = value.to_string_lossy().parse()?,
@@ -59,11 +72,19 @@ fn train(arguments: &[OsString]) -> Result<()> {
         _ => ("v7-norm-e", model::train_with_checks),
     };
     let suffix = if checked { "-kl0" } else { "" };
-    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{suffix}-seed-{seed}")));
+    let precision = rounding.map_or_else(String::new, |policy| format!("-nvfp4-{}", policy.name()));
+    let directory = directory.unwrap_or_else(|| PathBuf::from(format!("runs/{prefix}{precision}{suffix}-seed-{seed}")));
     let stop_at = stop_at.unwrap_or(updates);
-    train(&directory, seed, updates, stop_at, checked)?;
+    if let Some(policy) = rounding {
+        if prefix != "v7-norm-e" {
+            return Err("--nvfp4 requires Norm-E".into());
+        }
+        model::train_nvfp4(&directory, seed, updates, stop_at, checked, policy)?;
+    } else {
+        train(&directory, seed, updates, stop_at, checked)?;
+    }
     let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
-    println!("{prefix} seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
+    println!("{prefix}{precision} seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
     Ok(())
 }
 

@@ -102,6 +102,9 @@ target/release/capri-milli-v7 evaluate runs/v7-norm-e-kl0-seed-101 --passes 7
 target/release/capri-milli-v7 predict runs/v7-norm-e-kl0-seed-101 --tokens 5,0,6,1,7,2,8,3,9,4,65,10,6,11,9,12,7,13,5,14,8,66,12
 ```
 
+The [optional NVFP4 experiment](#how-much-does-nvfp4-perturb-norm-e-training)
+changes only the projection adjoints of Norm-E.
+
 `train` runs a single v7 model. It defaults to seed 100 and saves under
 `runs/v7-norm-e-seed-<seed>` or `runs/v7-norm-e-kl0-seed-<seed>` with
 `--kl0` as in the paired study. The explicit `--normalize-projections`
@@ -183,6 +186,167 @@ for seed in 100 101; do
         target/release/capri-milli-v7 evaluate "runs/v7-seed-$seed" --passes "$passes"
     done
 done
+```
+
+## How much does NVFP4 perturb Norm-E training?
+
+Use `train --nvfp4 weights` to fit only the scales of the effective
+projection weights. All three policies below round both operands in **both**
+adjoints of every linear projection. This is an opt-in N-Hop experiment.
+The five-letter classifier runs inside a separate loss kernel. Its
+arithmetic, the batched attention products, the training forward pass,
+nonlinear derivatives, FP32 accumulation, optimizer and inference are
+unchanged. Each update runs a single backward pass. There is no reference
+gradient or replay buffer in the trainer.
+
+### Which errors matter in this particular network?
+
+One pass visits 4 × 6 = 24 linear projections. Each extra pass adds two
+blocks of six and eight pairs of controller matrices. At five passes the
+graph uses 24 + 4 × (12 + 16) = 136 projections from 40 distinct matrices.
+There are 272 backward products and 544 operand draws. Many weights are
+shared. Reusing the same random rounding of a weight would correlate its
+error with the derivatives that reach its next occurrence.
+
+To see why the error at a weight matters, write the forward product as
+Y = XWᵀ and let G be the incoming derivative. The exact adjoints are GW
+and GᵀX. For centered, independent operand errors U and V the input error
+is UW + GV + UV. Conditioning on either error eliminates the three pairwise
+cross terms. In particular
+
+$$
+\mathbb E\|GV\|_F^2 = \mathrm{tr}(G^\mathsf{T}G\,\mathbb E[VV^\mathsf{T}])
+= \sum_i\|G_{:,i}\|^2\sum_j\mathrm{Var}(V_{ij})
+$$
+
+when errors in different rows of V are uncorrelated. Each error in a
+128 × 128 weight matrix can therefore affect all 9,216 token rows.
+Fitting 16,384 weight entries costs far less than fitting all
+9,216 × 128 incoming derivatives. We minimize the unweighted sum of
+block variances as a cheap approximation. The exact weights in this
+formula and the remaining network Jacobians can both change the ranking.
+
+For instance, Norm-E accumulates a column's weight derivative h across
+all passes before differentiating the column normalization. For a raw
+nonzero column w, set u = w/‖w‖. Its effective value is s·u, where s
+includes the shape multiplier and any gate gain. Differentiating gives
+s(h − u⟨u,h⟩)/‖w‖. The component parallel to u disappears from this
+raw column gradient. For a gated expansion it still contributes to the
+gain derivative. The diagnostic therefore reads **all 666,152 parameter
+derivatives** after this operation and before rotary offset clipping
+and AdamW. The [general variance identity](../../src/Transformer/CapriFourBit/GradientVariance.lean)
+assumes centered errors on a fixed linear backward trajectory. The
+empirical test below measures departures from the ordinary v7 gradient.
+It does not establish exact unbiasedness under cuBLAS arithmetic.
+
+### What runs on the GPU?
+
+The [encoder](src/kernels/nvfp4.kernite) groups 16 consecutive entries
+along the inner product axis. For strided operands it transposes a
+16 × 8 tile in shared memory and restores the physical layout on output.
+If M is the maximum absolute value of a nonzero operand, the tensor
+multiplier is the larger of 2⁻¹⁰⁰ and 2^(⌊log₂ M⌋ − 10). Zero tensors
+use the lower bound. Thus M divided by the multiplier is below 2,048,
+within the E4M3 and E2M1 range 448 × 6. The first covering E4M3 factor
+is rounded upward. A fitted block tests that factor and up to three
+successors. For a magnitude x bracketed by l and h, the ideal probability
+of rounding up is (x − l)/(h − l), with exact grid points kept fixed.
+Multiplying the two squared errors by their probabilities and adding
+gives (x − l)(h − x). The encoder minimizes this sum before drawing ranks.
+
+| Option | Scale search |
+| --- | --- |
+| `--nvfp4 cover` | First covering factor everywhere |
+| `--nvfp4 weights` | Four candidates for effective matrices in GW |
+| `--nvfp4 fit` | Four candidates for every operand of GW and GᵀX |
+
+The [planner](src/nvfp4.rs) reuses maxima of immutable forward values
+and of the same incoming derivative shared by two consecutive adjoints.
+This reduces 544 peak reductions to 304 at five passes. Each occurrence
+still gets separate counters. The key comes from the training seed and
+absolute update in the existing input upload. A captured graph therefore
+changes its draws on replay and resumes the same sequence from a checkpoint.
+The 24-bit pseudorandom ranks and FP32 comparisons approximate ideal draws.
+
+The RTX 3050 Laptop GPU runs **decoded NVFP4**. E2M1 and E4M3 have at
+most two and four significant bits respectively. Their product needs
+at most six. A power-of-two tensor multiplier changes only the exponent,
+so BF16 stores the decoded values exactly in the tested range. cuBLAS
+multiplies those BF16 operands with FP32 accumulation. The measured
+times include conversion. Native Blackwell FP4 MMA performance remains
+untested. The largest checked training plan uses 2,698,458,272 bytes.
+
+### What changed at a fixed checkpoint?
+
+Freeze the original KL0 seed 101 checkpoint at step 250. Use the next
+64 training windows with the hop bound set to five, ten training
+questions per window, and 32 paired rounding draws. The reference uses
+the same saved forward values and ordinary v7 products. For reference
+gradient g the relative RMS is √(mean ‖ĝ − g‖²)/‖g‖. The two single-adjoint
+rows are diagnostic ablations. Later errors depend on earlier draws, so
+the two squared errors need not add to the joint measurement.
+
+| Rounded products | One pass | Five passes |
+| --- | ---: | ---: |
+| GW only, cover | 8.407% | 8.092% |
+| GᵀX only, cover | 2.963% | 2.641% |
+| Both, cover | 8.943% | 8.538% |
+| Both, weights | 8.680% | 8.287% |
+| Both, fit | 8.575% | 8.186% |
+
+At five passes, fitting only projection weights reduced mean squared
+error by 1 − (0.082866/0.085381)² ≈ 5.8%. Full fitting saved 8.1%.
+The cheaper search captured about 72% of the measured reduction.
+The relative errors of the three sample means were 1.55%, 1.51% and
+1.50%. The estimated sampling errors were 1.51%, 1.46% and 1.45%,
+computed as √((RMS² − mean_error²)/31) under independent sampling.
+A small systematic bias could be hidden by sampling noise.
+
+For each draw, subtract the weights policy's squared error from cover's
+and divide by ‖g‖². At five passes the average of these paired differences
+was 0.00042310, with an estimated standard error of 0.00005451 from the
+sample standard deviation divided by √32. This uncertainty describes the
+rounding draws at one frozen model and batch. It excludes variation across
+training seeds, batches and checkpoints.
+
+### Does it train faster?
+
+Keep the 30,000-update schedule, seed 101, KL0 checks, 64 windows and
+the original curriculum. Time the first 250 updates of each method once,
+including the scheduled 512-question check. The training timer starts
+after graph capture. The four runs on the same laptop GPU gave
+
+| Mode | Seconds | Correct at bound zero out of 512 |
+| --- | ---: | ---: |
+| Ordinary v7 | 23.60 | 90 |
+| NVFP4 weights | 29.15 | 101 |
+| NVFP4 cover | 29.18 | 104 |
+| NVFP4 fit | 34.34 | 99 |
+
+The weights search took essentially the same time as cover, with lower
+gradient error. It took 29.15/23.60 − 1 ≈ 23.5% longer than ordinary v7.
+For a decoded NVFP4 experiment, start with `--nvfp4 weights`. The original
+mode remains the default. None of the runs advanced the curriculum by
+this point. These short runs measure cost and check the implementation.
+They cannot rank convergence or final lookup accuracy.
+
+Run the following in Bash from `experiments/capri_milli_v7`. The dispersion
+test reads the original run's 250-step checkpoint. Use separate directories
+for longer runs. A saved manifest rejects a change of rounding policy on
+resume. The ordered restart test compares both checkpoint files byte for
+byte and audits the reloaded classifier.
+
+```bash
+set -e
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+for policy in original weights cover fit; do
+  options=()
+  if [[ $policy != original ]]; then options+=(--nvfp4 "$policy"); fi
+  target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
+    --stop-at 250 --save "runs/nvfp4-v7/$policy" "${options[@]}"
+done
+cargo test --release --locked --lib nvfp4::study -- --include-ignored --test-threads=1 --nocapture
 ```
 
 ## KL0 and reproducible training

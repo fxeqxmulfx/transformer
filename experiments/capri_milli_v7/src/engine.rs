@@ -70,7 +70,7 @@ pub fn train_with_curriculum(
     curriculum: lookup::Curriculum,
     checked: bool,
 ) -> Result<()> {
-    let plans = crate::workspace::TrainingPlans::new(training.variant, checked);
+    let plans = crate::workspace::TrainingPlans::new(training.variant, checked, None);
     train_planned(device, training, curriculum, checked, plans)
 }
 
@@ -91,6 +91,7 @@ pub fn train_planned(
     device.upload(0, &fresh);
     let mut warmup = lookup::batch(seed, 0, 0, true);
     warmup.extend_from_slice(&[1., 0., 1.]);
+    warmup.push(crate::nvfp4::draw(seed, 0));
     device.upload(INPUT, &warmup);
     device.execute(plans.training.last().unwrap());
     device.wait();
@@ -118,6 +119,7 @@ pub fn train_planned(
         let passes = if loops == 1 { 1 } else { lookup::passes(seed, update) };
         let mut batch = lookup::generate(seed, (update - 1) * WINDOWS, bound, Some(curriculum));
         batch.extend_from_slice(&scalars(update, wsd(update, updates), 0.001, 0.1));
+        batch.push(crate::nvfp4::draw(seed, update));
         graphs[passes - 1].advance(device, &batch, update)?;
         if update % REPORT == 0 {
             let count = score(device, &validation, lookup::VALIDATION, bound, 512)[bound];

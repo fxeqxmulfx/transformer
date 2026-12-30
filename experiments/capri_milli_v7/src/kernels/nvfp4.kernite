@@ -1,0 +1,181 @@
+// Decoded NVFP4. Each warp reads contiguous words. Unsigned maxima of
+// absolute FP32 bit patterns give an order-independent reduction.
+pub unsafe extern "ptx-kernel" fn operand_peak(
+    source: *const f32, peak: *mut f32, count: u32
+) {
+    let (thread, block, position, bits, previous): (u32,u32,u32,u32,u32);
+    let (value, maximum, other): (f32,f32,f32);
+    let (more, leader): (pred,pred);
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(position,block,128,thread);
+    mov.f32(maximum,0.0);
+    label(peak_loop);
+    fetch(value,source,position);
+    abs.f32(value,value);
+    max.f32(maximum,maximum,value);
+    add.u32(position,position,32768);
+    setp.lt.u32(more,position,count);
+    if more { bra(peak_loop); }
+    for stage in 0..5 {
+        shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+        max.f32(maximum,maximum,other);
+    }
+    and.b32(bits,thread,31);
+    setp.eq.u32(leader,bits,0);
+    if leader {
+        mov.b32(bits,maximum);
+        atom.global.max.u32(previous,[peak],bits);
+    }
+}
+
+// The E4M3 spacing is one eighth of the binade, bounded below by
+// tensor_scale / 512. The power-of-two tensor scale keeps the grid exact.
+fn block_spacing(spacing: f32, value: f32, minimum: f32) {
+    let bits: u32;
+    mov.b32(bits,value);
+    and.b32(bits,bits,0x7f800000);
+    mov.b32(spacing,bits);
+    mul.rn.f32(spacing,spacing,0.125);
+    max.f32(spacing,spacing,minimum);
+}
+
+// E2M1 steps are 1/2 through 2, 1 through 4 and 2 through 6.
+fn endpoints(lower: f32, upper: f32, magnitude: f32, scale: f32) {
+    let (gap, quotient, bound): (f32,f32,f32);
+    let larger: pred;
+    mul.rn.f32(gap,scale,0.5);
+    mul.rn.f32(bound,scale,2.0);
+    setp.ge.f32(larger,magnitude,bound);
+    selp.f32(gap,scale,gap,larger);
+    mul.rn.f32(bound,scale,4.0);
+    setp.ge.f32(larger,magnitude,bound);
+    if larger { mul.rn.f32(gap,scale,2.0); }
+    div.rn.f32(quotient,magnitude,gap);
+    cvt.rmi.f32.f32(quotient,quotient);
+    mul.rn.f32(lower,quotient,gap);
+    add.rn.f32(upper,lower,gap);
+    mul.rn.f32(bound,scale,6.0);
+    min.f32(upper,upper,bound);
+}
+
+fn rounding_rank(uniform: f32, position: u32, ordinal: u32, draw: u64) {
+    let (word, shifted): (u32,u32);
+    ld.global.u32(word,[draw]);
+    mad.lo.u32(word,ordinal,0x9e3779b9,word);
+    add.u32(word,word,position);
+    shr.u32(shifted,word,16);
+    xor.b32(word,word,shifted);
+    mul.lo.u32(word,word,0x7feb352d);
+    shr.u32(shifted,word,15);
+    xor.b32(word,word,shifted);
+    mul.lo.u32(word,word,0x846ca68b);
+    shr.u32(shifted,word,16);
+    xor.b32(word,word,shifted);
+    shr.u32(word,word,8);
+    cvt.rn.f32.u32(uniform,word);
+    mul.rn.f32(uniform,uniform,0.000000059604644775390625);
+}
+
+// For a strided contraction each block transposes a 16 by 8 tile
+// through shared memory so both global transactions stay contiguous.
+#[instances((0,0),(0,1),(1,0),(1,1))]
+pub unsafe extern "ptx-kernel" fn round_operand<const STRIDED: usize, const FIT: usize>(
+    source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
+    columns: u32, ordinal: u32
+) {
+    let tile: shared<[f32;144],16>;
+    let (thread, block, position, row, column, base, origin, target, bits): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
+    let (value, magnitude, maximum, other, tensor, minimum, spacing, scale,
+         chosen, lower, upper, distance, uniform, rounded): (f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32,f32);
+    let select: pred;
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    if STRIDED == 1 {
+        shl.b32(column,block,3);
+        div.u32(row,column,columns);
+        rem.u32(column,column,columns);
+        shl.b32(row,row,4);
+        mad.lo.u32(position,row,columns,column);
+        shr.u32(row,thread,3);
+        and.b32(column,thread,7);
+        mad.lo.u32(position,row,columns,position);
+        add.u32(position,position,column);
+        mov.u32(base,tile);
+        mad.lo.u32(origin,row,9,column);
+        mad.lo.u32(origin,origin,4,base);
+        and.b32(row,thread,15);
+        shr.u32(column,thread,4);
+        mad.lo.u32(target,row,9,column);
+        mad.lo.u32(target,target,4,base);
+        fetch(value,source,position);
+        st.shared.f32([origin],value);
+        bar.sync(0);
+        ld.shared.f32(value,[target]);
+    } else {
+        mad.lo.u32(position,block,128,thread);
+        fetch(value,source,position);
+    }
+    abs.f32(magnitude,value);
+    mov.f32(maximum,magnitude);
+    for stage in 0..4 {
+        shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+        max.f32(maximum,maximum,other);
+    }
+    ld.global.u32(bits,[peak]);
+    and.b32(bits,bits,0x7f800000);
+    mov.b32(tensor,bits);
+    mul.rn.f32(tensor,tensor,0.0009765625);
+    max.f32(tensor,tensor,7.888609052210118e-31);
+    mul.rn.f32(minimum,tensor,0.001953125);
+    div.rp.f32(scale,maximum,6.0);
+    block_spacing(spacing,scale,minimum);
+    div.rp.f32(scale,scale,spacing);
+    cvt.rpi.f32.f32(scale,scale);
+    mul.rn.f32(scale,scale,spacing);
+    max.f32(scale,scale,minimum);
+    mov.f32(chosen,scale);
+    if FIT == 1 {
+        let (cost, best, bound): (f32,f32,f32);
+        mov.f32(best,3.4028234e38);
+        mul.rn.f32(bound,tensor,448.0);
+        for candidate in 0..4 {
+            endpoints(lower,upper,magnitude,scale);
+            sub.rn.f32(distance,magnitude,lower);
+            sub.rn.f32(cost,upper,magnitude);
+            mul.rn.f32(cost,cost,distance);
+            for stage in 0..4 {
+                shfl.sync.bfly.b32(other,cost,(1 << stage) as u32,31,0xffffffff);
+                add.rn.f32(cost,cost,other);
+            }
+            setp.lt.f32(select,cost,best);
+            selp.f32(chosen,scale,chosen,select);
+            min.f32(best,best,cost);
+            block_spacing(spacing,scale,minimum);
+            add.rn.f32(scale,scale,spacing);
+            min.f32(scale,scale,bound);
+        }
+    }
+    endpoints(lower,upper,magnitude,chosen);
+    mad.lo.u32(bits,block,128,thread);
+    rounding_rank(uniform,bits,ordinal,draw);
+    sub.rn.f32(distance,upper,lower);
+    mul.rn.f32(distance,distance,uniform);
+    sub.rn.f32(other,magnitude,lower);
+    setp.lt.f32(select,distance,other);
+    selp.f32(rounded,upper,lower,select);
+    copysign.f32(rounded,value,rounded);
+    if STRIDED == 1 {
+        bar.sync(0);
+        st.shared.f32([target],rounded);
+        bar.sync(0);
+        ld.shared.f32(rounded,[origin]);
+    }
+    // E2M1 times E4M3 uses at most six significant bits. The tensor
+    // multiplier shifts only the exponent. Store the exact BF16 bits.
+    let address: u64;
+    mov.b32(bits,rounded);
+    shr.u32(bits,bits,16);
+    mad.wide.u32(address,position,2,destination);
+    st.global.u16([address],bits);
+}

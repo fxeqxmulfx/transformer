@@ -18,7 +18,8 @@ fn assembly() -> String {
         include_str!("kernels/attention.kernite"),
         include_str!("kernels/division.kernite"),
         include_str!("kernels/objective.kernite"),
-        include_str!("kernels/ordered.kernite")
+        include_str!("kernels/ordered.kernite"),
+        include_str!("kernels/nvfp4.kernite")
     );
     kernite::ptx_str(source).unwrap()
 }
@@ -60,8 +61,21 @@ pub struct Device {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Clear(usize, usize),
-    Kernel { name: String, blocks: usize, addresses: Vec<usize>, scalars: Vec<u32> },
-    Product { left: usize, right: usize, output: usize, dimensions: [usize; 4], transpose: [bool; 2], add: bool },
+    Kernel {
+        name: String,
+        blocks: usize,
+        addresses: Vec<usize>,
+        scalars: Vec<u32>,
+    },
+    Product {
+        left: usize,
+        right: usize,
+        output: usize,
+        dimensions: [usize; 4],
+        transpose: [bool; 2],
+        add: bool,
+        decoded: bool,
+    },
 }
 
 pub fn kernel(name: &str, parameters: &[usize], blocks: usize, addresses: &[usize], scalars: &[u32]) -> Command {
@@ -160,16 +174,19 @@ impl Device {
                     dimensions: [batch, rows, inner, columns],
                     transpose: [first, second],
                     add,
+                    decoded,
                 } => {
+                    let per_word = if decoded { 2 } else { 1 };
+                    let operand_type = if decoded { CUDA_R_16BF } else { CUDA_R_32F };
                     assert!(
-                        left + batch * rows * inner <= capacity
-                            && right + batch * inner * columns <= capacity
+                        left + (batch * rows * inner).div_ceil(per_word) <= capacity
+                            && right + (batch * inner * columns).div_ceil(per_word) <= capacity
                             && output + batch * rows * columns <= capacity
                     );
                     let alpha = 1.0_f32;
                     let beta = if add { 1.0_f32 } else { 0.0_f32 };
                     // Use full precision for the 97-class tied division classifier and both adjoints.
-                    let compute = if self.precise || [rows, inner, columns].contains(&97) {
+                    let compute = if decoded || self.precise || [rows, inner, columns].contains(&97) {
                         CUBLAS_COMPUTE_32F
                     } else {
                         CUBLAS_COMPUTE_32F_FAST_16BF
@@ -186,11 +203,11 @@ impl Device {
                             inner as i32,
                             (&alpha as *const f32).cast(),
                             address(right) as _,
-                            CUDA_R_32F,
+                            operand_type,
                             if second { inner } else { columns } as i32,
                             (inner * columns) as i64,
                             address(left) as _,
-                            CUDA_R_32F,
+                            operand_type,
                             if first { rows } else { inner } as i32,
                             (rows * inner) as i64,
                             (&beta as *const f32).cast(),
