@@ -191,7 +191,7 @@ done
 ## How much does NVFP4 perturb Norm-E training?
 
 Use `train --nvfp4 weights` to fit only the scales of the effective
-projection weights. The three decoded policies round both operands in **both**
+projection weights. The decoded policies round both operands in **both**
 adjoints of every linear projection. This is an opt-in N-Hop experiment.
 The five-letter classifier runs inside a separate loss kernel. Its
 arithmetic, the batched attention products, the training forward pass,
@@ -264,6 +264,7 @@ gives (x − l)(h − x). The encoder minimizes this sum before drawing ranks.
 | `--nvfp4 cover` | First covering factor everywhere |
 | `--nvfp4 weights` | Four candidates for effective matrices in GW |
 | `--nvfp4 fit` | Four candidates for every operand of GW and GᵀX |
+| `--nvfp4 conditional` | Fit G and X as above, then exhaust covering scales for W using the realized G |
 
 The [planner](src/nvfp4.rs) reuses maxima of immutable forward values
 and of the same incoming derivative shared by two consecutive adjoints.
@@ -385,6 +386,58 @@ gave 26.57 s. Two interleaved reruns of the old weights binary took
 29.17 and 29.21 s. The means give 1 − 26.53/29.19 ≈ 9.1% less time.
 These times include KL0 and validation. The ordinary trainer still
 finished faster in the earlier comparison.
+
+### Can we optimize the product with a single multiplication?
+
+Freeze the current input derivative G, effective weights W and the
+actual NVFP4 draw H of G. Write V for the rounding error of W. The
+new scale rule can now depend on H. In exact arithmetic with fresh,
+conditionally centered weight errors, the error in the input adjoint is
+
+$$
+H(W+V)-GW=(H-G)W+HV.
+$$
+
+Given H, the first term is constant and the second has mean zero.
+Squaring and taking conditional expectations therefore leaves
+
+$$
+\|(H-G)W\|_F^2+
+\sum_{r,j}\sum_{i,k}H_{ri}H_{rk}\,
+  \mathbb E[V_{ij}V_{kj}\mid H].
+$$
+
+If errors in different rows of the same column are conditionally
+uncorrelated, the terms with i ≠ k vanish. For an entry of magnitude
+x between adjacent endpoints l and h, the variance is (x − l)(h − x).
+Thus each 16-entry weight block in column j can independently minimize
+
+$$
+\sum_{i\text{ in block}} d_i(x_{ij}-l_{ij})(h_{ij}-x_{ij}),
+\qquad d_i=\sum_r H_{ri}^2 .
+$$
+
+[The kernel](src/kernels/conditional.kernite) reads H from the decoded
+operand already used by the multiplication. It reduces the column
+energies in fixed order. Starting with the first covering E4M3 factor,
+it evaluates successors through the first scale s ≥ 2 max x or the
+largest representable factor. Beyond that point all magnitudes are
+in [0, s/2], where the contribution d x (s/2 − x) is nondecreasing.
+This covers the minimum over all nonclipping E4M3 scales at fixed tensor
+multiplier. The [independent test](src/nvfp4/conditional_tests.rs)
+enumerates all 126 positive factors and checks every sampled value
+on three matrix shapes, including columns with zero energy.
+
+This optimum concerns the conditional local squared error in GW
+under the stated assumptions. It fixes the draw H, ignores downstream
+Jacobians and uses FP32 costs on the device. For example, on the
+same frozen model and batch, `conditional` gave 8.093% relative RMS
+at one pass and 7.640% at five. Compared with `fit` the five-pass
+mean squared error fell by 1 − (0.076397/0.081864)² ≈ 12.9%.
+The training run took 27.59 s for 250 steps, versus 27.27 s for
+`fit`. Each used 272 projection products at five passes. Run the
+preceding training command with `--nvfp4 conditional` and a fresh
+directory, then run the `nvfp4::` test command below.
 
 ### Can the input adjoint use INT8 Tensor Cores?
 

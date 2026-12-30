@@ -20,6 +20,7 @@ fn assembly() -> String {
         include_str!("kernels/objective.kernite"),
         include_str!("kernels/ordered.kernite"),
         include_str!("kernels/nvfp4.kernite"),
+        include_str!("kernels/conditional.kernite"),
         include_str!("kernels/microscaling.kernite"),
         include_str!("kernels/integer_projection.kernite")
     );

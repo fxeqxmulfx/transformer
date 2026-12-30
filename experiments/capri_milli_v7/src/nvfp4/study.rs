@@ -85,6 +85,7 @@ fn projection_gradient_dispersion() {
             (Nvfp4::Cover, true, true),
             (Nvfp4::Weights, true, true),
             (Nvfp4::Fit, true, true),
+            (Nvfp4::Conditional, true, true),
             (Nvfp4::Integer, true, true),
             (Nvfp4::Hybrid, true, true),
         ] {
@@ -243,7 +244,7 @@ fn checked_nvfp4_resume_matches_uninterrupted_training() {
     let root = std::env::temp_dir().join(format!("capri-nvfp4-restart-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let run = |path: &std::path::Path, end, policy| crate::train_nvfp4(path, 101, 8, end, true, policy);
-    for policy in [Nvfp4::Weights, Nvfp4::Integer, Nvfp4::Hybrid] {
+    for policy in [Nvfp4::Weights, Nvfp4::Conditional, Nvfp4::Integer, Nvfp4::Hybrid] {
         let continuous = root.join(policy.name()).join("continuous");
         let interrupted = root.join(policy.name()).join("interrupted");
         run(&continuous, 8, policy).unwrap();

@@ -1,0 +1,89 @@
+// Partial column energies of the realized decoded incoming derivative.
+// A fixed second reduction over groups avoids order-dependent atomics.
+pub unsafe extern "ptx-kernel" fn incoming_energy(
+    incoming: *const u16, partials: *mut f32, width: u32
+) {
+    let (thread, block, index, column, position, bits): (u32,u32,u32,u32,u32,u32);
+    let address: u64;
+    let (value, energy): (f32,f32);
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(index,block,128,thread);
+    sub.u32(column,width,1);
+    and.b32(column,column,index);
+    sub.u32(position,index,column);
+    mad.lo.u32(position,position,32,column);
+    mov.f32(energy,0.0);
+    for part in 0..32 {
+        mad.wide.u32(address,position,2,incoming);
+        ld.global.u16(bits,[address]);
+        shl.b32(bits,bits,16);
+        mov.b32(value,bits);
+        fma.rn.f32(energy,value,value,energy);
+        add.u32(position,position,width);
+    }
+    put(partials,index,energy);
+}
+
+// One half warp owns a column block of W. For each covering E4M3 scale
+// minimize the weighted sum of ideal rounding variances. At scale >=
+// twice the peak all coordinates lie in the first interval and every
+// term is nondecreasing. Include the first such scale in the search.
+pub unsafe extern "ptx-kernel" fn conditional_weights(
+    source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
+    energies: *const f32, columns: u32, ordinal: u32
+) {
+    let (thread, block, index, column, row, position, lane): (u32,u32,u32,u32,u32,u32,u32);
+    let (value, magnitude, maximum, other, energy, minimum, tensor, scale, spacing): (f32,f32,f32,f32,f32,f32,f32,f32,f32);
+    let (lower, upper, distance, cost, best, chosen, bound): (f32,f32,f32,f32,f32,f32,f32);
+    let (select, done): (pred,pred);
+    let participants: u32;
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(index,block,128,thread);
+    shr.u32(row,index,4);
+    sub.u32(column,columns,1);
+    and.b32(column,column,row);
+    sub.u32(position,row,column);
+    mad.lo.u32(position,position,16,column);
+    and.b32(lane,index,15);
+    mad.lo.u32(position,lane,columns,position);
+    div.u32(row,position,columns);
+    and.b32(participants,thread,16);
+    setp.eq.u32(select,participants,0);
+    selp.u32(participants,0x0000ffff,0xffff0000,select);
+    fetch(energy,energies,row);
+    fetch(value,source,position);
+    abs.f32(magnitude,value);
+    mov.f32(maximum,magnitude);
+    for stage in 0..4 {
+        shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+        max.f32(maximum,maximum,other);
+    }
+    covering_scale(scale,minimum,tensor,maximum,peak);
+    mul.rn.f32(bound,tensor,448.0);
+    mul.rn.f32(maximum,maximum,2.0);
+    min.f32(bound,bound,maximum);
+    mov.f32(best,3.4028234e38);
+    mov.f32(chosen,scale);
+    label(search);
+    endpoints(lower,upper,magnitude,scale);
+    sub.rn.f32(distance,magnitude,lower);
+    sub.rn.f32(cost,upper,magnitude);
+    mul.rn.f32(cost,cost,distance);
+    mul.rn.f32(cost,cost,energy);
+    for stage in 0..4 {
+        shfl.sync.bfly.b32(other,cost,(1 << stage) as u32,31,participants);
+        add.rn.f32(cost,cost,other);
+    }
+    setp.lt.f32(select,cost,best);
+    selp.f32(chosen,scale,chosen,select);
+    min.f32(best,best,cost);
+    setp.ge.f32(done,scale,bound);
+    if done { bra(sample); }
+    block_spacing(spacing,scale,minimum);
+    add.rn.f32(scale,scale,spacing);
+    bra(search);
+    label(sample);
+    store_draw(value,chosen,index,position,destination,ordinal,draw);
+}

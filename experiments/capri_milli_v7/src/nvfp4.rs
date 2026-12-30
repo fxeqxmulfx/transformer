@@ -14,6 +14,8 @@ pub enum Nvfp4 {
     Cover,
     Weights,
     Fit,
+    /// Minimize the conditional squared error of GW at the drawn G.
+    Conditional,
     /// Restrict 16-wide NVFP4 block factors in GW to exact INT8 products.
     Integer,
     /// Use the paper's eight-wide integer-exact W4A8 format in GW.
@@ -26,6 +28,7 @@ impl Nvfp4 {
             Self::Cover => "cover",
             Self::Weights => "weights",
             Self::Fit => "fit",
+            Self::Conditional => "conditional",
             Self::Integer => "integer",
             Self::Hybrid => "hybrid",
         }
@@ -183,17 +186,29 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                     rows * inner,
                     if transposed { rows } else { 1 },
                     first,
-                    policy == Nvfp4::Fit,
+                    matches!(policy, Nvfp4::Fit | Nvfp4::Conditional),
                 );
-                encode(
-                    &mut commands,
-                    [*right, middle],
-                    (saved, saved == slot),
-                    inner * columns,
-                    columns,
-                    first + 1,
-                    policy == Nvfp4::Fit || (policy == Nvfp4::Weights && !transposed),
-                );
+                if policy == Nvfp4::Conditional && !transposed {
+                    if saved == slot {
+                        commands.push(peak_command(*right, inner * columns, saved));
+                    }
+                    plan.elements = plan.elements.max(conditional(
+                        &mut commands,
+                        [rows, inner, columns],
+                        [scratch, *right, middle, saved],
+                        first + 1,
+                    ));
+                } else {
+                    encode(
+                        &mut commands,
+                        [*right, middle],
+                        (saved, saved == slot),
+                        inner * columns,
+                        columns,
+                        first + 1,
+                        matches!(policy, Nvfp4::Fit | Nvfp4::Conditional) || (policy == Nvfp4::Weights && !transposed),
+                    );
+                }
                 *left = scratch;
                 *right = middle;
             }
@@ -204,8 +219,35 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
     plan.commands = commands;
 }
 
+fn conditional(
+    commands: &mut Vec<Command>,
+    [rows, inner, columns]: [usize; 3],
+    [incoming, weights, destination, peak]: [usize; 4],
+    ordinal: usize,
+) -> usize {
+    let groups = rows / 32;
+    assert!(rows.is_multiple_of(32) && inner.is_power_of_two() && columns.is_power_of_two());
+    assert!((groups * inner).is_multiple_of(128));
+    let energies = destination + inner * columns / 2;
+    let partials = energies + inner;
+    commands.push(kernel("incoming_energy", &[], groups * inner / 128, &[incoming, partials], &[inner as u32]));
+    commands.push(Command::Clear(energies, inner));
+    commands.push(kernel("sum_groups", &[], inner / 4, &[partials, energies], &[inner as u32, groups as u32]));
+    commands.push(kernel(
+        "conditional_weights",
+        &[],
+        inner * columns / 128,
+        &[weights, destination, peak, DRAW, energies],
+        &[columns as u32, ordinal as u32],
+    ));
+    partials + groups * inner
+}
+
 #[cfg(test)]
 mod study;
 
 #[cfg(test)]
 mod integer_tests;
+
+#[cfg(test)]
+mod conditional_tests;
