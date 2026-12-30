@@ -290,6 +290,11 @@ impl Engine {
         if coverage != Coverage::Recipe && !mode.is_capri() {
             return Err("changing four-bit coverage requires a Capri four-bit recipe".into());
         }
+        if coverage == Coverage::BackwardOnly
+            && (forward46 || !matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity))
+        {
+            return Err("backward-only coverage requires Capri NVFP4 with an unrounded forward pass".into());
+        }
         let readout_norm = self.arm.normalizes_readout();
         if coverage == Coverage::AllWeights
             && self.arm.operand_norms() != (readout_norm, readout_norm)
@@ -367,10 +372,14 @@ impl Engine {
             };
             return tf32.multiply(out, a, b, m, n, k);
         }
-        if let Some(q) = &self.quartet
-            && let Some(s) = q.saved(slot)
-        {
-            return q.forward(self, s, out, a, b, m, n, k);
+        if let Some(q) = &self.quartet {
+            if q.coverage == Coverage::BackwardOnly {
+                // Skip the BF16 fallback too. Backpropagation needs the original trajectory.
+                return self.mm(out, a, b, m, n, k);
+            }
+            if let Some(s) = q.saved(slot) {
+                return q.forward(self, s, out, a, b, m, n, k);
+            }
         }
         self.forward_mm(out, a, b, m, n, k)
     }
@@ -1063,6 +1072,19 @@ impl Engine {
 
     /// Right answers and possibly nonfinite mean loss, for recording diverged sweep cases.
     pub(crate) fn batch_score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
+        // Hold evaluation precision fixed across the three Capri NVFP4 recipes.
+        if let Some(encoder) = &mut self.quartet
+            && encoder.coverage == Coverage::BackwardOnly
+        {
+            encoder.coverage = Coverage::Recipe;
+            let result = self.score_batches(rows);
+            self.quartet.as_mut().unwrap().coverage = Coverage::BackwardOnly;
+            return result;
+        }
+        self.score_batches(rows)
+    }
+
+    fn score_batches(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
         let mut correct = 0;
         let mut total_loss = 0.0;
         for batch in rows.chunks(BATCH) {

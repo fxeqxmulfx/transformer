@@ -38,6 +38,9 @@ pub(crate) enum Coverage {
     Recipe,
     AllProjections,
     AllWeights,
+    /// Original training forward values and NVFP4 in every backward product.
+    /// Evaluation uses the same mixed forward casts as Recipe.
+    BackwardOnly,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -253,7 +256,11 @@ impl Quartet {
     }
 
     pub(super) fn saved(&self, slot: usize) -> Option<&(F, F)> {
-        self.saved.get(slot).filter(|_| self.active(slot))
+        // Evaluation can leave a decoded weight in this slot. The backward-only
+        // trainer must read the original weight even immediately after scoring.
+        self.saved
+            .get(slot)
+            .filter(|_| self.coverage != Coverage::BackwardOnly && self.active(slot))
     }
 
     pub(super) fn nvidia_backward(&self) -> bool {
@@ -712,3 +719,6 @@ mod dispersion;
 
 #[cfg(test)]
 mod word_trials;
+
+#[cfg(test)]
+mod backward_only;

@@ -2577,6 +2577,105 @@ for seed in 65000 65001 65002 65003; do
 done
 ```
 
+#### Can we avoid computing a second gradient?
+
+Use `--recipe=capri-nvfp4-backward` to keep the original weights and
+activations for backpropagation. Training runs one FP32 forward pass. Each
+of the nine projections in the four-block SiLU model then uses NVFP4
+operands for both backward products, including the final Down and the tied
+head. The gradient sums, nonlinear derivatives, lookup additions, optimizer
+and buffers retain FP32 arithmetic. There is no reference backward pass,
+replay buffer or bit file. Evaluation uses the same mixed NVFP4 forward
+pass as the two controls. The coverage is fixed in this mode.
+
+Why does this work? In the bias bound above, keeping the forward values
+makes the initial derivatives identical and makes Bᵢ = Aᵢ at every step.
+Specifically the input product uses W itself and the parameter product
+uses X from the original trajectory. Derivatives of nonlinearities are
+evaluated there too. Every term of the recursion vanishes. Thus for a
+fixed differentiable batch loss, real arithmetic, integrable states and
+fresh exact rounding probabilities, the full gradient has the original
+mean. [The conditional mean argument](../../src/Transformer/CapriFourBit/GradientBias.lean)
+allows noisy incoming derivatives. Retaining the old quantized forward
+pass and only replacing the saved weights would still leave the wrong
+loss derivative in the one-column example.
+
+**Why use 24 random bits for a four-bit operand?** The extra bits resolve
+the chance of choosing the upper neighbor. On the decoded RTX 3050 Laptop
+GPU path, the following diagnostic compares 2,048 rounding seeds at fixed
+initial weights and training rows from seed 11. Only the test computes a
+separate FP32 gradient g. Divide the mean error and root mean square error
+by ‖g‖. With a relative mean error e and relative RMS r, the estimated
+root mean square sampling error is √((r² − e²)/(2,048 − 1)). Subtracting
+the squared sample mean from the second moment centers the errors.
+Dividing by 2,047 accounts for the sample variance correction and averaging
+2,048 draws. This estimate assumes independent draws across seeds.
+
+| Batch rows | Draw | Mean error | Estimated sampling error | Relative RMS |
+| ---: | --- | ---: | ---: | ---: |
+| 512 | 24-bit default | 0.403% | 0.400% | 18.10% |
+| 512 | 4x8 | 4.252% | 0.407% | 18.90% |
+| 48 | 24-bit default | 0.380% | 0.380% | 17.18% |
+| 48 | 4x8 | 3.808% | 0.388% | 17.97% |
+
+At 24 bits the observed discrepancy is near the sampling error. Finite
+draws and FP32 arithmetic still preclude inferring exact unbiasedness on
+hardware. The test also checks matching FP32 training logits, matching
+mixed evaluation logits and exactly 18 encoded backward products per step.
+
+**Does it run faster?** Keep the mixed evaluation criterion of 9,312
+correct answers. On seeds 65000–65003, train for 200 epochs with and
+without early stopping in separate runs. Rotate recipe order by seed.
+Then compare the two single-pass methods on seeds 65004–65011, alternating
+order. All times are sums of the per-run CSV seconds. The stopped totals
+include the full 200 epochs for any failure.
+
+| Seeds | Recipe | Solves | First full epochs or failure | Fixed seconds | Stopped seconds |
+| --- | --- | ---: | --- | ---: | ---: |
+| 65000–65003 | v1 | 3/4 | 110, 129, 115, — | 10.56 | 6.74 |
+| 65000–65003 | FP32 replay | 2/4 | 192, —, 185, — | 12.93 | 12.48 |
+| 65000–65003 | NVFP4 backward only | 4/4 | 76, 135, 90, 69 | 10.84 | 4.47 |
+| 65004–65011 | v1 | 8/8 | 187, 101, 98, 168, 127, 101, 42, 150 | — | 11.91 |
+| 65004–65011 | NVFP4 backward only | 7/8 | —, 194, 97, 89, 118, 107, 80, 117 | — | 12.01 |
+
+At equal budget the new method took 1 − 10.84/12.93 ≈ 16.2% less time than
+replay and 10.84/10.56 − 1 ≈ 2.7% more than v1. With stopping, both
+single-pass methods solved 11/12. The new method took 4.47 + 12.01 =
+16.48 seconds versus 6.74 + 11.91 = 18.65 for v1. The gain came from the
+first four pairs. The additional eight give no evidence of a consistent
+time advantage over v1. These measurements cover decoded NVFP4 only.
+
+Run in Bash from `experiments/rotate90_analytic`. The copied bits serve
+only the replay control. Omit the diagnostic test and use just
+`--recipe=capri-nvfp4-backward` to train without any FP32 gradient baseline.
+
+```bash
+set -e
+cargo build --release --locked --offline
+cargo test --release --locked --offline backward_only_gradient -- --ignored --nocapture
+prefix=capri-micro-v1-silu-w32-d4-h64-narrow-capri-nvfp4-replay-coins-4x8-full
+for destination in runs/backward-only runs/backward-only-solve; do
+  mkdir -p "$destination"
+  options=()
+  if [[ $destination == runs/backward-only ]]; then options+=(--whole); fi
+  for seed in {65000..65011}; do
+    if ((seed < 65004)); then
+      cp "fixtures/gradient_replay/$seed.bits" "$destination/$prefix.$seed-2000.bits"
+      recipes=(capri-nvfp4-v1 capri-nvfp4 capri-nvfp4-backward)
+    else
+      if [[ $destination == runs/backward-only ]]; then break; fi
+      recipes=(capri-nvfp4-v1 capri-nvfp4-backward)
+    fi
+    for offset in "${!recipes[@]}"; do
+      recipe=${recipes[(seed+offset)%${#recipes[@]}]}
+      target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 "$destination" "$seed" \
+        wsd:20:500,200,0.035,0.03,0.03,0.9,0.98,1e-8 --recipe="$recipe" \
+        --decoded-nvfp4 --narrow --full-table "${options[@]}"
+    done
+  done
+done
+```
+
 #### Capri NVFP4 (WIP) and Mosaic on modular division
 
 Can a backward dot be unbiased even though the forward pass rounds to
