@@ -180,9 +180,9 @@ impl Quartet {
         let dimension = BATCH.max(widest);
         let panels = dimension.div_ceil(128);
         let entries = dimension * panels * 128;
-        let peak_slots = if native
-            && matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity)
-        {
+        // Both backends consume maxima on the same stream. Clear the next
+        // 256 scalars together instead of launching once per operand.
+        let peak_slots = if matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
             256
         } else {
             1

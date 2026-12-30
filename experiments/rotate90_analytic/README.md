@@ -2875,6 +2875,38 @@ for seed in {65000..65007} {65012..65023}; do
 done
 ```
 
+**Can we recover the extra encoding time?** Each backward step takes
+maxima for two operands in each of 18 products. The decoded path used
+to clear one scalar for each maximum, launching a tiny kernel 36 times.
+It now clears 256 consecutive slots together, as the native path already
+did. One stream orders all readers before the next clear. Over a long
+run the backward products need 36/256 ≈ 0.14 clears per step on average,
+plus the separate demand from evaluation. The extra storage is
+(256 − 1) × 4 = 1,020 bytes per encoder.
+
+The earlier tables used the single-slot version at `5a0c06aee`.
+To isolate the effect, rotate four variants on seeds 65024–65027,
+each with 200 full epochs. For each rounding policy, switching slot counts
+preserved every epoch's held-out correct count and the final parameter
+values in every pair. Times are totals in seconds on the same decoded GPU.
+
+| Rounding | One slot | 256 slots | Time saved |
+| --- | ---: | ---: | ---: |
+| 24 | 10.1571 | 9.5672 | 5.8% |
+| 24-head | 10.2980 | 9.7875 | 5.0% |
+
+The batched head search took 1 − 9.7875/10.1571 ≈ 3.6% less time than the
+original single-slot baseline. At equal slot counts it took
+9.7875/9.5672 − 1 ≈ 2.3% more time than the batched baseline.
+The native backend already used 256 slots, so the launch savings apply
+only to decoded execution. Four pairs on one GPU give a local timing
+comparison. They do not establish the same speedup on other devices.
+
+```bash
+cargo test --release --locked --offline --bin rotate90-analytic \
+  decoded_peak_slots_preserve_training -- --ignored --nocapture
+```
+
 #### Capri NVFP4 (WIP) and Mosaic on modular division
 
 Can a backward dot be unbiased even though the forward pass rounds to

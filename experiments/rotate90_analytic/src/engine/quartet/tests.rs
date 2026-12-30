@@ -1349,3 +1349,60 @@ fn fitted_4x8_matches_exhaustive_midpoint_reference() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn decoded_peak_slots_preserve_training() -> Result<()> {
+    use crate::data::P;
+    use crate::micro::{Lab, Trial};
+    use std::num::NonZeroU16;
+
+    let mut experiment = Lab::new(32, NonZeroU16::new(4).unwrap(), 64, P)?;
+    experiment.configure_v1(true);
+    experiment.full_table = true;
+    experiment.gpu.narrow_products = true;
+    let trial = Trial::parse("wsd:20:500,200,0.035,0.03,0.03,0.9,0.98,1e-8")?;
+    let mut totals = [0.0; 4];
+    // Rotate all four configurations through each position. Within a draw
+    // policy the number of scratch slots must leave every weight unchanged.
+    for seed in 65024..65028 {
+        let mut references = [None, None];
+        for offset in 0..4 {
+            let variant = (seed as usize + offset) % 4;
+            let coins = [Coins::Word24, Coins::Head24][variant / 2];
+            experiment.gpu.set_rounding_backend(
+                Rounding::CapriNvfp4,
+                false,
+                Coverage::BackwardOnly,
+                false,
+                coins,
+            )?;
+            let encoder = experiment.gpu.quartet.as_mut().unwrap();
+            assert_eq!(encoder.peaks.len(), 256);
+            if variant % 2 == 0 {
+                encoder.peaks = experiment.gpu.cuda.alloc(1)?;
+                encoder.next_peak.set(1);
+            }
+            let slots = encoder.peaks.len();
+            let outcome = experiment.train(&trial, seed, true, None)?;
+            let parameters = experiment.gpu.params.read()?;
+            let result = (outcome.curve, parameters);
+            let reference = &mut references[variant / 2];
+            if let Some(previous) = reference {
+                assert!(
+                    previous == &result,
+                    "training changed for {coins:?} seed={seed}"
+                );
+            } else {
+                *reference = Some(result);
+            }
+            totals[variant] += outcome.seconds;
+            println!(
+                "seed={seed} {coins:?} slots={slots} seconds={:.4}",
+                outcome.seconds
+            );
+        }
+    }
+    println!("Total seconds [24 single, 24 batched, head single, head batched] {totals:.4?}");
+    Ok(())
+}
