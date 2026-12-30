@@ -7,7 +7,8 @@ use std::{
 
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
-                       [--original | --normalize-values | --normalize-projections] [--nvfp4 cover|weights|fit]
+                       [--original | --normalize-values | --normalize-projections]
+                       [--nvfp4 cover|weights|fit|integer|hybrid]
   capri-milli-v7 evaluate CHECKPOINT [--passes COUNT]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes COUNT]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
@@ -20,7 +21,9 @@ Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older 
 --original reproduces historical B3. The curriculum command retains its original B3 study.
 --normalize-values selects B3 with only value RMSNorm. Keep model.txt with those weights.
 --normalize-projections explicitly selects the default Norm-E architecture.
---nvfp4 uses decoded four-bit projection operands in Norm-E backpropagation.
+--nvfp4 quantizes Norm-E projection adjoints. Integer uses constrained NVFP4 for GW.
+Hybrid uses 8-wide four-bit weights and INT8 incoming derivatives for GW.
+Both integer modes execute GW on INT8 Tensor Cores.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
 kl0 audits both training paths on 640 questions at each requested pass count (default 1–10).";
 
@@ -53,7 +56,9 @@ fn train(arguments: &[OsString]) -> Result<()> {
                     Some("cover") => model::Nvfp4::Cover,
                     Some("weights") => model::Nvfp4::Weights,
                     Some("fit") => model::Nvfp4::Fit,
-                    _ => return Err("expected --nvfp4 cover, weights or fit".into()),
+                    Some("integer") => model::Nvfp4::Integer,
+                    Some("hybrid") => model::Nvfp4::Hybrid,
+                    _ => return Err("expected --nvfp4 cover, weights, fit, integer or hybrid".into()),
                 };
                 if rounding.replace(policy).is_some() {
                     return Err("choose one NVFP4 scale policy".into());

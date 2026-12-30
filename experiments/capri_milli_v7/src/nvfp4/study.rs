@@ -85,6 +85,8 @@ fn projection_gradient_dispersion() {
             (Nvfp4::Cover, true, true),
             (Nvfp4::Weights, true, true),
             (Nvfp4::Fit, true, true),
+            (Nvfp4::Integer, true, true),
+            (Nvfp4::Hybrid, true, true),
         ] {
             let (plan, gradient) = gradient_plan(passes, Some((policy, inputs, weights)));
             let graph = device.capture(&plan.commands);
@@ -140,7 +142,7 @@ fn projection_gradient_dispersion() {
     assert!(device.download(0, 3 * count) == checkpoint);
 }
 
-fn rank(position: usize, ordinal: u32, seed: u32) -> f32 {
+pub(super) fn rank(position: usize, ordinal: u32, seed: u32) -> f32 {
     let mut word = seed.wrapping_add(ordinal.wrapping_mul(0x9e3779b9)).wrapping_add(position as u32);
     word = (word ^ (word >> 16)).wrapping_mul(0x7feb352d);
     word = (word ^ (word >> 15)).wrapping_mul(0x846ca68b);
@@ -240,19 +242,21 @@ fn block_scales_and_decisions_match_explicit_codebooks() {
 fn checked_nvfp4_resume_matches_uninterrupted_training() {
     let root = std::env::temp_dir().join(format!("capri-nvfp4-restart-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
-    let continuous = root.join("continuous");
-    let interrupted = root.join("interrupted");
     let run = |path: &std::path::Path, end, policy| crate::train_nvfp4(path, 101, 8, end, true, policy);
-    run(&continuous, 8, Nvfp4::Weights).unwrap();
-    run(&interrupted, 3, Nvfp4::Weights).unwrap();
-    assert!(crate::train_with_checks(&interrupted, 101, 8, 8, true).is_err());
-    assert!(run(&interrupted, 8, Nvfp4::Fit).is_err());
-    run(&interrupted, 8, Nvfp4::Weights).unwrap();
-    for file in ["resume.bin", "final.bin"] {
-        assert!(std::fs::read(continuous.join(file)).unwrap() == std::fs::read(interrupted.join(file)).unwrap());
+    for policy in [Nvfp4::Weights, Nvfp4::Integer, Nvfp4::Hybrid] {
+        let continuous = root.join(policy.name()).join("continuous");
+        let interrupted = root.join(policy.name()).join("interrupted");
+        run(&continuous, 8, policy).unwrap();
+        run(&interrupted, 3, policy).unwrap();
+        assert!(crate::train_with_checks(&interrupted, 101, 8, 8, true).is_err());
+        assert!(run(&interrupted, 8, Nvfp4::Fit).is_err());
+        run(&interrupted, 8, policy).unwrap();
+        for file in ["resume.bin", "final.bin"] {
+            assert!(std::fs::read(continuous.join(file)).unwrap() == std::fs::read(interrupted.join(file)).unwrap());
+        }
+        let mut network = crate::CapriMilliV7::load(&interrupted).unwrap();
+        network.verify_zero_mismatch().unwrap();
     }
-    let mut network = crate::CapriMilliV7::load(&interrupted).unwrap();
-    network.verify_zero_mismatch().unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 

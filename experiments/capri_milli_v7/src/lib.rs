@@ -75,7 +75,7 @@ pub fn train_with_normalized_projections(
     train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections, None)
 }
 
-/// Norm-E training with decoded NVFP4 operands in every projection adjoint.
+/// Norm-E training with quantized projection adjoints.
 pub fn train_nvfp4(
     directory: &Path,
     seed: u32,

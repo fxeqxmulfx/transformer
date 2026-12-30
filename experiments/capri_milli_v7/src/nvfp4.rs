@@ -1,4 +1,4 @@
-//! NVFP4 operands for the two adjoints of each Norm-E linear projection.
+//! Quantized operands for the two adjoints of each Norm-E linear projection.
 //! The five-way classifier is a fused kernel. The batched attention products
 //! and all forward operations keep the original v7 arithmetic.
 use crate::{
@@ -8,12 +8,16 @@ use crate::{
 };
 use capri_milli_mixed::data::mix64;
 
-/// How much work to spend fitting block scales in the backward pass.
+/// Projection rounding and multiplication in the backward pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nvfp4 {
     Cover,
     Weights,
     Fit,
+    /// Restrict 16-wide NVFP4 block factors in GW to exact INT8 products.
+    Integer,
+    /// Use the paper's eight-wide integer-exact W4A8 format in GW.
+    Hybrid,
 }
 
 impl Nvfp4 {
@@ -22,6 +26,8 @@ impl Nvfp4 {
             Self::Cover => "cover",
             Self::Weights => "weights",
             Self::Fit => "fit",
+            Self::Integer => "integer",
+            Self::Hybrid => "hybrid",
         }
     }
 }
@@ -32,6 +38,10 @@ pub const DRAW: usize = SCHEDULE + 3;
 
 pub fn draw(seed: u64, update: usize) -> f32 {
     f32::from_bits(mix64(seed ^ mix64(update as u64)) as u32)
+}
+
+fn peak_command(source: usize, count: usize, destination: usize) -> Command {
+    kernel("operand_peak", &[], (count / 128).min(256), &[source, destination], &[count as u32])
 }
 
 fn encode(
@@ -46,7 +56,7 @@ fn encode(
     assert!(count.is_multiple_of(128));
     assert!(stride.is_power_of_two() && count.is_multiple_of(16 * stride));
     if compute_peak {
-        commands.push(kernel("operand_peak", &[], (count / 128).min(256), &[source, maximum], &[count as u32]));
+        commands.push(peak_command(source, count, maximum));
     }
     let addresses = [source, destination, maximum, DRAW];
     let parameters = [usize::from(fit)];
@@ -56,6 +66,45 @@ fn encode(
         assert!(count.is_multiple_of(2048));
         commands.push(kernel("round_columns", &parameters, count / 2048, &addresses, &[stride as u32, ordinal as u32]));
     }
+}
+
+/// Replace only the short contraction GW. Both operands of the long
+/// contraction remain independently rounded, unrestricted NVFP4.
+fn integer_product(
+    commands: &mut Vec<Command>,
+    [rows, inner, columns]: [usize; 3],
+    [incoming, weights, output, scratch]: [usize; 4],
+    [incoming_peak, weight_peak]: [usize; 2],
+    ordinal: usize,
+    policy: Nvfp4,
+    add: bool,
+) {
+    assert!(matches!((inner, columns), (64, 256) | (128, 128) | (256, 64)));
+    assert!(rows.is_multiple_of(64) && incoming.is_multiple_of(4) && output.is_multiple_of(2));
+    let packed = scratch + rows * inner / 4;
+    let factors = packed + inner * columns / 4;
+    assert!(factors + rows <= scratch + (rows * inner + inner * columns) / 2);
+    commands.push(kernel(
+        "integer_weights",
+        &[if policy == Nvfp4::Hybrid { 3 } else { 4 }],
+        inner * columns / 128,
+        &[weights, packed, weight_peak, DRAW],
+        &[columns as u32, (ordinal + 1) as u32],
+    ));
+    commands.push(kernel(
+        "integer_rows",
+        &[inner, usize::from(policy == Nvfp4::Hybrid)],
+        rows / 4,
+        &[incoming, scratch, factors, incoming_peak, weight_peak, DRAW],
+        &[ordinal as u32],
+    ));
+    commands.push(kernel(
+        "integer_projection",
+        &[inner, columns],
+        rows * columns / (4 * 16 * 32),
+        &[scratch, packed, factors, output],
+        &[u32::from(add)],
+    ));
 }
 
 /// Fit finite sets of covering scales before sampling. Keep separate keys
@@ -79,8 +128,8 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
             output,
             dimensions: [1, rows, inner, columns],
             transpose: [transposed, false],
+            add,
             ref mut decoded,
-            ..
         } = command
             && output >= plan.forward_end
         {
@@ -88,7 +137,6 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
             ordinal += 2;
             let selected = if transposed { weights } else { inputs };
             if selected {
-                *decoded = true;
                 let middle = scratch + rows * inner / 2;
                 let end = middle + inner * columns / 2;
                 // Consecutive products on the captured stream share both scratch buffers.
@@ -101,15 +149,6 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 if transposed {
                     last_incoming = Some(incoming);
                 }
-                encode(
-                    &mut commands,
-                    [*left, scratch],
-                    (if reuse { maximum + first - 2 } else { maximum + first }, !reuse),
-                    rows * inner,
-                    if transposed { rows } else { 1 },
-                    first,
-                    policy == Nvfp4::Fit,
-                );
                 // Saved forward activations and effective matrices stay
                 // immutable throughout the reverse pass, including recurrent
                 // uses of the same projection. Keep every draw independent
@@ -117,6 +156,35 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 assert!(*right < plan.forward_end);
                 let slot = maximum + first + 1;
                 let saved = *saved_peaks.entry((*right, inner * columns)).or_insert(slot);
+                let peak = if reuse { maximum + first - 2 } else { maximum + first };
+                if !transposed && matches!(policy, Nvfp4::Integer | Nvfp4::Hybrid) {
+                    if !reuse {
+                        commands.push(peak_command(*left, rows * inner, peak));
+                    }
+                    if saved == slot {
+                        commands.push(peak_command(*right, inner * columns, saved));
+                    }
+                    integer_product(
+                        &mut commands,
+                        [rows, inner, columns],
+                        [*left, *right, output, scratch],
+                        [peak, saved],
+                        first,
+                        policy,
+                        add,
+                    );
+                    continue;
+                }
+                *decoded = true;
+                encode(
+                    &mut commands,
+                    [*left, scratch],
+                    (peak, !reuse),
+                    rows * inner,
+                    if transposed { rows } else { 1 },
+                    first,
+                    policy == Nvfp4::Fit,
+                );
                 encode(
                     &mut commands,
                     [*right, middle],
@@ -138,3 +206,6 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
 
 #[cfg(test)]
 mod study;
+
+#[cfg(test)]
+mod integer_tests;

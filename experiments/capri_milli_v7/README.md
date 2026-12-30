@@ -191,13 +191,17 @@ done
 ## How much does NVFP4 perturb Norm-E training?
 
 Use `train --nvfp4 weights` to fit only the scales of the effective
-projection weights. All three policies below round both operands in **both**
+projection weights. The three decoded policies round both operands in **both**
 adjoints of every linear projection. This is an opt-in N-Hop experiment.
 The five-letter classifier runs inside a separate loss kernel. Its
 arithmetic, the batched attention products, the training forward pass,
 nonlinear derivatives, FP32 accumulation, optimizer and inference are
 unchanged. Each update runs a single backward pass. There is no reference
-gradient or replay buffer in the trainer.
+gradient or replay buffer in the trainer. Two additional
+[integer policies](#can-the-input-adjoint-use-int8-tensor-cores)
+use INT32 accumulation in GW. Choose `--nvfp4 integer` for four-bit
+operands throughout the projection adjoints, or `--nvfp4 hybrid`
+for the smallest measured gradient error with INT8 incoming derivatives.
 
 ### Which errors matter in this particular network?
 
@@ -381,6 +385,88 @@ gave 26.57 s. Two interleaved reruns of the old weights binary took
 29.17 and 29.21 s. The means give 1 − 26.53/29.19 ≈ 9.1% less time.
 These times include KL0 and validation. The ordinary trainer still
 finished faster in the earlier comparison.
+
+### Can the input adjoint use INT8 Tensor Cores?
+
+Kang et al., [Integer-Exact Microscaling](https://arxiv.org/abs/2611.00486),
+§ “The format family”, study inference with quantized weights. For
+Milli v7 we apply the integer factorization to **GW in training**.
+At five passes this replaces 136 products. The other 136 products
+GᵀX contract over 9,216 tokens and retain the decoded cover policy.
+All five policies leave the same forward arithmetic in place.
+
+Doubling the positive E2M1 magnitudes gives 1, 2, 3, 4, 6, 8 and 12.
+An integer block multiplier m from 1 to 10 keeps every signed code
+within 120. In [the packing kernels](src/kernels/microscaling.kernite)
+one base covers the whole effective weight matrix and one base covers
+each row of G. For a tensor with peak M, set its tensor multiplier
+T to max(2⁻¹⁰⁰, 2^(⌊log₂ M⌋ − 9)), using the floor for zero.
+Choose the smallest power of two β at least T/1024 with 120β covering
+the relevant peak. This always works by β = 16T since M < 1024T.
+The corresponding E4M3 factor 2mβ/T is between 1/512 and 320.
+It is exact because m ≤ 10 has at most four significant bits and
+the smallest base gives integer multiples of 1/512.
+
+* `integer` uses 16-wide blocks for both operands. The restricted
+  factors form a subset of the NVFP4 grid. For G use the smallest
+  covering multiplier. For W minimize the sum of ideal stochastic
+  rounding variances over **all** covering multipliers at this base.
+* `hybrid` uses the paper's eight-wide W4A8 design for GW. Each group
+  of eight weights chooses its own multiplier. The incoming derivative
+  rounds between adjacent integers in units of its row base. This
+  changes both the block width and the precision of G relative to
+  `integer`. It is a mixed-format experiment.
+
+The base choices and stochastic rounding adapt the inference method
+to changing operands. Both modes materialize signed bytes for the
+current product. The [matrix kernel](src/kernels/integer_projection.kernite)
+uses signed integer matrix instructions, then multiplies each output by
+the two bases and adds any existing derivative. At most 256 terms give
+an absolute sum bounded by 256 × 120² = 3,686,400 < 2²⁴. The dot product
+fits in INT32 and converts exactly to FP32. This exactness concerns
+the sampled operands. Rounding still perturbs the original gradient.
+The [scalar check](src/nvfp4/integer_tests.rs) verifies each packed
+byte and every output with and without accumulation for 64 × 256,
+128 × 128 and 256 × 64 projections.
+
+The following comparison uses the same frozen checkpoint, 32 draws,
+and separate timed training runs as above. Each time includes the
+first 250 checked updates. The first three rows use the faster encoder.
+
+| Backward policy | One pass RMS | Five passes RMS | Seconds |
+| --- | ---: | ---: | ---: |
+| cover | 8.943% | 8.538% | 26.52 |
+| weights | 8.680% | 8.287% | 26.49 |
+| fit | 8.575% | 8.186% | 27.77 |
+| integer | 8.818% | 8.389% | 26.11 |
+| hybrid | 7.359% | 7.113% | 26.10 |
+| Ordinary reference | — | — | 23.60 |
+
+For hybrid the five-pass mean squared error fell by
+1 − (0.071127/0.082866)² ≈ 26.3% relative to weights. Relative to
+cover, the paired decrease was 0.00223072 with standard error
+0.00006301. The norm of the hybrid mean error was 1.265% of the
+reference norm and the estimated sampling error was 1.257%.
+These draws cannot resolve a small bias. A second run of each mode
+gave 26.18 s for integer and 26.14 s for hybrid. Each reproduced its
+first checkpoint byte for byte. The times are too close to rank.
+Both still took about 11% longer than ordinary
+training on this GPU. No full-schedule convergence comparison was run.
+
+Run after creating the original checkpoint in the preceding example.
+The checked restart test compares both AdamW moments and the model
+weights for weights, integer and hybrid.
+
+```bash
+set -e
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+for policy in integer hybrid; do
+  target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
+    --stop-at 250 --save "runs/nvfp4-v7/$policy" --nvfp4 "$policy"
+done
+cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
+```
 
 ## KL0 and reproducible training
 

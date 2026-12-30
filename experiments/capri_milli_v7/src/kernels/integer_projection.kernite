@@ -1,0 +1,70 @@
+// One warp computes 16 token rows by 32 channels. The accumulator
+// stays in registers until the final row rescaling and optional add.
+#[instances((64,256),(128,128),(256,64))]
+pub unsafe extern "ptx-kernel" fn integer_projection<const INNER: usize, const COLUMNS: usize>(
+    incoming: *const u8, weights: *const u8, factors: *const f32, output: *mut f32,
+    accumulate: u32
+) {
+    let (warp,lane,row,column,group,quarter,source,matrix,index,position): (u32,u32,u32,u32,u32,u32,u32,u32,u32,u32);
+    let (address,destination): (u64,u64);
+    let (first, second, sums): ([u32;4],[u32;2],[s32;16]);
+    let (scales, values, previous): ([f32;2],[f32;2],[f32;2]);
+    let add: pred;
+    coordinates(warp,lane);
+    shr.u32(group,lane,2);
+    and.b32(quarter,lane,3);
+    div.u32(row,warp,(COLUMNS/32) as u32);
+    mad.lo.u32(row,row,16,group);
+    rem.u32(column,warp,(COLUMNS/32) as u32);
+    shl.b32(column,column,5);
+    mad.lo.u32(source,row,INNER,0);
+    mad.lo.u32(source,quarter,4,source);
+    add.u32(matrix,column,group);
+    shl.b32(matrix,matrix,4);
+    mad.lo.u32(matrix,quarter,4,matrix);
+    for part in 0..16 {
+        mov.s32(sums[part],0);
+    }
+    for step in 0..(INNER/32) {
+        add.u32(index,source,(32*step) as u32);
+        mad.wide.u32(address,index,1,incoming);
+        ld.global.u32(first[0],[address]);
+        ld.global.u32(first[2],[address+16]);
+        add.u32(index,index,(8*INNER) as u32);
+        mad.wide.u32(address,index,1,incoming);
+        ld.global.u32(first[1],[address]);
+        ld.global.u32(first[3],[address+16]);
+        for tile in 0..4 {
+            add.u32(index,matrix,(32*COLUMNS*step+128*tile) as u32);
+            mad.wide.u32(address,index,1,weights);
+            ld.global.u32(second[0],[address]);
+            add.u32(index,index,(16*COLUMNS) as u32);
+            mad.wide.u32(address,index,1,weights);
+            ld.global.u32(second[1],[address]);
+            mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32(
+                (sums[4*tile],sums[4*tile+1],sums[4*tile+2],sums[4*tile+3]),
+                (first[0],first[1],first[2],first[3]),
+                (second[0],second[1]),
+                (sums[4*tile],sums[4*tile+1],sums[4*tile+2],sums[4*tile+3])
+            );
+        }
+    }
+    setp.ne.u32(add,accumulate,0);
+    mad.lo.u32(column,quarter,2,column);
+    for half in 0..2 {
+        add.u32(index,row,(8*half) as u32);
+        fetch(scales[half],factors,index);
+        mad.lo.u32(position,index,COLUMNS,column);
+        for tile in 0..4 {
+            add.u32(index,position,(8*tile) as u32);
+            mad.wide.u32(destination,index,4,output);
+            if add { ld.global.v2.f32((previous[0],previous[1]),[destination]); }
+            for part in 0..2 {
+                cvt.rn.f32.s32(values[part],sums[4*tile+2*half+part]);
+                mul.rn.f32(values[part],values[part],scales[half]);
+                if add { add.rn.f32(values[part],values[part],previous[part]); }
+            }
+            st.global.v2.f32([destination],(values[0],values[1]));
+        }
+    }
+}

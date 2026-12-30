@@ -1,0 +1,180 @@
+// Integer-exact microscaling (Kang et al., arXiv:2611.00486, format
+// family). With doubled E2M1 codes and multipliers 1..10, every signed
+// product fits in a byte. Restrict the bases to powers of two so the
+// block scales are exactly representable on one NVFP4 tensor grid.
+fn integer_base(base: f32, inverse: f32, maximum: f32, peak: u64) {
+    let bits: u32;
+    let (power, threshold, minimum): (f32,f32,f32);
+    let larger: pred;
+    // The tensor multiplier is 2^(floor(log2(peak))-9), at least 2^-100.
+    // Its smallest E4M3 block factor is 1/512. A doubled code needs
+    // half this base, or 2^-110 at the floor.
+    ld.global.u32(bits,[peak]);
+    and.b32(bits,bits,0x7f800000);
+    mov.b32(power,bits);
+    mul.rn.f32(minimum,power,0.0000019073486328125);
+    max.f32(minimum,minimum,7.703719777548943e-34);
+    // A power of two covers the row at 120 times the base.
+    mov.b32(bits,maximum);
+    and.b32(bits,bits,0x7f800000);
+    mov.b32(power,bits);
+    mul.rn.f32(threshold,power,1.875);
+    setp.gt.f32(larger,maximum,threshold);
+    mul.rn.f32(base,power,0.015625);
+    mul.rn.f32(threshold,base,2.0);
+    selp.f32(base,threshold,base,larger);
+    max.f32(base,base,minimum);
+    mov.b32(bits,base);
+    sub.u32(bits,0x7f000000,bits);
+    mov.b32(inverse,bits);
+}
+
+fn integer_draw(code: u32, value: f32, lower: f32, upper: f32, index: u32, ordinal: u32, draw: u64) {
+    let (rounded, distance, residual, uniform): (f32,f32,f32,f32);
+    let select: pred;
+    let signed: s32;
+    rounding_rank(uniform,index,ordinal,draw);
+    abs.f32(residual,value);
+    sub.rn.f32(residual,residual,lower);
+    sub.rn.f32(distance,upper,lower);
+    mul.rn.f32(distance,distance,uniform);
+    setp.lt.f32(select,distance,residual);
+    selp.f32(rounded,upper,lower,select);
+    copysign.f32(rounded,value,rounded);
+    cvt.rzi.s32.f32(signed,rounded);
+    mov.b32(code,signed);
+    and.b32(code,code,255);
+}
+
+// Store in contraction slices of 16 by columns. The hybrid variant
+// fits independent multipliers for the two groups of eight entries.
+#[instances(3,4)]
+pub unsafe extern "ptx-kernel" fn integer_weights<const STAGES: usize>(
+    source: *const f32, packed: *mut u8, peak: *const f32, draw: *const u32,
+    columns: u32, ordinal: u32
+) {
+    let (thread, block, index, place, column, row, code): (u32,u32,u32,u32,u32,u32,u32);
+    let (value, maximum, base, inverse, magnitude, other): (f32,f32,f32,f32,f32,f32);
+    let (lower, upper, distance, cost, scale, chosen, best, bound): (f32,f32,f32,f32,f32,f32,f32,f32);
+    let (covers, select): (pred,pred);
+    let address: u64;
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(index,block,128,thread);
+    shr.u32(place,index,4);
+    sub.u32(column,columns,1);
+    and.b32(column,column,place);
+    sub.u32(place,place,column);
+    mad.lo.u32(place,place,16,column);
+    and.b32(row,index,15);
+    mad.lo.u32(place,row,columns,place);
+    fetch(value,source,place);
+    ld.global.f32(maximum,[peak]);
+    integer_base(base,inverse,maximum,peak);
+    mul.rn.f32(value,value,inverse);
+    abs.f32(magnitude,value);
+    mov.f32(maximum,magnitude);
+    for stage in 0..STAGES {
+        shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+        max.f32(maximum,maximum,other);
+    }
+    // Exhaust the covering multipliers, minimizing conditional variance.
+    mov.f32(best,3.4028234e38);
+    mov.f32(chosen,20.0);
+    mov.f32(scale,2.0);
+    for candidate in 0..10 {
+        mul.rn.f32(bound,scale,6.0);
+        setp.le.f32(covers,maximum,bound);
+        endpoints(lower,upper,magnitude,scale);
+        sub.rn.f32(distance,magnitude,lower);
+        sub.rn.f32(cost,upper,magnitude);
+        mul.rn.f32(cost,cost,distance);
+        for stage in 0..STAGES {
+            shfl.sync.bfly.b32(other,cost,(1 << stage) as u32,31,0xffffffff);
+            add.rn.f32(cost,cost,other);
+        }
+        selp.f32(cost,cost,3.4028234e38,covers);
+        setp.lt.f32(select,cost,best);
+        selp.f32(chosen,scale,chosen,select);
+        min.f32(best,best,cost);
+        add.rn.f32(scale,scale,2.0);
+    }
+    endpoints(lower,upper,magnitude,chosen);
+    integer_draw(code,value,lower,upper,index,ordinal,draw);
+    mad.wide.u32(address,index,1,packed);
+    st.global.u8([address],code);
+}
+
+// Each warp encodes one token. The row base serves all inner products
+// with this token. Emit its product with the weight base only once.
+#[instances((64,0),(128,0),(256,0),(64,1),(128,1),(256,1))]
+pub unsafe extern "ptx-kernel" fn integer_rows<const INNER: usize, const EIGHT: usize>(
+    source: *const f32, packed: *mut u8, factors: *mut f32, peak: *const f32,
+    weights: *const f32, draw: *const u32, ordinal: u32
+) {
+    let (row,lane,start,index,code,word): (u32,u32,u32,u32,u32,u32);
+    let (maximum,local,other,base,inverse,magnitude,scale,lower,upper): (f32,f32,f32,f32,f32,f32,f32,f32,f32);
+    let (values, words): ([f32;8],[u32;2]);
+    let address: u64;
+    let leader: pred;
+    coordinates(row,lane);
+    mad.lo.u32(start,row,INNER,0);
+    mad.lo.u32(start,lane,(INNER/32) as u32,start);
+    mad.wide.u32(address,start,4,source);
+    if INNER == 64 {
+        ld.global.v2.f32((values[0],values[1]),[address]);
+    }
+    if INNER >= 128 {
+        ld.global.v4.f32((values[0],values[1],values[2],values[3]),[address]);
+    }
+    if INNER == 256 {
+        ld.global.v4.f32((values[4],values[5],values[6],values[7]),[address+16]);
+    }
+    mov.f32(maximum,0.0);
+    for part in 0..(INNER/32) {
+        abs.f32(magnitude,values[part]);
+        max.f32(maximum,maximum,magnitude);
+    }
+    for stage in 0..5 {
+        if (1 << stage) == (512/INNER) {
+            mov.f32(local,maximum);
+        }
+        shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+        max.f32(maximum,maximum,other);
+    }
+    integer_base(base,inverse,maximum,peak);
+    setp.eq.u32(leader,lane,0);
+    if leader {
+        let (weight, reciprocal): (f32,f32);
+        ld.global.f32(maximum,[weights]);
+        integer_base(weight,reciprocal,maximum,weights);
+        mul.rn.f32(weight,weight,base);
+        put(factors,row,weight);
+    }
+    if EIGHT == 0 {
+        mul.rn.f32(local,local,inverse);
+        mul.rn.f32(scale,local,0.0833333358168602);
+        cvt.rpi.f32.f32(scale,scale);
+        max.f32(scale,scale,1.0);
+        mul.rn.f32(scale,scale,2.0);
+    }
+    mov.b32(words[0],0);
+    mov.b32(words[1],0);
+    for part in 0..(INNER/32) {
+        mul.rn.f32(values[part],values[part],inverse);
+        abs.f32(magnitude,values[part]);
+        if EIGHT == 0 { endpoints(lower,upper,magnitude,scale); }
+        if EIGHT == 1 {
+            cvt.rmi.f32.f32(lower,magnitude);
+            add.rn.f32(upper,lower,1.0);
+        }
+        add.u32(index,start,part);
+        integer_draw(code,values[part],lower,upper,index,ordinal,draw);
+        shl.b32(word,code,((part%4)*8) as u32);
+        or.b32(words[(part/4) as usize],words[(part/4) as usize],word);
+    }
+    mad.wide.u32(address,start,1,packed);
+    if INNER == 64 { st.global.u16([address],words[0]); }
+    if INNER == 128 { st.global.u32([address],words[0]); }
+    if INNER == 256 { st.global.v2.u32([address],(words[0],words[1])); }
+}
