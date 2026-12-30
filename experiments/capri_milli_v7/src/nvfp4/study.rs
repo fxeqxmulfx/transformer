@@ -247,10 +247,7 @@ fn block_scales_and_decisions_match_explicit_codebooks() {
 #[test]
 #[ignore = "uses CUDA"]
 fn checked_nvfp4_resume_matches_uninterrupted_training() {
-    let root = std::env::temp_dir().join(format!("capri-nvfp4-restart-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
-    let run = |path: &std::path::Path, end, policy| crate::train_nvfp4(path, 101, 8, end, true, policy);
-    for policy in [
+    verify_restarts(&[
         Nvfp4::Weights,
         Nvfp4::Conditional,
         Nvfp4::Integer,
@@ -267,7 +264,20 @@ fn checked_nvfp4_resume_matches_uninterrupted_training() {
         Nvfp4::TightFour,
         Nvfp4::Matched,
         Nvfp4::MatchedFive,
-    ] {
+    ]);
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn smooth_restarts_match_uninterrupted_training() {
+    verify_restarts(&[Nvfp4::Smooth, Nvfp4::SmoothTapered]);
+}
+
+fn verify_restarts(policies: &[Nvfp4]) {
+    let root = std::env::temp_dir().join(format!("capri-nvfp4-restart-{}-{}", policies[0].name(), std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let run = |path: &std::path::Path, end, policy| crate::train_nvfp4(path, 101, 8, end, true, policy);
+    for &policy in policies {
         let continuous = root.join(policy.name()).join("continuous");
         let interrupted = root.join(policy.name()).join("interrupted");
         run(&continuous, 8, policy).unwrap();

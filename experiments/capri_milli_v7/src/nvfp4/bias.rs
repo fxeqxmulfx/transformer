@@ -78,6 +78,13 @@ fn isolate_reference_operand_rounding() {
 
 #[test]
 #[ignore = "requires CUDA and the ordered reference checkpoint at update 250"]
+fn compare_smooth_gradients() {
+    compare(Nvfp4::Smooth, 5, false, false, 3);
+    compare(Nvfp4::SmoothTapered, 5, false, false, 3);
+}
+
+#[test]
+#[ignore = "requires CUDA and the ordered reference checkpoint at update 250"]
 fn measure_transition_widths() {
     for slope in [2, 4, 8, 16] {
         measure(Nvfp4::TightFour, 5, false, true, 1, slope);
@@ -133,10 +140,11 @@ fn measure(policy: Nvfp4, passes: usize, saved: bool, incoming: bool, batches: u
             device.upload(DRAW, &[draw(101, 32 * index + sample)]);
             graph.launch().unwrap();
             let values = device.download(gradient, count);
-            if saved && !incoming && sample == 0 {
-                // Compare the fused BF16 conversion with independent bit
-                // arithmetic on a separate copy of every saved operand.
-                let (aligned, destination) = gradient_plan(passes, Some((Nvfp4::Aligned, true, true)));
+            if ((saved && !incoming) || slope == 4) && sample == 0 {
+                // The separate copy uses bit arithmetic for saved operands
+                // and floating-point interpolation for incoming derivatives.
+                let fused = if slope == 4 { Nvfp4::Smooth } else { Nvfp4::Aligned };
+                let (aligned, destination) = gradient_plan(passes, Some((fused, true, true)));
                 device.execute(&aligned.commands);
                 assert!(values == device.download(destination, count));
             }

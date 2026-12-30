@@ -24,7 +24,7 @@ Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older 
 --nvfp4 quantizes Norm-E projection adjoints. Choose a policy from
   cover, weights, fit, conditional, integer, hybrid, residual, triple, expanded,
   three-levels, four-levels, aligned, tight, tapered, tight-three, tight-four,
-  matched, matched-five.
+  matched, matched-five, smooth, smooth-tapered.
 Integer uses constrained NVFP4 for GW.
 Conditional fits weight scales to the rounded incoming derivative in GW.
 Residual corrects W in GW. Triple and expanded correct both operands in both adjoints.
@@ -33,6 +33,7 @@ Aligned uses four levels and matches the BF16 forward operands in both adjoints.
 Tight, tight-three and tight-four use nearest peak scales at depths 2, 3 and 4.
 Tapered uses depth 3 in GW and 2 in the parameter adjoint.
 Matched and matched-five also round the incoming derivative to BF16 at depths 4 and 5.
+Smooth uses a continuous transition at depth 4. Smooth-tapered uses depths 5 and 4.
 Hybrid uses 8-wide four-bit weights and INT8 incoming derivatives for GW.
 Both integer modes execute GW on INT8 Tensor Cores.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
@@ -80,6 +81,8 @@ fn train(arguments: &[OsString]) -> Result<()> {
                     Some("tight-four") => model::Nvfp4::TightFour,
                     Some("matched") => model::Nvfp4::Matched,
                     Some("matched-five") => model::Nvfp4::MatchedFive,
+                    Some("smooth") => model::Nvfp4::Smooth,
+                    Some("smooth-tapered") => model::Nvfp4::SmoothTapered,
                     Some("integer") => model::Nvfp4::Integer,
                     Some("hybrid") => model::Nvfp4::Hybrid,
                     _ => return Err("unsupported --nvfp4 policy, run capri-milli-v7 for the list".into()),

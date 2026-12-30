@@ -21,6 +21,8 @@ fn every_digit_pair_has_unit_coefficient_in_the_conditional_mean() {
         (Nvfp4::TightFour, 4),
         (Nvfp4::Matched, 4),
         (Nvfp4::MatchedFive, 5),
+        (Nvfp4::Smooth, 4),
+        (Nvfp4::SmoothTapered, 4),
     ] {
         for accumulate in [false, true] {
             let original = Command::Product {
@@ -75,6 +77,8 @@ fn correction_budgets_and_counter_ranges() {
             (Nvfp4::TightFour, 20, 10),
             (Nvfp4::Matched, 20, 10),
             (Nvfp4::MatchedFive, 30, 12),
+            (Nvfp4::Smooth, 20, 10),
+            (Nvfp4::SmoothTapered, 25, 11),
         ] {
             let (plan, _) = gradient_plan(passes, Some((policy, true, true)));
             let mut ranges = Vec::new();
@@ -167,6 +171,47 @@ fn nearest_peak_changes_at_every_reachable_midpoint() {
     }
     // At M = 51 the rule selects 9. The digit for 45 is 36.
     assert_eq!(values[17] - first[17], 9.);
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn smooth_operands_match_arithmetic_ramps() {
+    let mut device = Device::with_capacity(false, DRAW + 1);
+    let size = 131072;
+    // All 65536 fractional bit patterns in both signs. Use an
+    // interval that ends at a power of two.
+    let values: Vec<_> = (0..size)
+        .map(|position| f32::from_bits(0x3fff0000 + (position as u32 & 65535) + ((position as u32 >> 16) << 31)))
+        .collect();
+    let reference = size;
+    let scratch = size * 2;
+    let peak = DRAW - 1;
+    device.upload(0, &values);
+    device.upload(peak, &[values[65535], f32::from_bits(17)]);
+    for (style, slope) in [(4, 4), (5, 8)] {
+        device.execute(&[kernel("transition_operand", &[], size / 128, &[0, reference], &[slope])]);
+        for stride in [1, 128] {
+            let levels = if stride == 1 { style } else { 4 };
+            let encode = |input, conversion| {
+                let addresses = [input, scratch, peak, DRAW];
+                if stride == 1 {
+                    kernel("residual_rows", &[levels, conversion], size / 128, &addresses, &[size as u32, 297])
+                } else {
+                    kernel(
+                        "residual_columns",
+                        &[levels, 0, conversion],
+                        size / 2048,
+                        &addresses,
+                        &[stride, size as u32, 297, 0],
+                    )
+                }
+            };
+            device.execute(&[encode(0, style)]);
+            let actual = decoded(&device, scratch, size * levels);
+            device.execute(&[encode(reference, 2)]);
+            assert!(actual == decoded(&device, scratch, size * levels));
+        }
+    }
 }
 
 #[test]

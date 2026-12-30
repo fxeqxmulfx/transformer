@@ -883,6 +883,137 @@ done
 cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
 ```
 
+### How closely can a continuous map follow BF16 rounding?
+
+Just below a BF16 midpoint, rounding G gives the lower neighbor.
+Just above it, the result jumps by one full interval. A small incoming
+gradient error can therefore change the product by much more than the
+size of that error. Can we follow the BF16 rule while limiting this
+amplification?
+
+Consider two adjacent finite BF16 magnitudes a and b. Write h = b − a
+for their spacing and m for their midpoint. For a slope limit k ≥ 1,
+use the following map on the magnitude and restore the sign afterwards.
+
+$$
+f_k(x)=\min\{b,\max\{a,m+k(x-m)\}\}.
+$$
+
+This is constant away from an interval of width h/k around m. The
+pieces agree at each endpoint, so the entire map is k-Lipschitz.
+In particular, an incoming perturbation of Frobenius norm ε can
+change the transformed G by at most kε. This bound applies before
+NVFP4 sampling.
+
+There is a precise local optimum here. Assume uniform input within
+one interval and minimize squared distance to nearest BF16 rounding
+over **all** k-Lipschitz scalar functions. Pair m − t with m + t
+for 0 < t ≤ h/2. The two targets are h apart, while any admissible
+function's outputs differ by at most 2kt. The two absolute errors
+u and v must sum to at least max(0, h − 2kt). The identity
+$2(u^2+v^2)=(u+v)^2+(u-v)^2$ bounds the sum of their squares
+below by half the square of that gap. The ramp attains this bound
+for each pair by splitting the gap equally. Integrating,
+the minimum mean squared error is
+
+$$
+\frac{1}{h}\int_0^{h/(2k)}\frac{(h-2kt)^2}{2}\,dt
+=\frac{h^2}{12k}.
+$$
+
+There is also a cost relative to leaving G linear. The largest
+displacement from x occurs at a ramp endpoint and equals
+(1 − 1/k)h/2. For normal BF16 intervals, h ≤ |x|/128. Thus this
+deterministic contribution to the input adjoint has norm at most
+$(1-1/k)\|G\|_F\|W\|_2/256$ for fixed W, by submultiplicativity.
+For the weight adjoint replace W by X. Tiny values require the
+absolute spacing bound. These bounds leave the optimal training
+slope and the mean shift of the full gradient open. Actual input
+fractions can have mass at the midpoint.
+
+To see how this enters the [full-gradient bound](#what-would-imply-an-unbiased-full-gradient),
+split the reverse graph into cuts with one adjoint per cut. At cut t
+write $B_t$ for the fixed right operand and $I_t$ for insertion of
+the product into the reverse state. Let $G_t$ be the actual incoming
+derivative, including all earlier randomness. With ideal conditionally
+centered digit draws and exact accumulation, the drift relative to the
+linear rule at an input adjoint is
+$b_t=I_t((f_k(G_t)-G_t)B_t)$. Transpose the first factor at a weight
+adjoint. For normal spacing and zero entries, the ramp's contribution
+to the gradient mean is bounded by
+
+$$
+\left\|\sum_{t\in\mathcal P} D_{t+1}\mathbb E b_t\right\|
+\le \frac{1-1/k}{256}\sum_{t\in\mathcal P}
+\|D_{t+1}I_t\|_{F\to 2}\,\|B_t\|_2\,\mathbb E\|G_t\|_F .
+$$
+
+Here $\mathcal P$ contains the modified adjoints. Apply the triangle
+inequality to the sum, move each norm inside the expectation as an
+upper bound and use the operator norm from the product to the final
+gradient. This accounts for feedback through reused weights.
+Forward errors and finite arithmetic remain separate. We have not
+measured these propagation norms.
+
+The [fused encoder](src/kernels/residual.kernite) reads the low 16
+bits of each FP32 magnitude as a fraction q in units of 1/65536.
+It replaces q by kq − (k − 1)32768 clipped to [0, 65536]. Adding
+65536 to the truncated bit pattern carries into the next BF16 value.
+This needs no new gradient buffer. The [codebook test](src/nvfp4/residual_tests.rs)
+compares the emitted row and column digits against the arithmetic
+ramp for all 65,536 fractions in both signs below 2.
+
+Use the same three frozen batches and paired draw keys. The
+`smooth` policy uses k = 4, selected on batch 0, with four levels
+per adjoint. The `smooth-tapered` policy tries a narrower transition
+(k = 8) with an extra level for GW only. Both use BF16 saved operands.
+The second comparison changes depth and slope together.
+
+| Batch | smooth RMS | smooth √U | smooth-tapered RMS | smooth-tapered √U |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.0400% | 0.0351% | 0.0400% | 0.0359% |
+| 1 | 0.0446% | 0.0394% | 0.0436% | 0.0397% |
+| 2 | 0.0451% | 0.0401% | 0.0424% | 0.0383% |
+
+At the same 2,720 products, smooth reduced RMS relative to aligned
+on all three batches. The mean shift and noise can move in opposite
+directions. On batch 0 changing from tight-four to smooth took √U
+from 0.0441% to 0.0351% while noise RMS rose from 0.0134% to 0.0194%.
+The extra 680 products in smooth-tapered had little effect on that
+batch. On the other two batches this policy remained less accurate
+than matched-five with 4,080 products.
+
+Use `smooth-tapered` and `smooth` as the two policy names in the
+preceding training loop. The CUDA tests in that example include
+`compare_smooth_gradients` and `smooth_operands_match_arithmetic_ramps`.
+
+#### Which policy fits the budget?
+
+Give each batch equal weight after dividing errors by its own ordinary
+v7 gradient norm. The pooled RMS is the square root of the average of
+the three squared RMS values. The mean shift column takes the square
+root of the average of the three U estimates. This keeps shifts on
+different batches from canceling. The timing column comes from
+separate checked 250-update training runs on the RTX 3050 Laptop.
+The ordinary BF16 baseline took 22.98 s.
+
+| Policy | Products at five passes | Pooled RMS | Mean shift | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| four-levels | 2,720 | 0.1039% | 0.1025% | 51.30 |
+| tight-three | 1,632 | 0.0927% | 0.0460% | 40.52 |
+| aligned | 2,720 | 0.0488% | 0.0462% | 51.20 |
+| smooth | 2,720 | 0.0433% | 0.0383% | 51.63 |
+| smooth-tapered | 3,400 | 0.0420% | 0.0380% | 60.44 |
+| matched-five | 4,080 | 0.0373% | 0.0252% | 64.91 |
+
+For a conditional mean linear in the incoming derivative, tight-three
+stayed below 0.1% on each of these batches. To minimize discrepancy
+from ordinary v7 among the tested policies, matched-five reduced the
+pooled RMS relative to aligned by 1 − 0.037327/0.048755 ≈ 23.4%.
+It took 64.91/51.20 − 1 ≈ 26.8% more time. The extra BF16 rounding
+of G changes the mathematical target. These comparisons leave
+convergence and native FP4 throughput open.
+
 ### Can the recurrent reads avoid a second load?
 
 Each [read](src/kernels/reads.kernite) uses between two and nine source

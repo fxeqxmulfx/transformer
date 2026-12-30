@@ -29,7 +29,7 @@ pub(super) fn product(
     let &Command::Product { left, right, output, dimensions, transpose, add, .. } = product else { unreachable!() };
     let [1, rows, inner, columns] = dimensions else { unreachable!() };
     let [transposed, false] = transpose else { unreachable!() };
-    // The two style bits control the nearest peak scale and BF16 conversion.
+    // Select the incoming and saved operand conversions in residual.kernite.
     let (levels, incoming_style, saved_style) = match policy {
         Nvfp4::Residual if transposed => return None,
         Nvfp4::Residual | Nvfp4::Triple | Nvfp4::Expanded => (2, 0, 0),
@@ -42,6 +42,8 @@ pub(super) fn product(
         Nvfp4::TightFour => (4, 2, 3),
         Nvfp4::Matched => (4, 3, 3),
         Nvfp4::MatchedFive => (5, 3, 3),
+        Nvfp4::Smooth => (4, 4, 3),
+        Nvfp4::SmoothTapered => (if transposed { 4 } else { 5 }, 5, 3),
         Nvfp4::Cover | Nvfp4::Weights | Nvfp4::Fit | Nvfp4::Conditional | Nvfp4::Integer | Nvfp4::Hybrid => {
             return None;
         }

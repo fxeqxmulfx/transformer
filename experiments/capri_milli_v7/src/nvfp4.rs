@@ -42,6 +42,10 @@ pub enum Nvfp4 {
     Matched,
     /// Five levels with both operands matched to BF16.
     MatchedFive,
+    /// A continuous BF16 transition for G with slope four.
+    Smooth,
+    /// Slope eight with five GW levels and four parameter levels.
+    SmoothTapered,
     /// Restrict 16-wide NVFP4 block factors in GW to exact INT8 products.
     Integer,
     /// Use the paper's eight-wide integer-exact W4A8 format in GW.
@@ -67,6 +71,8 @@ impl Nvfp4 {
             Self::TightFour => "tight-four",
             Self::Matched => "matched",
             Self::MatchedFive => "matched-five",
+            Self::Smooth => "smooth",
+            Self::SmoothTapered => "smooth-tapered",
             Self::Integer => "integer",
             Self::Hybrid => "hybrid",
         }
