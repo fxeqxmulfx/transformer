@@ -7,6 +7,10 @@ use crate::{
     model::{self, ARCHITECTURE, INPUT, LOGITS},
 };
 
+fn operand_count(name: &str, blocks: usize) -> usize {
+    blocks * if name.contains("round_columns") { 2048 } else { 128 }
+}
+
 #[test]
 fn projection_coverage_and_distinct_draws() {
     for passes in 1..=5 {
@@ -18,10 +22,10 @@ fn projection_coverage_and_distinct_draws() {
         let mut fitted = 0;
         for command in &plan.commands {
             if let Command::Kernel { name, blocks, scalars, .. } = command
-                && name.contains("round_operand")
+                && name.contains("round_")
             {
-                let first = 0x9e3779b9_u32.wrapping_mul(scalars[1]);
-                intervals.push((first, blocks * 128));
+                let first = 0x9e3779b9_u32.wrapping_mul(*scalars.last().unwrap());
+                intervals.push((first, operand_count(name, *blocks)));
                 fitted += usize::from(name.ends_with("Lm1EE"));
             }
         }
@@ -150,7 +154,7 @@ fn block_scales_and_decisions_match_explicit_codebooks() {
     let scales: Vec<_> = (1..=126)
         .map(|code| if code < 8 { code as f32 / 512.0 } else { (8 + code % 8) as f32 * 2.0_f32.powi(code / 8 - 10) })
         .collect();
-    let values: Vec<f32> = (0..4096)
+    let mut values: Vec<f32> = (0..4096)
         .map(|index| match index {
             0..1024 => 0.,
             1024 => 1024., // Unit tensor multiplier.
@@ -158,6 +162,20 @@ fn block_scales_and_decisions_match_explicit_codebooks() {
             _ => ((index * 47 % 211) as f32 - 108.) / 32.,
         })
         .collect();
+    // Exercise every covering boundary reachable at unit tensor scale
+    // and the immediately adjacent FP32 peaks on either side.
+    for &scale in scales.iter().take_while(|&&scale| 6.0 * scale < 2048.0) {
+        let peak = 6.0 * scale;
+        for boundary in [peak.next_down(), peak, peak.next_up()] {
+            values.push(boundary);
+            for level in levels.into_iter().skip(1).take(6) {
+                values.push((level * scale).next_down());
+                values.push((level * scale).next_up());
+            }
+            values.extend([0., -0., scale * 0.25]);
+        }
+    }
+    values.resize(values.len().next_multiple_of(4096), 0.);
     let mut device = Device::with_capacity(false, DRAW + 1);
     device.upload(0, &values);
     let maximum = 2 * values.len();
@@ -257,15 +275,16 @@ fn reusing_operand_peaks_preserves_the_gradient() {
             if name == "operand_peak" {
                 continue;
             }
-            if name.contains("round_operand") {
+            if name.contains("round_") {
                 let maximum = addresses[2];
+                let count = operand_count(name, *blocks);
                 separate.push(Command::Clear(maximum, 1));
                 separate.push(kernel(
                     "operand_peak",
                     &[],
-                    (*blocks).min(256),
+                    (count / 128).min(256),
                     &[addresses[0], maximum],
-                    &[(blocks * 128) as u32],
+                    &[count as u32],
                 ));
             }
         }

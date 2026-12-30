@@ -242,8 +242,9 @@ It does not establish exact unbiasedness under cuBLAS arithmetic.
 ### What runs on the GPU?
 
 The [encoder](src/kernels/nvfp4.kernite) groups 16 consecutive entries
-along the inner product axis. For strided operands it transposes a
-16 × 8 tile in shared memory and restores the physical layout on output.
+along the inner product axis. For strided operands one lane keeps all
+16 entries of a column block in registers. Adjacent lanes read and
+write adjacent columns. Contiguous blocks use half a warp each.
 If M is the maximum absolute value of a nonzero operand, the tensor
 multiplier is the larger of 2⁻¹⁰⁰ and 2^(⌊log₂ M⌋ − 10). Zero tensors
 use the lower bound. Thus M divided by the multiplier is below 2,048,
@@ -348,6 +349,38 @@ for policy in original weights cover fit; do
 done
 cargo test --release --locked --lib nvfp4::study -- --include-ignored --test-threads=1 --nocapture
 ```
+
+### Can we keep the same draws and skip the transpose?
+
+For an entry at row r and column c of a matrix of width C, the old
+16 × 8 shared tile assigned counter
+128(⌊r/16⌋ C/8 + ⌊c/8⌋) + 16(c mod 8) + (r mod 16).
+Collecting terms gives 16(⌊r/16⌋ C + c) + (r mod 16). The new column
+kernel uses the parenthesized index for its thread and visits all
+16 remainders in order. Its binary tree adds the same adjacent pairs
+as the four shuffle stages. Both layouts find E2M1 neighbors by
+comparisons with exact multiples of the scale.
+
+To round a peak up to the E4M3 grid, multiply by the FP32 reciprocal
+of six. Its relative error is +2⁻²⁵. At a grid point s, multiplying
+6s by this reciprocal rounds back to s because the excess is less
+than half an upward FP32 spacing. A normal FP32 peak immediately
+above 6s is at least 2⁻²⁴ higher in relative terms. Its product is
+strictly above the rounding midpoint at s, even when s is a power
+of two. Monotonicity covers all other peaks. The minimum scale handles
+zero and tiny inputs. Division by the grid spacing now reflects the
+exponent of an exact power of two. The CUDA codebook test includes
+each reachable unit-tensor boundary and its two FP32 neighbors.
+
+Use the preceding 250-step commands with a fresh output directory.
+Compare each `resume.bin` with the corresponding file from commit
+`49b00f2c1` using `cmp`. On the same RTX 3050 Laptop all three files
+matched byte for byte, including both AdamW moments. In one run each,
+cover took 26.52 s, weights 26.49 s and fit 27.77 s. Repeating weights
+gave 26.57 s. Two interleaved reruns of the old weights binary took
+29.17 and 29.21 s. The means give 1 − 26.53/29.19 ≈ 9.1% less time.
+These times include KL0 and validation. The ordinary trainer still
+finished faster in the earlier comparison.
 
 ## KL0 and reproducible training
 

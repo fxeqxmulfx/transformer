@@ -44,17 +44,18 @@ fn encode(
     fit: bool,
 ) {
     assert!(count.is_multiple_of(128));
-    assert!(stride == 1 || (stride.is_multiple_of(8) && count.is_multiple_of(16 * stride)));
+    assert!(stride.is_power_of_two() && count.is_multiple_of(16 * stride));
     if compute_peak {
         commands.push(kernel("operand_peak", &[], (count / 128).min(256), &[source, maximum], &[count as u32]));
     }
-    commands.push(kernel(
-        "round_operand",
-        &[usize::from(stride != 1), usize::from(fit)],
-        count / 128,
-        &[source, destination, maximum, DRAW],
-        &[stride as u32, ordinal as u32],
-    ));
+    let addresses = [source, destination, maximum, DRAW];
+    let parameters = [usize::from(fit)];
+    if stride == 1 {
+        commands.push(kernel("round_rows", &parameters, count / 128, &addresses, &[ordinal as u32]));
+    } else {
+        assert!(count.is_multiple_of(2048));
+        commands.push(kernel("round_columns", &parameters, count / 2048, &addresses, &[stride as u32, ordinal as u32]));
+    }
 }
 
 /// Fit finite sets of covering scales before sampling. Keep separate keys
