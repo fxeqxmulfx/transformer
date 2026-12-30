@@ -8,6 +8,8 @@ use crate::{
 };
 use capri_milli_mixed::data::mix64;
 
+mod residual;
+
 /// Projection rounding and multiplication in the backward pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nvfp4 {
@@ -16,6 +18,18 @@ pub enum Nvfp4 {
     Fit,
     /// Minimize the conditional squared error of GW at the drawn G.
     Conditional,
+    /// A second NVFP4 term for the effective weight matrix in GW.
+    Residual,
+    /// Correct both operands with three products per adjoint.
+    Triple,
+    /// Multiply the full two-term representations with four products.
+    Expanded,
+    /// Three residual levels using six products per adjoint.
+    ThreeLevels,
+    /// Four residual levels using ten products per adjoint.
+    FourLevels,
+    /// Four levels with saved inputs and weights aligned to the BF16 forward.
+    Aligned,
     /// Restrict 16-wide NVFP4 block factors in GW to exact INT8 products.
     Integer,
     /// Use the paper's eight-wide integer-exact W4A8 format in GW.
@@ -29,6 +43,12 @@ impl Nvfp4 {
             Self::Weights => "weights",
             Self::Fit => "fit",
             Self::Conditional => "conditional",
+            Self::Residual => "residual",
+            Self::Triple => "triple",
+            Self::Expanded => "expanded",
+            Self::ThreeLevels => "three-levels",
+            Self::FourLevels => "four-levels",
+            Self::Aligned => "aligned",
             Self::Integer => "integer",
             Self::Hybrid => "hybrid",
         }
@@ -160,6 +180,21 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 let slot = maximum + first + 1;
                 let saved = *saved_peaks.entry((*right, inner * columns)).or_insert(slot);
                 let peak = if reuse { maximum + first - 2 } else { maximum + first };
+                if matches!(
+                    policy,
+                    Nvfp4::Triple | Nvfp4::Expanded | Nvfp4::ThreeLevels | Nvfp4::FourLevels | Nvfp4::Aligned
+                ) || (policy == Nvfp4::Residual && !transposed)
+                {
+                    plan.elements = plan.elements.max(residual::product(
+                        &mut commands,
+                        &command,
+                        scratch,
+                        [(peak, !reuse), (saved, saved == slot)],
+                        first,
+                        policy,
+                    ));
+                    continue;
+                }
                 if !transposed && matches!(policy, Nvfp4::Integer | Nvfp4::Hybrid) {
                     if !reuse {
                         commands.push(peak_command(*left, rows * inner, peak));
@@ -186,7 +221,7 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                     rows * inner,
                     if transposed { rows } else { 1 },
                     first,
-                    matches!(policy, Nvfp4::Fit | Nvfp4::Conditional),
+                    matches!(policy, Nvfp4::Fit | Nvfp4::Conditional | Nvfp4::Residual),
                 );
                 if policy == Nvfp4::Conditional && !transposed {
                     if saved == slot {
@@ -206,7 +241,8 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                         inner * columns,
                         columns,
                         first + 1,
-                        matches!(policy, Nvfp4::Fit | Nvfp4::Conditional) || (policy == Nvfp4::Weights && !transposed),
+                        matches!(policy, Nvfp4::Fit | Nvfp4::Conditional | Nvfp4::Residual)
+                            || (policy == Nvfp4::Weights && !transposed),
                     );
                 }
                 *left = scratch;
@@ -251,3 +287,9 @@ mod integer_tests;
 
 #[cfg(test)]
 mod conditional_tests;
+
+#[cfg(test)]
+mod residual_tests;
+
+#[cfg(test)]
+mod bias;

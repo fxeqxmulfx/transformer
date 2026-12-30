@@ -2,7 +2,7 @@
 use super::{DRAW, conditional, study::rank};
 use crate::device::Device;
 
-fn scales() -> impl Iterator<Item = f32> {
+pub(super) fn scales() -> impl Iterator<Item = f32> {
     (1..=126).map(
         |code| {
             if code < 8 { code as f32 / 512. } else { (8 + code % 8) as f32 * 2.0_f32.powi(code / 8 - 10) }
@@ -10,7 +10,7 @@ fn scales() -> impl Iterator<Item = f32> {
     )
 }
 
-fn interval(magnitude: f32, scale: f32) -> (f32, f32) {
+pub(super) fn interval(magnitude: f32, scale: f32) -> (f32, f32) {
     let grid = [0., 0.5, 1., 1.5, 2., 3., 4., 6.].map(|level| level * scale);
     let high = grid.partition_point(|&level| level < magnitude);
     (grid[high.saturating_sub(1)], grid[high])

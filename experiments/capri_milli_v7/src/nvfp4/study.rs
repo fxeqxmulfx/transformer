@@ -47,7 +47,7 @@ fn projection_coverage_and_distinct_draws() {
     }
 }
 
-fn gradient_plan(passes: usize, rounding: Option<(Nvfp4, bool, bool)>) -> (Plan, usize) {
+pub(super) fn gradient_plan(passes: usize, rounding: Option<(Nvfp4, bool, bool)>) -> (Plan, usize) {
     let mut plan = Plan::new(ARCHITECTURE, passes, true, true);
     if let Some((policy, inputs, weights)) = rounding {
         apply(&mut plan, policy, inputs, weights);
@@ -66,7 +66,7 @@ fn projection_gradient_dispersion() {
         crate::engine::read_checkpoint(std::path::Path::new("runs/nvfp4-v7/original/resume.bin"), 3 * count).unwrap();
     assert_eq!(update, 250);
     assert!(checkpoint[model::matrices()..ARCHITECTURE.controller_start()].iter().all(|&gain| gain != 0.0));
-    let capacity = gradient_plan(5, Some((Nvfp4::Fit, true, true))).0.elements;
+    let capacity = gradient_plan(5, Some((Nvfp4::FourLevels, true, true))).0.elements;
     let mut device = Device::with_capacity(false, capacity);
     device.upload(0, &checkpoint);
     let batch = lookup::batch(101, update * lookup::WINDOWS, 5, true);
@@ -88,6 +88,12 @@ fn projection_gradient_dispersion() {
             (Nvfp4::Conditional, true, true),
             (Nvfp4::Integer, true, true),
             (Nvfp4::Hybrid, true, true),
+            (Nvfp4::Residual, true, true),
+            (Nvfp4::Triple, true, true),
+            (Nvfp4::Expanded, true, true),
+            (Nvfp4::ThreeLevels, true, true),
+            (Nvfp4::FourLevels, true, true),
+            (Nvfp4::Aligned, true, true),
         ] {
             let (plan, gradient) = gradient_plan(passes, Some((policy, inputs, weights)));
             let graph = device.capture(&plan.commands);
@@ -244,7 +250,18 @@ fn checked_nvfp4_resume_matches_uninterrupted_training() {
     let root = std::env::temp_dir().join(format!("capri-nvfp4-restart-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let run = |path: &std::path::Path, end, policy| crate::train_nvfp4(path, 101, 8, end, true, policy);
-    for policy in [Nvfp4::Weights, Nvfp4::Conditional, Nvfp4::Integer, Nvfp4::Hybrid] {
+    for policy in [
+        Nvfp4::Weights,
+        Nvfp4::Conditional,
+        Nvfp4::Integer,
+        Nvfp4::Hybrid,
+        Nvfp4::Residual,
+        Nvfp4::Triple,
+        Nvfp4::Expanded,
+        Nvfp4::ThreeLevels,
+        Nvfp4::FourLevels,
+        Nvfp4::Aligned,
+    ] {
         let continuous = root.join(policy.name()).join("continuous");
         let interrupted = root.join(policy.name()).join("interrupted");
         run(&continuous, 8, policy).unwrap();

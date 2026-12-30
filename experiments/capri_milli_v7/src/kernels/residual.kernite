@@ -1,0 +1,112 @@
+// Decompose a scalar as a deterministic nearest E2M1 value and
+// a signed remainder. Use a separate covering scale for the latter.
+// The original tensor multiplier covers both since zero is a candidate.
+fn split_value(residual: f32, value: f32, scale: f32, destination: u64, position: u32) {
+    let (magnitude, lower, upper, midpoint, coarse): (f32,f32,f32,f32,f32);
+    let (address, bits): (u64,u32);
+    let high: pred;
+    abs.f32(magnitude,value);
+    endpoints(lower,upper,magnitude,scale);
+    add.rn.f32(midpoint,lower,upper);
+    mul.rn.f32(midpoint,midpoint,0.5);
+    setp.gt.f32(high,magnitude,midpoint);
+    selp.f32(coarse,upper,lower,high);
+    copysign.f32(coarse,value,coarse);
+    sub.rn.f32(residual,value,coarse);
+    mov.b32(bits,coarse);
+    shr.u32(bits,bits,16);
+    mad.wide.u32(address,position,2,destination);
+    st.global.u16([address],bits);
+}
+
+// Adjacent planes contain successive deterministic digits followed
+// by the stochastic last remainder. A right operand can also supply
+// a stochastic approximation of each earlier remainder.
+#[instances((2,0),(2,1),(3,0),(3,1),(4,0),(4,1),(4,2))]
+pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TAILS: usize>(
+    source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
+    columns: u32, count: u32, origin: u32, extra: u32
+) {
+    let (thread, block, index, column, base, position, counter, target): (u32,u32,u32,u32,u32,u32,u32,u32);
+    let (maximum, magnitude, scale, minimum, tensor): (f32,f32,f32,f32,f32);
+    let values: [f32;16];
+    let ordinal: u32;
+    mov.u32(ordinal,0);
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(index,block,128,thread);
+    sub.u32(column,columns,1);
+    and.b32(column,column,index);
+    sub.u32(base,index,column);
+    mad.lo.u32(base,base,16,column);
+    for part in 0..16 {
+        mad.lo.u32(position,columns,part,base);
+        fetch(values[part],source,position);
+        if TAILS == 2 {
+            // Align only the saved right operands with the BF16 forward.
+            // Keep the incoming derivative linear before sampling.
+            let rounded: b16;
+            let bits: u32;
+            cvt.rn.bf16.f32(rounded,values[part]);
+            cvt.u32.u16(bits,rounded);
+            shl.b32(bits,bits,16);
+            mov.b32(values[part],bits);
+        }
+    }
+    for level in 0..LEVELS {
+        mov.f32(maximum,0.0);
+        for part in 0..16 {
+            abs.f32(magnitude,values[part]);
+            max.f32(maximum,maximum,magnitude);
+        }
+        covering_scale(scale,minimum,tensor,maximum,peak);
+        for part in 0..16 {
+            mad.lo.u32(position,columns,part,base);
+            mad.lo.u32(counter,index,16,part);
+            if level+1 < LEVELS {
+                if TAILS > 0 {
+                    mad.lo.u32(target,count,(LEVELS+level) as u32,position);
+                    add.u32(counter,counter,extra);
+                    store_draw(values[part],scale,counter,target,destination,ordinal,draw);
+                }
+                mad.lo.u32(target,count,level,position);
+                split_value(values[part],values[part],scale,destination,target);
+            }
+            if level+1 == LEVELS {
+                mad.lo.u32(target,count,level,position);
+                add.u32(counter,counter,origin);
+                store_draw(values[part],scale,counter,target,destination,ordinal,draw);
+            }
+        }
+        add.u32(extra,extra,count);
+    }
+}
+
+#[instances(2,3,4)]
+pub unsafe extern "ptx-kernel" fn residual_rows<const LEVELS: usize>(
+    source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
+    count: u32, origin: u32
+) {
+    let (thread, block, position, counter, target): (u32,u32,u32,u32,u32);
+    let (value, maximum, other, scale, minimum, tensor): (f32,f32,f32,f32,f32,f32);
+    let ordinal: u32;
+    mov.u32(ordinal,0);
+    mov.u32(block,ctaid.x);
+    mov.u32(thread,tid.x);
+    mad.lo.u32(position,block,128,thread);
+    fetch(value,source,position);
+    for level in 0..LEVELS {
+        abs.f32(maximum,value);
+        for stage in 0..4 {
+            shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
+            max.f32(maximum,maximum,other);
+        }
+        covering_scale(scale,minimum,tensor,maximum,peak);
+        mad.lo.u32(target,count,level,position);
+        if level+1 < LEVELS {
+            split_value(value,value,scale,destination,target);
+        }
+    }
+    add.u32(counter,position,origin);
+    store_draw(value,scale,counter,target,destination,ordinal,draw);
+}

@@ -201,15 +201,19 @@ gradient or replay buffer in the trainer. Two additional
 [integer policies](#can-the-input-adjoint-use-int8-tensor-cores)
 use INT32 accumulation in GW. Choose `--nvfp4 integer` for four-bit
 operands throughout the projection adjoints, or `--nvfp4 hybrid`
-for the smallest measured gradient error with INT8 incoming derivatives.
+for eight-wide weights with INT8 incoming derivatives. To reduce the
+error further, [spend more NVFP4 products](#how-much-can-extra-nvfp4-products-buy)
+within the same backward pass. On the frozen five-pass comparison
+`--nvfp4 triple` was the cheapest measured policy below 1% relative RMS.
 
 ### Which errors matter in this particular network?
 
 One pass visits 4 × 6 = 24 linear projections. Each extra pass adds two
 blocks of six and eight pairs of controller matrices. At five passes the
 graph uses 24 + 4 × (12 + 16) = 136 projections from 40 distinct matrices.
-There are 272 backward products and 544 operand draws. Many weights are
-shared. Reusing the same random rounding of a weight would correlate its
+The single-product policies use 272 backward products and 544 operand
+draws. Many weights are shared. Reusing the same random rounding of a
+weight would correlate its
 error with the derivatives that reach its next occurrence.
 
 To see why the error at a weight matters, write the forward product as
@@ -280,7 +284,7 @@ at most six. A power-of-two tensor multiplier changes only the exponent,
 so BF16 stores the decoded values exactly in the tested range. cuBLAS
 multiplies those BF16 operands with FP32 accumulation. The measured
 times include conversion. Native Blackwell FP4 MMA performance remains
-untested. The largest checked training plan uses 2,698,458,272 bytes.
+untested. The largest checked one-product plan uses 2,698,458,272 bytes.
 
 ### What changed at a fixed checkpoint?
 
@@ -446,7 +450,7 @@ Kang et al., [Integer-Exact Microscaling](https://arxiv.org/abs/2611.00486),
 Milli v7 we apply the integer factorization to **GW in training**.
 At five passes this replaces 136 products. The other 136 products
 GᵀX contract over 9,216 tokens and retain the decoded cover policy.
-All five policies leave the same forward arithmetic in place.
+All policies leave the same forward arithmetic in place.
 
 Doubling the positive E2M1 magnitudes gives 1, 2, 3, 4, 6, 8 and 12.
 An integer block multiplier m from 1 to 10 keeps every signed code
@@ -522,6 +526,222 @@ cargo build --release --locked
 for policy in integer hybrid; do
   target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
     --stop-at 250 --save "runs/nvfp4-v7/$policy" --nvfp4 "$policy"
+done
+cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
+```
+
+### How much can extra NVFP4 products buy?
+
+At the same frozen checkpoint and batch, what if a second four-bit
+operand represents only what the first one missed? The following
+rows use the same seeds, 32 draws and reference as the preceding
+diagnostic. Each time is a separate run of the first 250 checked
+updates on the RTX 3050 Laptop, including validation, excluding
+graph setup. Products count only the 136 pairs of projection
+adjoints at five passes. Each product uses two NVFP4 operands
+decoded to BF16. More products also mean more operand storage.
+
+| Policy | GW + GᵀX per projection | Products | One pass RMS | Five passes RMS | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary BF16 | 1 + 1 | 272 | — | — | 22.98 |
+| fit | 1 + 1 | 272 | 8.575% | 8.186% | 27.27 |
+| conditional | 1 + 1 | 272 | 8.093% | 7.640% | 27.59 |
+| residual | 2 + 1 | 408 | 4.585% | 4.028% | 28.85 |
+| triple | 3 + 3 | 816 | 1.008% | 0.950% | 32.00 |
+| expanded | 4 + 4 | 1,088 | 0.884% | 0.844% | 34.13 |
+| three-levels | 6 + 6 | 1,632 | 0.148% | 0.141% | 40.42 |
+| four-levels | 10 + 10 | 2,720 | 0.102% | 0.100% | 51.30 |
+| aligned | 10 + 10 | 2,720 | 0.0525% | 0.0465% | 51.20 |
+
+Relative to fit, triple reduced five-pass mean squared error by
+1 − (0.009500/0.081864)² ≈ 98.65% at 32.00/27.27 − 1 ≈ 17.3% more time.
+The largest four-level training plan used 2,730,308,768 bytes.
+The short runs establish cost and error at this checkpoint. They
+do not establish improved convergence or a global optimum.
+
+#### Why does the third product include the cross term?
+
+Write A and B for the two operands of either adjoint, including
+the appropriate transpose. With the forward values and current
+backward state fixed, take nearest NVFP4 values A₀ and B₀. Define
+the remainders R = A − A₀ and S = B − B₀. Write Q for a fresh,
+conditionally unbiased NVFP4 draw. In exact arithmetic the
+[three-product estimator](src/nvfp4/residual.rs) is
+
+$$
+A_0B_0+A_0 Q(S)+Q(R)Q(B).
+$$
+
+The two factors of the last product use independent ideal draws.
+Hence the conditional mean is A₀B₀ + A₀S + RB = AB.
+Using B₀ in the last product would lose RS. The expanded policy
+instead multiplies both two-term sums (A₀ + Q(R))(B₀ + Q(S))
+using all four products. The cheaper residual policy keeps fit
+for GᵀX and uses H W₀ + H Q(W − W₀) in GW, where H is one draw
+of G with the fit rule. Each policy uses one reverse traversal.
+
+#### How far can the expansion go?
+
+At depth p, write R₀ = A and successively remove nearest digits
+Aᵢ from Rᵢ, leaving Rᵢ₊₁ = Rᵢ − Aᵢ. Stop after p − 1 digits
+and set Aₚ₋₁ = Rₚ₋₁ for the algebra only. Use the same construction
+for B with remainders Sⱼ. For i < p − 1 multiply Aᵢ by the first
+p − 1 − i digits of B and one fresh draw of the remaining tail.
+The last row uses Q(Rₚ₋₁)Q(B). Thus each row has conditional mean
+AᵢB and the product count is p + (p − 1) + … + 1 = p(p + 1)/2.
+For three levels, for instance, the terms are
+
+$$
+A_0B_0+A_0B_1+A_0Q(S_2)+A_1B_0+A_1Q(S_1)+Q(R_2)Q(B).
+$$
+
+The [encoder](src/kernels/residual.kernite) keeps the same tensor
+multiplier at every level and chooses a fresh covering scale for each
+16-entry remainder block. Zero belongs to the grid, so nearest rounding
+cannot increase any remaining magnitude. For a block with peak M,
+the desired scale is M/6. In the normal E4M3 range, the next grid
+point is at most 9/8 times as large. The largest gap between E2M1
+values is twice the scale. Nearest rounding leaves a remainder at
+most half that gap, hence at most ρM with ρ = 3/16. Below the normal
+range the spacing δ is the tensor multiplier divided by 512. Including
+this floor gives Mᵢ₊₁ ≤ ρMᵢ + δ, hence
+Mᵢ ≤ ρⁱM₀ + δ(1 − ρⁱ)/(1 − ρ).
+
+For a quantitative bound let Eⱼ = Q(Sⱼ) − Sⱼ and F = Q(Rₚ₋₁) − Rₚ₋₁.
+Subtracting AB gives the exact error
+
+$$
+\sum_{i=0}^{p-1} A_i E_{p-1-i} + F B + F E_0.
+$$
+
+With independent centered draws the cross terms vanish in expected
+squared Frobenius norm. Even the two terms sharing E₀ are orthogonal
+in expectation by conditioning on E₀ and averaging F. The terms sharing
+F cancel by averaging E₀. Suppose all nonzero blocks stay in the normal
+range and draws are independent across entries. For A of shape m × k
+and B of shape k × n with absolute maxima M and N, respectively,
+
+$$
+\mathbb E\|\widehat C-AB\|_F^2
+\le mnk M^2 N^2 \rho^{2p}
+\left((p-1)(1+\rho)^2+2+\rho^2\right).
+$$
+
+Indeed a draw on an interval of length at most twice the scale has
+standard deviation at most the scale. Thus F and Eⱼ have entrywise
+standard deviations at most ρᵖM and ρʲ⁺¹N. Each deterministic digit
+has magnitude at most (1 + ρ)ρⁱM by subtracting successive remainders.
+That gives the first p − 1 terms in parentheses. The final remainder
+has magnitude at most ρᵖ⁻¹M, giving one unit, FB gives another, and
+FE₀ contributes ρ². Each output sums k uncorrelated terms and there
+are mn outputs. When the scale floor is active use the additive
+recurrence above in place of geometric decay.
+
+This is a local bound. With a fixed forward trajectory and linear
+reverse maps, the [full-gradient identity](../../src/Transformer/CapriFourBit/GradientVariance.lean)
+adds the mean squares **after** each error passes through the remaining
+Jacobians. Conditional centering suffices for the ideal mean to follow
+that fixed trajectory. The identity does not remove forward error,
+rounding of accumulators or nonlinear optimizer operations. Nor do
+disjoint counters prove independence of pseudorandom values.
+
+#### What would imply an unbiased full gradient?
+
+Fix the batch, parameters and pass count. Let the exact real-valued
+network at a differentiable point have reverse states $s_t$ with
+$s_{t+1}=J_t s_t$. Include all live derivatives and accumulated
+parameter contributions in each state. Let $P$ read out the final
+parameter gradient. The saved numerical forward values define different
+linear maps $K_t$ when treated as constants in exact arithmetic.
+For the actual reverse computation define
+$b_t=\mathbb E[\hat s_{t+1}-K_t\hat s_t\mid\mathcal F_t]$,
+where the history includes the incoming derivative and all earlier draws.
+Write $e_t=\mathbb E[\hat s_t]-s_t$. Taking expectations gives
+
+$$
+e_{t+1}=K_t e_t+(K_t-J_t)s_t+\mathbb E b_t.
+$$
+
+Set $D_T=P$ and $D_t=D_{t+1}K_t$. Multiplying by $D_{t+1}$
+and summing cancels every intermediate $D_te_t$. The triangle
+inequality then gives
+
+$$
+\|\mathbb E\hat g-\nabla L(W)\|
+\le \|D_0 e_0\|+
+\sum_{t=0}^{T-1}\left(
+\|D_{t+1}(K_t-J_t)s_t\|+\|D_{t+1}\mathbb E b_t\|
+\right).
+$$
+
+Dependence of the incoming derivative on earlier draws is allowed.
+With exact starting derivatives and exact forward values, conditionally
+centered local errors suffice. With a rounded forward pass, even perfect
+conditional centering leaves the first two contributions uncontrolled.
+This bound identifies the missing terms. The measurements below do
+not evaluate them against a real-arithmetic oracle.
+
+#### Does the mean still differ from ordinary v7?
+
+The ordinary projection path requests fast BF16 products. The
+`aligned` encoder rounds the saved X and effective W to BF16 in
+registers before extracting four NVFP4 levels. This changes the
+fixed maps in the preceding calculation. It keeps the ideal conditional
+mean linear in the incoming G. Rounding G to BF16 before the expansion
+would break that property. The trainer never computes a second gradient.
+
+For a fixed ordinary v7 gradient $g_{v7}$ define
+$z_i=(\hat g_i-g_{v7})/\|g_{v7}\|$. The squared norm of a sample
+mean includes noise from each draw paired with itself. Remove those
+diagonal terms to obtain the [estimate](src/nvfp4/bias.rs)
+
+$$
+U=\frac{\|\sum_i z_i\|^2-\sum_i\|z_i\|^2}{n(n-1)}.
+$$
+
+Under independent identically distributed draws every remaining
+inner product has expectation $\|\mathbb E z_i\|^2$. The estimate
+can be negative. Its square root, when defined, is a descriptive
+magnitude. For leave-one-out estimates $U_{-i}$ the reported jackknife
+standard error of U is $\sqrt{(n-1)\sum_i(U_{-i}-U)^2/n}$.
+Noise RMS is the square root of the difference between the mean
+squared norm and U.
+
+Take three successive batches starting with the one above, each
+with hop bound five and five passes. Keep step 250 fixed. Use 32
+paired draws per batch, with draw indices 0–31, 32–63 and 64–95.
+The uncertainties describe variation across draws at a single batch.
+
+| Batch | Policy | U × 10⁹ | Standard error × 10⁹ | √U | Noise RMS | Total RMS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | four-levels | 966.72 | 2.30 | 0.0983% | 0.0164% | 0.0997% |
+| 0 | aligned | 193.80 | 0.68 | 0.0440% | 0.0149% | 0.0465% |
+| 1 | four-levels | 1,105.73 | 3.23 | 0.1052% | 0.0176% | 0.1066% |
+| 1 | aligned | 210.75 | 1.19 | 0.0459% | 0.0159% | 0.0486% |
+| 2 | four-levels | 1,079.83 | 2.47 | 0.1039% | 0.0176% | 0.1054% |
+| 2 | aligned | 236.66 | 1.90 | 0.0486% | 0.0157% | 0.0511% |
+
+Most remaining error in these runs is systematic relative to the
+ordinary v7 computation. Even eliminating the measured noise at the
+same mean would only take batch 0 from 0.0465% to 0.0440%. In a
+[diagnostic](src/kernels/reference_operand.kernite) rounding only G
+to BF16 gave 0.0978% for √U and 0.0323% noise RMS on batch 0. Rounding
+both G and the saved operands gave 0.0286% and 0.0318% respectively,
+with total RMS 0.0427%. This last comparison improves agreement with
+the numerical reference at the cost of a nonlinear reverse step.
+
+Use the original step-250 checkpoint from the earlier example and fresh
+output directories for the training runs. The tests also check the
+digit pairs and counts, rounding against explicit codebooks, and
+restart equivalence of weights and both AdamW moments.
+
+```bash
+set -e
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+for policy in conditional residual triple expanded three-levels four-levels aligned; do
+  target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
+    --stop-at 250 --save "runs/nvfp4-variance/$policy" --nvfp4 "$policy"
 done
 cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
 ```

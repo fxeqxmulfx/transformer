@@ -4,7 +4,7 @@ use cudarc::cublas::{result, sys};
 use cudarc::driver::{
     CudaContext, CudaGraph, CudaModule, CudaSlice, CudaStream, DevicePtr, LaunchConfig, PushKernelArg,
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub const GRADIENT: usize = 1_320_000_000;
 const CAPACITY: usize = GRADIENT * 2;
@@ -24,7 +24,10 @@ fn assembly() -> String {
         include_str!("kernels/microscaling.kernite"),
         include_str!("kernels/integer_projection.kernite")
     );
-    kernite::ptx_str(source).unwrap()
+    #[cfg(test)]
+    let source = &format!("{}\n{}", source, include_str!("kernels/reference_operand.kernite"));
+    static ASSEMBLY: OnceLock<String> = OnceLock::new();
+    ASSEMBLY.get_or_init(|| kernite::ptx_str(source).unwrap()).clone()
 }
 
 #[test]
@@ -56,6 +59,7 @@ fn ordered_plans_use_no_atomic_reductions() {
 pub struct Device {
     stream: Arc<CudaStream>,
     module: Arc<CudaModule>,
+    residuals: OnceLock<Arc<CudaModule>>,
     storage: CudaSlice<f32>,
     handle: sys::cublasHandle_t,
     precise: bool,
@@ -111,7 +115,22 @@ impl Device {
             result::set_stream(handle, stream.cu_stream().cast()).unwrap();
         }
         let storage = stream.alloc_zeros(capacity).unwrap();
-        Self { stream, module, handle, storage, precise }
+        Self { stream, module, residuals: OnceLock::new(), handle, storage, precise }
+    }
+
+    // Larger unrolled expansions should not increase ordinary training or
+    // inference startup. Cache only source text across device contexts.
+    fn residual_module(&self) -> &Arc<CudaModule> {
+        static ASSEMBLY: OnceLock<String> = OnceLock::new();
+        self.residuals.get_or_init(|| {
+            let source = concat!(
+                include_str!("kernels/rows.kernite"),
+                include_str!("kernels/nvfp4.kernite"),
+                include_str!("kernels/residual.kernite")
+            );
+            let assembly = ASSEMBLY.get_or_init(|| kernite::ptx_str(source).unwrap());
+            self.stream.context().load_module(cudarc::nvrtc::Ptx::from_src(assembly.clone())).unwrap()
+        })
     }
 
     pub fn upload(&mut self, offset: usize, values: &[f32]) {
@@ -129,6 +148,10 @@ impl Device {
 
     pub fn capture(&self, commands: &[Command]) -> CudaGraph {
         use cudarc::driver::sys::{CUgraphInstantiate_flags, CUstreamCaptureMode};
+        if commands.iter().any(|command| matches!(command, Command::Kernel { name, .. } if name.contains("residual_")))
+        {
+            self.residual_module();
+        }
         self.stream.begin_capture(CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL).unwrap();
         self.execute(commands);
         self.stream.end_capture(CUgraphInstantiate_flags(0)).unwrap().unwrap()
@@ -153,7 +176,8 @@ impl Device {
                     }
                 }
                 Command::Kernel { name, blocks, addresses, scalars } => {
-                    let function = self.module.load_function(name).unwrap();
+                    let module = if name.contains("residual_") { self.residual_module() } else { &self.module };
+                    let function = module.load_function(name).unwrap();
                     let pointers: Vec<_> = addresses.iter().copied().map(address).collect();
                     let mut launch = self.stream.launch_builder(&function);
                     for pointer in &pointers {

@@ -1,0 +1,18 @@
+// Diagnostic only. Round finite FP32 inputs to BF16, nearest with
+// ties to even. Write a separate copy so shared forward values stay intact.
+pub unsafe extern "ptx-kernel" fn reference_operand(source: *const f32, destination: *mut f32) {
+    let (thread, block, position, bits, parity): (u32,u32,u32,u32,u32);
+    let value: f32;
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(position,block,128,thread);
+    fetch(value,source,position);
+    mov.b32(bits,value);
+    shr.u32(parity,bits,16);
+    and.b32(parity,parity,1);
+    add.u32(bits,bits,32767);
+    add.u32(bits,bits,parity);
+    and.b32(bits,bits,0xffff0000);
+    mov.b32(value,bits);
+    put(destination,position,value);
+}
