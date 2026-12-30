@@ -2676,6 +2676,83 @@ for destination in runs/backward-only runs/backward-only-solve; do
 done
 ```
 
+#### How much noise reaches the full gradient?
+
+Suppose two copies of 1.25 each round to 1 or 1.5 with equal probability.
+Independent draws give sums of 2, 2.5 and 3 with probabilities ¼, ½ and ¼.
+The variance is ¼ × 0.5² + ¼ × 0.5² = ⅛. Make opposite choices and the sum
+is always 2.5. Each copy still has the original distribution. Does the
+improvement survive all the other products in backpropagation?
+
+**Measure an error where it matters.** Fix the batch, weights and forward
+trajectory. At cut i in the backward pass let the state include the live
+activation derivatives and all parameter accumulators, including any
+shared weights. Write Aᵢ for the next exact linear update, eᵢ for the
+difference between the computed and exact states and P for final
+parameter readout. The initial derivative is shared, so e₀ = 0.
+The new error is ξᵢ = eᵢ₊₁ − Aᵢeᵢ. It includes only the error made on the
+actual incoming state. To propagate a perturbation to the parameters,
+start with Rₙ = P and work backwards by Rᵢ = Rᵢ₊₁Aᵢ. These maps contain
+the products of the remaining Jacobians, with additions for residual
+connections. For a fixed forward pass the equations below are exact.
+
+$$
+R_{i+1}e_{i+1}=R_i e_i+R_{i+1}\xi_i,\qquad
+\widehat g-g=P e_n=\sum_{i=0}^{n-1} R_{i+1}\xi_i.
+$$
+
+Square the first identity. Its cross term is twice the inner product of
+the two terms on the right. Conditional on eᵢ, the first vector is fixed.
+If E[ξᵢ | eᵢ] = 0, the average of the second vector in that group is zero.
+The cross term therefore averages to zero. Sum over i to cancel the
+intermediate squared norms. For square-integrable errors this gives
+
+$$
+\mathbb E\|\widehat g-g\|^2
+=\sum_{i=0}^{n-1}\mathbb E\|R_{i+1}\xi_i\|^2
+=\sum_{i=0}^{n-1}\mathbb E\,\mathrm{tr}
+\left(R_{i+1}\,\mathrm{Cov}(\xi_i\mid e_i)\,R_{i+1}^{\mathsf T}\right).
+$$
+
+The last equality uses ‖v‖² = tr(vvᵀ) in Euclidean coordinates and zero
+conditional means. Without centering, add the expected cross terms to
+the middle expression. [The finite-sample Lean proof](../../src/Transformer/CapriFourBit/GradientVariance.lean)
+establishes the first equality by grouping outcomes by state and also
+proves the count bound below. It assumes the linear maps and centering.
+It does not establish these hypotheses for the GPU.
+
+**Which part can we minimize cheaply?** A 128-point Walsh transform
+of a zero-padded vector repeats after the next power of two covering its
+nonzero prefix. In the butterfly stages beyond that prefix the other half
+is zero, so the sum and difference match. For widths 32 and 64 there
+are r = 4 and r = 2 copies. A 48-row tail also has two. The matching
+coordinates on both sides of a dot product have the same multiplicity.
+
+Let a magnitude lie between levels l and l + Δ. Write p = (x − l)/Δ.
+Use one uniform U, shifted modulo one by j/r for copy j, and choose
+the upper level if the shifted draw is below p. Every copy still has
+probability p. On the circle the r points are equally spaced, so an
+interval of length p contains either m = ⌊rp⌋ or m + 1 points. Their
+count K has mean rp, hence the probability of m + 1 is f = rp − m.
+The sum of the rounded magnitudes is rl + ΔK. Its variance is
+Δ²[(1 − f)f² + f(1 − f)²] = Δ²f(1 − f). For any integer count with that
+mean, (K − m)(K − m − 1) ≥ 0. Expanding its expectation gives
+Var(K) − f(1 − f) ≥ 0. This proves optimality for the sum with fixed
+brackets and unbiased marginals. With independent copies the variance
+would be rΔ²p(1 − p).
+
+For a repeated pair of signed values a and b, let u and v be the vectors
+of rounding errors across copies. The dot error is
+b ∑uⱼ + a ∑vⱼ + uᵀv. With centered independent operands its three terms
+are pairwise uncorrelated by conditioning on either operand. The last
+term has second moment ∑ⱼₖ E[uⱼuₖ] E[vⱼvₖ] = tr(Cᵤ Cᵥ), where C denotes
+covariance. Coordinating the copies minimizes the first two variances
+at fixed scales. It can increase the third. For example, with two copies
+and both probabilities ½, opposite errors on each side double this last
+term relative to independent copies. The full objective also weights
+these errors by Rᵢ₊₁ and later rounding depends on earlier draws. The
+local optimum therefore leaves a global optimization problem open.
+
 #### Capri NVFP4 (WIP) and Mosaic on modular division
 
 Can a backward dot be unbiased even though the forward pass rounds to

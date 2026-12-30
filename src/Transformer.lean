@@ -58,6 +58,7 @@ public import Transformer.CapriFourBit.NativeMma
 public import Transformer.CapriFourBit.HashWords
 public import Transformer.CapriFourBit.OctNibbles
 public import Transformer.CapriFourBit.GradientBias
+public import Transformer.CapriFourBit.GradientVariance
 public import Transformer.CapriFourBit.GradientCounterexample
 public import Transformer.GPTMini
 public import Transformer.GPTMini.Sparsemax
