@@ -432,26 +432,31 @@ byte and every output with and without accumulation for 64 × 256,
 The following comparison uses the same frozen checkpoint, 32 draws,
 and separate timed training runs as above. Each time includes the
 first 250 checked updates. The first three rows use the faster encoder.
+The original timing column predates specialization of the recurrent
+reads. All policies share the same read kernels within each column.
 
-| Backward policy | One pass RMS | Five passes RMS | Seconds |
-| --- | ---: | ---: | ---: |
-| cover | 8.943% | 8.538% | 26.52 |
-| weights | 8.680% | 8.287% | 26.49 |
-| fit | 8.575% | 8.186% | 27.77 |
-| integer | 8.818% | 8.389% | 26.11 |
-| hybrid | 7.359% | 7.113% | 26.10 |
-| Ordinary reference | — | — | 23.60 |
+| Backward policy | One pass RMS | Five passes RMS | Before read specialization (s) | Current (s) |
+| --- | ---: | ---: | ---: | ---: |
+| cover | 8.943% | 8.538% | 26.52 | 26.15 |
+| weights | 8.680% | 8.287% | 26.49 | 25.91 |
+| fit | 8.575% | 8.186% | 27.77 | 27.27 |
+| integer | 8.818% | 8.389% | 26.11 | 25.51 |
+| hybrid | 7.359% | 7.113% | 26.10 | 25.48 |
+| Ordinary reference | — | — | 23.60 | 22.98 |
 
 For hybrid the five-pass mean squared error fell by
 1 − (0.071127/0.082866)² ≈ 26.3% relative to weights. Relative to
 cover, the paired decrease was 0.00223072 with standard error
 0.00006301. The norm of the hybrid mean error was 1.265% of the
 reference norm and the estimated sampling error was 1.257%.
-These draws cannot resolve a small bias. A second run of each mode
-gave 26.18 s for integer and 26.14 s for hybrid. Each reproduced its
-first checkpoint byte for byte. The times are too close to rank.
-Both still took about 11% longer than ordinary
-training on this GPU. No full-schedule convergence comparison was run.
+These draws cannot resolve a small bias. Before read specialization,
+repeating integer and hybrid gave 26.18 and 26.14 s. Each reproduced
+its first checkpoint byte for byte. The current column contains one
+run per mode. Comparing `resume.bin` with `cmp` against the corresponding
+run before specialization gave byte identity in all six rows.
+The two integer modes are too close to rank by time. Both still took
+about 11% longer than ordinary training on this GPU. No full-schedule
+convergence comparison was run.
 
 Run after creating the original checkpoint in the preceding example.
 The checked restart test compares both AdamW moments and the model
@@ -466,6 +471,38 @@ for policy in integer hybrid; do
     --stop-at 250 --save "runs/nvfp4-v7/$policy" --nvfp4 "$policy"
 done
 cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
+```
+
+### Can the recurrent reads avoid a second load?
+
+Each [read](src/kernels/reads.kernite) uses between two and nine source
+matrices. In the reverse pass a warp computes the online softmax
+normalizer, then applies the derivatives for each source. Specializing
+the source count keeps four values and one score per source per lane
+across these phases. This removes the second set of source loads and
+score dot products. The order of the softmax updates and of the
+gradient contributions stays fixed. The [four-row test](src/tests/reads.rs)
+checks the forward output and both gradient accumulation paths against
+an independent FP64 implementation at all eight source counts.
+
+With `--nvfp4 weights`, summing CUDA Graph kernel durations over
+22 updates on the RTX 3050 Laptop gave 322.23 ms for ordered reverse
+reads before specialization and 275.16 ms afterwards, a 14.6% reduction
+for those kernels. The forward read totals were 178.59 and 178.95 ms.
+Use a fresh directory and report name for each binary. The profile
+excludes the training runs used for the timing table.
+
+```bash
+mkdir -p runs/read-profile
+nsys profile --sample=none --cpuctxsw=none --trace=cuda --cuda-graph-trace=node \
+  --export=sqlite --output=runs/read-profile/trace \
+  target/release/capri-milli-v7 train --nvfp4 weights --kl0 --updates 30000 \
+  --stop-at 22 --seed 101 --save runs/read-profile/checkpoint
+sqlite3 runs/read-profile/trace.sqlite "
+  select substr(value,1,21), sum(end-start)/1e6
+  from CUPTI_ACTIVITY_KIND_KERNEL join StringIds on demangledName=id
+  where graphNodeId>0 and value like 'read<%' group by substr(value,1,21)"
+cargo test --release --locked --lib specialized_reads -- --ignored
 ```
 
 ## KL0 and reproducible training

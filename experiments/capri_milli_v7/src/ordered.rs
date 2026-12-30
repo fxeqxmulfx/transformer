@@ -55,10 +55,10 @@ pub fn adjoint(
                 finish(gradient, VOCABULARY * WIDTH, ROWS / GROUP),
             ])
         }
-        ("read", []) => {
+        ("read", &[count]) => {
             let mut arguments = addresses.to_vec();
             let gradient = std::mem::replace(&mut arguments[6], VALUES);
-            let mut commands = vec![kernel(name, &[2], blocks, &arguments, scalars)];
+            let mut commands = vec![kernel(name, &[2, count], blocks, &arguments, scalars)];
             commands.extend(reduce(VALUES, gradient, ROWS, WIDTH));
             Some(commands)
         }

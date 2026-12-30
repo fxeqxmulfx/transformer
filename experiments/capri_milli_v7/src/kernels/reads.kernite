@@ -1,14 +1,16 @@
 // A source is a matrix of tokens by 128 channels. The first three
 // matrices are shared by all passes. For memory, both spans address the old core.
-#[instances(0,1,2)]
-pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
+#[instances((0,2),(0,3),(0,4),(0,5),(0,6),(0,7),(0,8),(0,9),
+            (1,2),(1,3),(1,4),(1,5),(1,6),(1,7),(1,8),(1,9),
+            (2,2),(2,3),(2,4),(2,5),(2,6),(2,7),(2,8),(2,9))]
+pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize, const COUNT: usize>(
     saved: *const f32, core: *const f32, query: *const f32, output: *mut f32,
     saved_gradient: *mut f32, core_gradient: *mut f32, query_gradient: *mut f32,
-    incoming: *const f32, count: u32, prior: f32, mass: f32, elements: u32
+    incoming: *const f32, prior: f32, mass: f32, elements: u32
 ) {
     let (row,lane,start,source,index,offset,channel): (u32,u32,u32,u32,u32,u32,u32);
     let (base,gradient): (u64,u64);
-    let (done,first,early): (pred,pred,pred);
+    let (first,early): (pred,pred);
     let (context,changes,derivatives): ([f32;4],[f32;4],[f32;4]);
     let (highest,denominator,score,weight,value,adjustment,product,change): (f32,f32,f32,f32,f32,f32,f32,f32);
     coordinates(row,lane);
@@ -33,44 +35,44 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
         }
         total(product);
     }
-    // Online softmax. The reverse pass recomputes scores and uses the saved output.
-    mov.u32(source,0);
-    label(visiting);
-    setp.lt.u32(early,source,3);
-    selp.u64(base,saved,core,early);
-    sub.u32(offset,source,3);
-    selp.u32(offset,source,offset,early);
-    mad.lo.u32(offset,offset,elements,start);
-    mov.f32(score,0.0);
-    let values: [f32;4];
-    for part in 0..4 {
-        add.u32(index,offset,(part*32) as u32);
-        fetch(values[part],base,index);
-        fma.rn.f32(score,context[part],values[part],score);
-    }
-    total(score);
-    setp.eq.u32(first,source,0);
-    selp.f32(adjustment,0.0,prior,first);
-    fma.rn.f32(score,score,0.08838834764831845,adjustment);
-    let maximum: f32;
-    max.f32(maximum,highest,score);
-    sub.rn.f32(adjustment,highest,maximum);
-    mul.rn.f32(adjustment,adjustment,1.4426950408889634);
-    ex2.approx.f32(adjustment,adjustment);
-    sub.rn.f32(weight,score,maximum);
-    mul.rn.f32(weight,weight,1.4426950408889634);
-    ex2.approx.f32(weight,weight);
-    fma.rn.f32(denominator,denominator,adjustment,weight);
-    mov.f32(highest,maximum);
-    if REVERSE == 0 {
+    // Keep the source values and scores in registers across the two
+    // phases of the adjoint. The ordering of the online softmax is fixed.
+    let (values,scores): ([f32;36],[f32;9]);
+    for item in 0..COUNT {
+        mov.u32(source,item);
+        setp.lt.u32(early,source,3);
+        selp.u64(base,saved,core,early);
+        sub.u32(offset,source,3);
+        selp.u32(offset,source,offset,early);
+        mad.lo.u32(offset,offset,elements,start);
+        mov.f32(score,0.0);
         for part in 0..4 {
-            mul.rn.f32(derivatives[part],derivatives[part],adjustment);
-            fma.rn.f32(derivatives[part],weight,values[part],derivatives[part]);
+            add.u32(index,offset,(part*32) as u32);
+            fetch(values[4*item+part],base,index);
+            fma.rn.f32(score,context[part],values[4*item+part],score);
+        }
+        total(score);
+        setp.eq.u32(first,source,0);
+        selp.f32(adjustment,0.0,prior,first);
+        fma.rn.f32(score,score,0.08838834764831845,adjustment);
+        mov.f32(scores[item],score);
+        let maximum: f32;
+        max.f32(maximum,highest,score);
+        sub.rn.f32(adjustment,highest,maximum);
+        mul.rn.f32(adjustment,adjustment,1.4426950408889634);
+        ex2.approx.f32(adjustment,adjustment);
+        sub.rn.f32(weight,score,maximum);
+        mul.rn.f32(weight,weight,1.4426950408889634);
+        ex2.approx.f32(weight,weight);
+        fma.rn.f32(denominator,denominator,adjustment,weight);
+        mov.f32(highest,maximum);
+        if REVERSE == 0 {
+            for part in 0..4 {
+                mul.rn.f32(derivatives[part],derivatives[part],adjustment);
+                fma.rn.f32(derivatives[part],weight,values[4*item+part],derivatives[part]);
+            }
         }
     }
-    add.u32(source,source,1);
-    setp.lt.u32(done,source,count);
-    if done { bra(visiting); }
     if REVERSE == 0 {
         div.rn.f32(weight,mass,denominator);
         for part in 0..4 {
@@ -80,46 +82,36 @@ pub unsafe extern "ptx-kernel" fn read<const REVERSE: usize>(
         }
     }
     if REVERSE > 0 {
-        mov.u32(source,0);
-        label(returning);
-        setp.lt.u32(early,source,3);
-        selp.u64(base,saved,core,early);
-        selp.u64(gradient,saved_gradient,core_gradient,early);
-        sub.u32(offset,source,3);
-        selp.u32(offset,source,offset,early);
-        mad.lo.u32(offset,offset,elements,start);
-        mov.f32(score,0.0);
-        mov.f32(change,0.0);
-        for part in 0..4 {
-            add.u32(index,offset,(part*32) as u32);
-            fetch(values[part],base,index);
-            fma.rn.f32(score,context[part],values[part],score);
-            fma.rn.f32(change,changes[part],values[part],change);
+        for item in 0..COUNT {
+            mov.u32(source,item);
+            setp.lt.u32(early,source,3);
+            selp.u64(gradient,saved_gradient,core_gradient,early);
+            sub.u32(offset,source,3);
+            selp.u32(offset,source,offset,early);
+            mad.lo.u32(offset,offset,elements,start);
+            mov.f32(score,scores[item]);
+            mov.f32(change,0.0);
+            for part in 0..4 {
+                fma.rn.f32(change,changes[part],values[4*item+part],change);
+            }
+            total(change);
+            sub.rn.f32(weight,score,highest);
+            mul.rn.f32(weight,weight,1.4426950408889634);
+            ex2.approx.f32(weight,weight);
+            div.rn.f32(weight,weight,denominator);
+            neg.f32(adjustment,product);
+            fma.rn.f32(change,change,mass,adjustment);
+            mul.rn.f32(change,change,weight);
+            mul.rn.f32(change,change,0.08838834764831845);
+            mul.rn.f32(weight,weight,mass);
+            for part in 0..4 {
+                add.u32(index,offset,(part*32) as u32);
+                mul.rn.f32(value,changes[part],weight);
+                fma.rn.f32(value,context[part],change,value);
+                accumulate(gradient,index,value);
+                fma.rn.f32(derivatives[part],values[4*item+part],change,derivatives[part]);
+            }
         }
-        total(score);
-        total(change);
-        setp.eq.u32(first,source,0);
-        selp.f32(adjustment,0.0,prior,first);
-        fma.rn.f32(score,score,0.08838834764831845,adjustment);
-        sub.rn.f32(weight,score,highest);
-        mul.rn.f32(weight,weight,1.4426950408889634);
-        ex2.approx.f32(weight,weight);
-        div.rn.f32(weight,weight,denominator);
-        neg.f32(adjustment,product);
-        fma.rn.f32(change,change,mass,adjustment);
-        mul.rn.f32(change,change,weight);
-        mul.rn.f32(change,change,0.08838834764831845);
-        mul.rn.f32(weight,weight,mass);
-        for part in 0..4 {
-            add.u32(index,offset,(part*32) as u32);
-            mul.rn.f32(value,changes[part],weight);
-            fma.rn.f32(value,context[part],change,value);
-            accumulate(gradient,index,value);
-            fma.rn.f32(derivatives[part],values[part],change,derivatives[part]);
-        }
-        add.u32(source,source,1);
-        setp.lt.u32(done,source,count);
-        if done { bra(returning); }
         for part in 0..4 {
             add.u32(channel,lane,(part*32) as u32);
             if REVERSE == 1 { contribute(query_gradient,channel,derivatives[part]); }

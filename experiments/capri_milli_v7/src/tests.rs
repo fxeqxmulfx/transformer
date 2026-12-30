@@ -7,6 +7,7 @@ use crate::{
 use capri_milli_mixed::data::Random;
 
 mod projections;
+mod reads;
 mod values;
 
 #[test]

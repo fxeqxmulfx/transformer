@@ -220,10 +220,10 @@ impl Planner {
         let (prior, mass) = if memory { (0.0, 1.0) } else { (gamma.ln(), 1.0 + (count - 1) as f32 * gamma) };
         self.pair(
             "read",
-            &[],
+            &[count],
             ROWS / 4,
             &[saved, core, query, output, GRADIENT + saved, GRADIENT + core, GRADIENT + query, GRADIENT + output],
-            &[count as u32, prior.to_bits(), mass.to_bits(), ELEMENTS as u32],
+            &[prior.to_bits(), mass.to_bits(), ELEMENTS as u32],
         );
         output
     }
