@@ -102,10 +102,14 @@ impl Evaluation {
     }
 }
 
+fn ordered_training(variant: Variant, passes: usize) -> Vec<Command> {
+    model::record(variant, passes, true, true).0
+}
+
 // Replay a training forward pass without updating the weights. Permute
 // windows in inference to check all 97 logits independently of batch slot.
 fn audit(device: &mut Device, variant: Variant, passes: usize, rows: &[Row]) -> Result<()> {
-    let mut plan = model::ordered_training(variant, passes);
+    let mut plan = ordered_training(variant, passes);
     let scores = scores_address(&plan);
     let end = plan
         .iter()
@@ -153,11 +157,11 @@ fn train(
         return Ok(());
     }
     device.upload(INPUT, &training_batch(&data.seen, seed, 1, decay));
-    device.execute(&model::ordered_training(variant, 5));
+    device.execute(&ordered_training(variant, 5));
     device.wait();
     device.upload(0, &state);
     audit(device, variant, 5, &data.hidden)?;
-    let graphs: Vec<_> = (1..=5).map(|passes| device.capture(&model::ordered_training(variant, passes))).collect();
+    let graphs: Vec<_> = (1..=5).map(|passes| device.capture(&ordered_training(variant, passes))).collect();
     let validation = Evaluation::new(device, variant, 5);
     let start = Instant::now();
     for update in completed + 1..=stop {

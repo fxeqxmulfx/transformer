@@ -76,6 +76,10 @@ pub fn kernel(name: &str, parameters: &[usize], blocks: usize, addresses: &[usiz
 
 impl Device {
     pub fn new(precise: bool) -> Self {
+        Self::with_capacity(precise, CAPACITY)
+    }
+
+    pub fn with_capacity(precise: bool, capacity: usize) -> Self {
         let assembly = assembly();
         let context = CudaContext::new(0).unwrap();
         // All transfers, graph captures and replays are ordered on this one stream.
@@ -89,7 +93,7 @@ impl Device {
         unsafe {
             result::set_stream(handle, stream.cu_stream().cast()).unwrap();
         }
-        let storage = stream.alloc_zeros(CAPACITY).unwrap();
+        let storage = stream.alloc_zeros(capacity).unwrap();
         Self { stream, module, handle, storage, precise }
     }
 
@@ -116,14 +120,15 @@ impl Device {
     pub fn execute(&self, commands: &[Command]) {
         use sys::{cublasComputeType_t::*, cublasGemmAlgo_t::*, cublasOperation_t::*, cudaDataType_t::*};
         let (base, _guard) = self.storage.device_ptr(&self.stream);
+        let capacity = self.storage.len();
         let address = |offset: usize| {
-            assert!(offset < CAPACITY);
+            assert!(offset < capacity);
             base + 4 * offset as u64
         };
         for command in commands {
             match command {
                 &Command::Clear(offset, count) => {
-                    assert!(offset + count <= CAPACITY);
+                    assert!(offset + count <= capacity);
                     // All offsets and extents refer to this allocation on its creating stream.
                     unsafe {
                         cudarc::driver::result::memset_d8_async(address(offset), 0, count * 4, self.stream.cu_stream())
@@ -157,9 +162,9 @@ impl Device {
                     add,
                 } => {
                     assert!(
-                        left + batch * rows * inner <= CAPACITY
-                            && right + batch * inner * columns <= CAPACITY
-                            && output + batch * rows * columns <= CAPACITY
+                        left + batch * rows * inner <= capacity
+                            && right + batch * inner * columns <= capacity
+                            && output + batch * rows * columns <= capacity
                     );
                     let alpha = 1.0_f32;
                     let beta = if add { 1.0_f32 } else { 0.0_f32 };

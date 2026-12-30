@@ -11,6 +11,7 @@ use lookup as dimensions;
 mod model;
 mod ordered;
 mod race;
+mod workspace;
 mod zero_mismatch;
 
 #[cfg(test)]
@@ -113,7 +114,9 @@ fn train_variant(
     }
     let training =
         Training { variant, name: variant.name(), seed: u64::from(seed), directory, matched: None, updates, stop_at };
-    engine::train_with_curriculum(&mut Device::new(false), training, lookup::Curriculum::Original, checked)
+    let plans = workspace::TrainingPlans::new(variant, checked);
+    let mut device = Device::with_capacity(false, plans.elements);
+    engine::train_planned(&mut device, training, lookup::Curriculum::Original, checked, plans)
 }
 
 /// A trained model with a reusable inference graph for one pass count.
@@ -168,13 +171,17 @@ impl CapriMilliV7 {
             }
         }
         let (update, _, weights) = engine::read_checkpoint(&path, variant.parameters())?;
-        let mut device = Device::new(false);
+        let plan = workspace::Plan::new(variant, passes, false, false);
+        let capacity = [false, true]
+            .into_iter()
+            .map(|ordered| workspace::Plan::audit(variant, passes, ordered).elements)
+            .fold(plan.elements, usize::max);
+        let mut device = Device::with_capacity(false, capacity);
         device.upload(0, &weights);
         device.upload(INPUT, &lookup::batch(lookup::TEST, 0, 11, false));
-        let plan = model::plan(variant, passes, false);
-        device.execute(&plan);
+        device.execute(&plan.commands);
         device.wait();
-        let graph = device.capture(&plan);
+        let graph = device.capture(&plan.commands);
         Ok(Self { graph, device, variant, update, passes })
     }
 

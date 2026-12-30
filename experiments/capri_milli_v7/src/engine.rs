@@ -70,6 +70,17 @@ pub fn train_with_curriculum(
     curriculum: lookup::Curriculum,
     checked: bool,
 ) -> Result<()> {
+    let plans = crate::workspace::TrainingPlans::new(training.variant, checked);
+    train_planned(device, training, curriculum, checked, plans)
+}
+
+pub fn train_planned(
+    device: &mut Device,
+    training: Training<'_>,
+    curriculum: lookup::Curriculum,
+    checked: bool,
+    plans: crate::workspace::TrainingPlans,
+) -> Result<()> {
     let Training { variant, name, seed, directory, matched, updates, stop_at } = training;
     let initial = variant.initial(seed);
     let parameters = initial.len();
@@ -81,12 +92,15 @@ pub fn train_with_curriculum(
     let mut warmup = lookup::batch(seed, 0, 0, true);
     warmup.extend_from_slice(&[1., 0., 1.]);
     device.upload(INPUT, &warmup);
-    let warmup_plan = if checked { model::ordered_training(variant, loops) } else { model::plan(variant, loops, true) };
-    device.execute(&warmup_plan);
+    device.execute(plans.training.last().unwrap());
     device.wait();
-    let graphs: Vec<_> =
-        (1..=loops).map(|passes| crate::zero_mismatch::Step::capture(device, variant, passes, checked)).collect();
-    let validation = capture(device, variant, loops, false);
+    let graphs: Vec<_> = plans
+        .training
+        .into_iter()
+        .zip(&plans.inference)
+        .map(|(commands, inference)| crate::zero_mismatch::Step::from_commands(device, commands, inference, checked))
+        .collect();
+    let validation = device.capture(plans.inference.last().unwrap());
     let (completed, mut bound) = if latest.is_file() {
         let (completed, bound, values) = read_checkpoint(&latest, parameters * 3)?;
         if completed > stop_at {

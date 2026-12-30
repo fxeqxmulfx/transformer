@@ -103,6 +103,7 @@ struct Planner {
     projections: usize,
     ordered: bool,
     cursor: usize,
+    reservations: Vec<std::ops::Range<usize>>,
     forward: Vec<Command>,
     backward: Vec<Command>,
 }
@@ -112,6 +113,7 @@ impl Planner {
         let start = self.cursor;
         self.cursor += elements;
         assert!(self.cursor <= GRADIENT);
+        self.reservations.push(start..self.cursor);
         start
     }
 
@@ -354,19 +356,35 @@ impl Planner {
 }
 
 pub fn plan(variant: Variant, passes: usize, training: bool) -> Vec<Command> {
-    build_plan(variant, passes, training, false)
+    record(variant, passes, training, false).0
 }
 
+#[cfg(test)]
 pub fn ordered_training(variant: Variant, passes: usize) -> Vec<Command> {
-    build_plan(variant, passes, true, true)
+    record(variant, passes, true, true).0
 }
 
-fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) -> Vec<Command> {
+/// Return the allocation boundaries as well as the virtual command stream.
+/// A read can access several adjacent writes within one reservation.
+pub fn record(
+    variant: Variant,
+    passes: usize,
+    training: bool,
+    ordered: bool,
+) -> (Vec<Command>, Vec<std::ops::Range<usize>>) {
     assert!((1..=MAXIMUM_PASSES).contains(&passes));
     assert!(variant != Variant::Baseline || passes == 1);
     let parameters = variant.parameters();
     let cursor = if ordered { ordered::END } else { SCRATCH };
-    let mut planner = Planner { variant, projections: 0, ordered, cursor, forward: vec![], backward: vec![] };
+    let mut planner = Planner {
+        variant,
+        projections: 0,
+        ordered,
+        cursor,
+        reservations: std::iter::once(0..parameters).collect(),
+        forward: vec![],
+        backward: vec![],
+    };
     planner.shared(0, parameters);
     if variant == Variant::NormalizedProjections {
         planner.prepare_projections();
@@ -429,5 +447,5 @@ fn build_plan(variant: Variant, passes: usize, training: bool, ordered: bool) ->
     } else {
         planner.forward.retain(|command| !matches!(command, Command::Clear(..)));
     }
-    planner.forward
+    (planner.forward, planner.reservations)
 }

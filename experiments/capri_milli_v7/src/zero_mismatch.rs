@@ -1,9 +1,11 @@
 //! Check that a training question and its independently packed inference
 //! prefix produce exactly the same logits and probabilities at fixed weights.
+#[cfg(test)]
+use crate::model;
 use crate::{
     device::{Command, Device},
     lookup::{self, PADDING, POSITIONS, QUESTIONS, ROWS, SAMPLES, WINDOWS},
-    model::{self, INPUT, LOGITS, PROBABILITIES, Variant},
+    model::{INPUT, LOGITS, PROBABILITIES, Variant},
 };
 use capri_milli_mixed::Result;
 use cudarc::driver::CudaGraph;
@@ -76,14 +78,20 @@ pub struct Step {
 }
 
 impl Step {
+    #[cfg(test)]
     pub fn capture(device: &Device, variant: Variant, passes: usize, checked: bool) -> Self {
+        let commands =
+            if checked { model::ordered_training(variant, passes) } else { model::plan(variant, passes, true) };
+        Self::from_commands(device, commands, &model::plan(variant, passes, false), checked)
+    }
+
+    pub fn from_commands(device: &Device, mut commands: Vec<Command>, inference: &[Command], checked: bool) -> Self {
         if !checked {
-            return Self { gradients: device.capture(&model::plan(variant, passes, true)), verification: None };
+            return Self { gradients: device.capture(&commands), verification: None };
         }
-        let mut commands = model::ordered_training(variant, passes);
         let optimizer = commands.pop().unwrap();
         assert!(matches!(&optimizer, Command::Kernel { name, .. } if name == "optimize"));
-        let inference = device.capture(&model::plan(variant, passes, false));
+        let inference = device.capture(inference);
         Self { gradients: device.capture(&commands), verification: Some((inference, optimizer)) }
     }
 
@@ -113,13 +121,10 @@ pub fn audit(device: &mut Device, inference: &CudaGraph, variant: Variant, passe
     for question in 0..QUESTIONS {
         references.push(infer(device, inference, &batch, question)?);
     }
-    for commands in [model::plan(variant, passes, true), model::ordered_training(variant, passes)] {
-        let last = commands
-            .iter()
-            .position(|command| matches!(command, Command::Kernel {name, ..} if name.contains("classify")))
-            .unwrap();
+    for ordered in [false, true] {
+        let plan = crate::workspace::Plan::audit(variant, passes, ordered);
         device.upload(INPUT, &batch);
-        device.execute(&commands[..=last]);
+        device.execute(&plan.commands);
         for (question, reference) in references.iter().enumerate() {
             Distribution::read(device, question).verify(reference, question)?;
         }

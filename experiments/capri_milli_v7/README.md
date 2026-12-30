@@ -71,8 +71,27 @@ LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriMilliV7Axioms.lean
 
 ## Train and use v7
 
-Run in this directory with CUDA 13, cuBLAS and at least 11 GiB free on
-device zero. The trainer and inference runtime use the same GPU workspace size.
+Run in this directory with CUDA 13 and cuBLAS on device zero.
+The single-model trainer keeps all 64 windows and all five training
+depths. It allocates 2,677,806,240 bytes for Norm-E, or 2,692,551,840
+with ordered reductions, plus CUDA and cuBLAS overhead. Inference sizes
+the workspace for the requested depth and the classifier checks.
+Ten passes require more memory. The architecture study and division
+binary retain the original full allocation.
+
+The [workspace planner](src/workspace.rs) keeps every forward value in
+place. An adjoint can reuse another adjoint's storage only after the last
+command using any view of that reservation. The old two fixed arenas took
+2 × 1,320,000,000 × 4 = 10,560,000,000 bytes. On the 4 GiB RTX 3050 Laptop
+GPU the two-pass ordered gradient, AdamW moments and updated weights
+matched separate arenas at nonzero gate gains. Checked training also
+reproduced both checkpoint files across a restart. To repeat the checks,
+run the following in this directory with CUDA on the library path.
+
+```sh
+cargo test --release --locked --lib live_adjoint_views -- --nocapture
+cargo test --release --locked --lib -- --ignored --test-threads=1 compact_training_matches checked_column_training
+```
 
 ```sh
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
