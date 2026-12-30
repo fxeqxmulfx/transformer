@@ -290,6 +290,9 @@ impl Engine {
         if coverage != Coverage::Recipe && !mode.is_capri() {
             return Err("changing four-bit coverage requires a Capri four-bit recipe".into());
         }
+        if coins == Coins::Head24 && coverage != Coverage::BackwardOnly {
+            return Err("24-head requires --recipe=capri-nvfp4-backward".into());
+        }
         if coverage == Coverage::BackwardOnly
             && (forward46 || !matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity))
         {

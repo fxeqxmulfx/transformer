@@ -134,7 +134,17 @@ fn stage<'a, const RIGHT: bool>(
         (&q.left, &native.left)
     };
     let panels = k.div_ceil(128);
-    q.prepare::<RIGHT>(q.mode, operand, src.ptr(), rows, k, panels, signs, 0)?;
+    q.prepare::<RIGHT>(
+        q.mode,
+        q.coins,
+        operand,
+        src.ptr(),
+        rows,
+        k,
+        panels,
+        signs,
+        0,
+    )?;
     let values = operand
         .rotated
         .part(..rows * panels * 128)

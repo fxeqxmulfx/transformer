@@ -737,6 +737,104 @@ pub mod kernels {
         }
     }
 
+    /// A shared 24-bit rank per Walsh coordinate, shifted by one stratum
+    /// per copy. Optionally fit the variance of the sum across copies.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn stratified_cover<const FIT: bool>(
+        destination: *mut f32, data: u64, scales: u64, tensor_output: u64, source: *const f32,
+        maximum: *const f32, key: u32, panels: u32, tail_period: u32, convert: u32,
+    ) {
+        let (position, block, panel, period): (u32, u32, u32, u32);
+        let (value, magnitude, peak, peer, tensor, safe_tensor, normalized,
+            lower, upper, scale, factor, physical, uniform, chosen): (
+            f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32,
+        );
+        let condition: pred;
+        index(position);
+        mov.u32(block, ctaid.x);
+        rem.u32(panel, block, panels);
+        add.u32(panel, panel, 1);
+        setp.eq.u32(condition, panel, panels);
+        selp.u32(period, tail_period, 128, condition);
+        get(value, source, position);
+        abs.f32(magnitude, value);
+        mov.f32(peak, magnitude);
+        for stage in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << stage, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        // Use the same tensor scale and initial covering factor as Word24.
+        ld.global.f32(tensor, [maximum]);
+        div.rp.f32(tensor, tensor, 2688.0);
+        setp.eq.f32(condition, tensor, 0.0);
+        selp.f32(safe_tensor, 1.0, tensor, condition);
+        div.rp.f32(normalized, peak, safe_tensor);
+        div.rp.f32(normalized, normalized, 6.0);
+        fp8(lower, scale, normalized);
+        max.f32(scale, scale, 0.001953125);
+        mov.f32(factor, scale);
+        if FIT {
+            let (copies, distance, gap, quotient, cost, best): (f32, f32, f32, f32, f32, f32);
+            cvt.rn.f32.u32(copies, period);
+            div.rn.f32(copies, 128.0, copies);
+            div.rn.f32(normalized, magnitude, safe_tensor);
+            mov.f32(best, 1.0e30);
+            for candidate in 0..8 {
+                div.rn.f32(quotient, normalized, scale);
+                fp4(lower, upper, quotient);
+                sub.rn.f32(gap, upper, lower);
+                mul.rn.f32(gap, gap, scale);
+                mul.rn.f32(distance, lower, scale);
+                sub.rn.f32(distance, normalized, distance);
+                mul.rn.f32(distance, copies, distance);
+                // The sum rounds between adjacent multiples of the gap.
+                div.rn.f32(quotient, distance, gap);
+                cvt.rmi.f32.f32(quotient, quotient);
+                mul.rn.f32(quotient, quotient, gap);
+                sub.rn.f32(distance, distance, quotient);
+                sub.rn.f32(cost, gap, distance);
+                mul.rn.f32(cost, cost, distance);
+                max.f32(cost, cost, 0.0);
+                for stage in 0..4 {
+                    shfl.sync.bfly.b32(peer, cost, 1 << stage, 31, 0xffffffff);
+                    add.rn.f32(cost, cost, peer);
+                }
+                setp.lt.f32(condition, cost, best);
+                selp.f32(factor, scale, factor, condition);
+                min.f32(best, best, cost);
+                next_scale(scale, scale);
+            }
+        }
+        mul.rp.f32(physical, factor, safe_tensor);
+        div.rn.f32(normalized, magnitude, physical);
+        fp4(lower, upper, normalized);
+        replica_coin(uniform, position, period, key);
+        let (bottom, top): (f32, f32);
+        mul.rn.f32(bottom, lower, physical);
+        mul.rn.f32(top, upper, physical);
+        draw(chosen, bottom, top, magnitude, uniform);
+        setp.eq.u64(condition, data, 0);
+        if condition {
+            copysign.f32(chosen, value, chosen);
+            put(destination, position, chosen);
+            ret();
+        }
+        setp.eq.f32(condition, chosen, top);
+        selp.f32(chosen, upper, lower, condition);
+        copysign.f32(chosen, value, chosen);
+        setp.eq.f32(condition, peak, 0.0);
+        selp.f32(factor, 0.0, factor, condition);
+        setp.eq.u32(condition, convert, 0);
+        if condition { bra(stratified_integer_pack); }
+        setp.eq.f32(condition, chosen, 0.0);
+        selp.f32(chosen, 0.0, chosen, condition);
+        put(destination, position, chosen);
+        pack_scale(scales, tensor_output, position, factor, tensor);
+        ret();
+        label(stratified_integer_pack);
+        pack_codes(data, scales, tensor_output, position, chosen, factor, tensor);
+    }
+
     /// Fit one covering scale per group before sampling. Among eight adjacent
     /// E4M3 scales minimize the sum of the exact two-point rounding variances.
     pub unsafe extern "ptx-kernel" fn variance_round(

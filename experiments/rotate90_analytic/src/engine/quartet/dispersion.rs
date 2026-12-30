@@ -26,9 +26,20 @@ fn measure(
         let key = (draw as u32)
             .wrapping_mul(0x85ebca6b)
             .wrapping_add(rotation);
-        q.prepare::<false>(q.mode, &q.left, a, m, k, panels, rotation, key ^ 0x243f6a88)?;
+        q.prepare::<false>(
+            q.mode,
+            q.coins,
+            &q.left,
+            a,
+            m,
+            k,
+            panels,
+            rotation,
+            key ^ 0x243f6a88,
+        )?;
         q.prepare::<true>(
             q.mode,
+            q.coins,
             &q.right,
             b,
             n,

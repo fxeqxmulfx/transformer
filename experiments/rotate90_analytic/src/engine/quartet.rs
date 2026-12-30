@@ -9,6 +9,12 @@ use std::cell::Cell;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Coins {
     Word24,
+    /// Cyclic 24-bit ranks on repeated Walsh coordinates.
+    Stratified24,
+    /// Also fit each block scale to the variance of the sum of those copies.
+    Fitted24,
+    /// Fit just the two readout products and stratify the other projections.
+    Head24,
     /// One hash word per eight coordinates, four bits each, highest nibble first.
     Word4x8,
     /// Fit covering scales and stratify midpoint ranks across padded RHT copies.
@@ -23,6 +29,9 @@ impl Coins {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Word24 => "24",
+            Self::Stratified24 => "24-stratified",
+            Self::Fitted24 => "24-fitted",
+            Self::Head24 => "24-head",
             Self::Word4x8 => "4x8",
             Self::Fitted4x8 => "4x8-fit",
             Self::Eager4 => "4",
@@ -142,6 +151,8 @@ pub(super) struct Quartet {
     gram: F,
     transposed: F,
     sequence: Cell<u32>,
+    #[cfg(test)]
+    remaining_quantized_products: Cell<Option<usize>>,
     sign_key: Cell<u32>,
     saved: Vec<(F, F)>,
 }
@@ -191,6 +202,8 @@ impl Quartet {
             gram: cuda.alloc(if native { 1 } else { panels * 128 * 128 })?,
             transposed: cuda.alloc(if native { 1 } else { entries })?,
             sequence: Cell::new(0),
+            #[cfg(test)]
+            remaining_quantized_products: Cell::new(None),
             sign_key: Cell::new(0),
             saved: Vec::new(),
         })
@@ -422,6 +435,7 @@ impl Quartet {
     fn prepare<const RIGHT: bool>(
         &self,
         encoder: Rounding,
+        coins: Coins,
         operand: &Operand,
         src: Address,
         rows: usize,
@@ -436,6 +450,15 @@ impl Quartet {
                 .map(|v| if RIGHT { &v.right } else { &v.left }),
         );
         let blocks = (rows * panels) as u32;
+        // Whole panels and identity rotations have no repeated Walsh entries.
+        // Keep the original 24-bit path, including the native conversion kernel.
+        let coins = if coins == Coins::Stratified24
+            && (encoder != Rounding::CapriNvfp4 || (k - 1) % 128 >= 64)
+        {
+            Coins::Word24
+        } else {
+            coins
+        };
         let launch = Grid::new(blocks, 128);
         assert!(rows * panels * 128 <= operand.rotated.len());
         // Each block owns 128 outputs; only an integer maximum is shared across blocks.
@@ -488,7 +511,10 @@ impl Quartet {
                     padded,
                     padded,
                 )?;
-            } else if self.coins == Coins::Fitted4x8 {
+            } else if matches!(
+                coins,
+                Coins::Fitted4x8 | Coins::Stratified24 | Coins::Fitted24
+            ) {
                 let conversion = self
                     .native
                     .as_ref()
@@ -503,7 +529,14 @@ impl Quartet {
                 } else {
                     operand.decoded.ptr()
                 };
-                self.kernel.fitted_4x8(
+                let encode = match coins {
+                    Coins::Fitted4x8 => kernels::Kernels::fitted_4x8,
+                    Coins::Stratified24 => kernels::Kernels::stratified_cover::<false>,
+                    Coins::Fitted24 => kernels::Kernels::stratified_cover::<true>,
+                    _ => unreachable!("only stratified encoders use the tail period"),
+                };
+                encode(
+                    &self.kernel,
                     launch,
                     dst,
                     data,
@@ -530,23 +563,20 @@ impl Quartet {
             } else if matches!(encoder, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
                 if let Some(native) = &self.native {
                     let packed = if RIGHT { &native.right } else { &native.left };
-                    if native.cover(
-                        packed,
-                        operand.rotated.ptr(),
-                        peak,
-                        key,
-                        self.coins,
-                        blocks,
-                    )? {
+                    if native.cover(packed, operand.rotated.ptr(), peak, key, coins, blocks)? {
                         return Ok(());
                     }
                 }
-                let round = match self.coins {
+                let round = match coins {
                     Coins::Word24 => kernels::Kernels::covering_sr::<false, false, false, false>,
                     Coins::Word4x8 => kernels::Kernels::covering_sr::<false, false, false, true>,
-                    Coins::Fitted4x8 => unreachable!("handled by fitted_4x8"),
+                    Coins::Fitted4x8 | Coins::Fitted24 | Coins::Stratified24 | Coins::Head24 => {
+                        unreachable!("handled by stratified encoder")
+                    }
                     Coins::Eager4 => kernels::Kernels::covering_sr::<true, false, false, false>,
-                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true, false, false>,
+                    Coins::ThreePlusOne => {
+                        kernels::Kernels::covering_sr::<true, true, false, false>
+                    }
                     Coins::Fixed3 => kernels::Kernels::covering_sr::<true, false, true, false>,
                     Coins::TwoPlusTwo => kernels::Kernels::covering_sr::<true, true, true, false>,
                 };
@@ -661,6 +691,16 @@ impl Quartet {
         n: usize,
         k: usize,
     ) -> Result<()> {
+        // Diagnostics measure the effect on the final gradient by finishing
+        // each prefix of quantized products with a deterministic suffix.
+        #[cfg(test)]
+        if let Some(remaining) = self.remaining_quantized_products.get() {
+            assert_eq!(self.coverage, Coverage::BackwardOnly);
+            if remaining == 0 {
+                return gpu.mm(out, a, b, m, n, k);
+            }
+            self.remaining_quantized_products.set(Some(remaining - 1));
+        }
         let step = self.sequence.get().wrapping_add(0x9e3779b9);
         self.sequence.set(step);
         let (left_mode, right_mode, key) = if self.mode == Rounding::Mosaic {
@@ -678,8 +718,25 @@ impl Quartet {
         };
         let (left_key, right_key) = (key ^ 0x243f6a88, key ^ 0xb7e15162);
         let panels = k.div_ceil(128);
-        self.prepare::<false>(left_mode, &self.left, a, m, k, panels, step, left_key)?;
-        self.prepare::<true>(right_mode, &self.right, b, n, k, panels, step, right_key)?;
+        let coins = match self.coins {
+            Coins::Head24 if slot == 2 * gpu.arm.depth() => Coins::Fitted24,
+            Coins::Head24 => Coins::Stratified24,
+            other => other,
+        };
+        self.prepare::<false>(
+            left_mode, coins, &self.left, a, m, k, panels, step, left_key,
+        )?;
+        self.prepare::<true>(
+            right_mode,
+            coins,
+            &self.right,
+            b,
+            n,
+            k,
+            panels,
+            step,
+            right_key,
+        )?;
         if self.mode == Rounding::Pivot {
             self.pivot(&self.left, m, &self.right.rotated, n, panels, left_key)?;
             self.pivot(&self.right, n, &self.left.decoded, m, panels, right_key)?;

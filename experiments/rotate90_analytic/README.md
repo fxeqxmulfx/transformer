@@ -2753,6 +2753,128 @@ term relative to independent copies. The full objective also weights
 these errors by Rᵢ₊₁ and later rounding depends on earlier draws. The
 local optimum therefore leaves a global optimization problem open.
 
+**How can we see the Jacobians without storing them?** In the diagnostic,
+run the first i products with NVFP4 and finish with FP32. Call the resulting
+parameter gradient gᵢ. Repeat with the same random seed for each cut from
+0 to 18. The shared prefix fixes the incoming derivative. In exact
+arithmetic gᵢ₊₁ − gᵢ = Rᵢ₊₁ξᵢ. Squaring this difference measures the cost
+of the new error after it has propagated through the whole network. The
+test also checks that the last cut agrees with the normal training path.
+Only the diagnostic runs the extra passes.
+
+The following entries are means of squared norms divided by ‖g₀‖² over
+128 rounding seeds at initialization with split 11. Each row sums the
+contributions from one head Dgrad, eight block Dgrads and all nine
+Wgrads. The residual is the measured total minus those contributions.
+It includes the sample cross terms and floating-point effects.
+
+| Rows | Draws | Head Dgrad | Block Dgrads | Wgrads | Residual | Total |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 512 | 24 | .0127331 | .0050931 | .0148773 | +.0000033 | .0327068 |
+| 512 | 24-stratified | .0127331 | .0020691 | .0148398 | −.0000453 | .0295967 |
+| 512 | 24-head | .0109697 | .0020680 | .0129090 | −.0000257 | .0259210 |
+| 512 | 24-fitted | .0109697 | .0016308 | .0117878 | +.0000040 | .0243923 |
+| 48 | 24 | .0131771 | .0058275 | .0104926 | +.0000103 | .0295075 |
+| 48 | 24-stratified | .0131771 | .0024496 | .0062539 | +.0000254 | .0219061 |
+| 48 | 24-head | .0112854 | .0024482 | .0045243 | −.0000346 | .0182233 |
+| 48 | 24-fitted | .0112854 | .0019472 | .0039596 | −.0000207 | .0171715 |
+
+The 512-row head Wgrad alone contributes .008084. Together the two head
+products account for (.0127331 + .008084)/.0327068 ≈ 64% of the baseline.
+Neither contraction length, 97 or 512, gives a repeated Walsh tail. This
+suggests spending the extra scale search there first.
+
+| `--rounding-coins` | Handling of copies | Products with scale search |
+| --- | --- | --- |
+| `24` (default for backward only) | Separate draws | None |
+| `24-stratified` | Cyclic shifts | None |
+| `24-head` | Cyclic shifts | Both tied head products |
+| `24-fitted` | Cyclic shifts | All 18 |
+
+All four use the first covering E4M3 factor as a starting point. The
+search considers it and up to seven successors through 448. Each group
+of 16 picks the smallest sum of Δ²f(1 − f), breaking ties toward the
+smaller scale. At r = 1 the cost reduces to the ordinary two-point
+variance. The search uses FP32 in units of the tensor multiplier and
+runs inside the encoding kernel. The two operands have separate keys.
+Shifting a 24-bit rank by j/r is a permutation of the discrete grid
+because r divides 2²⁴. This preserves its marginal distribution, including
+any discrepancy from ideal continuous draws. The identity rotation skips
+the shifts. No variant adds a gradient buffer or an extra training pass.
+
+**Does the ranking persist after training?** The next table gives
+relative RMS error of the entire gradient, including the tied table.
+The first model uses split 11 at initialization and 2,048 rounding seeds.
+The second uses split 65008 after a separate 60-epoch run with the default
+24-bit backward recipe, then freezes the weights for 512 rounding seeds.
+All modes see the same first 512 or first 48 training rows of each split.
+Compare columns within each row. Changing the weights or the batch
+also changes the norm in the denominator.
+
+| Model | Rows | 24 | 24-stratified | 24-head | 24-fitted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial | 512 | 18.10% | 17.23% | 16.08% | 15.60% |
+| Initial | 48 | 17.18% | 14.79% | 13.52% | 13.12% |
+| Trained | 512 | 47.66% | 47.08% | 41.71% | 41.40% |
+| Trained | 48 | 43.13% | 41.22% | 37.12% | 36.96% |
+
+For example, fitting the head reduces initial 512-row mean squared error
+by 1 − (0.1608298/0.1809773)² ≈ 21.0%. The full search saves about 25.7%.
+For the same batch the relative errors of the sample means are 0.403%,
+0.382%, 0.361% and 0.350% in column order. Each is within twice the
+estimated sampling error defined above, as are the other three rows.
+These observations leave room for a small systematic bias.
+
+**What does the reduction cost?** Use the SiLU model and full-table
+criterion above on the RTX 3050 Laptop GPU, decoded NVFP4. Rotate the
+four methods by seed. The first eight seeds always run 200 epochs.
+A separate group of twelve stops at the first complete table, charging
+all 200 epochs for a failure. Times sum the CSV seconds and exclude process
+startup. The two groups of seeds are disjoint.
+
+| Draws | 200 epochs, solves | Fixed seconds | Early stop, solves | Stopped seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 24 | 7/8 | 20.37 | 11/12 | 14.71 |
+| 24-stratified | 8/8 | 20.42 | 11/12 | 15.55 |
+| 24-head | 7/8 | 20.90 | 12/12 | 14.11 |
+| 24-fitted | 8/8 | 23.53 | 10/12 | 20.56 |
+
+For this model, start with `--recipe=capri-nvfp4-backward --rounding-coins=24-head`
+when balancing error and cost. The head search cost 20.90/20.37 − 1 ≈ 2.6%
+at fixed budget. With stopping it took 1 − 14.11/14.71 ≈ 4.1% less time.
+One additional solve can account for a difference that small. Across
+both groups the baseline solved 18/20, the head search and cyclic shifts
+each solved 19/20, and the full search solved 18/20. The lowest gradient
+error did not predict the quickest solution. These small samples with
+one width and one optimizer do not justify changing the default.
+
+From `experiments/rotate90_analytic`, reproduce the diagnostics and runs
+in Bash. Training needs only the build and the loop.
+
+```bash
+set -e
+cargo build --release --locked --offline
+cargo test --release --locked --offline --bin rotate90-analytic -- \
+  --ignored --nocapture --test-threads=1 backward_only_gradient \
+  stratified_cover_matches_count_variance_reference
+variants=(24 24-stratified 24-head 24-fitted)
+for seed in {65000..65007} {65012..65023}; do
+  destination=runs/gradient-variance
+  options=(--whole)
+  if ((seed >= 65012)); then
+    destination=runs/gradient-variance-stopped
+    options=()
+  fi
+  mkdir -p "$destination"
+  for offset in "${!variants[@]}"; do
+    draws=${variants[(seed+offset)%${#variants[@]}]}
+    target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 "$destination" "$seed" \
+      wsd:20:500,200,0.035,0.03,0.03,0.9,0.98,1e-8 --recipe=capri-nvfp4-backward \
+      --rounding-coins="$draws" --decoded-nvfp4 --narrow --full-table "${options[@]}"
+  done
+done
+```
+
 #### Capri NVFP4 (WIP) and Mosaic on modular division
 
 Can a backward dot be unbiased even though the forward pass rounds to

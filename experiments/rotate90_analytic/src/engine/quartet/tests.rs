@@ -918,6 +918,9 @@ fn native_nvfp4_matches_decoded_operands_and_products() -> Result<()> {
         (Rounding::Mosaic, Coins::Word24),
         (Rounding::CapriNvfp4, Coins::Word24),
         (Rounding::CapriNvfp4Identity, Coins::Word24),
+        (Rounding::CapriNvfp4, Coins::Stratified24),
+        (Rounding::CapriNvfp4, Coins::Fitted24),
+        (Rounding::CapriNvfp4Identity, Coins::Fitted24),
         (Rounding::CapriNvfp4, Coins::Fitted4x8),
         (Rounding::CapriNvfp4Identity, Coins::Fitted4x8),
     ] {
@@ -1108,6 +1111,8 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
         for coins in [
             Coins::Word24,
             Coins::Word4x8,
+            Coins::Stratified24,
+            Coins::Fitted24,
             Coins::Fitted4x8,
             Coins::Eager4,
             Coins::ThreePlusOne,
@@ -1119,7 +1124,17 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
             for key in [0, 1, 17, 65000, u32::MAX] {
                 for mode in [Rounding::CapriNvfp4Identity, Rounding::CapriNvfp4] {
                     for q in [&plain, &cvt] {
-                        q.prepare::<false>(mode, &q.left, src.ptr(), rows, k, panels, key, key)?;
+                        q.prepare::<false>(
+                            mode,
+                            coins,
+                            &q.left,
+                            src.ptr(),
+                            rows,
+                            k,
+                            panels,
+                            key,
+                            key,
+                        )?;
                     }
                     let a = &plain.native.as_ref().unwrap().left;
                     let b = &cvt.native.as_ref().unwrap().left;
@@ -1134,6 +1149,116 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
                         b.scales.part(..entries / 16).unwrap().read()?
                     );
                     assert_eq!(a.tensor.read()?, b.tensor.read()?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn stratified_cover_matches_count_variance_reference() -> Result<()> {
+    let engine = Engine::new(Arm::Abmod32, 11)?;
+    let kernels = kernels::Kernels::load(&engine.cuda)?;
+    let levels = [0., 0.5, 1., 1.5, 2., 3., 4., 6.];
+    let scales = grid8();
+    // Exact unit tensor scale. Include a zero group, the saturated scale
+    // and a full panel followed by an exactly repeated tail.
+    let maximum = engine.cuda.upload(&[2688.0_f32])?;
+    let output = engine.cuda.alloc::<f32>(256)?;
+    for period in [8_usize, 32, 64, 128] {
+        let values: Vec<f32> = (0..256)
+            .map(|position| match position {
+                0..16 => 0.0,
+                16..32 => 2688.0,
+                _ => {
+                    let coordinate = if position < 128 {
+                        position
+                    } else {
+                        (position - 128) % period
+                    };
+                    ((67 * coordinate % 173) as f32 - 93.0) / 32.0
+                }
+            })
+            .collect();
+        let source = engine.cuda.upload(&values)?;
+        for fit in [false, true] {
+            let encode = if fit {
+                kernels::Kernels::stratified_cover::<true>
+            } else {
+                kernels::Kernels::stratified_cover::<false>
+            };
+            let factors: Vec<_> = values
+                .chunks_exact(16)
+                .enumerate()
+                .map(|(group, block)| {
+                    let copies = if group < 8 { 1 } else { 128 / period };
+                    let peak = block.iter().map(|value| value.abs()).fold(0.0, f32::max);
+                    let cost = |scale: f32| {
+                        block
+                            .iter()
+                            .map(|value| {
+                                let (lower, upper) = bracket(&levels, value.abs() / scale);
+                                if lower == upper {
+                                    return 0.0;
+                                }
+                                let width = f64::from((upper - lower) * scale);
+                                let distance =
+                                    f64::from(value.abs() - lower * scale) * copies as f64;
+                                let remainder = distance % width;
+                                remainder * (width - remainder)
+                            })
+                            .sum::<f64>()
+                    };
+                    scales
+                        .iter()
+                        .copied()
+                        .filter(|&scale| scale > 0.0 && scale * 6.0 >= peak)
+                        .take(if fit { 8 } else { 1 })
+                        .min_by(|&first, &second| cost(first).total_cmp(&cost(second)))
+                        .unwrap()
+                })
+                .collect();
+            for key in [0, 1, 17, 65000, u32::MAX] {
+                unsafe {
+                    encode(
+                        &kernels,
+                        Grid::new(2, 128),
+                        output.ptr(),
+                        0,
+                        0,
+                        0,
+                        source.ptr(),
+                        maximum.ptr(),
+                        key,
+                        2,
+                        period as u32,
+                        0,
+                    )?;
+                }
+                for (position, &observed) in output.read()?.iter().enumerate() {
+                    let offset = if position < 128 {
+                        0
+                    } else {
+                        (position % 128) / period * period
+                    };
+                    let rank = random_word((position - offset) as u32, key) >> 8;
+                    let shifted = (rank + ((offset as u32) << 17)) % (1 << 24);
+                    let value = values[position];
+                    let scale = factors[position / 16];
+                    let (lower, upper) = bracket(&levels, value.abs() / scale);
+                    let threshold = (upper - lower) * scale * (shifted as f32 / 16_777_216.0);
+                    let level = if threshold < value.abs() - lower * scale {
+                        upper
+                    } else {
+                        lower
+                    };
+                    assert_eq!(
+                        observed,
+                        (level * scale).copysign(value),
+                        "period={period} fit={fit} key={key} position={position}"
+                    );
                 }
             }
         }

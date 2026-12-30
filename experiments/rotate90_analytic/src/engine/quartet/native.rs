@@ -82,7 +82,10 @@ impl Native {
             super::Coins::Fixed3 => (0, Grid::new(blocks, 64), 3),
             super::Coins::TwoPlusTwo => (0, Grid::new(blocks, 64), 4),
             super::Coins::Word4x8 => (1, Grid::new(blocks.div_ceil(2), 32), blocks),
-            super::Coins::Fitted4x8 => return Ok(false),
+            super::Coins::Fitted4x8
+            | super::Coins::Stratified24
+            | super::Coins::Fitted24
+            | super::Coins::Head24 => return Ok(false),
         };
         let (codes, scales, tensor) = Packed::addresses(Some(packed));
         unsafe {
