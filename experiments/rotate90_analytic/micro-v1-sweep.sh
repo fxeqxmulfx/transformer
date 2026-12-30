@@ -180,7 +180,9 @@ micro_recipe() {
     local flags=("--recipe=$name")
     case "$name" in
         eden-46) flags=(--backward=eden --forward46) ;;
-        capri-nvfp4-identity) flags=(--recipe=capri-nvfp4 --backward-rotation=identity) ;;
+        # Preserve the original local-gradient measurements and CSV names.
+        capri-nvfp4) flags=(--recipe=capri-nvfp4-v1) ;;
+        capri-nvfp4-identity) flags=(--recipe=capri-nvfp4-v1 --backward-rotation=identity) ;;
     esac
     "$bin" capri-micro-v1-silu 32 4 64 "$@" --narrow --full-table "${flags[@]}"
 }
@@ -411,12 +413,13 @@ fitted_4x8() {
 peak_slots() {
     local base=${CAPRI_REFERENCE_BIN:?set CAPRI_REFERENCE_BIN to the pre-change executable}
     local trial="wsd:20:500,1000,0.035,0.03,0.03,$adam"
-    local group slot arm first seeds exe label coins
+    local group slot arm first seeds exe label coins recipe
     for label in previous current; do
         exe=$bin
-        if [[ $label == previous ]]; then exe=$base; fi
+        recipe=capri-nvfp4-v1
+        if [[ $label == previous ]]; then exe=$base; recipe=capri-nvfp4; fi
         "$exe" capri-micro-v1-silu 32 4 64 "$out/warmup/$label" 64999 \
-            "wsd:2:2,3,0.035,0.03,0.03,$adam" --recipe=capri-nvfp4 --native-convert --rounding-coins=24 --narrow --full-table
+            "wsd:2:2,3,0.035,0.03,0.03,$adam" "--recipe=$recipe" --native-convert --rounding-coins=24 --narrow --full-table
     done
     for ((group=0; group<8; group++)); do
         first=$((65000+4*group))
@@ -426,12 +429,13 @@ peak_slots() {
             label=current
             exe=$bin
             coins=24
-            if ((arm%3==0)); then label=previous; exe=$base; fi
+            recipe=capri-nvfp4-v1
+            if ((arm%3==0)); then label=previous; exe=$base; recipe=capri-nvfp4; fi
             if ((arm%3==2)); then coins=2+2; fi
             local flags=(--native-convert "--rounding-coins=$coins")
             if ((arm>=3)); then flags+=(--four-bit-coverage=all-weights); fi
             "$exe" capri-micro-v1-silu 32 4 64 "$out/$label" "$seeds" "$trial" \
-                --recipe=capri-nvfp4 --narrow --full-table "${flags[@]}"
+                "--recipe=$recipe" --narrow --full-table "${flags[@]}"
         done
     done
 }

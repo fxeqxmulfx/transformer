@@ -102,6 +102,27 @@ pub mod kernels {
         write(dst, i, value);
     }
 
+    /// Reflect the quantized gradient about the FP32 gradient with one rounding.
+    pub unsafe extern "ptx-kernel" fn reflect_gradient(
+        reference: *mut f32,
+        quantized: *const f32,
+        count: u32,
+    ) {
+        let position: u32;
+        index(position);
+        let past: pred;
+        setp.ge.u32(past, position, count);
+        if past {
+            ret();
+        }
+        let (center, estimate): (f32, f32);
+        read(center, reference, position);
+        read(estimate, quantized, position);
+        neg.f32(estimate, estimate);
+        fma.rn.f32(center, center, 2.0, estimate);
+        write(reference, position, center);
+    }
+
     pub unsafe extern "ptx-kernel" fn sgd(
         params: *mut f32,
         grad: *const f32,

@@ -6,6 +6,8 @@ use crate::initialization::Initialization;
 use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
+mod gradient_replay;
+pub(crate) use gradient_replay::GradientReplay;
 mod prediction;
 #[cfg(test)]
 pub(crate) mod probe;
@@ -695,6 +697,11 @@ impl Engine {
         self.upload_tokens(rows)?;
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.labels.part_mut(..n).unwrap().write(&labels)?;
+        self.forward_loaded(n)
+    }
+
+    // Reuse the current tokens and labels for the full-precision pass.
+    fn forward_loaded(&self, n: usize) -> Result<()> {
         self.forward_scores(n)?;
         let (dlogits, losses, hits) = (self.dlogits.ptr(), self.losses.ptr(), self.hits.ptr());
         let (scores, labels, grid, n) = (

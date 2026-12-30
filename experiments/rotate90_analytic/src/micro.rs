@@ -187,7 +187,13 @@ impl Outcome {
 }
 
 /// Independent normal coordinates in the tied table, Up and Down, in native order.
-fn initial_v1(vocabulary: usize, seed: u32, width: usize, depth: usize, hidden: usize) -> Vec<f32> {
+pub(crate) fn initial_v1(
+    vocabulary: usize,
+    seed: u32,
+    width: usize,
+    depth: usize,
+    hidden: usize,
+) -> Vec<f32> {
     let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
     let residual_std = (1.0 / width as f64).sqrt();
     let inner_std = (1.0 / hidden as f64).sqrt();
@@ -207,6 +213,8 @@ pub(crate) struct Lab {
     hidden: usize,
     vocabulary: usize,
     pub full_table: bool,
+    /// CSV path used to locate the independent correction bits for this run.
+    pub replay_table: Option<std::path::PathBuf>,
     v1: bool,
     starts: HashMap<u32, Vec<f32>>,
 }
@@ -247,6 +255,7 @@ impl Lab {
             hidden,
             vocabulary,
             full_table: false,
+            replay_table: None,
             v1: false,
             starts: HashMap::new(),
         })
@@ -306,6 +315,11 @@ impl Lab {
         if plan.warmup(budget) > plan.cooldown_start(budget) {
             return Err("the warmup must end before the cooldown starts".into());
         }
+        let mut replay = self
+            .replay_table
+            .as_ref()
+            .map(|table| crate::engine::GradientReplay::new(&self.gpu, table, seed, budget))
+            .transpose()?;
         let mut sampler = Sampler::with_rows(seed, train.len());
         let start = Instant::now();
         let (initial_correct, initial_loss) = self.gpu.batch_score(heldout)?;
@@ -335,6 +349,9 @@ impl Lab {
                 let batch: Vec<_> = sampler.next().iter().map(|&i| train[i]).collect();
                 self.gpu.forward(&batch)?;
                 self.gpu.backward(batch.len())?;
+                if let Some(correction) = &mut replay {
+                    correction.apply(&mut self.gpu, batch.len(), step - 1)?;
+                }
                 self.gpu.update_with_plan(step, budget, optimizer, plan)?;
             }
             let (correct, loss) = self.gpu.batch_score(heldout)?;

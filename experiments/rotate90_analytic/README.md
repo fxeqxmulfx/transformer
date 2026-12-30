@@ -2472,6 +2472,111 @@ Build the proof at the repository root with
 The local paper is `papers/arXiv-2509.25149v2/paper.pdf`, SHA-256
 `8f0a2eeab9cdd71c36af759922f7e41a43c00cc6fc3cd8525e23b2c8d0d82565`.
 
+#### How biased is the complete Capri NVFP4 gradient?
+
+As of 2026-12-30, `--recipe=capri-nvfp4` corrects the **whole batch gradient**
+before AdamW. It runs the original four-bit pass on every update and an
+additional FP32 pass on about half the updates. Use `--recipe=capri-nvfp4-v1`
+for the previous four-bit rule and its original filenames. The historical
+sweeps below select v1 explicitly. The corrected filenames include
+`-capri-nvfp4-replay`. The rotation, coverage, native backend and rounding
+flags describe the four-bit pass. Evaluation still uses the four-bit model.
+
+**A counterexample even with ideal coins.** Take the second coordinate vector
+as the input, one weight column beginning (6, 4.5, 0, …) and loss output²/2.
+The tensor scale is 1/448. The two proposed first-group scale codes are
+672 and 448, so both decode at 448 and the combined scale is one. The input
+is exact, and 4.5 is nearer to 4 than to 6. Only the second gradient entry
+is nonzero. Its mean is 4 while the real loss derivative is 4.5. Scaling all
+weights by any positive factor scales the bias norm of 0.5 by the same factor.
+[Lean checks the entire column for any RHT signs](../../src/Transformer/CapriFourBit/GradientCounterexample.lean).
+
+To see how depth enters, fix the example batch and the forward values. In
+reverse order let Aᵢ be the exact linear map on the live derivatives and
+accumulated parameter gradients, and Bᵢ the corresponding map with saved
+forward data and the prescribed backward rule. With integrable states and
+conditional mean Bᵢ applied to the current state, total expectation gives
+mᵢ₊₁ = Bᵢmᵢ for the mean. Write rᵢ₊₁ = Aᵢrᵢ for full precision. Subtracting
+gives Bᵢ(mᵢ − rᵢ) + (Bᵢ − Aᵢ)rᵢ. Thus start at b₀ = ‖m₀ − r₀‖, the change of
+the terminal loss derivative, and take bᵢ₊₁ = ‖Bᵢ‖bᵢ + ‖(Bᵢ − Aᵢ)rᵢ‖. The
+triangle inequality and operator norm give ‖mᵢ − rᵢ‖ ≤ bᵢ by induction.
+Reading out the parameter slots multiplies the bound by at most the norm
+of that projection. [Lean bound and correction](../../src/Transformer/CapriFourBit/GradientBias.lean).
+
+**One extra bit per update.** Let q be the complete gradient from v1,
+including the tied lookup and readout contributions. Independently choose
+between q and 2g − q with equal probability. Only the second branch computes
+g, the gradient on the same weights, tokens and labels with all FP4 and
+BF16 casts disabled. The midpoint is g for every q, including biased draws.
+The deviations q − g and g − q have equal squared lengths. This removes
+bias in real arithmetic at unchanged mean squared error. An independent
+fair bit and a real reference gradient would give E[estimate] = ∇L(W) for
+the fixed batch. With FP32 reference g and reflection rounding residual
+δ, the actual pair has midpoint g + δ/2. Its distance to ∇L(W) is at most
+‖g − ∇L(W)‖ + ‖δ‖/2. Neither the minibatch sampling law nor AdamW's nonlinear
+update is covered by this identity.
+
+**Full-vector check.** Freeze the initial SiLU weights and division split
+of seed 11. Use the first 512 or 48 training rows, with 256 rounding seeds
+0–255. The reference uses a separate FP32 engine with all 19,488 parameters.
+For each q the test forces both bit outcomes and checks the reflected
+coordinates against one fused FP32 multiply-add. The first two columns of
+numbers are ‖mean − g‖/‖g‖ before correction and after averaging the two
+branches per draw. The last is √mean(‖q − g‖²)/‖g‖. The paired mean exhausts
+the extra bit. A training step uses only one branch.
+
+| Four-bit pass | Rows | Original mean error | Paired mean error | Original relative RMS |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed, RHT | 512 | 0.125800 | 1.88 × 10⁻⁹ | 0.162534 |
+| Mixed, RHT | 48 | 0.126237 | 2.25 × 10⁻⁹ | 0.160227 |
+| All weights, RHT | 512 | 0.204632 | 6.56 × 10⁻¹⁰ | 0.275669 |
+| All weights, RHT | 48 | 0.208736 | 7.30 × 10⁻¹⁰ | 0.273064 |
+| All projections, identity | 512 | 0.167204 | 6.46 × 10⁻¹⁰ | 0.271417 |
+| All projections, identity | 48 | 0.176253 | 7.30 × 10⁻¹⁰ | 0.305645 |
+
+**Training check.** On an RTX 3050 Laptop GPU with decoded NVFP4, mixed
+coverage, 4x8 draws and RHT, run both arms for 200 epochs, alternating
+order by seed. The table gives the first epoch with all 9,312 answers
+correct and the time for the entire budget. A dash means no such epoch.
+
+| Seed | v1 epoch | Corrected epoch | v1 seconds | Corrected seconds | FP32 replays / 2,000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 65000 | 110 | 192 | 2.58 | 3.20 | 1,035 |
+| 65001 | 129 | — | 2.44 | 3.18 | 1,021 |
+| 65002 | 115 | 185 | 2.53 | 3.18 | 998 |
+| 65003 | — | — | 2.38 | 3.14 | 1,004 |
+
+The corrected arm solved 2/4 versus 3/4 for v1 and took 12.70/9.93 − 1 ≈
+27.9% longer in total. A mean aligned with the FP32 objective gave no
+observed improvement on quantized evaluation in this small comparison.
+These timings do not measure packed Blackwell kernels.
+
+Run from `experiments/rotate90_analytic` with Bash. Each new corrected
+run reads independent bytes from `/dev/urandom` and saves one bit per
+update, low bit first, in a file keyed by CSV stem, seed and update budget.
+Runs sharing that file reuse the bit sequence. The four small files under
+`fixtures/gradient_replay` are the original random inputs for this comparison.
+Use a fresh destination and omit the copy to sample new bits.
+
+```bash
+cargo build --release --locked --offline
+cargo test --release --locked --offline full_gradient_replay -- --ignored --nocapture
+set -e
+destination=runs/gradient-replay-check
+mkdir -p "$destination"
+prefix=capri-micro-v1-silu-w32-d4-h64-narrow-capri-nvfp4-replay-coins-4x8-full
+for seed in 65000 65001 65002 65003; do
+  cp "fixtures/gradient_replay/$seed.bits" "$destination/$prefix.$seed-2000.bits"
+  recipes=(capri-nvfp4-v1 capri-nvfp4)
+  if ((seed%2)); then recipes=(capri-nvfp4 capri-nvfp4-v1); fi
+  for recipe in "${recipes[@]}"; do
+    target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 "$destination" "$seed" \
+      wsd:20:500,200,0.035,0.03,0.03,0.9,0.98,1e-8 --recipe="$recipe" \
+      --decoded-nvfp4 --narrow --full-table --whole
+  done
+done
+```
+
 #### Capri NVFP4 (WIP) and Mosaic on modular division
 
 Can a backward dot be unbiased even though the forward pass rounds to
@@ -2633,8 +2738,8 @@ runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97/optimizer/confirm con
 runs/mosaic-mod97/mosaic-results cross runs/mosaic-mod97/optimizer/confirm runs/mosaic-mod97/optimizer/cross
 ```
 
-A single run accepts `--recipe=capri-nvfp4 --backward-rotation=rht` (the
-default) or `--recipe=capri-nvfp4 --backward-rotation=identity`. Identity
+A v1 run accepts `--recipe=capri-nvfp4-v1 --backward-rotation=rht` (the
+default) or `--recipe=capri-nvfp4-v1 --backward-rotation=identity`. Identity
 skips both the signs and the butterflies. The experiment keeps 128-wide
 padding and the same kernel layout for both modes. From the repository root
 run `LAKE_ARTIFACT_CACHE=false lake build Transformer.MosaicNVFP4`. The
@@ -2708,8 +2813,8 @@ on modular division, with a substantial cost in time to a perfect table.
 
 Use these commands after building the Rust trainer. The default precision
 policy is the mixed control. The two wider settings are selected with
-`--recipe=capri-nvfp4 --nvfp4-coverage=all-projections` or
-`--recipe=capri-nvfp4 --nvfp4-coverage=all-weights`.
+`--recipe=capri-nvfp4-v1 --nvfp4-coverage=all-projections` or
+`--recipe=capri-nvfp4-v1 --nvfp4-coverage=all-weights`.
 
 ```sh
 bash micro-v1-sweep.sh capri_coverage runs/capri-all-nvfp4
@@ -3074,7 +3179,7 @@ and 0.6% lower on all weights. The separate encoder means differed by only
 0.006 µs at each coverage, with three-plus-one slightly faster. Fixed three-bit
 was about 13% faster in the encoder, yet it took more epochs to solve the
 table on average and had the longest mean training time at both coverages.
-`--recipe=capri-nvfp4` defaults to the `4x8` backward rounding for both shared
+Both `--recipe=capri-nvfp4-v1` and `--recipe=capri-nvfp4` use `4x8` by default for shared
 RHT and identity, at all weight coverages: one hash word per eight
 coordinates, four bits each (“What changes with the `4x8` default?” below).
 It defaulted to 24-bit draws until 2026-12-05. On SM120 it uses the
@@ -3082,7 +3187,7 @@ handwritten SM120a native multiply and the eight-coordinate converter
 `cover_pack8`. Other CUDA targets use decoded products with the same rounding
 rule. Use `--rounding-coins=24` for the earlier 24-bit draw,
 `--rounding-coins=2+2` for the compressed draw or `--decoded-nvfp4
---rounding-coins=24` to replay the decoded 24-bit runs.
+--rounding-coins=24` with `--recipe=capri-nvfp4-v1` to replay the decoded 24-bit runs.
 `--native-nvfp4` explicitly selects packed multiplication with integer packing,
 and `--native-convert` explicitly selects packed multiplication with native
 pair conversion. Result filenames use the effective backend and coins, so an
@@ -3105,7 +3210,7 @@ trace=$(mktemp -d)
 nsys profile --trace=cuda --sample=none --cpuctxsw=none -o "$trace/profile" \
   target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 "$trace" 65000 \
   wsd:2:2,3,0.035,0.03,0.03,0.9,0.98,1e-8 --narrow --full-table \
-  --recipe=capri-nvfp4 --native-convert "--rounding-coins=$coins"
+  --recipe=capri-nvfp4-v1 --native-convert "--rounding-coins=$coins"
 nsys stats --report cuda_gpu_kern_sum --format csv "$trace/profile.nsys-rep" | rg cover_pack
 ```
 
