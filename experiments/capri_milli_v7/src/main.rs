@@ -8,7 +8,7 @@ use std::{
 const USAGE: &str = "Capri-Milli v7 · N-Hop Lookup
   capri-milli-v7 train [--seed 100] [--save DIRECTORY] [--updates 30000] [--stop-at UPDATE] [--kl0]
                        [--original | --normalize-values | --normalize-projections]
-                       [--nvfp4 cover|weights|fit|conditional|integer|hybrid|residual|triple|expanded|three-levels|four-levels|aligned]
+                       [--nvfp4 POLICY]
   capri-milli-v7 evaluate CHECKPOINT [--passes COUNT]
   capri-milli-v7 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes COUNT]
   capri-milli-v7 study DIRECTORY [STUDY OPTIONS]
@@ -21,11 +21,18 @@ Training draws 1–5 passes. Inference defaults to 5 for Norm-E and 7 for older 
 --original reproduces historical B3. The curriculum command retains its original B3 study.
 --normalize-values selects B3 with only value RMSNorm. Keep model.txt with those weights.
 --normalize-projections explicitly selects the default Norm-E architecture.
---nvfp4 quantizes Norm-E projection adjoints. Integer uses constrained NVFP4 for GW.
+--nvfp4 quantizes Norm-E projection adjoints. Choose a policy from
+  cover, weights, fit, conditional, integer, hybrid, residual, triple, expanded,
+  three-levels, four-levels, aligned, tight, tapered, tight-three, tight-four,
+  matched, matched-five.
+Integer uses constrained NVFP4 for GW.
 Conditional fits weight scales to the rounded incoming derivative in GW.
 Residual corrects W in GW. Triple and expanded correct both operands in both adjoints.
 Three-levels and four-levels use six and ten products per adjoint respectively.
 Aligned uses four levels and matches the BF16 forward operands in both adjoints.
+Tight, tight-three and tight-four use nearest peak scales at depths 2, 3 and 4.
+Tapered uses depth 3 in GW and 2 in the parameter adjoint.
+Matched and matched-five also round the incoming derivative to BF16 at depths 4 and 5.
 Hybrid uses 8-wide four-bit weights and INT8 incoming derivatives for GW.
 Both integer modes execute GW on INT8 Tensor Cores.
 --kl0 checks 64 questions before each update and uses fixed gradient reductions.
@@ -67,6 +74,12 @@ fn train(arguments: &[OsString]) -> Result<()> {
                     Some("three-levels") => model::Nvfp4::ThreeLevels,
                     Some("four-levels") => model::Nvfp4::FourLevels,
                     Some("aligned") => model::Nvfp4::Aligned,
+                    Some("tight") => model::Nvfp4::Tight,
+                    Some("tapered") => model::Nvfp4::Tapered,
+                    Some("tight-three") => model::Nvfp4::TightThree,
+                    Some("tight-four") => model::Nvfp4::TightFour,
+                    Some("matched") => model::Nvfp4::Matched,
+                    Some("matched-five") => model::Nvfp4::MatchedFive,
                     Some("integer") => model::Nvfp4::Integer,
                     Some("hybrid") => model::Nvfp4::Hybrid,
                     _ => return Err("unsupported --nvfp4 policy, run capri-milli-v7 for the list".into()),

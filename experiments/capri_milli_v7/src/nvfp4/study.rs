@@ -261,6 +261,12 @@ fn checked_nvfp4_resume_matches_uninterrupted_training() {
         Nvfp4::ThreeLevels,
         Nvfp4::FourLevels,
         Nvfp4::Aligned,
+        Nvfp4::Tight,
+        Nvfp4::Tapered,
+        Nvfp4::TightThree,
+        Nvfp4::TightFour,
+        Nvfp4::Matched,
+        Nvfp4::MatchedFive,
     ] {
         let continuous = root.join(policy.name()).join("continuous");
         let interrupted = root.join(policy.name()).join("interrupted");

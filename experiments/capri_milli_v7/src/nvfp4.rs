@@ -30,6 +30,18 @@ pub enum Nvfp4 {
     FourLevels,
     /// Four levels with saved inputs and weights aligned to the BF16 forward.
     Aligned,
+    /// Two levels with the nearest peak scale and BF16 saved operands.
+    Tight,
+    /// Three levels in GW and two in the parameter adjoint.
+    Tapered,
+    /// Three levels with the nearest peak scale and BF16 saved operands.
+    TightThree,
+    /// Four levels with the nearest peak scale and BF16 saved operands.
+    TightFour,
+    /// Match both BF16 operands, including the incoming derivative.
+    Matched,
+    /// Five levels with both operands matched to BF16.
+    MatchedFive,
     /// Restrict 16-wide NVFP4 block factors in GW to exact INT8 products.
     Integer,
     /// Use the paper's eight-wide integer-exact W4A8 format in GW.
@@ -49,6 +61,12 @@ impl Nvfp4 {
             Self::ThreeLevels => "three-levels",
             Self::FourLevels => "four-levels",
             Self::Aligned => "aligned",
+            Self::Tight => "tight",
+            Self::Tapered => "tapered",
+            Self::TightThree => "tight-three",
+            Self::TightFour => "tight-four",
+            Self::Matched => "matched",
+            Self::MatchedFive => "matched-five",
             Self::Integer => "integer",
             Self::Hybrid => "hybrid",
         }
@@ -146,13 +164,13 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
     for mut command in std::mem::take(&mut plan.commands) {
         let previous = last_incoming.take();
         if let Command::Product {
-            ref mut left,
-            ref mut right,
+            left,
+            right,
             output,
             dimensions: [1, rows, inner, columns],
             transpose: [transposed, false],
             add,
-            ref mut decoded,
+            ..
         } = command
             && output >= plan.forward_end
         {
@@ -167,7 +185,7 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 // Weight and input adjoints are adjacent. They read the same
                 // incoming derivative along different axes. Cache only its
                 // maximum and forget it at the next command boundary.
-                let incoming = (*left, rows * inner);
+                let incoming = (left, rows * inner);
                 let reuse = !transposed && previous == Some(incoming);
                 if transposed {
                     last_incoming = Some(incoming);
@@ -176,36 +194,32 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 // immutable throughout the reverse pass, including recurrent
                 // uses of the same projection. Keep every draw independent
                 // of the cache by assigning its ordinal before this lookup.
-                assert!(*right < plan.forward_end);
+                assert!(right < plan.forward_end);
                 let slot = maximum + first + 1;
-                let saved = *saved_peaks.entry((*right, inner * columns)).or_insert(slot);
+                let saved = *saved_peaks.entry((right, inner * columns)).or_insert(slot);
                 let peak = if reuse { maximum + first - 2 } else { maximum + first };
-                if matches!(
+                if let Some(required) = residual::product(
+                    &mut commands,
+                    &command,
+                    scratch,
+                    [(peak, !reuse), (saved, saved == slot)],
+                    first,
                     policy,
-                    Nvfp4::Triple | Nvfp4::Expanded | Nvfp4::ThreeLevels | Nvfp4::FourLevels | Nvfp4::Aligned
-                ) || (policy == Nvfp4::Residual && !transposed)
-                {
-                    plan.elements = plan.elements.max(residual::product(
-                        &mut commands,
-                        &command,
-                        scratch,
-                        [(peak, !reuse), (saved, saved == slot)],
-                        first,
-                        policy,
-                    ));
+                ) {
+                    plan.elements = plan.elements.max(required);
                     continue;
                 }
                 if !transposed && matches!(policy, Nvfp4::Integer | Nvfp4::Hybrid) {
                     if !reuse {
-                        commands.push(peak_command(*left, rows * inner, peak));
+                        commands.push(peak_command(left, rows * inner, peak));
                     }
                     if saved == slot {
-                        commands.push(peak_command(*right, inner * columns, saved));
+                        commands.push(peak_command(right, inner * columns, saved));
                     }
                     integer_product(
                         &mut commands,
                         [rows, inner, columns],
-                        [*left, *right, output, scratch],
+                        [left, right, output, scratch],
                         [peak, saved],
                         first,
                         policy,
@@ -213,10 +227,9 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                     );
                     continue;
                 }
-                *decoded = true;
                 encode(
                     &mut commands,
-                    [*left, scratch],
+                    [left, scratch],
                     (peak, !reuse),
                     rows * inner,
                     if transposed { rows } else { 1 },
@@ -225,18 +238,18 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                 );
                 if policy == Nvfp4::Conditional && !transposed {
                     if saved == slot {
-                        commands.push(peak_command(*right, inner * columns, saved));
+                        commands.push(peak_command(right, inner * columns, saved));
                     }
                     plan.elements = plan.elements.max(conditional(
                         &mut commands,
                         [rows, inner, columns],
-                        [scratch, *right, middle, saved],
+                        [scratch, right, middle, saved],
                         first + 1,
                     ));
                 } else {
                     encode(
                         &mut commands,
-                        [*right, middle],
+                        [right, middle],
                         (saved, saved == slot),
                         inner * columns,
                         columns,
@@ -245,8 +258,15 @@ pub fn apply(plan: &mut Plan, policy: Nvfp4, inputs: bool, weights: bool) {
                             || (policy == Nvfp4::Weights && !transposed),
                     );
                 }
-                *left = scratch;
-                *right = middle;
+                command = Command::Product {
+                    left: scratch,
+                    right: middle,
+                    output,
+                    dimensions: [1, rows, inner, columns],
+                    transpose: [transposed, false],
+                    add,
+                    decoded: true,
+                };
             }
         }
         commands.push(command);

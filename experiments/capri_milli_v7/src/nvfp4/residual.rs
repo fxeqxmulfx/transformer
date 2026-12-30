@@ -5,15 +5,15 @@ use super::{Command, DRAW, Nvfp4, encode, kernel, peak_command};
 const MAXIMUM_OPERANDS: usize = 544;
 const MAXIMUM_SIZE: usize = 9216 * 256;
 
-fn origins(ordinal: usize, levels: usize) -> [u32; 3] {
+fn origins(ordinal: usize, levels: usize, tightened: bool) -> [u32; 3] {
     assert!(ordinal + 1 < MAXIMUM_OPERANDS && ordinal.is_multiple_of(2));
-    if levels == 2 {
+    if levels == 2 && !tightened {
         // Match the existing rounding counters for the final two draws.
         [ordinal, ordinal + 1, MAXIMUM_OPERANDS + ordinal / 2].map(|index| (index as u32).wrapping_mul(0x9e3779b9))
     } else {
-        // Reserve five disjoint ranges per product, even at the largest
-        // shape. At depth four the right operand needs three extra draws.
-        let first = ordinal / 2 * 5;
+        // Each product needs one left and up to five right draws.
+        // Reserve the same number of slots across both adjoints.
+        let first = ordinal / 2 * if tightened { 6 } else { 5 };
         [first, first + 1, first + 2].map(|slot| u32::try_from(slot * MAXIMUM_SIZE).unwrap())
     }
 }
@@ -25,19 +25,30 @@ pub(super) fn product(
     [(incoming_peak, compute_incoming), (weight_peak, compute_weight)]: [(usize, bool); 2],
     ordinal: usize,
     policy: Nvfp4,
-) -> usize {
+) -> Option<usize> {
     let &Command::Product { left, right, output, dimensions, transpose, add, .. } = product else { unreachable!() };
     let [1, rows, inner, columns] = dimensions else { unreachable!() };
     let [transposed, false] = transpose else { unreachable!() };
-    let levels = match policy {
-        Nvfp4::Residual | Nvfp4::Triple | Nvfp4::Expanded => 2,
-        Nvfp4::ThreeLevels => 3,
-        Nvfp4::FourLevels | Nvfp4::Aligned => 4,
-        _ => unreachable!(),
+    // The two style bits control the nearest peak scale and BF16 conversion.
+    let (levels, incoming_style, saved_style) = match policy {
+        Nvfp4::Residual if transposed => return None,
+        Nvfp4::Residual | Nvfp4::Triple | Nvfp4::Expanded => (2, 0, 0),
+        Nvfp4::ThreeLevels => (3, 0, 0),
+        Nvfp4::FourLevels => (4, 0, 0),
+        Nvfp4::Aligned => (4, 0, 1),
+        Nvfp4::Tight => (2, 2, 3),
+        Nvfp4::Tapered => (if transposed { 2 } else { 3 }, 2, 3),
+        Nvfp4::TightThree => (3, 2, 3),
+        Nvfp4::TightFour => (4, 2, 3),
+        Nvfp4::Matched => (4, 3, 3),
+        Nvfp4::MatchedFive => (5, 3, 3),
+        Nvfp4::Cover | Nvfp4::Weights | Nvfp4::Fit | Nvfp4::Conditional | Nvfp4::Integer | Nvfp4::Hybrid => {
+            return None;
+        }
     };
     let split_left = policy != Nvfp4::Residual;
     let tails = split_left && policy != Nvfp4::Expanded;
-    let [left_origin, right_origin, extra] = origins(ordinal, levels);
+    let [left_origin, right_origin, extra] = origins(ordinal, levels, incoming_style > 1);
     let left_size = rows * inner;
     let right_size = inner * columns;
     assert!(left_size <= MAXIMUM_SIZE && right_size <= MAXIMUM_SIZE);
@@ -58,7 +69,7 @@ pub(super) fn product(
             assert!(rows.is_power_of_two());
             commands.push(kernel(
                 "residual_columns",
-                &[levels, 0],
+                &[levels, 0, incoming_style],
                 left_size / 2048,
                 &addresses,
                 &[rows as u32, left_size as u32, left_origin, 0],
@@ -66,7 +77,7 @@ pub(super) fn product(
         } else {
             commands.push(kernel(
                 "residual_rows",
-                &[levels],
+                &[levels, incoming_style],
                 left_size / 128,
                 &addresses,
                 &[left_size as u32, left_origin],
@@ -78,7 +89,7 @@ pub(super) fn product(
     }
     commands.push(kernel(
         "residual_columns",
-        &[levels, if policy == Nvfp4::Aligned { 2 } else { usize::from(tails) }],
+        &[levels, usize::from(tails), saved_style],
         right_size / 2048,
         &[right, matrix, weight_peak, DRAW],
         &[columns as u32, right_size as u32, right_origin, extra],
@@ -112,5 +123,5 @@ pub(super) fn product(
             }
         }
     }
-    right_plane(if tails { 2 * levels - 1 } else { levels })
+    Some(right_plane(if tails { 2 * levels - 1 } else { levels }))
 }

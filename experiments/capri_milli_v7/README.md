@@ -203,8 +203,11 @@ use INT32 accumulation in GW. Choose `--nvfp4 integer` for four-bit
 operands throughout the projection adjoints, or `--nvfp4 hybrid`
 for eight-wide weights with INT8 incoming derivatives. To reduce the
 error further, [spend more NVFP4 products](#how-much-can-extra-nvfp4-products-buy)
-within the same backward pass. On the frozen five-pass comparison
-`--nvfp4 triple` was the cheapest measured policy below 1% relative RMS.
+within the same backward pass. Both `--nvfp4 tight` and
+`--nvfp4 triple` took 32.00 s for 250 updates. Both stayed below 1%
+relative RMS on the frozen five-pass comparison.
+The [nearest peak rule](#can-a-smaller-scale-improve-the-residual)
+also takes three levels below 0.1% in this comparison.
 
 ### Which errors matter in this particular network?
 
@@ -213,8 +216,8 @@ blocks of six and eight pairs of controller matrices. At five passes the
 graph uses 24 + 4 × (12 + 16) = 136 projections from 40 distinct matrices.
 The single-product policies use 272 backward products and 544 operand
 draws. Many weights are shared. Reusing the same random rounding of a
-weight would correlate its
-error with the derivatives that reach its next occurrence.
+weight would correlate its error with the derivatives that reach its
+next occurrence.
 
 To see why the error at a weight matters, write the forward product as
 Y = XWᵀ and let G be the incoming derivative. The exact adjoints are GW
@@ -742,6 +745,140 @@ cargo build --release --locked
 for policy in conditional residual triple expanded three-levels four-levels aligned; do
   target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
     --stop-at 250 --save "runs/nvfp4-variance/$policy" --nvfp4 "$policy"
+done
+cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
+```
+
+### Can a smaller scale improve the residual?
+
+Consider a 16-entry block whose largest magnitude is 49. At unit tensor
+multiplier the first covering scale is 9, so its largest digit is 54.
+The next residual has magnitude 5 at this coordinate. A scale of 8
+would leave only 1. A stochastic draw between neighboring grid points
+needs coverage to have mean 49. A deterministic digit can undershoot
+because the next level keeps the signed remainder.
+
+For each deterministic digit [choose](src/kernels/residual.kernite)
+the positive E4M3 scale s minimizing |M − 6s| for the current block
+maximum M. If a and b bracket M/6, scales below a or above b cannot
+improve this objective. Compare M with 3(a + b), choosing b at a tie.
+Look up the spacing just below b to handle powers of two. Stochastic
+draws still use the first covering scale, including every sampled tail.
+This minimizes the error of the top grid endpoint. The other 15
+coordinates could favor different scales.
+
+For normal scale factors, b/a ≤ 9/8. At the midpoint the ratios
+|M − 6s|/M attain their worst case (b − a)/(a + b) ≤ 1/17.
+Inside the grid each digit is at most s from its input, and
+s/M ≤ b/(3(a + b)) ≤ 3/17. Thus the residual peak is bounded
+by **3M/17**. The block starting with 51 and 45 attains the bound.
+At 51 the tie selects 9. The next entry 45 is halfway between 36
+and 54, leaving magnitude 9 = 3 × 51/17.
+
+At level i let the tensor multiplier be Tᵢ = T₀/4ⁱ and its minimum
+scale δᵢ = Tᵢ/512. Below the normal range the adjacent scales differ
+by δᵢ. The top endpoint error is at most 3δᵢ between these scales.
+If M < 6δᵢ the smallest scale covers the block with digit error
+at most δᵢ. With r = 3/17 this gives
+
+$$
+M_{i+1} \le \max(r M_i,3\delta_i),\qquad
+M_i \le \max(r^i M_0,3\delta_{i-1})\quad (i\ge 1).
+$$
+
+The second bound follows by induction since r < 1/4. The initial peak
+is at most 2048 T₀, including possible rounding up to a power of two
+in BF16. Each subsequent peak divided by its new multiplier is at
+most max(4r × 2048, 12/512) < 2048. This stays within 448 × 6 without
+another tensor reduction. All bounds assume finite operands in range.
+
+For the local variance bound above, keep γ = 3/16 for the stochastic
+draws and use r for deterministic remainders. In the normal range
+the standard deviation of a draw error at depth j is now bounded by
+γrʲ times the initial peak. Substituting this and the digit bound
+(1 + r)rⁱM into the same orthogonal sum gives
+
+$$
+\mathbb E\|\widehat C-AB\|_F^2
+\le mnk M^2N^2 \gamma^2 r^{2p-2}
+\left((p-1)(1+r)^2+2+\gamma^2\right).
+$$
+
+At p = 3 the ratio of the new and old upper bounds is
+(r/γ)⁴ × (2(1 + r)² + 2 + γ²)/(2(1 + γ)² + 2 + γ²) ≈ 0.776.
+This comparison of upper bounds alone cannot rank empirical errors.
+
+#### Where should the next product go?
+
+An error in GW continues into earlier layers. An error in GᵀX
+enters the accumulated parameter gradient. The tapered policy tries
+an extra level only for GW. The following runs share the step-250
+reference, batch 0, five passes and 32 draws described above. The new
+policies all align saved operands to BF16. The tight and tapered
+policies keep G linear in the ideal conditional mean. The matched
+policies round G to BF16 before splitting it and therefore target
+the numerical v7 product with a nonlinear reverse step.
+
+| Policy | Levels GW + GᵀX | Products | Relative RMS | Noise RMS | 250 updates (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| triple | 2 + 2 | 816 | 0.9500% | — | 32.00 |
+| tight | 2 + 2 | 816 | 0.8397% | 0.8376% | 32.00 |
+| tapered | 3 + 2 | 1,224 | 0.2855% | 0.2821% | — |
+| tight-three | 3 + 3 | 1,632 | 0.0892% | 0.0779% | 40.52 |
+| four-levels | 4 + 4 | 2,720 | 0.0997% | 0.0164% | 51.30 |
+| aligned | 4 + 4 | 2,720 | 0.0465% | 0.0149% | 51.20 |
+| tight-four | 4 + 4 | 2,720 | 0.0461% | 0.0134% | — |
+| matched | 4 + 4 | 2,720 | 0.0422% | 0.0310% | — |
+| matched-five | 5 + 5 | 4,080 | 0.0359% | 0.0267% | 64.91 |
+
+Times are single runs on the same RTX 3050 Laptop with the earlier
+controls. A dash denotes an unreported measurement. Against four-levels,
+tight-three used 1 − 1632/2720 = 40% fewer products and took
+1 − 40.52/51.30 ≈ 21% less time. This comparison changes both the scale
+rule and the precision of the saved operands. The aligned and tight-four
+rows isolate the scale changes at equal depth up to the random streams.
+In particular, most of the improvement over four-levels was already
+possible at that depth by matching saved operands to the forward pass.
+
+Repeat on the same three batches used for aligned. Each entry below
+reports the relative RMS followed by the off-diagonal estimate √U
+of the relative mean shift. Use the same 32 draw keys within each
+batch. All three matched-five estimates remain positive even after
+subtracting twice their jackknife standard error from U. For instance,
+on batch 0 the estimate is 57.59 × 10⁻⁹ with standard error 0.61 × 10⁻⁹.
+These are empirical comparisons to the ordinary v7 computation.
+
+| Batch | tight-three RMS | tight-three √U | matched-five RMS | matched-five √U |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.0892% | 0.0433% | 0.0359% | 0.0240% |
+| 1 | 0.0934% | 0.0465% | 0.0378% | 0.0256% |
+| 2 | 0.0954% | 0.0480% | 0.0382% | 0.0258% |
+
+The [transition diagnostic](src/kernels/reference_operand.kernite)
+also tried replacing the BF16 step at a midpoint by a linear ramp in G.
+With four levels in both adjoints, ramp widths of 1/2, 1/4, 1/8 and 1/16
+of a BF16 interval gave 0.0412%, 0.0400%, 0.0408% and 0.0416% RMS on
+batch 0. Narrowing the ramp reduced the estimated mean shift and
+increased noise. These values use a separate diagnostic copy of G.
+
+The [counter check](src/nvfp4/residual_tests.rs) covers all pass counts.
+At five passes each of the 272 adjoints in the new policies reserves
+six slots of 9,216 × 256 counters,
+enough for one left draw and five right draws. The total fits in 32 bits.
+The largest plan here uses 2,740,925,600 bytes. The tests also compare
+against explicit codebooks and probe both sides of every reachable
+midpoint between successive peak scales at unit tensor multiplier.
+
+Run from the experiment directory with the original step-250 checkpoint
+and fresh output directories. Other policies can use the same schedule.
+
+```bash
+set -e
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
+cargo build --release --locked
+for policy in tight tight-three matched-five; do
+  target/release/capri-milli-v7 train --kl0 --seed 101 --updates 30000 \
+    --stop-at 250 --save "runs/nvfp4-digits/$policy" --nvfp4 "$policy"
 done
 cargo test --release --locked --lib nvfp4:: -- --include-ignored --test-threads=1 --nocapture
 ```

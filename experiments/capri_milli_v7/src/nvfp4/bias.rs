@@ -46,6 +46,17 @@ fn off_diagonal_estimate_excludes_the_noise_diagonal() {
 
 #[test]
 #[ignore = "requires CUDA and the ordered reference checkpoint at update 250"]
+fn compare_digit_depths() {
+    for policy in
+        [Nvfp4::Tight, Nvfp4::Tapered, Nvfp4::TightThree, Nvfp4::TightFour, Nvfp4::Matched, Nvfp4::MatchedFive]
+    {
+        let batches = if matches!(policy, Nvfp4::TightThree | Nvfp4::MatchedFive) { 3 } else { 1 };
+        compare(policy, 5, false, false, batches);
+    }
+}
+
+#[test]
+#[ignore = "requires CUDA and the ordered reference checkpoint at update 250"]
 fn measure_mean_shift_on_distinct_batches() {
     compare(Nvfp4::FourLevels, 5, false, false, 3);
 }
@@ -65,7 +76,19 @@ fn isolate_reference_operand_rounding() {
     compare(Nvfp4::FourLevels, 5, true, true, 1);
 }
 
+#[test]
+#[ignore = "requires CUDA and the ordered reference checkpoint at update 250"]
+fn measure_transition_widths() {
+    for slope in [2, 4, 8, 16] {
+        measure(Nvfp4::TightFour, 5, false, true, 1, slope);
+    }
+}
+
 fn compare(policy: Nvfp4, passes: usize, saved: bool, incoming: bool, batches: usize) {
+    measure(policy, passes, saved, incoming, batches, 0);
+}
+
+fn measure(policy: Nvfp4, passes: usize, saved: bool, incoming: bool, batches: usize, slope: u32) {
     let count = ARCHITECTURE.parameters();
     let (update, _, checkpoint) =
         engine::read_checkpoint(std::path::Path::new("runs/nvfp4-v7/original/resume.bin"), 3 * count).unwrap();
@@ -81,7 +104,12 @@ fn compare(policy: Nvfp4, passes: usize, saved: bool, incoming: bool, batches: u
         {
             let size = scalars[usize::from(name.contains("columns"))] as usize;
             refined.elements = refined.elements.max(scratch + size);
-            refined.commands.push(kernel("reference_operand", &[], size / 128, &[addresses[0], scratch], &[]));
+            let source = [addresses[0], scratch];
+            refined.commands.push(if slope == 0 {
+                kernel("reference_operand", &[], size / 128, &source, &[])
+            } else {
+                kernel("transition_operand", &[], size / 128, &source, &[slope])
+            });
             addresses[0] = scratch;
             copies += 1;
         }
@@ -124,7 +152,7 @@ fn compare(policy: Nvfp4, passes: usize, saved: bool, incoming: bool, batches: u
         let moment = errors.iter().map(|error| dot(error, error)).sum::<f64>() / errors.len() as f64;
         assert!(estimate.is_finite() && uncertainty.is_finite() && moment >= estimate);
         println!(
-            "{policy:?} passes={passes} batch={index} saved={saved} incoming={incoming} squared_shift={estimate:.9e} jackknife={uncertainty:.9e} relative_RMS={:.8} noise_RMS={:.8}",
+            "{policy:?} passes={passes} batch={index} saved={saved} incoming={incoming} slope={slope} squared_shift={estimate:.9e} jackknife={uncertainty:.9e} relative_RMS={:.8} noise_RMS={:.8}",
             moment.sqrt(),
             (moment - estimate).sqrt()
         );

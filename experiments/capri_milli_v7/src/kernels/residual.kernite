@@ -19,11 +19,42 @@ fn split_value(residual: f32, value: f32, scale: f32, destination: u64, position
     st.global.u16([address],bits);
 }
 
+// A deterministic digit may undershoot its peak. Select the closer
+// of the enclosing E4M3 scales, comparing in the original units.
+// Use the predecessor's spacing at a power of two. Ties go up.
+fn nearest_peak(scale: f32, maximum: f32, minimum: f32) {
+    let (spacing, predecessor, midpoint): (f32,f32,f32);
+    let bits: u32;
+    let lower: pred;
+    mov.b32(bits,scale);
+    sub.u32(bits,bits,1);
+    mov.b32(predecessor,bits);
+    block_spacing(spacing,predecessor,minimum);
+    sub.rn.f32(predecessor,scale,spacing);
+    max.f32(predecessor,predecessor,minimum);
+    add.rn.f32(midpoint,predecessor,scale);
+    mul.rn.f32(midpoint,midpoint,3.0);
+    setp.lt.f32(lower,maximum,midpoint);
+    selp.f32(scale,predecessor,scale,lower);
+}
+
+fn saved_precision(value: f32) {
+    let rounded: b16;
+    let bits: u32;
+    cvt.rn.bf16.f32(rounded,value);
+    cvt.u32.u16(bits,rounded);
+    shl.b32(bits,bits,16);
+    mov.b32(value,bits);
+}
+
 // Adjacent planes contain successive deterministic digits followed
 // by the stochastic last remainder. A right operand can also supply
 // a stochastic approximation of each earlier remainder.
-#[instances((2,0),(2,1),(3,0),(3,1),(4,0),(4,1),(4,2))]
-pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TAILS: usize>(
+// Styles 0 and 1 retain the covering scale, 2 and 3 tighten it.
+// Odd styles cast the source to BF16 before extracting digits.
+#[instances((2,0,0),(2,1,0),(3,0,0),(3,1,0),(4,0,0),(4,1,0),(4,1,1),
+            (2,0,2),(2,1,3),(3,0,2),(3,1,3),(4,0,2),(4,1,3),(4,0,3),(5,1,3),(5,0,3))]
+pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TAILS: usize, const STYLE: usize>(
     source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
     columns: u32, count: u32, origin: u32, extra: u32
 ) {
@@ -42,24 +73,27 @@ pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TA
     for part in 0..16 {
         mad.lo.u32(position,columns,part,base);
         fetch(values[part],source,position);
-        if TAILS == 2 {
-            // Align only the saved right operands with the BF16 forward.
-            // Keep the incoming derivative linear before sampling.
-            let rounded: b16;
-            let bits: u32;
-            cvt.rn.bf16.f32(rounded,values[part]);
-            cvt.u32.u16(bits,rounded);
-            shl.b32(bits,bits,16);
-            mov.b32(values[part],bits);
+        if STYLE == 1 {
+            saved_precision(values[part]);
+        }
+        if STYLE == 3 {
+            saved_precision(values[part]);
         }
     }
+    tensor_scale(minimum,tensor,peak);
     for level in 0..LEVELS {
         mov.f32(maximum,0.0);
         for part in 0..16 {
             abs.f32(magnitude,values[part]);
             max.f32(maximum,maximum,magnitude);
         }
-        covering_scale(scale,minimum,tensor,maximum,peak);
+        covering_factor(scale,maximum,minimum);
+        let coarse: f32;
+        mov.f32(coarse,scale);
+        if STYLE > 1 {
+            nearest_peak(coarse,maximum,minimum);
+            mul.rn.f32(minimum,minimum,0.25);
+        }
         for part in 0..16 {
             mad.lo.u32(position,columns,part,base);
             mad.lo.u32(counter,index,16,part);
@@ -70,7 +104,7 @@ pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TA
                     store_draw(values[part],scale,counter,target,destination,ordinal,draw);
                 }
                 mad.lo.u32(target,count,level,position);
-                split_value(values[part],values[part],scale,destination,target);
+                split_value(values[part],values[part],coarse,destination,target);
             }
             if level+1 == LEVELS {
                 mad.lo.u32(target,count,level,position);
@@ -82,8 +116,8 @@ pub unsafe extern "ptx-kernel" fn residual_columns<const LEVELS: usize, const TA
     }
 }
 
-#[instances(2,3,4)]
-pub unsafe extern "ptx-kernel" fn residual_rows<const LEVELS: usize>(
+#[instances((2,0),(3,0),(4,0),(2,2),(3,2),(4,2),(4,3),(5,3))]
+pub unsafe extern "ptx-kernel" fn residual_rows<const LEVELS: usize, const STYLE: usize>(
     source: *const f32, destination: *mut u16, peak: *const f32, draw: *const u32,
     count: u32, origin: u32
 ) {
@@ -95,15 +129,23 @@ pub unsafe extern "ptx-kernel" fn residual_rows<const LEVELS: usize>(
     mov.u32(thread,tid.x);
     mad.lo.u32(position,block,128,thread);
     fetch(value,source,position);
+    if STYLE == 3 {
+        saved_precision(value);
+    }
+    tensor_scale(minimum,tensor,peak);
     for level in 0..LEVELS {
         abs.f32(maximum,value);
         for stage in 0..4 {
             shfl.sync.bfly.b32(other,maximum,(1 << stage) as u32,31,0xffffffff);
             max.f32(maximum,maximum,other);
         }
-        covering_scale(scale,minimum,tensor,maximum,peak);
+        covering_factor(scale,maximum,minimum);
         mad.lo.u32(target,count,level,position);
         if level+1 < LEVELS {
+            if STYLE > 1 {
+                nearest_peak(scale,maximum,minimum);
+                mul.rn.f32(minimum,minimum,0.25);
+            }
             split_value(value,value,scale,destination,target);
         }
     }

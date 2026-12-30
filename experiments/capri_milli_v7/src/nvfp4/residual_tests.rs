@@ -9,9 +9,19 @@ use crate::device::{Command, Device, kernel};
 fn every_digit_pair_has_unit_coefficient_in_the_conditional_mean() {
     let [rows, inner, columns] = [64, 128, 128];
     let scratch = 65536;
-    for (policy, levels) in
-        [(Nvfp4::Triple, 2), (Nvfp4::Expanded, 2), (Nvfp4::ThreeLevels, 3), (Nvfp4::FourLevels, 4), (Nvfp4::Aligned, 4)]
-    {
+    for (policy, levels) in [
+        (Nvfp4::Triple, 2),
+        (Nvfp4::Expanded, 2),
+        (Nvfp4::ThreeLevels, 3),
+        (Nvfp4::FourLevels, 4),
+        (Nvfp4::Aligned, 4),
+        (Nvfp4::Tight, 2),
+        (Nvfp4::Tapered, 2),
+        (Nvfp4::TightThree, 3),
+        (Nvfp4::TightFour, 4),
+        (Nvfp4::Matched, 4),
+        (Nvfp4::MatchedFive, 5),
+    ] {
         for accumulate in [false, true] {
             let original = Command::Product {
                 left: 0,
@@ -23,7 +33,7 @@ fn every_digit_pair_has_unit_coefficient_in_the_conditional_mean() {
                 decoded: false,
             };
             let mut commands = Vec::new();
-            super::residual::product(&mut commands, &original, scratch, [(1, false), (2, false)], 0, policy);
+            super::residual::product(&mut commands, &original, scratch, [(1, false), (2, false)], 0, policy).unwrap();
             let mut coefficients = vec![vec![0; levels]; levels];
             let mut first_product = true;
             let matrix = scratch + levels * rows * inner / 2;
@@ -59,6 +69,12 @@ fn correction_budgets_and_counter_ranges() {
             (Nvfp4::ThreeLevels, 12, 8),
             (Nvfp4::FourLevels, 20, 10),
             (Nvfp4::Aligned, 20, 10),
+            (Nvfp4::Tight, 6, 6),
+            (Nvfp4::Tapered, 9, 7),
+            (Nvfp4::TightThree, 12, 8),
+            (Nvfp4::TightFour, 20, 10),
+            (Nvfp4::Matched, 20, 10),
+            (Nvfp4::MatchedFive, 30, 12),
         ] {
             let (plan, _) = gradient_plan(passes, Some((policy, true, true)));
             let mut ranges = Vec::new();
@@ -76,8 +92,13 @@ fn correction_budgets_and_counter_ranges() {
                     Command::Kernel { name, scalars, .. } if name.contains("residual_columns") => {
                         let size = scalars[1];
                         ranges.push((scalars[2], size));
-                        if name.ends_with("Lm1EE") || name.ends_with("Lm2EE") {
-                            for part in 0..(draws / 2 - 2) {
+                        let parameters = name
+                            .split("Lm")
+                            .skip(1)
+                            .map(|field| field.trim_end_matches('E').parse::<usize>().unwrap())
+                            .collect::<Vec<_>>();
+                        if parameters[1] == 1 {
+                            for part in 0..parameters[0] - 1 {
                                 ranges.push((scalars[3].wrapping_add(size * part as u32), size));
                             }
                         }
@@ -109,6 +130,47 @@ fn decoded(device: &Device, offset: usize, size: usize) -> Vec<f32> {
 
 #[test]
 #[ignore = "uses CUDA"]
+fn nearest_peak_changes_at_every_reachable_midpoint() {
+    let mut device = Device::with_capacity(false, DRAW + 1);
+    let mut peaks = vec![1024., 51., 0., 0.000001, 0.002];
+    for (lower, upper) in scales().zip(scales().skip(1)) {
+        let boundary = 3. * (lower + upper);
+        if boundary < 2048. {
+            peaks.extend([boundary.next_down(), boundary, boundary.next_up()]);
+        }
+    }
+    let size = (peaks.len() * 16).next_multiple_of(128);
+    let mut values = vec![0.; size];
+    for (block, &maximum) in peaks.iter().enumerate() {
+        values[16 * block] = maximum;
+        values[16 * block + 1] = maximum * (15. / 17.);
+    }
+    device.upload(0, &values);
+    device.upload(DRAW - 1, &[peaks.iter().copied().fold(0., f32::max), 0.]);
+    device.execute(&[kernel("residual_rows", &[2, 2], size / 128, &[0, size, DRAW - 1, DRAW], &[size as u32, 0])]);
+    let first = decoded(&device, size, size);
+    for (block, &maximum) in peaks.iter().enumerate() {
+        let mut nearest = 0.;
+        let mut best = f32::INFINITY;
+        for scale in scales() {
+            let distance = (maximum - 6. * scale).abs();
+            if distance <= best {
+                best = distance;
+                nearest = scale;
+            }
+        }
+        let (lower, upper) = interval(maximum.min(6. * nearest), nearest);
+        assert_eq!(first[block * 16], if maximum > (lower + upper) * 0.5 { upper } else { lower });
+        for index in block * 16..block * 16 + 16 {
+            assert!((values[index] - first[index]).abs() <= (maximum * 3. / 17.).max(3. / 512.));
+        }
+    }
+    // At M = 51 the rule selects 9. The digit for 45 is 36.
+    assert_eq!(values[17] - first[17], 9.);
+}
+
+#[test]
+#[ignore = "uses CUDA"]
 fn residual_planes_match_explicit_codebooks() {
     let mut device = Device::with_capacity(false, DRAW + 1);
     let seed = 0x72abad51;
@@ -121,24 +183,34 @@ fn residual_planes_match_explicit_codebooks() {
     device.upload(peak, &[1024., f32::from_bits(seed)]);
     let origin = 273;
     let extra = 93157;
-    for levels in [2, 3, 4] {
+    for (levels, style) in [(2, 0), (3, 0), (4, 0), (4, 1), (2, 2), (3, 2), (4, 2), (2, 3), (3, 3), (4, 3), (5, 3)] {
         for stride in [1, 64, 128, 256] {
+            let tails = style != 2 && stride != 1;
+            if stride == 1 && (style == 1 || (style == 3 && levels < 4)) {
+                continue;
+            }
             let addresses = [0, size, peak, DRAW];
             let command = if stride == 1 {
-                kernel("residual_rows", &[levels], size / 128, &addresses, &[size as u32, origin])
+                kernel("residual_rows", &[levels, style], size / 128, &addresses, &[size as u32, origin])
             } else {
                 kernel(
                     "residual_columns",
-                    &[levels, 1],
+                    &[levels, usize::from(tails), style],
                     size / 2048,
                     &addresses,
                     &[stride as u32, size as u32, origin, extra],
                 )
             };
             device.execute(&[command]);
-            let planes = if stride == 1 { levels } else { 2 * levels - 1 };
+            let planes = if tails { 2 * levels - 1 } else { levels };
             let actual = decoded(&device, size, size * planes);
             let mut remainder = values.clone();
+            if style % 2 == 1 {
+                for value in &mut remainder {
+                    let bits = value.to_bits();
+                    *value = f32::from_bits((bits + 32767 + ((bits >> 16) & 1)) & 0xffff0000);
+                }
+            }
             let coordinate = |position: usize| {
                 if stride == 1 {
                     position
@@ -151,7 +223,21 @@ fn residual_planes_match_explicit_codebooks() {
                 for start in (0..size).step_by(16) {
                     let maximum =
                         (start..start + 16).map(|position| remainder[coordinate(position)].abs()).fold(0., f32::max);
-                    let scale = scales().find(|scale| 6. * scale >= maximum).unwrap();
+                    let multiplier = if style >= 2 { 0.25_f32.powi(level as i32) } else { 1. };
+                    let factors = || scales().map(|factor| factor * multiplier);
+                    let scale = factors().find(|scale| 6. * scale >= maximum).unwrap();
+                    let nearest = if style >= 2 {
+                        factors()
+                            .min_by(|first, second| {
+                                (maximum - 6. * first)
+                                    .abs()
+                                    .total_cmp(&(maximum - 6. * second).abs())
+                                    .then_with(|| second.total_cmp(first))
+                            })
+                            .unwrap()
+                    } else {
+                        scale
+                    };
                     for position in start..start + 16 {
                         let index = coordinate(position);
                         let value = remainder[index];
@@ -164,11 +250,12 @@ fn residual_planes_match_explicit_codebooks() {
                         let expected = if level + 1 == levels {
                             sample(origin)
                         } else {
-                            if stride != 1 {
+                            if tails {
                                 let target = sample(extra + (level * size) as u32);
                                 assert_eq!(actual[(levels + level) * size + index], target);
                             }
-                            (if value.abs() > (lower + upper) * 0.5 { upper } else { lower }).copysign(value)
+                            let (below, above) = interval(value.abs().min(6. * nearest), nearest);
+                            (if value.abs() > (below + above) * 0.5 { above } else { below }).copysign(value)
                         };
                         assert_eq!(actual[level * size + index], expected);
                         remainder[index] -= expected;

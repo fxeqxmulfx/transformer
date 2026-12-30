@@ -16,3 +16,28 @@ pub unsafe extern "ptx-kernel" fn reference_operand(source: *const f32, destinat
     mov.b32(value,bits);
     put(destination,position,value);
 }
+
+// Test a continuous transition near the midpoint of two BF16 neighbors.
+pub unsafe extern "ptx-kernel" fn transition_operand(source: *const f32, destination: *mut f32, slope: u32) {
+    let (thread, block, position, bits): (u32,u32,u32,u32);
+    let (value, magnitude, lower, upper, middle, factor): (f32,f32,f32,f32,f32,f32);
+    mov.u32(thread,tid.x);
+    mov.u32(block,ctaid.x);
+    mad.lo.u32(position,block,128,thread);
+    fetch(value,source,position);
+    abs.f32(magnitude,value);
+    mov.b32(bits,magnitude);
+    and.b32(bits,bits,0xffff0000);
+    mov.b32(lower,bits);
+    add.u32(bits,bits,32768);
+    mov.b32(middle,bits);
+    add.u32(bits,bits,32768);
+    mov.b32(upper,bits);
+    cvt.rn.f32.u32(factor,slope);
+    sub.rn.f32(magnitude,magnitude,middle);
+    fma.rn.f32(magnitude,magnitude,factor,middle);
+    max.f32(magnitude,magnitude,lower);
+    min.f32(magnitude,magnitude,upper);
+    copysign.f32(value,value,magnitude);
+    put(destination,position,value);
+}
