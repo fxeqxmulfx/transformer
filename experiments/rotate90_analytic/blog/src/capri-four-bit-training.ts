@@ -8,20 +8,23 @@ const wordSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/2eb28c235a5
 const gradientProofs = "https://github.com/fxeqxmulfx/transformer/blob/5b79f5690292cf030220fe5dc2514d66eb7dd267/src/Transformer/CapriFourBit";
 const gradientExperiment = "https://github.com/fxeqxmulfx/transformer/blob/15118a66bac9978d0ad325a8b95d45db81650f19/experiments/rotate90_analytic";
 
+const backwardExperiment = "https://github.com/fxeqxmulfx/transformer/blob/d0e9d77c97f12f2f419c1b83ef815220978700fe/experiments/rotate90_analytic";
+
 export const capriFourBitTraining: Article = {
   id: "capri-four-bit-training",
   title: "Capri Four-Bit Training (WIP)",
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-30T04:51:00Z",
-  minutes: 27,
+  updatedAt: "2026-12-30T04:58:00Z",
+  minutes: 29,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
         "The full gradient can still be biased. One projection gives 4 on average where the original loss calls for 4.5. The corrected Capri NVFP4 recipe replays about half the batches in FP32. A fair bit makes the mean target the reference gradient, while the squared error per draw stays the same in exact arithmetic. In four paired trials the correction cost 28% more time and solved two tables versus three for v1.",
+        "A second option keeps the training forward pass in FP32 and uses NVFP4 operands for every backward matrix product. It needs no reference gradient. In the same four pairs this cut fixed-budget time by 16.2% versus replay. Over 12 pairs this method and v1 each solved 11 tables.",
         "On the Blackwell GPU, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
         "The opt-in 4x8-fit draw reduced both rounding variance and mean squared error on all 128 backward products we measured. Variance fell 75.6% for 32-term activation-gradient dots and 19.2% for 512-term weight-gradient dots. All-weights training cost 12.3% more per epoch in a paired 100-epoch run.",
         "A single shared word can also give every coordinate the existing 24-bit rounding probability. Spacing the draws across padded copies cut variance by 72% on held-out 32-term dots and 0.85% on full 512-term dots. Its paired encoder ran 16–24% faster at the measured Capri Micro sizes. Exact unbiasedness for arbitrary inputs would require probabilities such as one third, which a uniform 32-bit word cannot supply.",
@@ -120,12 +123,28 @@ export const capriFourBitTraining: Article = {
         "Take the whole gradient q computed by v1. Draw a fresh fair bit independent of q. For zero, send q to AdamW. For one, run the same batch again at the same weights in full precision to get g. Send 2g − q. Averaging the two possibilities gives (q + 2g − q)/2 = g for every q. This works even if rounding the original dots introduced bias.",
         "The errors q − g and g − q have the same length. We changed their mean while keeping the squared distance to g on every draw. On the GPU, g is itself an FP32 reference. If rounding 2g − q adds an error δ, the midpoint becomes g + δ/2. Its distance to the real gradient is at most ‖g − ∇L(W)‖ + ‖δ‖/2. This argument concerns the gradient before AdamW on a fixed batch.",
         "We froze 19,488 weights at initialization and tried 256 rounding seeds on each of six settings. For mixed coverage and 512 examples, the distance from the original sample mean to the FP32 gradient was 12.58% of that gradient’s length. Averaging both bit outcomes for every draw reduced the relative distance to 1.88 × 10⁻⁹. A training update sees only one outcome. The root mean squared distance of a single draw was still 16.25%.",
-        "With --recipe=capri-nvfp4 the trainer now uses this correction. On four paired runs of 200 epochs with decoded NVFP4, the extra FP32 pass ran on 4,058 of 8,000 steps. Total time rose from 9.93 to 12.70 seconds on an RTX 3050 Laptop GPU. Two corrected runs reached a perfect division table, compared with three for v1. Four pairs tell us little about the long-run solve rate. They do illustrate why we have to test training separately. The remaining four-bit comparisons below use the original --recipe=capri-nvfp4-v1 rule.",
+        "With --recipe=capri-nvfp4 the trainer now uses this correction. On four paired runs of 200 epochs with decoded NVFP4, the extra FP32 pass ran on 4,058 of 8,000 steps. Total time rose from 9.93 to 12.70 seconds on an RTX 3050 Laptop GPU. Two corrected runs reached a perfect division table, compared with three for v1. Four pairs tell us little about the long-run solve rate. They do illustrate why we have to test training separately.",
       ],
       sources: [
         { label: "Lean proofs of the mean, squared error and finite-precision bound", href: gradientProofs + "/GradientBias.lean" },
         { label: "GPU replay before AdamW", href: gradientExperiment + "/src/engine/gradient_replay.rs" },
         { label: "Full-gradient checks, training results and reproduction inputs", href: gradientExperiment + "/README.md#how-biased-is-the-complete-capri-nvfp4-gradient" },
+      ],
+    },
+    {
+      title: "Can we skip the reference gradient?",
+      paragraphs: [
+        "Look back at the column where 4.5 became 4. What if we delay the first four-bit cast until the backward pass? The loss now sees 4.5. Its derivative is already right before the first coin is drawn.",
+        "In a deeper network this requires keeping the original forward values at every layer. Then m₀ = r₀ and Bᵢ = Aᵢ at every step. The bound starts at zero, and the term ‖(Bᵢ − Aᵢ)rᵢ‖ is zero each time. That gives the original batch gradient in expectation under the same exact arithmetic and conditional rounding assumptions.",
+        "Use --recipe=capri-nvfp4-backward for this tradeoff. Training takes one FP32 forward pass and one backward pass with NVFP4 operands for both products in each of nine projections. The sums, nonlinear derivatives and gradient storage still use FP32. We kept the mixed NVFP4 evaluation of v1 so that all three recipes had to answer the same 9,312 questions at the same precision.",
+        "How close did the hardware get? We froze the initial weights and averaged 2,048 backward draws on 512 examples. With four random bits per coordinate, the distance to a separately computed FP32 reference was 4.252% of its length. With 24 random bits it fell to 0.403%, near the estimated sampling error of 0.400%. This is why this mode defaults to 24 random bits even though the numbers being multiplied have four bits.",
+        "On seeds 65000–65003 the new mode solved all four tables by epoch 135. Running for all 200 epochs took 10.84 seconds total, versus 12.93 with replay and 10.56 for v1 in the same comparison. Stopping at the first perfect table gave 4.47 seconds versus 6.74 for v1. Would that advantage hold on another eight pairs? There the totals were 12.01 seconds versus 11.91 for v1. Each method solved 11 of the 12 tables overall.",
+        "The remaining comparisons use the original --recipe=capri-nvfp4-v1 rule. To understand why a correct mean can still leave so much noise, zoom back in on one rounding decision.",
+      ],
+      sources: [
+        { label: "Lean argument for the mean through a chain of backward operations", href: gradientProofs + "/GradientBias.lean" },
+        { label: "Original forward values, 18 backward products and gradient sampling test", href: backwardExperiment + "/src/engine/quartet/backward_only.rs" },
+        { label: "Paired runs and timing with and without early stopping", href: backwardExperiment + "/README.md#can-we-avoid-computing-a-second-gradient" },
       ],
     },
     {
