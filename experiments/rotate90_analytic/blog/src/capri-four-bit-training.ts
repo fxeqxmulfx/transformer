@@ -5,19 +5,23 @@ const coverageSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/b44492d
 const dispersionSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/10494d97833be609c98a400e64729510beadbfcc/experiments/rotate90_analytic";
 const wordSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/2eb28c235a5abb264899cfd5c00d5c9324d7dec9/experiments/rotate90_analytic";
 
+const gradientProofs = "https://github.com/fxeqxmulfx/transformer/blob/5b79f5690292cf030220fe5dc2514d66eb7dd267/src/Transformer/CapriFourBit";
+const gradientExperiment = "https://github.com/fxeqxmulfx/transformer/blob/15118a66bac9978d0ad325a8b95d45db81650f19/experiments/rotate90_analytic";
+
 export const capriFourBitTraining: Article = {
   id: "capri-four-bit-training",
   title: "Capri Four-Bit Training (WIP)",
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T12:58:00Z",
-  minutes: 23,
+  updatedAt: "2026-12-30T04:51:00Z",
+  minutes: 27,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
+        "The full gradient can still be biased. One projection gives 4 on average where the original loss calls for 4.5. The corrected Capri NVFP4 recipe replays about half the batches in FP32. A fair bit makes the mean target the reference gradient, while the squared error per draw stays the same in exact arithmetic. In four paired trials the correction cost 28% more time and solved two tables versus three for v1.",
         "On the Blackwell GPU, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
         "The opt-in 4x8-fit draw reduced both rounding variance and mean squared error on all 128 backward products we measured. Variance fell 75.6% for 32-term activation-gradient dots and 19.2% for 512-term weight-gradient dots. All-weights training cost 12.3% more per epoch in a paired 100-epoch run.",
         "A single shared word can also give every coordinate the existing 24-bit rounding probability. Spacing the draws across padded copies cut variance by 72% on held-out 32-term dots and 0.85% on full 512-term dots. Its paired encoder ran 16–24% faster at the measured Capri Micro sizes. Exact unbiasedness for arbitrary inputs would require probabilities such as one third, which a uniform 32-bit word cannot supply.",
@@ -75,7 +79,7 @@ export const capriFourBitTraining: Article = {
       ],
     },
     {
-      title: "Which two gradients does that prove correct in expectation?",
+      title: "Which two products does the local proof cover?",
       paragraphs: [
         "For an ordinary linear layer Y = XW, let Gᵢₖ be the incoming loss derivative for output entry Yᵢₖ. That output is the sum over j of XᵢⱼWⱼₖ. A small change to Xᵢⱼ contributes Wⱼₖ times that change. Multiplying by Gᵢₖ and summing over outputs k gives the input gradient (GWᵀ)ᵢⱼ. Changing Wⱼₖ instead contributes Xᵢⱼ times that change. Summing over examples i gives the weight gradient (XᵀG)ⱼₖ.",
         "Capri specifies the operands for those two backward products separately. The input gradient (Dgrad) uses the saved, decoded forward weight Ŵ. The weight gradient (Wgrad) uses the raw activation X that entered the projection. In Dgrad, apply the dot proof to row i of G and row j of Ŵ. The expected entry is ∑ₖ Gᵢₖ Ŵⱼₖ = (GŴᵀ)ᵢⱼ. In Wgrad, apply it to column j of X and column k of G. The expected entry is ∑ᵢ Xᵢⱼ Gᵢₖ = (XᵀG)ⱼₖ. This proves the two matrix identities entry by entry, conditional on the operands arriving at that multiplication.",
@@ -83,6 +87,45 @@ export const capriFourBitTraining: Article = {
       ],
       sources: [
         { label: "Lean entry-product and backward dot theorems", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L71" },
+      ],
+    },
+    {
+      title: "Can perfect backward coins recover the full gradient?",
+      paragraphs: [
+        "Take one column of 128 trainable weights beginning (6, 4.5, 0, …). Feed it the second coordinate vector (0, 1, 0, …). The output y is the second weight, 4.5. Give it the loss y²/2. What gradient should we get if we could average infinitely many backward passes?",
+        "In full precision the loss derivative with respect to y is y. Moving the second weight by a small amount moves y by that same amount. Moving any other weight leaves y alone. So the full gradient begins (0, 4.5, 0, …).",
+        "Now follow the forward cast. The tensor scale is 6/2,688 = 1/448. The first group also peaks at 6. The cap-four scale asks for 6 × 448/4 = 672, which saturates at 448. Cap six asks for 6 × 448/6 = 448. Either way the combined scale is 1. The neighbors of 4.5 are 4 and 6, so 4 wins. The input is represented exactly, since its peak 1 decodes as 6 × ⅙.",
+        "The loss now sends back 4. The mean weight gradient is the raw input times 4, giving (0, 4, 0, …). Only one coordinate differs, so the Euclidean length of the bias is |4 − 4.5| = 0.5. Multiply every weight by a positive s. The tensor scale becomes s/448, both scale codes stay at 448 and the two outputs become 4s and 4.5s. The bias grows to s/2. With unrestricted real scales there is no finite universal bound.",
+      ],
+      sources: [
+        { label: "Lean proof for all 128 coordinates and every shared sign pattern", href: gradientProofs + "/GradientCounterexample.lean" },
+      ],
+    },
+    {
+      title: "Where does the bias enter a deep network?",
+      paragraphs: [
+        "Suppose the incoming derivative G already contains noise from the next layer. Can we still average a product like GŴᵀ? Fix the batch, weights and forward pass. Ŵ is now fixed, so the mean of GŴᵀ is E[G]Ŵᵀ. The same argument works for XᵀG. Even the derivative of a nonlinear activation acts linearly on the incoming gradient once the activation’s forward input is fixed.",
+        "Collect the live derivatives and the parameter gradients accumulated so far into one vector. Count steps backward from the loss. Write Bᵢ for the linear operation on that vector using the saved forward values. Suppose each random step has conditional mean Bᵢ applied to its incoming vector, given the preceding draws. Taking expectations again gives mᵢ₊₁ = Bᵢmᵢ, where mᵢ is the mean vector. This works for integrable states and allows the incoming vector to depend on every earlier draw.",
+        "For full precision write rᵢ₊₁ = Aᵢrᵢ. Now subtract the two steps. Adding and subtracting Bᵢrᵢ gives mᵢ₊₁ − rᵢ₊₁ = Bᵢ(mᵢ − rᵢ) + (Bᵢ − Aᵢ)rᵢ. The first term carries forward the error we already had. The second measures what would change at this step even if the incoming derivative were exact.",
+        "Start a bound at b₀ = ‖m₀ − r₀‖, the change in the loss derivative. Write ‖Bᵢ‖ for the largest factor by which Bᵢ can stretch a vector. The triangle inequality gives the next bound bᵢ₊₁ = ‖Bᵢ‖bᵢ + ‖(Bᵢ − Aᵢ)rᵢ‖. Repeat to the last step. Keeping only the parameter coordinates cannot increase Euclidean length, so the last bound covers ‖E[ĝ] − ∇L(W)‖ for this batch. In our one-column example the entire difference was already present at step zero.",
+      ],
+      sources: [
+        { label: "Lean proof of the recursion for the mean and the bias bound", href: gradientProofs + "/GradientBias.lean" },
+      ],
+    },
+    {
+      title: "What can one extra bit fix?",
+      paragraphs: [
+        "If one outcome is 4, what other equally likely outcome would give a mean of 4.5? It has to be 5. Both outcomes are half a unit from the target, on opposite sides.",
+        "Take the whole gradient q computed by v1. Draw a fresh fair bit independent of q. For zero, send q to AdamW. For one, run the same batch again at the same weights in full precision to get g. Send 2g − q. Averaging the two possibilities gives (q + 2g − q)/2 = g for every q. This works even if rounding the original dots introduced bias.",
+        "The errors q − g and g − q have the same length. We changed their mean while keeping the squared distance to g on every draw. On the GPU, g is itself an FP32 reference. If rounding 2g − q adds an error δ, the midpoint becomes g + δ/2. Its distance to the real gradient is at most ‖g − ∇L(W)‖ + ‖δ‖/2. This argument concerns the gradient before AdamW on a fixed batch.",
+        "We froze 19,488 weights at initialization and tried 256 rounding seeds on each of six settings. For mixed coverage and 512 examples, the distance from the original sample mean to the FP32 gradient was 12.58% of that gradient’s length. Averaging both bit outcomes for every draw reduced the relative distance to 1.88 × 10⁻⁹. A training update sees only one outcome. The root mean squared distance of a single draw was still 16.25%.",
+        "With --recipe=capri-nvfp4 the trainer now uses this correction. On four paired runs of 200 epochs with decoded NVFP4, the extra FP32 pass ran on 4,058 of 8,000 steps. Total time rose from 9.93 to 12.70 seconds on an RTX 3050 Laptop GPU. Two corrected runs reached a perfect division table, compared with three for v1. Four pairs tell us little about the long-run solve rate. They do illustrate why we have to test training separately. The remaining four-bit comparisons below use the original --recipe=capri-nvfp4-v1 rule.",
+      ],
+      sources: [
+        { label: "Lean proofs of the mean, squared error and finite-precision bound", href: gradientProofs + "/GradientBias.lean" },
+        { label: "GPU replay before AdamW", href: gradientExperiment + "/src/engine/gradient_replay.rs" },
+        { label: "Full-gradient checks, training results and reproduction inputs", href: gradientExperiment + "/README.md#how-biased-is-the-complete-capri-nvfp4-gradient" },
       ],
     },
     {
@@ -284,7 +327,7 @@ export const capriFourBitTraining: Article = {
       },
       closingParagraphs: [
         "Two-plus-two had the lowest mean time to solve in this replay. The isolated backward encoders for 2+2 and 3+1 both took about 1.55 µs. Fixed three-bit reduced that to about 1.34 µs, but needed more epochs on average. Timing a single conversion and timing a full solve answer different questions.",
-        "With --recipe=capri-nvfp4, the Capri Micro trainer now uses the 4x8 backward draw for both shared RHT and identity at either weight coverage: one hash word per eight coordinates, four bits each. For Blackwell and after, the trainer selects the multiplication path by device capability. The tested Blackwell GPU uses native packed NVFP4 multiplication and the eight-coordinate converter. Devices that take the decoded path use the same draws. Add --rounding-coins=24 for the 24-bit draw used in the comparisons above, --rounding-coins=2+2 for the compressed draw, or --decoded-nvfp4 --rounding-coins=24 to replay the original decoded 24-bit recipe.",
+        "With --recipe=capri-nvfp4-v1, the Capri Micro trainer uses the 4x8 backward draw for both shared RHT and identity at either weight coverage. One hash word serves eight coordinates, four bits each. For Blackwell and after, the trainer selects the multiplication path by device capability. The tested Blackwell GPU uses native packed NVFP4 multiplication and the eight-coordinate converter. Devices that take the decoded path use the same draws. Add --rounding-coins=24 for the 24-bit draw used in the comparisons above, --rounding-coins=2+2 for the compressed draw, or --decoded-nvfp4 --rounding-coins=24 to replay the original decoded 24-bit recipe.",
       ],
       sources: [
         { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
@@ -392,7 +435,7 @@ export const capriFourBitTraining: Article = {
       },
       closingParagraphs: [
         "The 512-term dot fills four complete panels. It has no padded copies to coordinate, yet fitting the scales and centering the ranks still reduced its variance by 19.2%. A tighter spread could have left the dots clustered around a worse answer. We checked the squared distance from the reference as well. Both variance and mean squared error fell on every paired product.",
-        "Use --recipe=capri-nvfp4 --rounding-coins=4x8-fit to try it. In eight paired all-weights runs of 100 epochs each, the default took 6.30 ms per epoch and the fitted draw took 7.08 ms. Whether the more accurate gradients earn that time back on the way to a perfect division table is still open.",
+        "Use --recipe=capri-nvfp4-v1 --rounding-coins=4x8-fit to try it. In eight paired all-weights runs of 100 epochs each, the default took 6.30 ms per epoch and the fitted draw took 7.08 ms. Whether the more accurate gradients earn that time back on the way to a perfect division table is still open.",
       ],
       sources: [
         { label: "Paired variance, mean squared error, timings and reproduction commands", href: dispersionSnapshot + "/README.md#L3453" },
