@@ -126,7 +126,8 @@ fn replay(
         let quotients = quotients(numerator);
         let mut correct = Vec::new();
         for (index, edit) in edits.iter().enumerate() {
-            let second = edit.denominator(model, first, numerator, &quotients);
+            let [first_source, second_source] = edit.sources(numerator);
+            let second = edit.denominator(model, first, second_source, &quotients);
             let mut position = 0;
             for (denominator, examples) in batches[numerator].iter().enumerate().skip(1) {
                 if examples.is_empty() {
@@ -135,7 +136,7 @@ fn replay(
                 let earlier = [
                     Earlier {
                         memory: first,
-                        row: numerator,
+                        row: first_source,
                     },
                     Earlier {
                         memory: &second,
@@ -163,7 +164,14 @@ fn replay(
     totals
 }
 
-fn measure(directory: &Path, seed: u64, task: &str, step: usize, threads: usize) -> Result<()> {
+fn measure(
+    directory: &Path,
+    seed: u64,
+    task: &str,
+    step: usize,
+    threads: usize,
+    swaps: bool,
+) -> Result<()> {
     let names = composition::naming(seed, task)?;
     let settings = fs::read_to_string(directory.join("settings.txt"))?;
     if !settings.starts_with(&format!("composition 1\nseed {seed}\ntask {task}\n"))
@@ -181,7 +189,11 @@ fn measure(directory: &Path, seed: u64, task: &str, step: usize, threads: usize)
         .collect();
     let model = Model::new(&weights, Program::Mixed);
     let first = model.advance(&mut model.look_up(0..MODULUS), &[], |_, _| ());
-    let edits = conditions(&model, &first);
+    let edits = if swaps {
+        quartet_corrections::swaps()
+    } else {
+        conditions(&model, &first)
+    };
     let batches = examples(seed, &names)?;
     let mut totals = vec![[Counts::default(); GROUPS.len()]; edits.len()];
     std::thread::scope(|scope| {
@@ -223,7 +235,10 @@ fn measure(directory: &Path, seed: u64, task: &str, step: usize, threads: usize)
 
 fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let [directory, seed, task, threads, steps @ ..] = arguments.as_slice() else {
+    let swaps = arguments
+        .first()
+        .is_some_and(|argument| argument == "--swaps");
+    let [directory, seed, task, threads, steps @ ..] = &arguments[usize::from(swaps)..] else {
         return Err("expected a run directory, seed, task, thread count and update numbers".into());
     };
     let threads = threads.parse()?;
@@ -241,6 +256,7 @@ fn main() -> Result<()> {
             task,
             step.parse()?,
             threads,
+            swaps,
         )?;
     }
     Ok(())

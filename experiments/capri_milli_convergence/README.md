@@ -81,6 +81,13 @@ the odd component on shuffle 48 sent 82.5–94.6% of newly wrong ordinary answer
 opposite quotient across seeds 200–202. With 72 names shuffled the range was 1.2–26.7%.
 [Interventions on quartet distinctions](tracks/quartet-intervention.md)
 
+At 50,000 on seed 202, changing the numerator memory shifted the winning answer to
+the other pair in the quartet on 14,309 of 16,384 ordinary triples. Changing the
+denominator memory to that of an opposite quotient transferred the opposite answer
+on 14,337. By 120,000 both choices followed the denominator. The early split between
+positions appeared in one of six runs at comparable accuracy.
+[How the two positions contributed](tracks/quartet-intervention.md#where-did-the-distinction-come-from-at-50000)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,

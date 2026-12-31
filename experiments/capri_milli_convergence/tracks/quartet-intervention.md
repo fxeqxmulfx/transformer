@@ -187,3 +187,108 @@ For the reserved test use `./check_quartet_intervention.sh "$location" "$output/
 after the [reserved power comparison](quartet-power.md#reproduction), or append
 `--wait` to wait for that comparison. Read `reserved-summary.tsv` alongside both
 complete tables. The reserved data play no role in the results above.
+
+## Where did the distinction come from at 50,000?
+
+On seed 202, shuffle 48, the model already answered 15,483 of 16,384 ordinary
+triples correctly. Removing the odd part of the **mean feed-forward activations**
+at the denominator cost just 24 of these correct answers. What if the model was
+already using the **attention memory** from that position in some other way?
+
+Keep the shift and denominator fixed. Replace the keys and values the shift sees at
+one earlier position with those from an input whose numerator is multiplied by 22
+or −1. Multiplication by 22 moves q to the other pair in its quartet. Multiplication
+by −1 moves q to its opposite in the same pair. Count the winning answers for
+the two members of the donor pair in the first test and for the specific opposite
+in the second. The mixed input may never have arisen in training. Replacing both
+positions is a control that gives the model a consistent donor context.
+
+| Sample and target, step 50,000 | Unchanged | Numerator only | Denominator only | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary, other pair | 85 | **14,309** | 1,175 | 15,578 |
+| Ordinary, opposite | 522 | 766 | **14,337** | 14,632 |
+| Hidden division, other pair | 208 | **14,516** | 1,296 | 15,591 |
+| Hidden division, opposite | 2,889 | 2,993 | **14,510** | 14,627 |
+
+All four rows use 16,384 original examples each. The split labels describe the
+original triples only. The first two rows show the same pattern if we count just
+the 15,483 originally correct examples. For the other pair the numerator and
+denominator swaps gave 13,585 and 1,055 matches respectively. For the opposite
+the counts were 334 and 13,631. The two choices respond to different positions.
+Swapping a whole memory affects many signals at once, so it does not isolate the
+particular units or character indices responsible.
+
+### How long did the two positions play different roles?
+
+Follow the same ordinary examples through training. In the two swap columns, the
+first count uses the numerator alone and the second the denominator alone. The last
+column returns to the original subtraction of O and counts initially correct answers
+that became opposite answers. Its denominator counts all newly wrong answers.
+
+| Update | Other pair, numerator vs denominator | Opposite, numerator vs denominator | Correct → opposite after removing O |
+| --- | ---: | ---: | ---: |
+| 30,000 | 8,094 vs 7,923 | 4,190 vs 4,228 | 0 / 0 |
+| 40,000 | 14,076 vs 1,841 | 7,793 vs 7,816 | 0 / 0 |
+| 50,000 | 14,309 vs 1,175 | 766 vs 14,337 | 13 / 24 |
+| 60,000 | 12,103 vs 3,168 | 296 vs 14,864 | 1 / 4 |
+| 70,000 | 10,260 vs 5,197 | 177 vs 15,198 | 0 / 2 |
+| 80,000 | 7,376 vs 8,800 | 123 vs 16,169 | 0 / 0 |
+| 90,000 | 3,907 vs 12,325 | 80 vs 16,230 | 159 / 169 |
+| 100,000 | 88 vs 16,096 | 16 vs 16,191 | 458 / 541 |
+| 110,000 | 16 vs 15,018 | 10 vs 15,070 | 988 / 1,272 |
+| 120,000 | 0 vs 16,321 | 2 vs 16,324 | 1,251 / 1,516 |
+
+Here 0 / 0 means no newly wrong answers. At 40,000 there were already 7,795
+opposite wins without a swap. The other pair responded chiefly to the numerator
+then. By 80,000 the denominator swap gave more other-pair matches for the first
+time since the pair became clear, and by 100,000 almost all the other-pair
+matches followed the denominator. The growing effect of removing O came later
+than the ability of the denominator memory to transfer the opposite answer.
+For example, at 80,000 the swap gave 16,169 opposite wins compared with 43
+unchanged, yet removing O lost no correct answers.
+
+### Did the same division of labor recur?
+
+After seeing this result we chose an exploratory comparison point for each run,
+the first saved multiple of 10,000 with at least 80% ordinary accuracy in the training
+log. The two columns again give ordinary counts out of 16,384.
+
+| Seed | Shuffle | Update | Other pair, numerator vs denominator | Opposite, numerator vs denominator |
+| --- | ---: | ---: | ---: | ---: |
+| 200 | 48 | 50,000 | 1,059 vs 14,262 | 442 vs 13,626 |
+| 201 | 48 | 80,000 | 411 vs 14,386 | 319 vs 13,895 |
+| 202 | 48 | 50,000 | 14,309 vs 1,175 | 766 vs 14,337 |
+| 200 | 72 | 40,000 | 14,813 vs 128 | 14,708 vs 42 |
+| 201 | 72 | 50,000 | 43 vs 13,501 | 11 vs 13,462 |
+| 202 | 72 | 40,000 | 254 vs 13,263 | 111 vs 12,974 |
+
+Only one of the six runs showed this split at the chosen checkpoint. At 120,000
+on shuffle 48, swapping the denominator alone transferred the other pair on
+16,338, 16,370 and 16,321 examples, and the opposite on 16,335, 16,369 and
+16,324. Other trajectories could pass through shorter intermediate stages between
+checkpoints. These tests leave open why shuffling 72 names favored earlier
+generalization of addition.
+
+### Reproduce the additional comparisons
+
+Continue in the same Bash session. For swaps, column 5 identifies the replaced
+position and the target. Read column 10 for the other pair and 9 for the opposite,
+or 14 and 13 to restrict to initially correct examples. Use the clean rows as
+baselines and the rows starting with `both_` in column 5 as donor controls.
+
+```sh
+directory="$location/seed-202/shuffle-48"
+"$output/intervene" "$directory" 202 shuffle-48 6 60000 70000 80000 90000 100000 110000 > "$output/intermediate.tsv"
+"$output/intervene" --swaps "$directory" 202 shuffle-48 6 {3..12}0000 > "$output/routes.tsv"
+for seed in 200 201 202; do
+    for size in 48 72; do
+        directory="$location/seed-$seed/shuffle-$size"
+        step=$(awk 'NR>1 && $1%10000==0 && 5*$5>=4*$6 {print $1;exit}' "$directory/samples.tsv")
+        target="$output/matched-$seed-$size"
+        "$output/intervene" --swaps "$directory" "$seed" "shuffle-$size" 6 "$step" 120000 > "$target.temporary"
+        mv "$target.temporary" "$target.tsv"
+        echo "$seed $size $step"
+    done
+done
+cmp <(awk 'NR==1||$3==50000||$3==120000' "$output/routes.tsv") "$output/matched-202-48.tsv"
+```

@@ -11,6 +11,7 @@ pub struct Condition {
     pub component: &'static str,
     pub permutation: usize,
     corrections: Vec<[[f32; UNITS]; BLOCKS]>,
+    source_factors: [usize; 2],
 }
 
 /// The rows of one denominator batch are in denominator order, starting at one.
@@ -63,13 +64,31 @@ fn assignments(permutation: usize) -> [usize; MODULUS] {
     sources
 }
 
-pub fn conditions(model: &Model, first: &Memory) -> Vec<Condition> {
-    let means = clean_means(model, first);
-    let mut result = vec![Condition {
-        component: "clean",
+fn unedited_units(component: &'static str, source_factors: [usize; 2]) -> Condition {
+    Condition {
+        component,
         permutation: 0,
         corrections: Vec::new(),
-    }];
+        source_factors,
+    }
+}
+
+/// Which numerator indexes each memory read at the shift. Both use the original denominator.
+pub fn swaps() -> Vec<Condition> {
+    vec![
+        unedited_units("clean", [1, 1]),
+        unedited_units("numerator_other_pair", [22, 1]),
+        unedited_units("denominator_other_pair", [1, 22]),
+        unedited_units("both_other_pair", [22, 22]),
+        unedited_units("numerator_opposite", [96, 1]),
+        unedited_units("denominator_opposite", [1, 96]),
+        unedited_units("both_opposite", [96, 96]),
+    ]
+}
+
+pub fn conditions(model: &Model, first: &Memory) -> Vec<Condition> {
+    let means = clean_means(model, first);
+    let mut result = vec![unedited_units("clean", [1, 1])];
     for (index, component) in ["odd", "paired", "within"].into_iter().enumerate() {
         for permutation in 0..=3 {
             let corrections = assignments(permutation)
@@ -88,6 +107,7 @@ pub fn conditions(model: &Model, first: &Memory) -> Vec<Condition> {
                 component,
                 permutation,
                 corrections,
+                source_factors: [1, 1],
             });
         }
     }
@@ -95,6 +115,11 @@ pub fn conditions(model: &Model, first: &Memory) -> Vec<Condition> {
 }
 
 impl Condition {
+    pub fn sources(&self, numerator: usize) -> [usize; 2] {
+        self.source_factors
+            .map(|factor| numerator * factor % MODULUS)
+    }
+
     pub fn denominator(
         &self,
         model: &Model,
@@ -132,6 +157,31 @@ impl Condition {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_swap_keeps_the_other_memory_fixed() {
+        let conditions = swaps();
+        for numerator in 1..MODULUS {
+            let opposite = MODULUS - numerator;
+            let neighbor = 22 * numerator % MODULUS;
+            let observed: Vec<_> = conditions
+                .iter()
+                .map(|edit| edit.sources(numerator))
+                .collect();
+            assert_eq!(
+                observed,
+                [
+                    [numerator, numerator],
+                    [neighbor, numerator],
+                    [numerator, neighbor],
+                    [neighbor, neighbor],
+                    [opposite, numerator],
+                    [numerator, opposite],
+                    [opposite, opposite],
+                ]
+            );
+        }
+    }
 
     #[test]
     fn isolate_odd_and_paired_variation_for_every_starting_point() {
