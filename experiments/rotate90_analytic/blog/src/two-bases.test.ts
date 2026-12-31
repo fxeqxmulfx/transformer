@@ -3,6 +3,8 @@ import { initialState, transition } from "./core.ts";
 import { routeView } from "./figures/two-bases-route.ts";
 import { unitsView } from "./figures/two-bases-units.ts";
 import { pairsView } from "./figures/two-bases-pairs.ts";
+import { compositionGroups, compositionView } from "./figures/two-bases-composition.ts";
+import { waitChoices, waitView } from "./figures/two-bases-waits.ts";
 import { pairs } from "./two-bases-pairs.ts";
 import { spectraView } from "./figures/two-bases-spectra.ts";
 import { twoBases } from "./two-bases.ts";
@@ -95,7 +97,10 @@ describe("the figures", () => {
 
   it("keeps the figures' choices in the store", () => {
     let state = initialState("");
-    expect(state.twoBases).toEqual({ kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" });
+    expect(state.twoBases).toEqual({
+      kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0",
+      waitExperiment: "decay", compositionGroup: "both",
+    });
     state = transition(state, { type: "set-two-bases-function", kind: "character" });
     state = transition(state, { type: "set-two-bases-function", k: 60 });
     expect(state.twoBases).toMatchObject({ kind: "character", k: 48 });
@@ -133,7 +138,65 @@ describe("the runs", () => {
   });
 });
 
+describe("the paired interventions and the stricter split", () => {
+  it("selects each figure independently and keeps the thresholds with the correct runs", () => {
+    const original = initialState("");
+    const selected = transition(original, { type: "set-two-bases-composition-group", group: "addition" });
+    for (const choice of waitChoices) {
+      const changed = transition(selected, { type: "set-two-bases-wait-experiment", experiment: choice.experiment });
+      expect(changed.twoBases.compositionGroup).toBe("addition");
+      expect(changed.twoBases.waitExperiment).toBe(choice.experiment);
+      const view = waitView(changed.twoBases.waitExperiment);
+      const transplant = choice.experiment === "transplant";
+      expect(view.threshold).toBe(transplant ? 10 : 50);
+      expect(view.rows).toHaveLength(transplant ? 7 : 6);
+      expect(view.rows.every(row => row.changed < row.reference)).toBe(true);
+    }
+    expect(original.twoBases.compositionGroup).toBe("both");
+    expect(selected.twoBases.waitExperiment).toBe("decay");
+    expect(waitView("decay").median).toBeCloseTo((6000 / 21750 + 5500 / 19000) / 2, 8);
+    expect(waitView("transplant").median).toBeCloseTo(11500 / 28500, 8);
+    expect(waitView("interaction").rows.find(row => row.seed === 107)?.changed).toBe(1000);
+  });
+
+  it("accounts for all triples and keeps the six tasks in the same order", () => {
+    const groups = compositionGroups.map(compositionView);
+    expect(groups.map(group => group.total)).toEqual([357281, 44160, 43680, 2400]);
+    expect(groups.reduce((sum, group) => sum + group.total, 451632 + 4111)).toBe(97 * 96 * 97);
+    for (const group of groups) {
+      expect(group.rows.map(row => row.label)).toEqual(["Original", "Logarithm", "Shuffle 24", "Shuffle 48", "Shuffle 72", "Shuffle 96"]);
+      expect(group.rows.every(row => row.correct >= 0 && row.correct <= group.total)).toBe(true);
+    }
+    expect(compositionView("both").rows.map(row => row.correct)).toEqual([3, 2386, 542, 0, 2, 5]);
+    expect(compositionView("addition").rows[2].percent).toBeCloseTo(92.26, 2);
+    expect(compositionView("division").rows[2].percent).toBeCloseTo(26.65, 2);
+  });
+
+  it("distinguishes the early readings, endpoint and matched-energy controls", () => {
+    expect(twoBases.sections.flatMap(section => section.twoBases ?? [])).toEqual(["spectra", "route", "units", "pairs", "waits", "composition"]);
+    const tables = twoBases.sections.flatMap(section => section.table ?? []);
+    const composition = tables.find(table => table.headings.includes("Correct at 441,047"))!;
+    const readCount = (cell: string) => Number(cell.replaceAll(",", ""));
+    expect(composition.rows.map(row => readCount(row[1]))).toEqual(compositionGroups.map(group => compositionView(group).rows[0].correct));
+    expect(composition.rows.reduce((errors, row) => errors + readCount(row[4]) - readCount(row[3]), 0)).toBe(2);
+    expect(composition.rows[3]).toEqual(["Both", "3", "115,000", "2,400", "2,400"]);
+    const recovery = tables.find(table => table.headings.includes("Characters at equal energy"))!;
+    expect(recovery.rows).toHaveLength(4);
+    const total = 96 * 8 * 97;
+    expect(Math.min(...recovery.rows.map(row => 100 * readCount(row[3]) / total))).toBeCloseTo(92.94, 2);
+    expect(Math.max(...recovery.rows.map(row => 100 * readCount(row[4]) / total))).toBeCloseTo(5.37, 2);
+  });
+});
+
 describe("the note", () => {
+  it("gives each shortcut a unique native anchor outside the legacy hash routes", () => {
+    const shortcuts = twoBases.sections.flatMap(section => section.jump ?? []);
+    expect(twoBases.sectionNavigationTitle).toBeTruthy();
+    expect(shortcuts.map(shortcut => shortcut.anchor)).toEqual([
+      "bases", "weight-decay", "two-routes", "interventions", "mechanism", "composition", "proofs", "cooldown",
+    ]);
+  });
+
   it("opens with a TL;DR and prints every number", () => {
     expect(twoBases.sections[0].title).toBe("TL;DR");
     const text = JSON.stringify(twoBases);

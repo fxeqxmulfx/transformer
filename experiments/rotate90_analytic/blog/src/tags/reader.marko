@@ -19,6 +19,8 @@ import TwoBasesSpectra from "../figures/two-bases-spectra.marko" with { load: "r
 import TwoBasesRoute from "../figures/two-bases-route.marko" with { load: "render" }
 import TwoBasesUnits from "../figures/two-bases-units.marko" with { load: "render" }
 import TwoBasesPairs from "../figures/two-bases-pairs.marko" with { load: "render" }
+import TwoBasesComposition from "../figures/two-bases-composition.marko" with { load: "render" }
+import TwoBasesWaits from "../figures/two-bases-waits.marko" with { load: "render" }
 import LookupAccuracy from "../figures/lookup-accuracy.marko" with { load: "render" }
 import LookupWave from "../figures/lookup-wave.marko" with { load: "render" }
 import LookupLadder from "../figures/lookup-ladder.marko" with { load: "render" }
@@ -53,9 +55,18 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
         </for>
       </nav>
     </if>
+    <if=article.sectionNavigationTitle>
+      <nav class="section-links" aria-label=article.sectionNavigationTitle>
+        <for|section| of=article.sections>
+          <if=section.jump>
+            <a href=("#" + section.jump.anchor)>${section.jump.label}</a>
+          </if>
+        </for>
+      </nav>
+    </if>
   </header>
   <for|section| of=article.sections>
-    <section class="reader-section">
+    <section class="reader-section" id=section.jump?.anchor>
       <h2>${section.title}</h2>
       <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
       <if=section.equation>
@@ -107,6 +118,8 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.twoBases === "route")><TwoBasesRoute/></if>
       <if=(section.twoBases === "units")><TwoBasesUnits/></if>
       <if=(section.twoBases === "pairs")><TwoBasesPairs/></if>
+      <if=(section.twoBases === "composition")><TwoBasesComposition/></if>
+      <if=(section.twoBases === "waits")><TwoBasesWaits/></if>
       <if=(section.lookup === "accuracy")><LookupAccuracy/></if>
       <if=(section.lookup === "wave")><LookupWave/></if>
       <if=(section.lookup === "ladder")><LookupLadder/></if>

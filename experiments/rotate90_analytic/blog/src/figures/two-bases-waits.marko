@@ -1,0 +1,34 @@
+import { send } from "../browser.ts"
+import { waitChoices, waitView } from "./two-bases-waits.ts"
+
+<store-slice/experiment select=(state => state.twoBases.waitExperiment)/>
+<const/view=waitView(experiment)/>
+<figure class="analysis-figure dirichlet-figure two-bases-waits">
+  <figcaption>Figure 5. How many more updates until the network answers ${view.threshold}% of the hidden sums correctly?</figcaption>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Intervention">
+      <for|choice| of=waitChoices>
+        <button type="button" aria-pressed=(choice.experiment === experiment ? "true" : "false")
+          onClick=(() => send({ type: "set-two-bases-wait-experiment", experiment: choice.experiment }))>${choice.label}</button>
+      </for>
+    </div>
+  </div>
+  <output aria-live="polite" aria-atomic="true">
+    <span>${view.description} The target is ${view.threshold}%.</span>
+    <span class="wait-row wait-headings">
+      <span>Seed</span><span aria-hidden="true"/><span>Reference</span><span>Changed</span>
+    </span>
+    <for|row| of=view.rows>
+      <span class="wait-row">
+        <span>${row.seed}</span>
+        <span class="wait-track" aria-hidden="true">
+          <span style=("width:" + (100 * row.reference / 35000) + "%")/>
+          <span style=("width:" + (100 * row.changed / 35000) + "%")/>
+        </span>
+        <span>${row.reference.toLocaleString("en-US")}</span>
+        <strong>${row.changed.toLocaleString("en-US")}</strong>
+      </span>
+    </for>
+    <span>Divide each changed wait by its reference. The median is ${Math.round(100 * view.median)}%.</span>
+  </output>
+</figure>

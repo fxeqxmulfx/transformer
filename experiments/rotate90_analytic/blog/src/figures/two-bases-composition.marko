@@ -1,0 +1,28 @@
+import { send } from "../browser.ts"
+import { compositionChoices, compositionView } from "./two-bases-composition.ts"
+
+<store-slice/group select=(state => state.twoBases.compositionGroup)/>
+<const/view=compositionView(group)/>
+<figure class="analysis-figure dirichlet-figure two-bases-composition">
+  <figcaption>Figure 6. Six ways to name the quotient. Each bar shows the fraction correct at update 40,000 on seed 200.</figcaption>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Which pairs were hidden during training?">
+      <span>Hidden pairs</span>
+      <for|choice| of=compositionChoices>
+        <button type="button" aria-pressed=(group === choice.group ? "true" : "false")
+          onClick=(() => send({ type: "set-two-bases-composition-group", group: choice.group }))>${choice.label}</button>
+      </for>
+    </div>
+  </div>
+  <output aria-live="polite" aria-atomic="true">
+    <span>${view.description} Each row counts correct answers out of ${view.total.toLocaleString("en-US")}.</span>
+    <for|row| of=view.rows>
+      <span class="composition-row">
+        <span>${row.label}</span>
+        <span class="composition-track" aria-hidden="true"><span style=("width:" + row.percent + "%")/></span>
+        <span>${row.correct.toLocaleString("en-US")}</span>
+        <strong>${row.percent.toFixed(3)}%</strong>
+      </span>
+    </for>
+  </output>
+</figure>

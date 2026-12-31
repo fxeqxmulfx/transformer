@@ -6,6 +6,8 @@ import type { Lang } from "./i18n.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 import type { BasisKind } from "./two-bases-math.ts";
+import type { CompositionGroup } from "./figures/two-bases-composition.ts";
+import type { WaitExperiment } from "./figures/two-bases-waits.ts";
 import { divisionSeeds, type DivisionSeed, type DivisionPasses } from "./figures/paired-division.ts";
 
 export type Filter = Topic | "all";
@@ -101,6 +103,10 @@ export interface State {
     readonly unitsSeed: number;
     /** The peak rate and weight decay, `rate/decay`, whose runs Figure 4 brings forward. */
     readonly pairsSetting: string;
+    /** The paired intervention in Figure 5. */
+    readonly waitExperiment: WaitExperiment;
+    /** Which operation pairs were absent from training in Figure 6. */
+    readonly compositionGroup: CompositionGroup;
   };
   readonly selectiveReplay: {
     readonly branch: "root" | "zero" | "one";
@@ -153,6 +159,8 @@ export type Message =
   | { type: "set-two-bases-seed"; seed: number }
   | { type: "set-two-bases-units-seed"; seed: number }
   | { type: "set-two-bases-pairs-setting"; setting: string }
+  | { type: "set-two-bases-composition-group"; group: CompositionGroup }
+  | { type: "set-two-bases-wait-experiment"; experiment: WaitExperiment }
   | { type: "set-replay-branch"; branch: State["selectiveReplay"]["branch"] }
   | { type: "set-replay-logit"; logit: number }
   | { type: "set-initial-replay-method"; method: State["initialReplayMethod"] }
@@ -185,7 +193,10 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     table: { frame: 0, target: 0 },
   },
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
-  twoBases: { kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" },
+  twoBases: {
+    kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0",
+    waitExperiment: "decay", compositionGroup: "both",
+  },
   selectiveReplay: { branch: "zero", logit: Math.log(4) },
   initialReplayMethod: "selective",
   lookup: { accuracyRun: "v3-bounded-silu-decay0.01-seed0", waveRun: "v3-bounded-silu-decay0.01-seed4", wavePasses: 5, ladderRun: "v3-bounded-silu-decay0.01-seed1" },
@@ -354,6 +365,10 @@ export function transition(state: State, message: Message): State {
       return { ...state, twoBases: { ...state.twoBases, unitsSeed: message.seed } };
     case "set-two-bases-pairs-setting":
       return { ...state, twoBases: { ...state.twoBases, pairsSetting: message.setting } };
+    case "set-two-bases-composition-group":
+      return { ...state, twoBases: { ...state.twoBases, compositionGroup: message.group } };
+    case "set-two-bases-wait-experiment":
+      return { ...state, twoBases: { ...state.twoBases, waitExperiment: message.experiment } };
     case "set-replay-branch":
       return { ...state, selectiveReplay: { ...state.selectiveReplay, branch: message.branch } };
     case "set-initial-replay-method":
