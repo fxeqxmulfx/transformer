@@ -21,8 +21,8 @@ const SAVE_INTERVAL: usize = 10_000;
 
 pub fn run(arguments: &[String]) -> Result<()> {
     match arguments {
-        [command, directory, seed, task, stop] if command == "trace" => {
-            trace::run(Path::new(directory), seed.parse()?, task, stop.parse()?)
+        [command, directory, seed, task, stop] if command == "trace" || command == "pairs" => {
+            trace::run(Path::new(directory), seed.parse()?, task, stop.parse()?, command == "pairs")
         }
         [command, directory, seed, task, update] if command == "diagnose" => {
             diagnose(Path::new(directory), seed.parse()?, task, update.parse()?)
@@ -38,7 +38,7 @@ pub fn run(arguments: &[String]) -> Result<()> {
         }
         _ => Err(concat!(
             "usage: why composition geometry SEED TASK | train DIRECTORY SEED TASK STOP",
-            " | diagnose DIRECTORY SEED TASK UPDATE | trace DIRECTORY SEED TASK STOP"
+            " | diagnose DIRECTORY SEED TASK UPDATE | trace DIRECTORY SEED TASK STOP | pairs DIRECTORY SEED TASK STOP"
         )
         .into()),
     }

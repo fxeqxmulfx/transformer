@@ -44,8 +44,15 @@ impl Renaming {
         }
         let mut inside = f32::INFINITY;
         let mut outside = f32::NEG_INFINITY;
+        let mut lower_of_opposites = f32::INFINITY;
+        let mut best_other = f32::NEG_INFINITY;
         for (candidate, &score) in scores.iter().enumerate() {
             let exponent = phase(candidate);
+            if exponent != 0 && exponent % 48 == old % 48 {
+                lower_of_opposites = lower_of_opposites.min(score);
+            } else {
+                best_other = best_other.max(score);
+            }
             if exponent != 0 && exponent % 24 == old % 24 {
                 inside = inside.min(score);
             } else {
@@ -53,6 +60,7 @@ impl Renaming {
             }
         }
         group.four_leaders += usize::from(inside > outside);
+        group.two_leaders += usize::from(lower_of_opposites > best_other);
         if changed {
             let original = (old + shift) % MODULUS;
             group.old_answers += usize::from(winner == original);
@@ -80,10 +88,11 @@ struct Counts {
     wins: usize,
     ties: usize,
     four_leaders: usize,
+    two_leaders: usize,
     confusions: [usize; PERIODS.len()],
 }
 
-pub(super) fn run(directory: &Path, seed: u64, task: &str, stop: usize) -> Result<()> {
+pub(super) fn run(directory: &Path, seed: u64, task: &str, stop: usize, pairs: bool) -> Result<()> {
     if stop == 0 || stop > super::SCHEDULE || !stop.is_multiple_of(super::SAVE_INTERVAL) {
         return Err("trace needs a saved multiple of 10000 within the schedule".into());
     }
@@ -105,6 +114,9 @@ pub(super) fn run(directory: &Path, seed: u64, task: &str, stop: usize) -> Resul
     print!("\tfour_leaders");
     for period in PERIODS {
         print!("\twrong_modulo_{period}");
+    }
+    if pairs {
+        print!("\ttwo_leaders");
     }
     println!();
     for line in history.lines().skip(1) {
@@ -137,13 +149,26 @@ pub(super) fn run(directory: &Path, seed: u64, task: &str, stop: usize) -> Resul
                 return Err(format!("replay differs at update {update} for {label}").into());
             }
             for (changed, group) in groups.into_iter().enumerate() {
-                let Counts { total, correct, old_answers, other_answers, wins, ties, four_leaders, confusions } = group;
+                let Counts {
+                    total,
+                    correct,
+                    old_answers,
+                    other_answers,
+                    wins,
+                    ties,
+                    four_leaders,
+                    two_leaders,
+                    confusions,
+                } = group;
                 let alternatives = changed * renaming.moved.len().saturating_sub(2);
                 print!(
                     "{seed}\t{task}\t{update}\t{label}\t{changed}\t{total}\t{correct}\t{old_answers}\t{other_answers}\t{alternatives}\t{wins}\t{ties}\t{four_leaders}"
                 );
                 for count in confusions {
                     print!("\t{count}");
+                }
+                if pairs {
+                    print!("\t{two_leaders}");
                 }
                 println!();
             }
@@ -197,4 +222,29 @@ fn recover_four_candidates_after_renaming_and_wrapping_the_shift() {
     assert_eq!(groups[1].four_leaders, 1);
     assert_eq!(groups[1].confusions[7], 2);
     assert_eq!(groups[1].confusions[9], 0);
+}
+
+#[test]
+fn require_both_opposites_strictly_above_every_other_answer() {
+    let before: Names = std::array::from_fn(|name| name);
+    let mut after = before;
+    after.swap(48, 12);
+    after.swap(96, 37);
+    let renaming = Renaming::new(before, after);
+    let mut groups = [Counts::default(), Counts::default()];
+    let mut scores = [0.0; MODULUS];
+    // The target has exponent 47, its opposite has exponent 95. Add 96 to both names.
+    scores[11] = 1.0;
+    scores[36] = 2.0;
+    let row = [1, 1, 96, 11];
+    renaming.observe(&mut groups, row, &scores);
+    // An outside tie at the second score, even with the zero quotient, disqualifies the pair.
+    scores[96] = 1.0;
+    renaming.observe(&mut groups, row, &scores);
+    scores[96] = 0.0;
+    scores[23] = 3.0;
+    renaming.observe(&mut groups, row, &scores);
+    assert_eq!(groups[1].two_leaders, 1);
+    assert_eq!(groups[1].confusions[9], 2);
+    assert_eq!(groups[1].confusions[7], 3);
 }

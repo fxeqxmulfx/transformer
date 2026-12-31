@@ -105,6 +105,28 @@ were 4,053 correct, fewer than the 4,094 at 30,000 on seed 202, yet the former c
 in 4,000 more updates and the latter needed 10,750. With only three exits, these
 results do not establish an advantage over monitoring accuracy.
 
+### Does this mark the first move away from 25%?
+
+The choice of 50% matters. As a follow-up, keep the nine snapshots and change the
+ordinary accuracy threshold. Discard each snapshot at or after its run's first crossing
+of the new threshold. Label an exit if the remaining wait is at most 10,000 updates.
+
+| Threshold | Crossing on 200 | Crossing on 201 | Crossing on 202 | Within-quartet share | Current accuracy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 30% | 43,250 | 68,000 | 35,250 | 7 / 12 | 12 / 12 |
+| 40% | 43,750 | 70,750 | 37,000 | 10 / 15 | 15 / 15 |
+| 50% | 44,000 | 71,250 | 40,750 | 18 / 18 | 17 / 18 |
+| 60% | 44,250 | 72,000 | 47,500 | 18 / 18 | 17 / 18 |
+| 70% | 45,000 | 72,750 | 48,500 | 18 / 18 | 17 / 18 |
+| 80% | 46,250 | 73,750 | 49,000 | 18 / 18 | 17 / 18 |
+| 90% | 49,500 | 76,000 | 49,250 | 18 / 18 | 17 / 18 |
+
+For instance, at 30,000 on seed 202 the within-quartet share was only 1.74%.
+The model reached 40% in another 7,000 updates and 50% in 10,750. That 750-update
+margin changes the label. All thresholds from 50% through 90% give identical labels
+on this coarse grid. They constitute a single comparison. The data give little
+support for using the share to anticipate the first move away from 25%.
+
 ## Did the new measures help predict hidden addition?
 
 Here the target is a different event, the first 90% on unseen additions. These are
@@ -161,6 +183,15 @@ rustc --edition 2024 -Dwarnings "$source" -o "$output/predict"
 "$output/predict" "$location" --quartets > "$output/development.tsv"
 "$output/predict" "$location" --snapshots > "$output/snapshots.tsv"
 "$output/predict" "$location" --plateau > "$output/plateau.tsv"
+for seed in 200 201 202; do
+    awk 'NR > 1 {
+        for (level = 30; level <= 90; level += 10)
+            if (!seen[level] && 100*$5 >= level*$6) {
+                seen[level] = 1
+                print FILENAME, level, $1
+            }
+    }' "$location/seed-$seed/shuffle-48/samples.tsv"
+done
 ```
 
 For seed 203, use `./check_four_answers.sh 203` for the replay. Then run
@@ -178,3 +209,72 @@ more than 70% of ordinary triples and more than 70% of triples with hidden divis
 and familiar addition. Require the lower of the two scores to exceed every outside score.
 Compare with 30,000 and 50,000 on the same run and with shuffle 72. The checkpoint was
 chosen after seeing the winners. This prediction was recorded before measuring the pair ranks.
+
+### From four answers to two on seed 202
+
+Both predictions in `e1ad7fe60` passed. For a nonzero quotient q, shifting its exponent
+by 48 multiplies it by −1. Apply the actual naming to q and −q first, then add the same
+shift to both names. Count the pair whenever those answers take the first two places in
+either order. All counts in this table are out of 16,384.
+
+| Shuffle | Update | Exact quartet, ordinary | Exact pair, ordinary | Exact pair, hidden division | Correct, ordinary |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48 | 30,000 | 12,965 | 2,754 | 2,645 | 4,094 |
+| 48 | 40,000 | 3,204 | **13,772** | **13,532** | 8,118 |
+| 48 | 50,000 | 229 | 5,970 | 6,675 | 15,467 |
+| 72 | 30,000 | 97 | 672 | 136 | 7,748 |
+| 72 | 40,000 | 2 | 713 | 91 | 14,523 |
+| 72 | 50,000 | 0 | 347 | 333 | 16,373 |
+
+At 40,000 the rates were 13,772 / 16,384 = 84.06% and 13,532 / 16,384 = 82.59%.
+How often was the opposite answer in the top two when the model was right? On ordinary
+triples the opposite won 7,790 times. Even if every such win contributed to the pair
+count, that leaves at least 13,772 − 7,790 = 5,982 exact pairs among 8,118 correct
+winners (73.69%). For hidden division the same lower bound is
+(13,532 − 7,740) / 7,924 = 73.09%.
+
+The addition split changes the picture. At the same checkpoint on hidden addition
+with familiar division, the opposite won 15,098 times, the correct answer won once
+and the exact pair appeared only 91 times out of 16,384. With both operations hidden,
+the counts were 2,172, zero and 11 out of 2,400. Scoring the opposite highly can
+coexist with suppressing the held-out sum.
+
+How common was this two-answer stage? In the eight snapshots through 80,000 the
+largest ordinary pair counts for shuffle 48 on seeds 200 and 201 were only 2,663 and
+3,763. On shuffle 72 the maxima across the three runs were 336, 239 and 713. The
+pronounced intermediate stage appeared on one of the six trajectories at this sampling
+interval. Its timing fits the change in which characters held power. Causality remains open.
+
+### Replay the ranks
+
+The `pairs` command appends column 24 to the earlier trace. The comparison checks all
+23 previous columns against the independently saved replay, including the original
+correct counts. All 48 checkpoints matched. Run in the same Bash session as above.
+
+```sh
+for seed in 200 201 202; do
+    for size in 48 72; do
+        target="$output/pairs-$seed-$size"
+        target/release/capri-milli-mixed why composition pairs \
+            "$location/seed-$seed/shuffle-$size" "$seed" "shuffle-$size" 80000 > "$target.temporary"
+        cmp <(cut -f1-23 "$target.temporary") "$location/transition/check-$seed/trace-$size.tsv"
+        mv "$target.temporary" "$target.tsv"
+    done
+done
+awk -F '\t' '
+    $5 == "0" {
+        count = $6
+        correct = $7
+        four = $13
+        opposite = $23
+        pair = $24
+    }
+    $5 == "1" {
+        print $1, $2, $3, $4, count+$6, correct+$7, four+$13, opposite+$23, pair+$24
+    }
+' "$output"/pairs-20{0,1,2}-{48,72}.tsv
+```
+
+Read the columns as seed, task, update, test, sample size, correct winners, exact
+quartets, opposite winners and exact pairs. The two input rows per test split by
+whether the logarithmic name changed.

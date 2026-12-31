@@ -63,8 +63,16 @@ What changes shortly before a model leaves the four-answer plateau? In the three
 followed by a first crossing of 50% ordinary accuracy within 10,000 updates, characters that
 vary within the quartet held 54.5–74.1% of the measured power. In the other six eligible
 snapshots they held 1.7–19.0%. Current accuracy already ordered 17 of those 18 comparisons
-correctly. At 10,000, adding the odd share to entropy predicted hidden addition less accurately
+correctly. At a 40% crossing the power measure ordered 10 of 15 pairs correctly and current
+accuracy got all 15. At 10,000, adding the odd share to entropy predicted hidden addition less accurately
 than adding leading multiplicity. [Power within a quartet](tracks/quartet-power.md)
+
+One shuffle of 48 went through a distinct two-answer stage. On seed 202 at 40,000,
+characters separating the quartet into two pairs held 54.23% of the power, while those
+separating opposite members held 0.27%. The answers for the quotient and its negative
+occupied the top two places on 84.06% of ordinary triples and 82.59% with hidden division.
+The same concentration was absent from the other two seeds at the sampled checkpoints.
+[From four answers to two](tracks/quartet-power.md#from-four-answers-to-two-on-seed-202)
 
 ## What ends the standstill?
 
