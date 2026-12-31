@@ -1,4 +1,6 @@
-//! Predict remaining training time for unseen seeds. See tracks/character-groups.md.
+//! Predict remaining training time for unseen seeds. See tracks/character-groups.md and tracks/quartet-power.md.
+mod quartet_power;
+use quartet_power::CONTRASTS;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -26,6 +28,7 @@ struct Observation {
     remaining: f64,
     censored: bool,
     multiplicities: [usize; FEATURES.len()],
+    contrasts: Option<[f64; CONTRASTS.len()]>,
 }
 
 fn crossing(samples: &str) -> Result<Option<usize>> {
@@ -62,8 +65,31 @@ fn crossing(samples: &str) -> Result<Option<usize>> {
     Ok(first)
 }
 
-fn read(root: &Path, seed: usize, step: usize) -> Result<Vec<Observation>> {
-    let table = fs::read_to_string(root.join(format!("character-groups/seed-{seed}.tsv")))?;
+fn spectrum<'table>(table: &'table str, suffix: &str) -> Result<Vec<&'table str>> {
+    let mut matches = table.lines().filter_map(|line| {
+        line.split_once('\t')
+            .filter(|(file, _)| Path::new(file).ends_with(suffix))
+            .map(|_| line)
+    });
+    let fields: Vec<_> = matches
+        .next()
+        .ok_or_else(|| format!("missing {suffix}"))?
+        .split('\t')
+        .collect();
+    let header = table.lines().next().ok_or("missing spectrum header")?;
+    if matches.next().is_some() || fields.len() != header.split('\t').count() {
+        return Err("invalid or repeated spectrum".into());
+    }
+    Ok(fields)
+}
+
+fn read(root: &Path, seed: usize, step: usize, quartets: bool) -> Result<Vec<Observation>> {
+    let analysis = if quartets {
+        "quartet-power"
+    } else {
+        "character-groups"
+    };
+    let table = fs::read_to_string(root.join(format!("{analysis}/seed-{seed}.tsv")))?;
     let headings: Vec<_> = table
         .lines()
         .next()
@@ -74,19 +100,10 @@ fn read(root: &Path, seed: usize, step: usize) -> Result<Vec<Observation>> {
     for shuffle in SHUFFLES {
         let folder = format!("seed-{seed}/shuffle-{shuffle}");
         let suffix = format!("{folder}/weights-{step}.f32");
-        let mut matches = table.lines().filter_map(|line| {
-            line.split_once('\t')
-                .filter(|(file, _)| Path::new(file).ends_with(&suffix))
-                .map(|_| line)
-        });
-        let fields: Vec<_> = matches
-            .next()
-            .ok_or_else(|| format!("missing {suffix}"))?
-            .split('\t')
-            .collect();
-        if matches.next().is_some() || fields.len() != headings.len() {
-            return Err("invalid or repeated spectrum".into());
-        }
+        let fields = spectrum(&table, &suffix)?;
+        let contrasts = quartets
+            .then(|| quartet_power::contrasts(&headings, &fields))
+            .transpose()?;
         let mut multiplicities = [0; FEATURES.len()];
         for (slot, label) in multiplicities.iter_mut().zip(FEATURES) {
             let column = headings
@@ -125,6 +142,7 @@ fn read(root: &Path, seed: usize, step: usize) -> Result<Vec<Observation>> {
                 remaining: (end - step) as f64,
                 censored: first.is_none(),
                 multiplicities,
+                contrasts,
             });
         }
     }
@@ -138,6 +156,7 @@ enum Method {
     Entropy,
     Joint(usize),
     Sum(usize),
+    Power(usize),
 }
 
 impl Method {
@@ -148,6 +167,7 @@ impl Method {
             Self::Entropy => "entropy".into(),
             Self::Joint(column) => FEATURES[column].into(),
             Self::Sum(column) => format!("sum_{}", FEATURES[column]),
+            Self::Power(column) => CONTRASTS[column].into(),
         }
     }
     fn first(self, row: &Observation) -> f64 {
@@ -156,15 +176,16 @@ impl Method {
             _ => row.entropy,
         }
     }
-    fn ambiguity(self, row: &Observation) -> f64 {
+    fn second(self, row: &Observation) -> f64 {
         match self {
             Self::Joint(column) => (row.multiplicities[column] as f64).ln(),
+            Self::Power(column) => row.contrasts.expect("power measurements required")[column],
             _ => 0.0,
         }
     }
 }
 
-// Center within the training fold, then remove the part of log multiplicity explained by entropy.
+// Center within the training fold, then remove the part of the second predictor explained by entropy.
 // A constant or collinear second predictor contributes zero, recovering the entropy-only fit.
 fn predict(training: &[Observation], test: &Observation, method: Method) -> f64 {
     let mean = |values: &[Observation]| {
@@ -188,11 +209,7 @@ fn predict(training: &[Observation], test: &Observation, method: Method) -> f64 
         _ => (),
     }
     let first = training.iter().map(|row| method.first(row)).sum::<f64>() / training.len() as f64;
-    let ambiguity = training
-        .iter()
-        .map(|row| method.ambiguity(row))
-        .sum::<f64>()
-        / training.len() as f64;
+    let second = training.iter().map(|row| method.second(row)).sum::<f64>() / training.len() as f64;
     let centered = |row: &Observation| method.first(row) - first;
     let slope = |numerator: f64, denominator: f64| {
         if denominator > 1e-12 {
@@ -211,8 +228,8 @@ fn predict(training: &[Observation], test: &Observation, method: Method) -> f64 
             variance,
         )
     };
-    let shared = project(&|row| method.ambiguity(row) - ambiguity);
-    let residual = |row: &Observation| method.ambiguity(row) - ambiguity - shared * centered(row);
+    let shared = project(&|row| method.second(row) - second);
+    let residual = |row: &Observation| method.second(row) - second - shared * centered(row);
     let additional = slope(
         training
             .iter()
@@ -224,10 +241,16 @@ fn predict(training: &[Observation], test: &Observation, method: Method) -> f64 
 }
 
 fn compare(rows: &[Observation], step: usize, seeds: &[usize], group: &str) -> Result<()> {
+    let contrasts = if rows.first().is_some_and(|row| row.contrasts.is_some()) {
+        CONTRASTS.len()
+    } else {
+        0
+    };
     let methods = [Method::Mean, Method::SameShuffle, Method::Entropy]
         .into_iter()
         .chain((0..FEATURES.len()).map(Method::Joint))
-        .chain([0, 2, 5].into_iter().map(Method::Sum));
+        .chain([0, 2, 5].into_iter().map(Method::Sum))
+        .chain((0..contrasts).map(Method::Power));
     for method in methods {
         let mut total = 0.0;
         let mut size = 0;
@@ -296,11 +319,24 @@ fn average_error(total: f64, count: usize) -> String {
 }
 
 fn main() -> Result<()> {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let (directory, seeds) = match arguments.as_slice() {
-        [directory] => (directory, &DEVELOPMENT[..]),
-        [directory, flag] if flag == "--reserved" => (directory, &[RESERVED][..]),
-        _ => return Err("expected a composition directory and optional --reserved".into()),
+    let mut arguments: Vec<_> = std::env::args().skip(1).collect();
+    let seeds = if arguments.last().is_some_and(|flag| flag == "--reserved") {
+        arguments.pop();
+        &[RESERVED][..]
+    } else {
+        &DEVELOPMENT[..]
+    };
+    let (directory, quartets) = match arguments.as_slice() {
+        [directory] => (directory, false),
+        [directory, flag] if flag == "--quartets" => (directory, true),
+        [directory, flag] if flag == "--plateau" || flag == "--snapshots" => {
+            return quartet_power::plateau(Path::new(directory), seeds, flag == "--snapshots");
+        }
+        _ => {
+            return Err(
+                "expected a composition directory [--quartets | --plateau | --snapshots] [--reserved]".into(),
+            );
+        }
     };
     println!(
         "step\tgroup\tpredictor\tseed\tcount\tcensored\tempty\tmean_absolute_error\tpredicted_48_minus_72"
@@ -308,10 +344,10 @@ fn main() -> Result<()> {
     for step in [10000, 30000] {
         let mut rows = Vec::new();
         for seed in DEVELOPMENT {
-            rows.extend(read(Path::new(directory), seed, step)?);
+            rows.extend(read(Path::new(directory), seed, step, quartets)?);
         }
         if seeds == [RESERVED] {
-            rows.extend(read(Path::new(directory), RESERVED, step)?);
+            rows.extend(read(Path::new(directory), RESERVED, step, quartets)?);
         }
         compare(&rows, step, seeds, "eligible")?;
         if step == 30000 {
@@ -360,6 +396,7 @@ mod tests {
             remaining: 1000.0 + 2.0 * entropy + 100.0 * (multiplicity as f64).ln(),
             censored: false,
             multiplicities: [multiplicity; FEATURES.len()],
+            contrasts: None,
         }
     }
 

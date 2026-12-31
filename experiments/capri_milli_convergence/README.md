@@ -59,6 +59,13 @@ characters raised it to 17,546. Their joint phases would separate all 96 nonzero
 same shuffle size gave the lowest error among these comparisons, 12,117 updates.
 [Joint character phases and prediction errors](tracks/character-groups.md)
 
+What changes shortly before a model leaves the four-answer plateau? In the three snapshots
+followed by a first crossing of 50% ordinary accuracy within 10,000 updates, characters that
+vary within the quartet held 54.5–74.1% of the measured power. In the other six eligible
+snapshots they held 1.7–19.0%. Current accuracy already ordered 17 of those 18 comparisons
+correctly. At 10,000, adding the odd share to entropy predicted hidden addition less accurately
+than adding leading multiplicity. [Power within a quartet](tracks/quartet-power.md)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,
