@@ -5,6 +5,7 @@
 //!     units-and-waves link READING... -- CLOCK...
 //!     units-and-waves selection THREADS RUN_DIRECTORY...
 //!     units-and-waves characters WEIGHT_FILE...
+//!     units-and-waves ambiguity WEIGHT_FILE...
 //!     units-and-waves swap WEIGHT_FILE...
 //!     units-and-waves sweep WEIGHT_FILE...
 //!     units-and-waves products WEIGHT_FILE...
@@ -19,6 +20,7 @@
 //! the best product `f(a) g(b)` has of it, see `products.rs`. `theorems` prints what `real_unit_of_service` says of these best products, for all waves and
 //! for those of the clock that `read` left in the folder, see `theorems.rs`.
 
+mod ambiguity;
 #[allow(dead_code)]
 #[path = "../../../capri_milli_bases/src/model.rs"]
 mod model;
@@ -54,6 +56,7 @@ fn main() -> Outcome {
         }
         ["selection", threads, folders @ ..] if !folders.is_empty() => selection(threads.parse()?, folders),
         ["characters", files @ ..] if !files.is_empty() => characters(files),
+        ["ambiguity", files @ ..] if !files.is_empty() => ambiguity::run(files),
         ["swap", files @ ..] if !files.is_empty() => swap::run(files, false),
         ["sweep", files @ ..] if !files.is_empty() => swap::run(files, true),
         ["products", files @ ..] if !files.is_empty() => {
@@ -64,7 +67,7 @@ fn main() -> Outcome {
             println!("run | all waves: service, above the blur, promised, found | blur of the clock | its waves: the same | promises broken");
             files.iter().try_for_each(|file| Ok(theorems::report(folder, file)?))
         }
-        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | characters WEIGHT_FILE... | swap WEIGHT_FILE... | sweep WEIGHT_FILE... | products WEIGHT_FILE... | theorems FOLDER WEIGHT_FILE...".into()),
+        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | characters WEIGHT_FILE... | ambiguity WEIGHT_FILE... | swap WEIGHT_FILE... | sweep WEIGHT_FILE... | products WEIGHT_FILE... | theorems FOLDER WEIGHT_FILE...".into()),
     }
 }
 
