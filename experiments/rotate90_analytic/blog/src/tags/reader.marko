@@ -21,6 +21,7 @@ import TwoBasesUnits from "../figures/two-bases-units.marko" with { load: "rende
 import TwoBasesPairs from "../figures/two-bases-pairs.marko" with { load: "render" }
 import TwoBasesComposition from "../figures/two-bases-composition.marko" with { load: "render" }
 import TwoBasesWaits from "../figures/two-bases-waits.marko" with { load: "render" }
+import TwoBasesEntropy from "../figures/two-bases-entropy.marko" with { load: "render" }
 import LookupAccuracy from "../figures/lookup-accuracy.marko" with { load: "render" }
 import LookupWave from "../figures/lookup-wave.marko" with { load: "render" }
 import LookupLadder from "../figures/lookup-ladder.marko" with { load: "render" }
@@ -120,6 +121,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.twoBases === "pairs")><TwoBasesPairs/></if>
       <if=(section.twoBases === "composition")><TwoBasesComposition/></if>
       <if=(section.twoBases === "waits")><TwoBasesWaits/></if>
+      <if=(section.twoBases === "entropy")><TwoBasesEntropy/></if>
       <if=(section.lookup === "accuracy")><LookupAccuracy/></if>
       <if=(section.lookup === "wave")><LookupWave/></if>
       <if=(section.lookup === "ladder")><LookupLadder/></if>

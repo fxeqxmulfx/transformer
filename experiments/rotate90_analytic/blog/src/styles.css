@@ -1091,6 +1091,16 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 :lang(ja) :is(h1, h2) { letter-spacing: -.01em; }
 :lang(ja) .reader-head h1 { line-height: 1.2; }
 .two-bases-bars { display: block; width: 100%; overflow: visible; }
+.two-bases-entropy svg { display: block; width: 100%; font-size: 13px; fill: var(--dirichlet-ink); }
+.entropy-reading { display: grid; grid-template-columns: 1fr 1fr 1.2fr; column-gap: .4rem; }
+.entropy-reading > :not(:first-child) { text-align: right; }
+.two-bases-entropy output strong { margin-bottom: .35rem; }
+@media (max-width: 26rem) {
+  .two-bases-entropy svg { font-size: 16px; }
+  .entropy-reading { grid-template-columns: 1fr auto; }
+  .entropy-reading > :first-child { grid-row: span 2; align-self: center; }
+  .entropy-reading + .entropy-reading { padding-top: .25rem; border-top: 1px solid var(--line); }
+}
 .two-bases-composition output, .two-bases-waits output { display: grid; gap: .7rem; font-size: .88rem; line-height: 1.45; }
 .composition-row, .wait-row {
   display: grid;

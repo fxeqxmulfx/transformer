@@ -225,8 +225,8 @@ export const twoBases: Article = {
   lead: "A transformer can get 90.7% of unseen sums right and still get only 1.2% on divisions withdrawn from training. Which half of (a / b + c) has it learned? We hide each operation separately, change what the network remembers and follow the quotient from Dirichlet characters to additive waves.",
   topic: "experiments",
   createdAt: "2026-12-14T02:09:57Z",
-  updatedAt: "2026-12-31T06:58:29Z",
-  minutes: 58,
+  updatedAt: "2026-12-31T08:06:32Z",
+  minutes: 62,
   sectionNavigationTitle: "Jump to a question in this article",
   sections: [
     {
@@ -234,6 +234,7 @@ export const twoBases: Article = {
       paragraphs: [
         `With weight decay, ${decayedWaves.length} of ${decayed.length} runs at two moderate settings ended on an additive clock and answered at least ${pct(pairsFacts.waves.pairs[0], 1)} of the triples of ${int(pairsFacts.hide)} unseen sums. Without decay, none of ${noDecay.length} did. The ${words(noDecayLearned.length)} that learned most of the other test triples were near chance on those sums.`,
         "In a fresh group of 32 seeds, 30 showed a rule for division first and two showed a rule for addition first. Either operation can be memorized. On a stricter split, the first completed run solved all 2,400 cases in which both pairs were unseen.",
+        "On one seed, spreading a wave over more characters predicted a longer wait for 90% on the first four tasks. The fifth beat two tasks with lower spectral entropy. Figure 7 shows where the pattern breaks.",
         "Inside two trained models we changed the quotient in multiplicative characters, then used the known quotient to reverse the change one attention layer later. Eight additive frequency pairs restored 92.94–100% of the original answers. Why training finds that route in some runs and stalls in others is still open.",
       ],
     },

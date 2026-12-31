@@ -1,0 +1,60 @@
+import { send } from "../browser.ts"
+import { crossingChoices, entropyTicks, entropyView, updateTicks } from "./two-bases-entropy.ts"
+
+<store-slice/criterion select=(state => state.twoBases.crossingCriterion)/>
+<store-slice/showGrid select=(state => state.twoBases.showPairingGrid)/>
+<const/view=entropyView(criterion)/>
+<figure class="analysis-figure dirichlet-figure two-bases-entropy">
+  <figcaption>Figure 7. Time to 90% on the 2,400 examples with both pairs hidden. Each dot represents a different naming of the quotient on seed 200.</figcaption>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="How to count the time to 90% accuracy">
+      <for|choice| of=crossingChoices>
+        <button type="button" aria-pressed=(choice.criterion === criterion ? "true" : "false")
+          onClick=(() => send({ type: "set-two-bases-crossing", criterion: choice.criterion }))>${choice.label}</button>
+      </for>
+    </div>
+    <div class="dirichlet-choices">
+      <button type="button" aria-pressed=(showGrid ? "true" : "false")
+        onClick=(() => send({ type: "toggle-two-bases-grid" }))>Show all 25 pairings</button>
+    </div>
+  </div>
+  <svg viewBox="0 0 400 246" aria-hidden="true">
+    <text x="44" y="13">Training updates (thousands)</text>
+    <for|tick| of=updateTicks>
+      <line class="dirichlet-grid" x1="44" x2="380" y1=tick.position y2=tick.position/>
+      <text x="38" y=(tick.position + 4) text-anchor="end">${tick.value / 1000}</text>
+    </for>
+    <for|tick| of=entropyTicks>
+      <line class="dirichlet-grid" x1=tick.position x2=tick.position y1="24" y2="204"/>
+      <text x=tick.position y="221" text-anchor="middle">${tick.value}</text>
+    </for>
+    <text x="212" y="242" text-anchor="middle">Mean spectral entropy (nats)</text>
+    <if=showGrid>
+      <for|column| of=view.points>
+        <for|row| of=view.points>
+          <rect x=(column.position - 1.8) y=(row.height - 1.8) width="3.6" height="3.6" opacity="0.65"/>
+        </for>
+      </for>
+    </if>
+    <for|point| of=view.points>
+      <circle cx=point.position cy=point.height r=(showGrid ? 3.5 : 4.5) class=(point.name === "Shuffle 72" ? "two-bases-character" : "two-bases-wave")/>
+      <if=(!showGrid)>
+        <text x=point.labelPosition y=point.labelHeight text-anchor=point.anchor font-weight="650">${point.name}</text>
+      </if>
+    </for>
+  </svg>
+  <output class="dirichlet-readout" aria-live="polite" aria-atomic="true">
+    <span>${view.description}</span>
+    <if=showGrid>
+      <span>Each column pairs one entropy with all five times. Large dots mark the five observed pairs. At the median widths, MMD² is ${view.discrepancy.score}. Of the possible assignments, ${view.discrepancy.count} score at least that high.</span>
+    </if>
+    <strong>The original took ${view.ratio} times as many updates as the logarithm.</strong>
+    <for|point| of=view.points>
+      <span class="entropy-reading">
+        <span>${point.name}</span>
+        <span>${point.entropy.toFixed(4)} nats</span>
+        <span>${point.update.toLocaleString("en-US")} updates</span>
+      </span>
+    </for>
+  </output>
+</figure>

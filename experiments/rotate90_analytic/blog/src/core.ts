@@ -8,6 +8,7 @@ import type { SweepDepth } from "./mask-settings.ts";
 import type { BasisKind } from "./two-bases-math.ts";
 import type { CompositionGroup } from "./figures/two-bases-composition.ts";
 import type { WaitExperiment } from "./figures/two-bases-waits.ts";
+import type { CrossingCriterion } from "./figures/two-bases-entropy.ts";
 import { divisionSeeds, type DivisionSeed, type DivisionPasses } from "./figures/paired-division.ts";
 
 export type Filter = Topic | "all";
@@ -107,6 +108,10 @@ export interface State {
     readonly waitExperiment: WaitExperiment;
     /** Which operation pairs were absent from training in Figure 6. */
     readonly compositionGroup: CompositionGroup;
+    /** How Figure 7 counts the first 90% on the intersection. */
+    readonly crossingCriterion: CrossingCriterion;
+    /** Overlay the product of the two empirical marginals in Figure 7. */
+    readonly showPairingGrid: boolean;
   };
   readonly selectiveReplay: {
     readonly branch: "root" | "zero" | "one";
@@ -161,6 +166,8 @@ export type Message =
   | { type: "set-two-bases-pairs-setting"; setting: string }
   | { type: "set-two-bases-composition-group"; group: CompositionGroup }
   | { type: "set-two-bases-wait-experiment"; experiment: WaitExperiment }
+  | { type: "set-two-bases-crossing"; criterion: CrossingCriterion }
+  | { type: "toggle-two-bases-grid" }
   | { type: "set-replay-branch"; branch: State["selectiveReplay"]["branch"] }
   | { type: "set-replay-logit"; logit: number }
   | { type: "set-initial-replay-method"; method: State["initialReplayMethod"] }
@@ -195,7 +202,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
   twoBases: {
     kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0",
-    waitExperiment: "decay", compositionGroup: "both",
+    waitExperiment: "decay", compositionGroup: "both", crossingCriterion: "first", showPairingGrid: false,
   },
   selectiveReplay: { branch: "zero", logit: Math.log(4) },
   initialReplayMethod: "selective",
@@ -369,6 +376,10 @@ export function transition(state: State, message: Message): State {
       return { ...state, twoBases: { ...state.twoBases, compositionGroup: message.group } };
     case "set-two-bases-wait-experiment":
       return { ...state, twoBases: { ...state.twoBases, waitExperiment: message.experiment } };
+    case "set-two-bases-crossing":
+      return { ...state, twoBases: { ...state.twoBases, crossingCriterion: message.criterion } };
+    case "toggle-two-bases-grid":
+      return { ...state, twoBases: { ...state.twoBases, showPairingGrid: !state.twoBases.showPairingGrid } };
     case "set-replay-branch":
       return { ...state, selectiveReplay: { ...state.selectiveReplay, branch: message.branch } };
     case "set-initial-replay-method":

@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import { numbers } from "./i18n.ts";
+import { medianDiscrepancy } from "./figures/two-bases-entropy.ts";
 
 const repository = "https://github.com/fxeqxmulfx/transformer/blob/main/";
 const track = (name: string, label: string) => ({
@@ -194,13 +195,62 @@ export const mechanismExperiments: Article["sections"] = [
     twoBases: "composition",
     closingParagraphs: [
       "With 24 names shuffled, the network got 92.26% on unseen additions and 26.65% on unseen divisions. Where the name actually changed, 10,742 of the 11,040 division-only tests were wrong. In 3,567 of those errors, or 33.2%, it gave the answer from before the shuffle. That leaves 7,175 errors unexplained by the old name.",
-      "The unshuffled logarithm first reached 90% on the overlap at 11,250 updates, compared with 115,000 on the original task. That is a factor of 10.2 in one paired comparison. Renaming changes the function being learned. In particular, this ratio cannot tell us how many updates the original network spent changing basis.",
       "An earlier experiment asked a related question with only sums hidden. All six logarithmic runs met the early criterion for learning addition by a rule, against zero of six random permutations and six of 42 ordinary runs. That experiment used the logarithm itself, reserving 96 for zero. It supplies evidence about the order of learning. Only the new split tests both unseen operations together from the start.",
     ],
     sources: [
       composition,
       track("symmetry", "The earlier logarithmic names and random permutations with only sums hidden"),
       { label: "Scoring saved weights and counting answers from before the shuffle", href: repository + "experiments/capri_milli_mixed/src/why/composition.rs" },
+    ],
+  },
+  {
+    title: "Can spectral entropy predict how long learning takes?",
+    jump: { anchor: "spectral-entropy", label: "Spectral entropy and learning time" },
+    paragraphs: [
+      "The logarithmic names reached 90% on the 2,400 cases with both pairs hidden after 11,250 updates. The original names took 115,000. Shuffling 24 names took 84,500 updates and shuffling 48 took 88,250. Where would you put a shuffle of 72 names? Figure 1 suggests a way to guess using only the arithmetic of the task.",
+      "Take one additive wave of the quotient’s name. Write that wave as a sum of characters of the original quotient over its 96 nonzero values. Square the magnitude of each coefficient to get its share of the power. These 96 shares add to one. If a single character carries everything, the spread is zero. Two equal shares give ln 2. Splitting the power equally among all 96 gives ln 96, about 4.56.",
+      "We can measure this spread with spectral entropy. For each positive share pₖ, multiply it by the natural logarithm of its reciprocal. Add the results to get the entropy H of one wave, in units called nats. We average H over one wave from each of the 48 conjugate pairs. This gives us a way to estimate the difficulty of changing bases before training. It captures the spread of a linear expansion. A nonlinear network can also mix frequencies, as we saw in block 3.",
+    ],
+    equation: "H = ∑ₖ pₖ ln(1/pₖ)",
+    twoBases: "entropy",
+    closingParagraphs: [
+      "Read the four brown dots first. The more widely the wave spreads, the longer the wait. Following that pattern, the shuffle of 72 should fall between 88,250 and 115,000 updates. Now look at the green dot for that run. At 4.0957 nats, it reached 2,183 of 2,400 correct at update 52,500. It beat the shuffle of 48 by 35,750 updates.",
+      "Figure 6 gives a clue. At 40,000 updates, the shuffle of 72 already got 93.18% on new divisions, compared with 25.25% for the shuffle of 48. On new sums both were below 1%. The two networks were at different stages of learning division even though both still failed almost every double holdout.",
+      "Try the second button. The logarithmic run scored 2,348 of 2,400 at update 11,250 but fell to 1,887 at 29,250. From 29,500 through 120,000 it stayed at or above 90% at every check. The ratio between the original and the logarithm drops from 10.2 to 3.9. We chose this second check after seeing the curves.",
+      "These are the first five tasks on seed 200 with 120,000 updates available. At this snapshot the shuffle of 96 had reached only 40,000 updates, with 5 of 2,400 correct. The first four tasks to finish the full schedule, the original and the shuffles of 0, 24 and 48, all got 2,400 of 2,400 at update 441,047. Renaming changes the function being learned, so the timing difference cannot tell us how many updates the original network spent changing basis.",
+    ],
+    sources: [
+      composition,
+      { label: "Computing the character powers and their entropy", href: repository + "experiments/capri_milli_mixed/src/why/composition/split.rs" },
+    ],
+  },
+  {
+    title: "What does the order of the dots leave out?",
+    paragraphs: [
+      "Move the first dot from 11,250 to 29,500 again. The gap shrinks by 18,250 updates, yet the order stays the same. Read the dots from left to right and rank their times from fastest to slowest. You get 1, 3, 4, 2, 5 either way. Spearman’s rank correlation fell from 1 for the four brown dots to 0.70 for all five, and it stays at 0.70 when you move that dot.",
+      "What if we keep the distances too? Try “Show all 25 pairings” in Figure 7. At each of the five entropies we mark every one of the five times. This grid shows what we would get by picking an entropy and a time independently. How different is that grid from the five actual pairs?",
+      "Give nearby dots a similarity close to one and distant dots a similarity close to zero. We use a Gaussian curve on each axis and multiply the two similarities. Add the average similarity within each plot, including self-pairs, then subtract twice the average across plots. The result is the squared maximum mean discrepancy, or MMD².",
+      "To put the axes on comparable scales, take the ten pairwise distances on each axis and use the middle two averaged together as the width. That gives 1.5191 nats and 38,500 updates for the first crossing, or 33,875 for the sustained crossing. How unusual is the observed score among the 5 × 4 × 3 × 2 × 1 = 120 ways to assign times to entropies?",
+    ],
+    table: {
+      caption: "For each choice of widths, count assignments with MMD² at least as large as the observed score. The 120 assignments include the one we observed.",
+      headings: ["Widths", "First 90% MMD²", "Count", "Sustained 90% MMD²", "Count"],
+      rows: [
+        ["Half", "0.09213", "41 of 120", "0.08732", "51 of 120"],
+        ["Median", medianDiscrepancy.first.score, medianDiscrepancy.first.count, medianDiscrepancy.sustained.score, medianDiscrepancy.sustained.count],
+        ["Double", "0.01252", "15 of 120", "0.00972", "23 of 120"],
+      ],
+    },
+    closingParagraphs: [
+      "Look at the middle row. Moving that first dot and recalculating the time width changes the count from 28 to 44. Look down either count column to see how much the choice of width matters. Turning the plot upside down would preserve every distance, so MMD² alone cannot tell us whether a wider spread tends to mean a longer wait.",
+      "We added this comparison after seeing the curves. The five tasks share a seed and matched batches, and the shuffles use nested sets of names. We have no reason to assume that all assignments are equally likely. These counts describe the plot. They give us no p-value.",
+      "Our prediction before training concerned unseen additions alone. We asked whether the rank correlation would be positive across the five logarithmic variants in at least three of four seeds. Figure 7 includes the original task and requires both operations to generalize. Will the shuffle of 72 still beat the shuffle of 48 when we change the seed?",
+    ],
+    sources: [
+      composition,
+      { label: "Rust calculation of both crossing times and all 120 assignments", href: repository + "experiments/capri_milli_convergence/composition_dependence.rs" },
+      { label: "Gretton et al., A Kernel Two-Sample Test, section 2", href: "https://jmlr.org/papers/v13/gretton12a.html" },
+      { label: "Freidling et al., comparing a joint distribution with the product of its marginals (HSIC, Definition 18)", href: "https://proceedings.mlr.press/v139/freidling21a/freidling21a-supp.pdf#page=2" },
     ],
   },
 ];

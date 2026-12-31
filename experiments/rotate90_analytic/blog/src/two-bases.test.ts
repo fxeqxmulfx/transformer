@@ -5,6 +5,8 @@ import { unitsView } from "./figures/two-bases-units.ts";
 import { pairsView } from "./figures/two-bases-pairs.ts";
 import { compositionGroups, compositionView } from "./figures/two-bases-composition.ts";
 import { waitChoices, waitView } from "./figures/two-bases-waits.ts";
+import { entropyReadings, entropyView } from "./figures/two-bases-entropy.ts";
+import { logs } from "./dirichlet.ts";
 import { pairs } from "./two-bases-pairs.ts";
 import { spectraView } from "./figures/two-bases-spectra.ts";
 import { twoBases } from "./two-bases.ts";
@@ -49,7 +51,7 @@ import {
   randomBestShares,
   unitC,
 } from "./two-bases-facts.ts";
-import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
+import { basisFunction, gaussSize, inCharacters, inWaves, wave } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
 import pytorch from "../../../capri_milli_mixed/python/two_bases.py?raw";
 import project from "../../../capri_milli_mixed/python/pyproject.toml?raw";
@@ -99,7 +101,7 @@ describe("the figures", () => {
     let state = initialState("");
     expect(state.twoBases).toEqual({
       kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0",
-      waitExperiment: "decay", compositionGroup: "both",
+      waitExperiment: "decay", compositionGroup: "both", crossingCriterion: "first", showPairingGrid: false,
     });
     state = transition(state, { type: "set-two-bases-function", kind: "character" });
     state = transition(state, { type: "set-two-bases-function", k: 60 });
@@ -139,6 +141,50 @@ describe("the runs", () => {
 });
 
 describe("the paired interventions and the stricter split", () => {
+  it("recovers the two unpermuted entropies from the spectra in Figure 1", () => {
+    function meanEntropy(name: (quotient: number) => number) {
+      let total = 0;
+      for (let frequency = 1; frequency <= 48; frequency++) {
+        const shares = inCharacters(quotient => wave(frequency, name(quotient)));
+        for (const share of shares) if (share > 0) total -= share * Math.log(share);
+      }
+      return total / 48;
+    }
+    expect(meanEntropy(quotient => logs[quotient] + 1)).toBeCloseTo(entropyReadings[0].entropy, 10);
+    expect(meanEntropy(quotient => quotient)).toBeCloseTo(entropyReadings[4].entropy, 10);
+  });
+
+  it("keeps the fifth observation that breaks the ordering of the first four", () => {
+    const start = initialState("");
+    const changed = transition(start, { type: "set-two-bases-crossing", criterion: "sustained" });
+    const first = entropyView(start.twoBases.crossingCriterion);
+    const sustained = entropyView(changed.twoBases.crossingCriterion);
+    expect(first.points.map(point => point.update)).toEqual([11250, 84500, 88250, 52500, 115000]);
+    expect(first.points[3].entropy).toBeGreaterThan(first.points[2].entropy);
+    expect(first.points[3].update).toBeLessThan(first.points[1].update);
+    expect(sustained.points.map(point => point.update)).toEqual([29500, 84500, 88250, 52500, 115000]);
+    expect([first.ratio, sustained.ratio]).toEqual(["10.2", "3.9"]);
+    for (const view of [first, sustained]) {
+      for (const [index, point] of view.points.entries()) {
+        expect(point.update % 250).toBe(0);
+        if (index > 0) {
+          expect(point.position).toBeGreaterThan(view.points[index - 1].position);
+          expect(point.height < view.points[index - 1].height).toBe(point.name !== "Shuffle 72");
+        }
+      }
+    }
+    expect(changed.twoBases.compositionGroup).toBe("both");
+  });
+
+  it("keeps the pairing grid visible when changing the crossing criterion", () => {
+    const shown = transition(initialState(""), { type: "toggle-two-bases-grid" });
+    const changed = transition(shown, { type: "set-two-bases-crossing", criterion: "sustained" });
+    expect(changed.twoBases.showPairingGrid).toBe(true);
+    expect(entropyView(shown.twoBases.crossingCriterion).discrepancy).toEqual({ score: "0.04866", count: "28 of 120" });
+    expect(entropyView(changed.twoBases.crossingCriterion).discrepancy).toEqual({ score: "0.03943", count: "44 of 120" });
+    expect(transition(changed, { type: "toggle-two-bases-grid" }).twoBases.showPairingGrid).toBe(false);
+  });
+
   it("selects each figure independently and keeps the thresholds with the correct runs", () => {
     const original = initialState("");
     const selected = transition(original, { type: "set-two-bases-composition-group", group: "addition" });
@@ -173,7 +219,7 @@ describe("the paired interventions and the stricter split", () => {
   });
 
   it("distinguishes the early readings, endpoint and matched-energy controls", () => {
-    expect(twoBases.sections.flatMap(section => section.twoBases ?? [])).toEqual(["spectra", "route", "units", "pairs", "waits", "composition"]);
+    expect(twoBases.sections.flatMap(section => section.twoBases ?? [])).toEqual(["spectra", "route", "units", "pairs", "waits", "composition", "entropy"]);
     const tables = twoBases.sections.flatMap(section => section.table ?? []);
     const composition = tables.find(table => table.headings.includes("Correct at 441,047"))!;
     const readCount = (cell: string) => Number(cell.replaceAll(",", ""));
@@ -193,7 +239,7 @@ describe("the note", () => {
     const shortcuts = twoBases.sections.flatMap(section => section.jump ?? []);
     expect(twoBases.sectionNavigationTitle).toBeTruthy();
     expect(shortcuts.map(shortcut => shortcut.anchor)).toEqual([
-      "bases", "weight-decay", "two-routes", "interventions", "mechanism", "composition", "proofs", "cooldown",
+      "bases", "weight-decay", "two-routes", "interventions", "mechanism", "composition", "spectral-entropy", "proofs", "cooldown",
     ]);
   });
 

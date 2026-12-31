@@ -31,7 +31,7 @@ export type Topic = keyof typeof topics;
 /** The figures of the Dirichlet note, in reading order. */
 export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons" | "table" | "margins" | "loss";
 /** The figures of the two-bases note, in reading order. */
-export type TwoBasesFigure = "spectra" | "route" | "units" | "pairs" | "waits" | "composition";
+export type TwoBasesFigure = "spectra" | "route" | "units" | "pairs" | "waits" | "composition" | "entropy";
 /** The figures of the Capri-Milli v3 note, in reading order. */
 export type LookupFigure = "accuracy" | "wave" | "ladder";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
