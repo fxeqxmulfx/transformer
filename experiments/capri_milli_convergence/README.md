@@ -51,6 +51,14 @@ denominator transferred the exact answer within the group on over 99% of the tes
 in all three models. Transfer to another group varied substantially across seeds.
 [Four possible answers at the plateau](tracks/four-answers.md)
 
+Does combining characters help predict the time to 90% on hidden additions? At update 10,000,
+fitting task entropy and log multiplicity of the leading character gave a mean absolute error
+of 14,669 updates on seeds 200–202, holding out one seed at a time. Using the three strongest
+characters raised it to 17,546. Their joint phases would separate all 96 nonzero quotients in
+13 of the 15 runs, including every shuffle of 48 and 72. Averaging the other two seeds at the
+same shuffle size gave the lowest error among these comparisons, 12,117 updates.
+[Joint character phases and prediction errors](tracks/character-groups.md)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,
