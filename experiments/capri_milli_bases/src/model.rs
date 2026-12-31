@@ -228,7 +228,19 @@ impl Model {
 
     /// Runs the four blocks over rows of the position after `earlier`, in place, and returns their keys and values.
     /// `observe` gets the number of each state and the rows there.
-    pub fn advance(&self, rows: &mut [f32], earlier: &[Earlier], mut observe: impl FnMut(usize, &[f32])) -> Memory {
+    pub fn advance(&self, rows: &mut [f32], earlier: &[Earlier], observe: impl FnMut(usize, &[f32])) -> Memory {
+        self.advance_with_units(rows, earlier, observe, |_, _| ())
+    }
+
+    /// As in `advance`, with access to the activated units before the down projection of each block.
+    /// The callback receives the zero-based layer and one contiguous slice of units per input row.
+    pub fn advance_with_units(
+        &self,
+        rows: &mut [f32],
+        earlier: &[Earlier],
+        mut observe: impl FnMut(usize, &[f32]),
+        mut intervene: impl FnMut(usize, &mut [f32]),
+    ) -> Memory {
         let mut memory = Memory::default();
         observe(0, rows);
         for (layer, block) in self.blocks.iter().enumerate() {
@@ -245,6 +257,7 @@ impl Model {
             observe(2 * layer + 1, rows);
             let mut units = block.up.apply(rows);
             units.iter_mut().for_each(|unit| *unit = self.program.activate(*unit));
+            intervene(layer, &mut units);
             add_writes(rows, block.down.apply(&units));
             observe(2 * layer + 2, rows);
             memory.keys.push(keys);
