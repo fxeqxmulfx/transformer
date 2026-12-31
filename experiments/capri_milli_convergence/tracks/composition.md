@@ -195,3 +195,17 @@ for seed in 3 4; do
     target/release/capri-milli-mixed why basis-change compensate "runs/transition/s$seed" 441047
 done
 ```
+
+## Follow-up questions after the first results
+
+At 40,000 updates the first shuffle of 24 labels had 40,299/43,680 on hidden additions but only
+11,769/44,160 on hidden divisions. If the model computes the original logarithm and fails to
+rename some labels, the error on changed names should often be the unpermuted answer. Count it
+separately from all other wrong guesses. This check is exploratory. Use all the retained snapshots
+at 40,000 for seed 200.
+
+The phase compensation results used most frequencies. As a stronger test on the same two seeds,
+keep the early intervention fixed and compare downstream corrections from the eight leading
+additive pairs, the eight leading character pairs, and a permuted additive correction. Compare
+the raw energies too. Predict more than 75% restored with eight waves and under 25% with eight
+characters in all four cases. These thresholds were chosen after the broad projection results.
