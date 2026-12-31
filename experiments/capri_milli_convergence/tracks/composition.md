@@ -98,3 +98,42 @@ Before training, mean entropy over the 48 waves was 0.844 nats at zero shuffled 
 The original task gave 4.554 nats. Each nonconstant wave has one power of 1/9,216 and 95 powers of
 97/9,216 there. The original task is therefore more spread out by this measure than these four random
 permutations. The endpoint comparison will test whether this ordering translates into learning time.
+
+## Frequency selection and phase compensation, design before interventions
+
+For the frequency experiment, use the original split on seeds 200–203. Change only the initialization
+of the tied embedding. Draw four distinct frequency pairs uniformly from the squares for one arm and
+two squares with two nonsquares for the other, sharing the first two squares. Add an orthogonal sine
+and cosine signal in a different pair of embedding coordinates per frequency, rescaling the total
+embedding back to its original norm. Target a perturbation with the same Euclidean norm as the original
+embedding before rescaling. For the reverse direction, use character 24 with a perturbation one third
+of the original norm, and the identical perturbation permuted across nonzero residues. Each signal has
+mean zero. The two directions have separate controls. Neither changes optimizer state during training.
+
+At 40,000 updates measure both the intervention's persistence and the response. Count all seeds,
+including incomplete learners. Use the [units-and-waves](units-and-waves.md) definition of the clock,
+the first three feed-forward layers at the denominator, and each unit's contribution to the variance
+of its write. For squares against mixed, predict higher power in the implanted clock frequencies
+than 4/48 in at least six of eight runs and larger excess of the Legendre pairing over parity-matched
+random pairings in at least three of four comparisons. In the reverse direction, character 24 squared
+is the Legendre symbol. Predict a larger absolute imbalance of the clock power on squares and
+nonsquares in the true arm than in the permuted arm for at least three seeds. Check whether the
+character actually gains power at the denominator. This tests the effect of planting one signal in a
+shared input and output table. One cannot infer a direct causal link between internal layers from it.
+
+For a separate test of transmission, use the two available original full-schedule checkpoints of
+[remove-waves](../../capri_milli_remove_waves/README.md), seeds 3 and 4. Fit the state means at every
+quotient on 24 random denominators and all shifts. Test on eight other denominators per nonzero
+quotient and all shifts, using seed 2026 for the single ordering. At the end of block 3, turn the
+characters holding 99% of the joint quotient dependence at the denominator and shift positions
+(keep the shift index). Substitute twice the quotient and, separately, five times the quotient.
+At the shift position after attention 4, before the final feed-forward, estimate the additive waves
+holding 90% of the clean quotient mean averaged over shifts. Predict the difference of those waves
+evaluated at the new and old quotients. Subtract this predicted difference at that position.
+Also subtract it alone, and use an equal-energy control permuted over nonzero quotients.
+
+In all four cases predict that at least 90% of answers will move as specified and at least 80%
+will return to the original answer after compensation, compared with less than 20% for permuted
+compensation. Compare the actual and predicted changes of the downstream mean using cosine similarity
+and squared residual divided by squared actual change. The first two seeds have previously shown a
+response to phase shifts. This test of compensation uses familiar models and new interventions.
