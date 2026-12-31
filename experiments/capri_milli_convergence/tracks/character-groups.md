@@ -81,7 +81,8 @@ done
 ```
 
 Columns 2–5 are indices, 6–9 are normalized shares, 10–13 are successive multiplicities.
-The remaining pairs give retained count and multiplicity at each threshold. The tests check
+Columns 14–19 give retained count and multiplicity at each threshold. Later versions append
+three [quartet powers](quartet-power.md) that play no role in this comparison. The tests check
 all 48 × 48 index pairs by counting matching phases directly.
 
 ## Did a second or third character help?
