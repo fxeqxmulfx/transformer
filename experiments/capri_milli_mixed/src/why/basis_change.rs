@@ -11,6 +11,7 @@
 mod alone;
 mod bends;
 mod between;
+mod compensation;
 mod function;
 mod means;
 mod named;
@@ -157,10 +158,11 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("parts") => take_apart(&args[1..], false),
         Some("bends") => take_apart(&args[1..], true),
+        Some("compensate") => compensation::run(&args[1..]),
         Some("tables") => follow_table(&args[1..]),
         Some("named") => name_values(&args[1..]),
         Some("table") => table(&args[1..]),
         Some("relearn") => relearn::relearn(&args[1..]),
-        _ => Err("usage: why basis-change parts|bends|relearn|named|tables|table ...".into()),
+        _ => Err("usage: why basis-change parts|bends|compensate|relearn|named|tables|table ...".into()),
     }
 }

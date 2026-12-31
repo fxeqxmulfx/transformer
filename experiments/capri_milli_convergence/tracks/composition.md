@@ -157,3 +157,41 @@ RUSTFLAGS="-C target-cpu=native" cargo build --locked --release --manifest-path 
 Each directory in `runs/why/selection/seed-*/` keeps the treatment frequencies, samples, full evaluation at
 40,000 steps and `selection.tsv`. The frequency file in the permuted arm describes the signal before
 permutation. The reader leaves the implanted-wave column empty of a numerical value in both character arms.
+
+## Can a later intervention undo the change to the quotient?
+
+On both original checkpoints, every one of the 74,496 test triples (96 nonzero quotients × 8
+denominators × 97 shifts) started correct. Turning the characters left zero original answers.
+The predicted additive correction then restored every answer. Shuffling that correction across
+quotients with the same total squared length restored only 776 to 890. Applying the correction
+on its own left every answer correct.
+
+| Seed | Multiply by | Moved to predicted answer | Cosine | Relative squared error | Restored | Permuted control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 2 | 74,496 | 0.935 | 0.128 | 74,496 | 786 |
+| 3 | 5 | 74,496 | 0.945 | 0.107 | 74,496 | 776 |
+| 4 | 2 | 74,494 | 0.941 | 0.123 | 74,496 | 776 |
+| 4 | 5 | 74,496 | 0.947 | 0.102 | 74,496 | 890 |
+
+For each quotient x and multiplier u we predicted the state change as the clean wave projection
+at ux minus the same projection at x. For frequency j this advances its phase by
+2πj(u − 1)x/97. We measured the actual change on disjoint denominators and averaged over shifts,
+then compared the concatenated vectors across all quotients. The cosine measures alignment.
+The relative squared error divides the squared norm of the prediction error by the squared norm
+of the actual change. The mean change can be predicted to within 10.2–12.8% by this measure.
+
+All three preregistered answer thresholds held. The intervention used 34 and 40 character pairs
+(counting the real character once) in seeds 3 and 4, and 40 and 29 additive pairs. These are broad
+projections. The correction is supplied with the quotient and can inject information. This experiment
+identifies a predictable response to the early intervention. It leaves open how many waves suffice,
+whether another basis works equally well, and which operations mediate the response. The two multipliers
+reuse the same test examples and the two checkpoints were selected for known phase responses.
+
+Run the FP32 processor experiment from `experiments/capri_milli_mixed` after the release build above.
+Use the final `weights-441047.f32` and `shape.txt` of the original transition runs.
+
+```sh
+for seed in 3 4; do
+    target/release/capri-milli-mixed why basis-change compensate "runs/transition/s$seed" 441047
+done
+```
