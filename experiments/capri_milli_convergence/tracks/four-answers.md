@@ -264,3 +264,20 @@ awk '$2 == "denominator" {
     total[key] += $4
 } END { for (key in total) print key, exact[key], total[key] }' "$output"/{sweep,comparison}.tsv | sort
 ```
+
+### Check the held-out seed
+
+From `experiments/capri_milli_mixed` after both builds, run the comparison with the same
+thresholds and windows on each pair. The first three seeds serve as regression checks.
+The fifth argument `--wait` waits for the two completed training runs, checking once a
+minute. Without it the command requires both endpoints to be available. It never starts
+training or writes to a training directory.
+
+```sh
+for seed in 200 201 202; do ./check_four_answers.sh "$seed" || exit 1; done
+./check_four_answers.sh 203 "$location" target/release/capri-milli-mixed "$reader" --wait
+```
+
+Read `runs/why/composition/transition/check-203/summary.tsv` when complete. The five
+comparisons are reported separately. A missing addition crossing ranks after an observed
+one. Two censored times leave the comparison unresolved.
