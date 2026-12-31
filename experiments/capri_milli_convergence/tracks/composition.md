@@ -237,3 +237,75 @@ for seed in 3 4; do
     target/release/capri-milli-mixed why basis-change compensate "runs/transition/s$seed" 441047 --sparse
 done
 ```
+
+## Reading a completed checkpoint
+
+From `experiments/capri_milli_mixed`, the following commands read the 40,000-update comparison
+and any completed endpoints. The report first uses all triples in each cell for accuracy, in
+percent. The last four columns are the first sampled 90% crossings, in updates. A missing crossing
+ranks last, tied with other censored observations. If every time ties, the correlation is undefined.
+An unfinished task has no row. The diagnostic replays the saved weights and verifies the correct
+counts against the full evaluation before reporting the two subsets of each group.
+
+```sh
+root=runs/why/composition
+rustc --edition 2024 ../capri_milli_convergence/composition_report.rs -o "$root/report"
+"$root/report" "$root" 40000
+"$root/report" "$root" 441047
+for task in original shuffle-0 shuffle-24 shuffle-48 shuffle-72 shuffle-96; do
+    target/release/capri-milli-mixed why composition diagnose "$root/seed-200/$task" 200 "$task" 40000
+done
+```
+
+## First paired comparison at 40,000 updates
+
+On seed 200 the unshuffled logarithm answered 2,386 of the 2,400 double holdouts correctly.
+The original task answered three. Shuffling a subset of 24 names produced a third pattern.
+The network answered most new additions but missed most new divisions.
+
+| Task | Entropy (nats) | Ordinary (%) | Hidden division (%) | Hidden addition (%) | Both correct / 2,400 | First 90% on hidden addition |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 4.5545 | 95.468 | 84.529 | 0.128 | 3 | >40,000 |
+| Logarithm | 0.8439 | 99.718 | 99.735 | 99.446 | 2,386 | 11,250 |
+| Shuffle 24 | 2.8060 | 97.529 | 26.651 | 92.260 | 542 | 21,750 |
+| Shuffle 48 | 3.7454 | 24.920 | 25.245 | 0.000 | 0 | >40,000 |
+| Shuffle 72 | 4.0957 | 95.304 | 93.182 | 0.174 | 2 | >40,000 |
+| Shuffle 96 | 4.1316 | 98.775 | 73.689 | 0.250 | 5 | >40,000 |
+
+All six full evaluations used 357,281 ordinary examples, 44,160 hidden divisions with seen
+additions and 43,680 hidden additions with seen divisions. The 4,111 held-out zero numerators
+are separate. Shuffling a subset can leave fixed points. For example, 71 names changed in
+the shuffle of 72. For the five logarithmic permutations, the rank correlation of entropy with
+the first sampled 90% on hidden additions is 0.8944 with three times tied at the censoring limit.
+One seed and two observed crossings cannot distinguish a smooth trend from a change between
+learning strategies. The accuracy at a fixed update need not increase with concentration.
+
+**Does the old logarithmic answer explain the mistakes?** In the shuffle of 24, all 24 selected
+names moved. Among the 11,040 division-only tests of changed names, 298 were right, versus
+11,471 of 33,120 with unchanged names. Of the 11,040 − 298 = 10,742 mistakes on changed names,
+3,567 (33.2%) matched the answer before permutation. On the double holdouts with changed names
+the corresponding count was 179 of 590 mistakes. With 48, 72 and 96 selected names, the old
+answer accounts for 101 of 16,625, 71 of 2,188 and 5 of 11,619 division-only mistakes. The old
+answer explains part of the effect at 24. Even for unchanged names the model missed most unseen
+divisions there. Replaying the saved weights reproduced all 24 full held-out counts in the table.
+
+### What happened when the original task had more time?
+
+On the same seed, the first sampled 90% on unseen divisions came at update 47,750
+(14,846/16,384) and on unseen additions at 112,250 (14,901/16,384). The intersection
+crossed at 115,000 (2,168/2,400), compared with 11,250 (2,348/2,400) for the logarithm.
+At 120,000 the original task had 2,372/2,400. The large early difference therefore includes
+a delay in learning. A first crossing need not persist. The endpoint predictions concern
+441,047 updates and the specified independent seeds.
+
+```sh
+for task in original shuffle-0; do
+    echo "$task"
+    awk 'NR > 1 && $1 <= 120000 {
+        for (column = 8; column <= 14; column += 3)
+            if (10 * $column >= 9 * $(column + 1) && !seen[column]++)
+                print $1, column, $column, $(column + 1)
+        if ($1 == 120000) print $1, "both", $14, $15
+    }' "runs/why/composition/seed-200/$task/samples.tsv"
+done
+```

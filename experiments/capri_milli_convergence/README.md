@@ -23,6 +23,19 @@ get there, what sets the times, and when does it fail?
 | `cohort/s100` to `s131` | 100–131 | the seed alone; rate 0.01, decay 0.01, 500 hidden pairs, stopped at 160,000 of 441,047 updates |
 | [Composition](tracks/composition.md) | 200–231, with paired tasks for 200–203 | Hide divisions and additions independently from initialization through cooldown and score their intersection separately. |
 
+## Does the network pass the quotient from one basis to the other?
+
+On two previously trained models, rotating the multiplicative characters after block 3 changed the
+answer as if the quotient had been multiplied by 2 or 5. After the next attention layer, a correction
+using eight additive frequency pairs restored 92.94–100% of the original answers. Eight character
+pairs at matched energy restored 0–5.37%. Both corrections used the known quotient. This tests
+how the change propagates at one position in those models.
+
+On the new split at 40,000 updates, seed 200 got 3 of 2,400 cases with both pairs hidden. The same
+seed got 2,386 when the addition used the quotient's logarithmic name. By 120,000 updates the
+original task reached 2,372. Other seeds and the full schedule are still pending.
+[Protocol, controls and counts](tracks/composition.md)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,

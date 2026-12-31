@@ -20,6 +20,9 @@ const SAVE_INTERVAL: usize = 10_000;
 
 pub fn run(arguments: &[String]) -> Result<()> {
     match arguments {
+        [command, directory, seed, task, update] if command == "diagnose" => {
+            diagnose(Path::new(directory), seed.parse()?, task, update.parse()?)
+        }
         [command, seed, task] if command == "geometry" => {
             let names = naming(seed.parse()?, task)?;
             let [entropy, maximum, concentration] = geometry(&names);
@@ -29,7 +32,11 @@ pub fn run(arguments: &[String]) -> Result<()> {
         [command, directory, seed, task, stop] if command == "train" => {
             train(Path::new(directory), seed.parse()?, task, stop.parse()?)
         }
-        _ => Err("usage: why composition geometry SEED TASK | train DIRECTORY SEED TASK STOP".into()),
+        _ => Err(concat!(
+            "usage: why composition geometry SEED TASK | train DIRECTORY SEED TASK STOP",
+            " | diagnose DIRECTORY SEED TASK UPDATE"
+        )
+        .into()),
     }
 }
 
@@ -192,5 +199,61 @@ fn train(directory: &Path, seed: u32, task: &str, stop: usize) -> Result<()> {
     reports.push('\n');
     replace(directory, &format!("full-{done}.tsv"), reports.as_bytes())?;
     println!("full\t{final_line}");
+    Ok(())
+}
+
+/// Replay frozen weights and distinguish a missed renaming from other mistakes.
+/// Ties go to the first candidate, matching the scoring kernel.
+fn diagnose(directory: &Path, seed: u64, task: &str, update: usize) -> Result<()> {
+    let settings = fs::read_to_string(directory.join("settings.txt"))?;
+    let names = naming(seed, task)?;
+    if !settings.starts_with(&format!("composition 1\nseed {seed}\ntask {task}\n"))
+        || !settings.contains(&format!("names {names:?}\n"))
+    {
+        return Err("the task or seed differs from the saved model".into());
+    }
+    let shape = Shape::new(128, 4, 128, 4).check()?;
+    let weights: Vec<f32> =
+        crate::analysis::weights_of(directory, update, shape)?.into_iter().map(|weight| weight as f32).collect();
+    let cuda = Cuda::new()?;
+    let mut model = Recipe::new(&cuda, shape, &weights, 2048, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
+    let logarithm = naming(seed, "shuffle-0")?;
+    let inverses = data::inverses();
+    let split = Split::new(seed, &names)?;
+    let evaluation = fs::read_to_string(directory.join(format!("full-{update}.tsv")))?;
+    let totals: Vec<_> = evaluation.lines().nth(1).ok_or("missing scores")?.split('\t').collect();
+    if totals.len() != 1 + 3 * LABELS.len() || totals[0].parse::<usize>()? != update {
+        return Err("incomplete scores or wrong update".into());
+    }
+    println!("task\tgroup\tchanged\tcount\tcorrect\tunpermuted_errors");
+    for group in 1..=4 {
+        let mut counts = [[0usize; 3]; 2];
+        for rows in split.groups[group].chunks(SCORE_WINDOWS) {
+            let windows: Vec<_> = rows.iter().map(|&row| asked(row, false).0).collect();
+            let logits = model.last_logits(&windows)?;
+            for (&[numerator, denominator, shift, answer], scores) in
+                rows.iter().zip(logits.chunks_exact(crate::model::P))
+            {
+                let quotient = numerator * inverses[denominator as usize] % crate::model::P as u32;
+                let previous = (logarithm[quotient as usize] + shift as usize) % crate::model::P;
+                let winner = (0..scores.len())
+                    .reduce(|best, next| if scores[next] > scores[best] { next } else { best })
+                    .unwrap();
+                let correct = winner == answer as usize;
+                let row = &mut counts[usize::from(previous != answer as usize)];
+                row[0] += 1;
+                row[1] += usize::from(correct);
+                row[2] += usize::from(!correct && winner == previous);
+            }
+        }
+        if counts[0][1] + counts[1][1] != totals[1 + 3 * group].parse::<usize>()?
+            || counts[0][0] + counts[1][0] != totals[2 + 3 * group].parse::<usize>()?
+        {
+            return Err(format!("{} differs from checkpoint evaluation", LABELS[group]).into());
+        }
+        for (changed, [total, correct, previous]) in counts.into_iter().enumerate() {
+            println!("{task}\t{}\t{changed}\t{total}\t{correct}\t{previous}", LABELS[group]);
+        }
+    }
     Ok(())
 }
