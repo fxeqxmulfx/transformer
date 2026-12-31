@@ -42,6 +42,12 @@ Among the first five tasks observed through 120,000, this reversal survives requ
 later check in the window. A kernel comparison of entropy and time is sensitive to the scale used.
 [Protocol, controls and counts](tracks/composition.md)
 
+Why did the shuffle of 48 take longer than the shuffle of 72 to generalize addition? On seeds
+200–202 it spent longer near 25% on ordinary test triples. At a checkpoint chosen for each seed,
+the four highest scores were exactly the four answers associated with one group of quotients on
+71–79% of these triples. With 72 shuffled names the highest rate in the same window was below 1%.
+[Four possible answers at the plateau](tracks/four-answers.md)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,
