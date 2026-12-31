@@ -74,6 +74,13 @@ occupied the top two places on 84.06% of ordinary triples and 82.59% with hidden
 The same concentration was absent from the other two seeds at the sampled checkpoints.
 [From four answers to two](tracks/quartet-power.md#from-four-answers-to-two-on-seed-202)
 
+Would removing these distinctions bring the earlier mistakes back? Subtracting the
+relevant components of the mean unit activations at the denominator had little effect
+on the predicted errors at 40,000 and 50,000 on seed 202. At 120,000, however, removing
+the odd component on shuffle 48 sent 82.5–94.6% of newly wrong ordinary answers to the
+opposite quotient across seeds 200–202. With 72 names shuffled the range was 1.2–26.7%.
+[Interventions on quartet distinctions](tracks/quartet-intervention.md)
+
 ## What ends the standstill?
 
 Give the network the quotient `x = a / b` as an input. In eight paired seeds, the exit comes around update 500,
