@@ -137,3 +137,23 @@ will return to the original answer after compensation, compared with less than 2
 compensation. Compare the actual and predicted changes of the downstream mean using cosine similarity
 and squared residual divided by squared actual change. The first two seeds have previously shown a
 response to phase shifts. This test of compensation uses familiar models and new interventions.
+
+## Reproducing the frequency comparison
+
+From `experiments/capri_milli_mixed`, build the trainer and the independent processor reader.
+The four conditions, `squares`, `mixed`, `character` and `permuted`, use the original quotient labels.
+The reader computes the clock from all triples in FP32. It weights unit shares by their contribution to
+the variance and compares the Legendre pairing with 1,000 random pairings preserving parity. The reported
+imbalance is the absolute difference between the proportions of clock power in the two square classes.
+A high proportion on an implanted set can occur even when the total clock signal is small. Inspect the
+full test scores too. The table is tied, and either input or output changes may influence the result.
+
+```sh
+cargo build --locked --release
+RUSTFLAGS="-C target-cpu=native" cargo build --locked --release --manifest-path ../capri_milli_convergence/units_and_waves/Cargo.toml
+./selection.sh
+```
+
+Each directory in `runs/why/selection/seed-*/` keeps the treatment frequencies, samples, full evaluation at
+40,000 steps and `selection.tsv`. The frequency file in the permuted arm describes the signal before
+permutation. The reader leaves the implanted-wave column empty of a numerical value in both character arms.

@@ -3,6 +3,7 @@
 //!     units-and-waves read THREADS FOLDER WEIGHT_FILE...
 //!     units-and-waves report READING...
 //!     units-and-waves link READING... -- CLOCK...
+//!     units-and-waves selection THREADS RUN_DIRECTORY...
 //!     units-and-waves products WEIGHT_FILE...
 //!     units-and-waves theorems FOLDER WEIGHT_FILE...
 //!
@@ -47,6 +48,7 @@ fn main() -> Outcome {
             let middle = files.iter().position(|file| *file == "--").ok_or("no -- before the clocks")?;
             link(&files[..middle], &files[middle + 1..])
         }
+        ["selection", threads, folders @ ..] if !folders.is_empty() => selection(threads.parse()?, folders),
         ["products", files @ ..] if !files.is_empty() => {
             println!("run | by what a unit writes: function of a / b, best product, the same beside sums, on products | all alike");
             files.iter().try_for_each(|file| Ok(products::report(file)?))
@@ -146,4 +148,42 @@ fn print_links(networks: &[Units], clocks: &[Waves]) {
             clocks.len() - 1
         );
     }
+}
+
+/// Read the clock and the first three feed-forward layers independently of the training program.
+fn selection(threads: usize, folders: &[&str]) -> Outcome {
+    if threads == 0 {
+        return Err("selection requires at least one thread".into());
+    }
+    println!("directory\taccuracy\timplanted_wave_power\tpair_excess\tcharacter_24_power\tsquare_imbalance");
+    let logarithms = spectrum::logarithms();
+    for folder in folders {
+        let directory = Path::new(folder);
+        let planted = std::fs::read_to_string(directory.join("frequencies.txt"))?
+            .split_whitespace()
+            .map(str::parse::<usize>)
+            .collect::<Result<Vec<_>, _>>()?;
+        if !(planted.len() == 4 || planted == [24]) || planted.iter().any(|number| !(1..=48).contains(number)) {
+            return Err("unexpected planted frequencies".into());
+        }
+        let reading = network::read(&directory.join("weights-40000.f32"), threads)?;
+        let units = Units::of(&reading, false);
+        let [paired, random, _] = units.legendre_pairs(true, &mut Random(2026));
+        let excess = paired - random;
+        let character = units.sizes.iter().zip(&units.shares).map(|(weight, powers)| weight * powers[23]).sum::<f64>();
+        let imbalance = reading
+            .waves
+            .iter()
+            .enumerate()
+            .map(|(index, &power)| if logarithms[index + 1] % 2 == 0 { power } else { -power })
+            .sum::<f64>()
+            .abs();
+        let implanted = if planted.len() == 4 {
+            format!("{:.8}", planted.iter().map(|frequency| reading.waves[frequency - 1]).sum::<f64>())
+        } else {
+            "NA".to_string()
+        };
+        println!("{folder}\t{:.8}\t{implanted}\t{excess:.8}\t{character:.8}\t{imbalance:.8}", reading.right);
+    }
+    Ok(())
 }

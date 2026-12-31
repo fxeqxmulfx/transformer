@@ -21,7 +21,7 @@ fn logarithms() -> Names {
 
 /// Shuffle within a prefix of one random ordering of the nonzero labels.
 pub fn naming(seed: u64, task: &str) -> Result<Names> {
-    if task == "original" {
+    if matches!(task, "original" | "squares" | "mixed" | "character" | "permuted") {
         return Ok(std::array::from_fn(|number| number));
     }
     let size: usize = task.strip_prefix("shuffle-").ok_or("expected original or shuffle-COUNT")?.parse()?;

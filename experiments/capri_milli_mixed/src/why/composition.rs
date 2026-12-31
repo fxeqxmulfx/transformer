@@ -1,6 +1,7 @@
 //! Measure independent generalization on both operations through the full schedule.
 //! See experiments/capri_milli_convergence/tracks/composition.md.
 
+mod planting;
 mod split;
 
 use crate::data::{self, Row};
@@ -152,8 +153,12 @@ fn train(directory: &Path, seed: u32, task: &str, stop: usize) -> Result<()> {
     let split = Split::new(seed_number, &names)?;
     let training = &split.groups[0];
     let cuda = Cuda::new()?;
-    let mut model = Recipe::new(&cuda, shape, &data::initial(seed, shape), run.batch, SCORE_WINDOWS, EVERY)?
-        .with_trainer(Trainer::Fused);
+    let mut weights = data::initial(seed, shape);
+    let frequencies = planting::apply(&mut weights, shape.width, seed_number, task);
+    if !frequencies.is_empty() {
+        replace(directory, "frequencies.txt", frequencies.join(" ").as_bytes())?;
+    }
+    let mut model = Recipe::new(&cuda, shape, &weights, run.batch, SCORE_WINDOWS, EVERY)?.with_trainer(Trainer::Fused);
     let mut done = restore(directory, &mut model, shape)?;
     if done > stop {
         return Err("checkpoint beyond requested stop".into());
