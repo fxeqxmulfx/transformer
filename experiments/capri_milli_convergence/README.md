@@ -21,6 +21,7 @@ get there, what sets the times, and when does it fail?
 | Runs, under `../capri_milli_mixed/runs/why/` | Seeds | What differs |
 | --- | --- | --- |
 | `cohort/s100` to `s131` | 100–131 | the seed alone; rate 0.01, decay 0.01, 500 hidden pairs, stopped at 160,000 of 441,047 updates |
+| [Composition](tracks/composition.md) | 200–231, with paired tasks for 200–203 | Hide divisions and additions independently from initialization through cooldown and score their intersection separately. |
 
 ## What ends the standstill?
 

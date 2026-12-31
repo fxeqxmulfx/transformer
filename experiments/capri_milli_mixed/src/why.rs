@@ -5,6 +5,7 @@ mod basis_change;
 mod batch_noise;
 mod characters;
 mod clock_waves;
+mod composition;
 mod data_size;
 mod depth;
 mod division_first;
@@ -32,6 +33,7 @@ pub fn why(args: &[String]) -> Result<()> {
         "feedback-loop" => feedback_loop::run(rest),
         "roads" => roads::run(rest),
         "clock-waves" => clock_waves::run(rest),
+        "composition" => composition::run(rest),
         "basis-change" => basis_change::run(rest),
         "symmetry" => symmetry::run(rest),
         "data-size" => data_size::run(rest),
