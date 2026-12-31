@@ -309,3 +309,31 @@ for task in original shuffle-0; do
     }' "runs/why/composition/seed-200/$task/samples.tsv"
 done
 ```
+
+### First full schedule on the original task
+
+Seed 200 got all 2,400 double holdouts right at 441,047. It missed one ordinary example and one
+addition with a familiar division. Every division-only example, every zero numerator and every
+training example was correct. The two mistakes give 903,262/903,264 over the entire table in BF16.
+
+| Test | Correct | Total |
+| --- | ---: | ---: |
+| Training | 451,632 | 451,632 |
+| Ordinary | 357,280 | 357,281 |
+| Hidden division | 44,160 | 44,160 |
+| Hidden addition | 43,679 | 43,680 |
+| Both hidden | 2,400 | 2,400 |
+| Held-out zero | 4,111 | 4,111 |
+
+Read the counts with `cat runs/why/composition/seed-200/original/full-441047.tsv` in
+`experiments/capri_milli_mixed`. From 144,000 through 300,000 all 625 evaluations of the
+intersection reached at least 99%, including 45 perfect scores. That interval was selected
+after looking at the curve. These repeated observations count as one seed for the prediction.
+
+```sh
+awk 'NR > 1 && $1 >= 144000 && $1 <= 300000 {
+    count++
+    passed += (100 * $14 >= 99 * $15)
+    perfect += ($14 == $15)
+} END { print count, passed, perfect }' runs/why/composition/seed-200/original/samples.tsv
+```

@@ -33,7 +33,8 @@ how the change propagates at one position in those models.
 
 On the new split at 40,000 updates, seed 200 got 3 of 2,400 cases with both pairs hidden. The same
 seed got 2,386 when the addition used the quotient's logarithmic name. By 120,000 updates the
-original task reached 2,372. Other seeds and the full schedule are still pending.
+original task reached 2,372. At the end of the schedule, update 441,047, this seed got all 2,400
+right and made two mistakes elsewhere in the full table. Replication across seeds is pending.
 [Protocol, controls and counts](tracks/composition.md)
 
 ## What ends the standstill?
@@ -75,8 +76,9 @@ the mean pace was close to zero across eight seeds. The weights that implement t
 the loss sees no direct contribution from it.
 [Table development](tracks/table-ripening.md) · [Feedback](tracks/feedback-loop.md) · [Basis change](tracks/basis-change.md)
 
-In a separate intervention, multiplying weight decay by four shortened the wait to 28% of the control wait
-across six seeds. Without decay, none of five seeds switched in a window 1.4 times the control wait. The settled
+In six seeds chosen for an eventual switch, multiplying weight decay by four shortened the wait to 50%
+accuracy on hidden pairs. The median ratio to the original wait was 0.28. Without decay, none of five
+seeds switched in a window 1.4 times the control wait. The settled
 clock had lower training loss than the preceding table in all 19 compared seeds. Across seeds, the more expensive
 table switched earlier in only a quarter of comparable pairs. At a fixed parameter count, a wider two-block network
 could learn the task. In the narrower two-block follow-up, one of five seeds crossed 10% on hidden pairs by
@@ -94,9 +96,10 @@ stability near a table. [Decay and leads](tracks/leads-by-decay.md) · [Cost by 
 
 Other results describe which characters a product unit can carry, which simplified real factorisations
 converge, and when small optimizer steps preserve correct answers. At the measured rate of 0.01 only two or
-three of 4,096 AdamW steps per tested seed met the step certificate. Lowering the rate tenfold after update
-400,000 reduced the mean number of wrong answers after a further 1,000 updates from 1,281 to 2.0, out of
-41,058 scored seen triples per seed. The existing noise model misses the timing of those last errors.
+three of 4,096 AdamW steps per tested seed met the step certificate. Restarting at update 400,000 with a
+common 300-update lead-in, we compared 1,000 further updates at the original rate and a tenth of it.
+On 41,058 seen triples per seed, the **total** mistakes across ten seeds averaged 1,281.2 and 2.0
+respectively over the last ten evaluations. The existing noise model misses the timing of those last errors.
 [Units and waves](tracks/units-and-waves.md) · [Real factors](tracks/real-factors.md) ·
 [Optimizer steps](tracks/optimizer-steps.md) · [Stability of correct answers](tracks/stays-right.md) ·
 [Cooldown](tracks/cooldown.md)
