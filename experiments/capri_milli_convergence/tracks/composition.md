@@ -337,3 +337,98 @@ awk 'NR > 1 && $1 >= 144000 && $1 <= 300000 {
     perfect += ($14 == $15)
 } END { print count, passed, perfect }' runs/why/composition/seed-200/original/samples.tsv
 ```
+
+### Does the entropy ordering survive a different definition of the crossing?
+
+Figure 7 of the two-bases article uses the first five seed-200 variants with 120,000 updates
+available. Each has 480 observations of all 2,400 double holdouts. The first time at least 2,160
+answers are correct gives one measure. For a second, take the first check after the last miss
+of that threshold through update 120,000. This common window and the second measure were
+chosen after observing the curves.
+
+| Naming | Mean entropy in nats | First 90% | Correct then | At least 90% from here through 120,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Logarithm | 0.8439 | 11,250 | 2,348 | 29,500 |
+| Shuffle 24 | 2.8060 | 84,500 | 2,163 | 84,500 |
+| Shuffle 48 | 3.7454 | 88,250 | 2,199 | 88,250 |
+| Shuffle 72 | 4.0957 | 52,500 | 2,183 | 52,500 |
+| Original | 4.5545 | 115,000 | 2,168 | 115,000 |
+
+The initial four runs, excluding the shuffle of 72, had strictly increasing first crossing times
+in entropy order. The fifth run broke that ordering. In the order of the table the ranks of
+the first crossing times are 1, 3, 4, 2, 5. The sum of squared differences from 1, 2, 3, 4, 5
+is 0 + 1 + 1 + 4 + 0 = 6. Spearman’s correlation is 1 − 6 × 6 / (5 × 24) = 0.70.
+At this comparison the shuffle of 96 had only 40,000 updates. Its crossing time is unknown.
+
+The logarithmic run fell to 1,887 correct at 29,250 and recovered to 2,398 at 29,500.
+The original-to-logarithm ratio
+therefore falls from 115,000 / 11,250 ≈ 10.2 to 115,000 / 29,500 ≈ 3.9. These are paired tasks
+on one seed. Prediction 2 above uses a different test group and the five logarithmic variants.
+
+From `experiments/capri_milli_mixed` run the following to check the five points.
+
+```sh
+for task in shuffle-0 shuffle-24 shuffle-48 shuffle-72 original; do
+    directory="runs/why/composition/seed-200/$task"
+    echo "$task"
+    grep '^geometry ' "$directory/settings.txt"
+    awk 'NR > 1 && $1 <= 120000 {
+        if ($1 != 250 * ++count || NF != 19 || $15 != 2400) exit 1
+        if ($14 < 2160) last_below = $1
+        else if (!first) { first = $1; correct = $14 }
+    } END {
+        if (count != 480 || !first || last_below == 120000) exit 1
+        print first, correct, last_below + 250
+    }' "$directory/samples.tsv" || exit 1
+done
+```
+
+### How much do the five observed pairings matter?
+
+Spearman's correlation stays at 0.70 under both crossing rules. It sees the ranks, so it
+misses the move from 11,250 to 29,500. To keep the distances, we added this exploratory
+comparison after observing the runs. It leaves the predictions above unchanged.
+
+Give each observed point (entropy, time) mass 1/5. Call this distribution P. Independently
+choosing one of the five entropies and one of the five times gives Q, with mass 1/25 on each
+grid point. These 25 combinations reuse the five observations. For two points, divide the
+entropy difference by the entropy width and the time difference by the time width. Square
+both ratios and add to obtain the squared distance. The Gaussian similarity is the exponential
+of minus half that sum.
+
+For each distribution take the mean similarity over all ordered pairs, including self-pairs.
+Add these two means, then subtract twice the mean similarity between P and Q. This is the
+empirical squared [maximum mean discrepancy](https://jmlr.org/papers/v13/gretton12a.html)
+(MMD²). Comparing the joint distribution to the product of its marginals this way gives
+[HSIC with a product kernel](https://proceedings.mlr.press/v139/freidling21a/freidling21a-supp.pdf#page=2)
+with the biased empirical normalization. The code expands the same sum with weights P − Q.
+Reflecting every time around the center of the window leaves all distances unchanged and
+reverses the Spearman sign. MMD² alone cannot give the direction.
+
+On each axis take the median of the ten distances between distinct tasks, averaging the
+middle two. The widths are 1.519078 nats and either 38,500 updates for first crossings or
+33,875 for sustained ones. Multiply both by the factor in the first column. Reassign the five
+times in all 5 × 4 × 3 × 2 × 1 = 120 orders at those fixed widths. Count scores at least as
+large as observed, including the observed order and allowing 10⁻¹² for rounding.
+
+| Width factor | First MMD² | At least as large | Sustained MMD² | At least as large |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.5 | 0.09213428 | 41/120 | 0.08732084 | 51/120 |
+| 1 | 0.04866294 | 28/120 | 0.03942874 | 44/120 |
+| 2 | 0.01251950 | 15/120 | 0.00972352 | 23/120 |
+
+The observed pairing stands out more at larger widths. The task variants share a seed,
+batches and nested subsets of names. We have no basis for treating the times as exchangeable
+across these tasks. The counts describe this set of assignments. We draw no p-value or
+causal inference from them. The 480 checks on a run locate its crossing and give one time.
+
+From `experiments/capri_milli_mixed`, reproduce the comparison on this fixed set of five tasks.
+The program stops if any time is censored or any scheduled check in the window is missing.
+
+```sh
+source_file=../capri_milli_convergence/composition_dependence.rs
+rustc --edition 2024 --test "$source_file" -o runs/why/composition/dependence_tests
+runs/why/composition/dependence_tests
+rustc --edition 2024 "$source_file" -o runs/why/composition/dependence
+runs/why/composition/dependence runs/why/composition/seed-200
+```

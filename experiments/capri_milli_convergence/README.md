@@ -35,6 +35,11 @@ On the new split at 40,000 updates, seed 200 got 3 of 2,400 cases with both pair
 seed got 2,386 when the addition used the quotient's logarithmic name. By 120,000 updates the
 original task reached 2,372. At the end of the schedule, update 441,047, this seed got all 2,400
 right and made two mistakes elsewhere in the full table. Replication across seeds is pending.
+
+On this seed, shuffling 72 logarithmic names spread the wave power more widely than shuffling 48,
+yet the first 90% on both hidden pairs came 35,750 updates earlier (52,500 versus 88,250).
+Among the first five tasks observed through 120,000, this reversal survives requiring 90% at every
+later check in the window. A kernel comparison of entropy and time is sensitive to the scale used.
 [Protocol, controls and counts](tracks/composition.md)
 
 ## What ends the standstill?
