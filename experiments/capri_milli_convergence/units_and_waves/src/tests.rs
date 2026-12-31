@@ -26,6 +26,22 @@ fn product_unit(characters: &[(usize, f64)], phase: f64) -> Unit {
 }
 
 #[test]
+fn separate_characters_with_the_same_four_quotients_per_phase() {
+    let first = product_unit(&[(4, 1.0)], 0.0);
+    let second = product_unit(&[(44, 1.0)], 0.0);
+    let mut third = product_unit(&[(11, 1.0)], 0.0);
+    third.written *= 2.0;
+    let powers = character_powers(&[first, second, third]);
+    let total = powers.iter().sum::<f64>();
+    for character in [4, 44] {
+        assert_eq!(greatest_common_divisor(character, ORDER), 4);
+        assert!((powers[character - 1] / total - 0.25).abs() < 1e-9);
+    }
+    assert_eq!(greatest_common_divisor(11, ORDER), 1);
+    assert!((powers[10] / total - 0.5).abs() < 1e-9);
+}
+
+#[test]
 fn quotients_divide() {
     for (place, quotient) in quotients().into_iter().enumerate() {
         assert_eq!(quotient * (place % DENOMINATORS + 1) % MODULUS, place / DENOMINATORS);

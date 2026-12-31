@@ -64,6 +64,74 @@ the identity of the most common wrong answers.
    updates. Record a missing crossing as censored through 441,047. If both are missing the
    ordering is unresolved.
 
+## Does the group survive unseen divisions?
+
+The first follow-up in commit `4954b2c3f` passed on all three models. For the other two
+tests below, which hide addition, the same comparison was exploratory. All four tests use
+the checkpoint selected on ordinary triples. Each entry counts wrong winners in the group
+divided by all wrong winners.
+
+| Seed | Hidden division | Hidden addition | Both hidden |
+| --- | ---: | ---: | ---: |
+| 200 | 12,106 / 12,257 | 16,225 / 16,384 | 2,381 / 2,400 |
+| 201 | 12,098 / 12,610 | 15,824 / 16,383 | 2,300 / 2,400 |
+| 202 | 12,055 / 12,204 | 16,259 / 16,384 | 2,384 / 2,400 |
+
+On the double holdouts the network never picked the correct answer at these steps. It
+nevertheless picked one of its three companions at least 2,300 / 2,400 times. The four
+candidates need not all get high scores here. The exact set occupied the first four places
+on only 23, 37 and 41 double holdouts. Knowing which sums were withheld could suppress the
+correct answer. This would explain why guessing uniformly within a group fails on this test.
+
+## What do the units at the denominator encode?
+
+At update 30,000, use the [unit analysis](units-and-waves.md) on all 384 feed-forward units
+in the first three blocks at the denominator. Average a unit over the denominators of each
+nonzero quotient. Split the variance of those means between the 48 conjugate character pairs,
+weighting each unit by its contribution as in `Unit::size`. Sum the weighted powers before
+dividing by their total. The leading index is the character pair with the largest share.
+This FP32 measurement of the saved weights is separate from the BF16 answer counts.
+
+| Seed | Leading index and share, shuffle 48 | Leading index and share, shuffle 72 | Checks at 20–30%, 48 vs 72 | First 90% on hidden addition, 48 vs 72 |
+| --- | ---: | ---: | ---: | ---: |
+| 200 | 4 (79.1%) | 11 (75.0%) | 48 vs 2 | 83,500 vs 52,500 |
+| 201 | 4 (66.7%) | 5 (8.8%) | 169 vs 22 | 97,500 vs 55,250 |
+| 202 | 44 (81.5%) | 24 (74.9%) | 62 vs 7 | 78,750 vs 48,250 |
+
+Count ordinary checks in [20%, 30%) among the 320 checks through 80,000. These counts
+measure time in the band even if a run leaves it and returns. The time differences in this
+band are 11,500, 36,750 and 13,750 updates. The leads on new additions are 31,000, 42,250
+and 30,500. The plateau accounts for only part of the timing difference in this comparison.
+
+The quantity that matters for a single character with index k is the number of quotients
+that produce the same phase, gcd(k, 96). The first positive exponent shift that gives an
+integer number of turns is 96 / gcd(k, 96), leaving gcd(k, 96) identical phases per group.
+This is a property of a learned component. The spectral entropy of the task averages over
+all waves before training and does not say which component the network will use.
+
+One of the twelve other runs also had a leading character of multiplicity four. On seed 201,
+shuffle 96, character 4 held 70.8% but the exact set peaked at only 1,220 / 16,384 and there
+were 21 checks in the band. Conversely character 24 on seed 202, shuffle 72, leaves 24
+possibilities per phase, yet that network learned quickly. Other characters, layers and
+positions can supply the missing distinctions. The leading character alone is insufficient.
+
+## Can the denominator carry the group to the output?
+
+Before attempting a swap, fix the above three plateau checkpoints and update 120,000 of the
+same three shuffles of 48. For each nonzero quotient, denominators 1, 2, 3 and 4, and all
+shifts, form a donor by multiplying the numerator by 5 (another group) or 22 (same group).
+At the shift, replace the keys and values from the denominator in all layers with the donor's.
+Keep all keys and values from the numerator unchanged. Also try the reverse swap as a control.
+The denominator token itself is identical in each pair. Test all 96 × 4 × 97 = 37,248
+contexts, mixing training and test examples. These are interventions on already selected
+networks and examples, with no extra training.
+
+For multiplication by 5, predict more than 80% of denominator swaps land in the donor group
+at the plateau, against under 20% for numerator swaps. Predict under 40% give the donor's
+exact answer for denominator swaps by either multiplier at the plateau, rising above 85% at
+120,000. Evaluate each prediction on each seed. This checks the route of information, leaving
+open why training selects that route and how long a different route would have taken.
+
 ## Reproduction
 
 From `experiments/capri_milli_mixed`, replay the BF16 model on the fixed samples. Each
@@ -100,4 +168,23 @@ for file in "$output"/seed-20[012]-*.tsv; do
          }
          END { print FILENAME, step, maximum, correct, errors, 16384 - correct }' "$file"
 done
+```
+
+Use the same directories to recover the other three tests at the selected steps, the time
+in the band and the independent reading of the weights.
+
+```sh
+awk '($1 == 200 && $3 == 40000) || ($1 == 201 && $3 == 60000) || ($1 == 202 && $3 == 30000) {
+    if (!$5) { errors = $6 - $7; wrong = $21; four = $13 }
+    else print $1, $4, wrong + $21, errors + $6 - $7, four + $13
+}' "$output"/seed-20[012]-shuffle-48.tsv
+for file in "$location"/seed-20[012]/shuffle-*/samples.tsv; do
+    awk 'NR > 1 && $1 <= 80000 && 5 * $5 >= $6 && 10 * $5 < 3 * $6 { checks++ }
+         END { print FILENAME, checks + 0 }' "$file"
+done
+package=../capri_milli_convergence/units_and_waves
+RUSTFLAGS="-C target-cpu=native" cargo build --manifest-path "$package/Cargo.toml" --release --locked
+RUSTFLAGS="-C target-cpu=native" cargo test --manifest-path "$package/Cargo.toml" --release --locked
+reader="$package/target/release/units-and-waves"
+"$reader" characters "$location"/seed-20[012]/*/weights-30000.f32
 ```

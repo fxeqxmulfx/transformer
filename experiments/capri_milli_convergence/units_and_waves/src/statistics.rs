@@ -23,6 +23,18 @@ pub fn greatest_common_divisor(left: usize, right: usize) -> usize {
     if right == 0 { left } else { greatest_common_divisor(right, left % right) }
 }
 
+/// Quotient variance attributed to each conjugate pair, before normalizing across units.
+pub fn character_powers(units: &[crate::network::Unit]) -> [f64; FREQUENCIES] {
+    let mut powers = [0.0; FREQUENCIES];
+    for unit in units {
+        let size = unit.size();
+        for (power, share) in powers.iter_mut().zip(unit.shares()) {
+            *power += size * share;
+        }
+    }
+    powers
+}
+
 impl Waves {
     pub fn new(frequencies: Vec<usize>) -> Self {
         let logarithms = logarithms();

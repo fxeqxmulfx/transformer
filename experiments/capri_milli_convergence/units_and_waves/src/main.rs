@@ -4,6 +4,7 @@
 //!     units-and-waves report READING...
 //!     units-and-waves link READING... -- CLOCK...
 //!     units-and-waves selection THREADS RUN_DIRECTORY...
+//!     units-and-waves characters WEIGHT_FILE...
 //!     units-and-waves products WEIGHT_FILE...
 //!     units-and-waves theorems FOLDER WEIGHT_FILE...
 //!
@@ -49,6 +50,7 @@ fn main() -> Outcome {
             link(&files[..middle], &files[middle + 1..])
         }
         ["selection", threads, folders @ ..] if !folders.is_empty() => selection(threads.parse()?, folders),
+        ["characters", files @ ..] if !files.is_empty() => characters(files),
         ["products", files @ ..] if !files.is_empty() => {
             println!("run | by what a unit writes: function of a / b, best product, the same beside sums, on products | all alike");
             files.iter().try_for_each(|file| Ok(products::report(file)?))
@@ -57,7 +59,7 @@ fn main() -> Outcome {
             println!("run | all waves: service, above the blur, promised, found | blur of the clock | its waves: the same | promises broken");
             files.iter().try_for_each(|file| Ok(theorems::report(folder, file)?))
         }
-        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | products WEIGHT_FILE... | theorems FOLDER WEIGHT_FILE...".into()),
+        _ => Err("usage: units-and-waves read THREADS FOLDER WEIGHT_FILE... | report READING READING... | link READING... -- CLOCK... | characters WEIGHT_FILE... | products WEIGHT_FILE... | theorems FOLDER WEIGHT_FILE...".into()),
     }
 }
 
@@ -148,6 +150,33 @@ fn print_links(networks: &[Units], clocks: &[Waves]) {
             clocks.len() - 1
         );
     }
+}
+
+/// Inspect the denominator before any shift is visible, even if the quotient has been renamed.
+fn characters(files: &[&str]) -> Outcome {
+    println!("weights\ttotal\tleading_character\tleading_share\tquotients_per_phase\tshare_with_four_per_phase");
+    for file in files {
+        let units = network::of_units(Path::new(file), network::unit_of_table)?;
+        let powers = character_powers(&units);
+        let total = powers.iter().sum::<f64>();
+        if !total.is_finite() || total <= 0.0 {
+            return Err(format!("no measurable quotient dependence in {file}").into());
+        }
+        let leading =
+            (0..powers.len()).reduce(|best, next| if powers[next] > powers[best] { next } else { best }).unwrap();
+        let character = leading + 1;
+        let share = powers[leading] / total;
+        let multiplicity = greatest_common_divisor(character, spectrum::ORDER);
+        let four = powers
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| greatest_common_divisor(index + 1, spectrum::ORDER) == 4)
+            .map(|(_, power)| power)
+            .sum::<f64>()
+            / total;
+        println!("{file}\t{total:.9}\t{character}\t{share:.8}\t{multiplicity}\t{four:.8}");
+    }
+    Ok(())
 }
 
 /// Read the clock and the first three feed-forward layers independently of the training program.
