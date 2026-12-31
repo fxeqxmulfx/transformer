@@ -1,0 +1,73 @@
+                         N-Hop Lookup            modular division
+vocabulary               68                      97
+learned numbers          666,152                 669,864
+windows per update       64, up to 144 tokens    2,048, 3 tokens each
+questions per window     10                      1
+possible answers         5 letters               97 numbers
+updates in the schedule  30,000                  441,047, stopped at 160,000
+
+
+train(task, seed):
+    parameters = the starting values above, drawn with seed
+    firstMoment = secondMoment = 0             # one of each per parameter
+    longest = 0                                # lookups only
+    for update in 1..updates:
+        passes = uniform draw from {1, 2, 3, 4, 5}
+        batch = lookupBatch(longest) or divisionBatch()
+        loss = mean over questions of
+            −log softmax(logits(window, passes, position, answers))[correct]
+        gradient = derivative of loss          # through every pass
+
+        # Turn the shared rotary offsets gently.
+        gradient[rotaryOffset] /= max(1, length(gradient[rotaryOffset]))
+        step(update, gradient)
+
+        if task is lookups and update is a multiple of 250:
+            ask 512 fixed questions of exactly longest hops, at 5 passes
+            if at least 90% are right and longest < 10:
+                longest += 1
+
+step(update, gradient):                        # AdamW
+    rate = learningRate(update)
+    for each parameter:
+        if it belongs to table, Query, Key, Value, Out, Up, Down,
+                         Narrow or Expand:
+            parameter ×= 1 − rate × 0.1        # weight decay
+        firstMoment  = 0.9  × firstMoment  + 0.1  × gradient
+        secondMoment = 0.98 × secondMoment + 0.02 × gradient²
+        mean   = firstMoment  / (1 − 0.9^update)
+        square = secondMoment / (1 − 0.98^update)
+        parameter −= rate × mean / (√square + 0.00000001)
+
+learningRate(update):
+    warmup = 1% of updates
+    cooldown = 90% of updates
+    if update ≤ cooldown:
+        return 0.001 × min(1, update / warmup)
+    progress = (update − cooldown) / (updates − cooldown)
+    return 0.001 × (1 + cos(π × progress)) / 2
+
+
+lookupBatch(longest):                          # one of 64 windows
+    # Tokens: 5 letters, 60 names, TABLE, QUESTION, PADDING.
+    hops = uniform draw from 0..longest
+    names[0..hops, 0..4] = distinct names drawn from the 60
+    letters[0..4] = the five letters in random order
+
+    write the pairs names[hops, index], letters[index] in random order
+    for level from hops − 1 down to 0:
+        write TABLE
+        write the pairs names[level, index], names[level + 1, index]
+            in random order
+    repeat 10 times:
+        level = uniform draw from 0..hops
+        index = uniform draw from 0..4
+        write QUESTION, names[level, index]
+        the answer at this last token is letters[index]
+    fill the window with PADDING
+
+divisionBatch():                               # one of 2,048 windows
+    draw numerator, denominator, shift from the 451,632 training triples,
+        with replacement
+    write numerator, denominator, shift
+    the answer at shift is (numerator / denominator + shift) mod 97

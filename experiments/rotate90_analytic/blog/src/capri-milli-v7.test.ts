@@ -44,6 +44,18 @@ describe("Paired Capri-Milli v7 division study", () => {
     }
   });
 
+  it("counts the learned numbers of the pseudocode for both tasks", () => {
+    const controls = 16 * 128 + 16 + 16 + 8;
+    const count = (vocabulary: number) => vocabulary * 128 + 4 * 6 * 128 ** 2 + 8 * 2 * 256 * 64 + controls;
+    const appendix = capriMilliV7.sections.filter(section => section.pseudocode).map(section => section.pseudocode).join();
+    for (const vocabulary of [68, 97]) {
+      const label = count(vocabulary).toLocaleString("en-US");
+      expect(experiment).toContain(label);
+      expect(appendix).toContain(label);
+      expect(text).toContain(label);
+    }
+  });
+
   it("reverses the lead when the middle seed is omitted", () => {
     const all = compareDivision(divisionSeeds, 5).combined;
     expect(all.total).toBe(144000);

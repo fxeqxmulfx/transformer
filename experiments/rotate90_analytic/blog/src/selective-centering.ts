@@ -1,4 +1,6 @@
 import type { Article } from "./articles.ts";
+import update from "./capri-rl-v2/update.txt?raw";
+import decoderRun from "./capri-rl-v2/decoder.txt?raw";
 import definitions from "../../../../src/Transformer/CapriRL/Selective/Defs.lean?url&no-inline";
 import advantages from "../../../../src/Transformer/CapriRL/Selective/Basic.lean?url&no-inline";
 import objective from "../../../../src/Transformer/CapriRL/Selective/Objective.lean?url&no-inline";
@@ -18,14 +20,15 @@ export const selectiveCentering: Article = {
   lead: "A model tried 11, 10, 00 and 00. Only 11 worked. Suppose the first bit is already 0. Why can replaying these answers push the second bit harder and harder toward 1?",
   topic: "methods",
   createdAt: "2026-12-29T18:05:00Z",
-  updatedAt: "2026-12-29T19:13:00Z",
-  minutes: 18,
+  updatedAt: "2026-12-31T06:33:21Z",
+  minutes: 21,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-RL v2 adds up the leave-one-out advantages at each prefix. It freezes the distribution in the score gradient only where that sum is negative. This preserves the first gradient and removes positive curvature in the logits during replay.",
         "On Fork in rounds 17–64, about 70% of branch pairs with opposite weights still pulled against each other. Compared with REINFORCE, v2 cut the average interference per pair by 69%. Full centering cut it further. Yet after 256 rounds, v2 gave the highest mean success probability on all four multiple-answer tasks.",
+        "The whole update and the decoder experiment are written out in pseudocode at the end.",
       ],
       relatedArticle: "capri-rl",
     },
@@ -286,6 +289,36 @@ export const selectiveCentering: Article = {
       ],
       sources: [
         { label: "Fixed-length control and the failed-path update", href: exploration },
+      ],
+    },
+    {
+      title: "Appendix. The whole update in pseudocode",
+      paragraphs: [
+        "This is Capri-RL v2 for any policy with a finite vocabulary. The letters are the ones used above. The distribution q is the one that drew the answers, b collects the weight of each next token, and M is the sum of a row of b. The whole method is the choice of reference in step 4.",
+      ],
+      pseudocode: update,
+      closingParagraphs: [
+        "Try it on 11, 10, 00, 00. The average is 1/4, so with K = 4 the winner gets 2 × 4 × (3/4)/3 = 2 and each loser gets 2 × 4 × (−1/4)/3 = −2/3. Step 3 then fills in the table from the start of this note. After 0 the row is b = (−1/3, 0) with M = −1/3, so v2 centers it. After 1 the row is (−1/6, +1/2) with M = +1/3, so the ordinary score stays.",
+        "If every answer in a group earns the same reward, every advantage is zero and the group adds nothing to the direction. On the first pass p equals q, so the choice in step 4 changes nothing until the weights have moved once.",
+      ],
+      sources: [
+        { label: "Rust · accumulating the weights and choosing the reference", href: replay },
+        { label: "Lean · definitions of the three objectives", href: definitions },
+      ],
+    },
+    {
+      title: "Appendix. The decoder experiment in pseudocode",
+      paragraphs: [
+        "Here every token is one bit, so a single logit per prefix is enough. Hold the logit of 0 at zero and policy returns the logit of 1. The update from the previous appendix then needs only its entry for token 1. The step is plain gradient ascent, with no momentum and no weight decay. The whole experiment runs on the CPU in FP64. It uses no FP32, BF16 or FP16.",
+      ],
+      pseudocode: decoderRun,
+      closingParagraphs: [
+        "Count the weights. Six token vectors and four position vectors of width 8 give 80. Four 8 × 8 matrices give 256, the two feed-forward matrices give 2 × 128 = 256, and the readout gives 8. That makes 600. Because the readout starts at zero, every bit starts as a fair coin and every four-bit answer has probability 1/16.",
+        "For REINFORCE set reference to p at every prefix. For full centering set it to q at every prefix. Everything else in the loop stays the same.",
+      ],
+      sources: [
+        { label: "Decoder, runs and replication commands · v2 is called Negative in the tables", href: decoder },
+        { label: "Multiple answers · reward rules, all five methods and replication commands", href: multipleAnswers },
       ],
     },
   ],

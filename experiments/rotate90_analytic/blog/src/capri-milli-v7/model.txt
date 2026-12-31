@@ -1,0 +1,124 @@
+# Every stored number is FP32. BF16 appears only inside the products
+# marked below. FP16 appears nowhere.
+
+# Sizes
+width = 128      heads = 4      headWidth = 32      layers = 4
+narrowWidth = 64
+epsilon = 0.00001                   # the same in every RMSNorm
+γ = 1 / √8                          # the weight of one branch write
+
+# Learned parameters and how they start. Normal(mean, variance).
+table[vocabulary, width]                       Normal(0, 1/128)
+for layer in 1..4:
+    Query, Key, Value, Out, Up, Down           Normal(0, 1/128)
+                                               # each 128 × 128
+    scoreGain[layer, head]                     1
+rotaryOffset[band], 16 bands                   0    # shared by all layers
+depthQuery[layer, "attention"], layers 2..4    0    # each 128 long
+depthQuery[layer, "feedForward"], layers 1..4  0
+depthQuery["final"]                            0
+for layer in 2..3, role in query, key, value, feedForward:
+    memoryQuery[layer, role]                   0    # 128 long
+    Narrow[layer, role], 256 inputs to 64      Normal(0, 1/256)
+    Expand[layer, role], 64 inputs to 256      Normal(0, 1/64)
+    gateGain[layer, role]                      0    # the gate starts closed
+
+
+RMSNorm(vector):
+    return vector / √(mean(vector²) + epsilon)
+
+project(input, Matrix):
+    # Each column of Matrix is one stored vector. Keep only its direction.
+    for each column:
+        direction[column] = Matrix[column] / length(Matrix[column])
+                                               # a zero column stays zero
+    scale = √(number of outputs / number of inputs)
+    # The product below takes BF16 factors and adds in FP32.
+    return scale × Σ over columns of input[column] × direction[column]
+
+read(rows, weights, query):
+    scores = log(weights) + (rows · query) / √width
+    shares = softmax(scores)
+    return sum(weights) × Σ over rows of shares[row] × rows[row]
+
+depthRead(history, query):
+    # history holds the embedding first, then one row per branch write.
+    return read(history, [1, γ, γ, …, γ], query)
+
+boundedSiLU(value):
+    return 6 × tanh(value / 6) × sigmoid(value)
+
+
+gate(current, memory, layer, role):
+    if memory is empty:
+        return current
+    message = read(memory, [½, ½, ½, ½], memoryQuery[layer, role])
+    hidden = project(concatenate(current, message), Narrow[layer, role])
+    control = gateGain[layer, role] × project(hidden, Expand[layer, role])
+    forget, admit = the two halves of control
+    return (1 − tanh(forget)) × current + tanh(admit) × message
+
+rotate(vector, position):
+    first, second = the two halves of vector   # 16 coordinates each
+    for band in 0..15:
+        frequency = 10000^(−band / 16) × exp(rotaryOffset[band])
+        angle = position × frequency
+        cosine, sine = cos(angle), sin(angle)
+        turnedFirst[band]  = cosine × first[band] − sine × second[band]
+        turnedSecond[band] = sine × first[band] + cosine × second[band]
+    return concatenate(turnedFirst, turnedSecond)
+
+attention(inputs, memory, layer):
+    for each position, counted from 0:
+        for role, Matrix in (query, Query), (key, Key), (value, Value):
+            signal = gate(inputs[position], memory[position], layer, role)
+            split project(signal, Matrix[layer]) into 4 heads
+            apply RMSNorm to each head on its own
+        for each head:
+            query[position, head] = rotate(query[position, head], position)
+            key[position, head]   = rotate(key[position, head], position)
+    # Lookups: the products query · key and shares · value take BF16 factors
+    # and add in FP32. Division: FP32 throughout.
+    for each position:
+        for each head:
+            scale = scoreGain[layer, head] × ln(position + e) / √headWidth
+            for source in 0..position:         # never a later token
+                match = dot(query[position, head], key[source, head])
+                scores[source] = scale × match
+            shares = softmax(scores)
+            mixed[head] = Σ over sources: shares[source] × value[source, head]
+        output[position] = project(concatenate(mixed), Out[layer])
+    return output
+
+
+runLayer(layer, history, memory):
+    # Everything here happens at every position. Only attention mixes them.
+    if layer is 1:
+        inputs = history[0]                    # the embedding itself
+    else:
+        inputs = depthRead(history, depthQuery[layer, "attention"])
+    append RMSNorm(attention(inputs, memory, layer)) to history
+
+    inputs = depthRead(history, depthQuery[layer, "feedForward"])
+    signal = gate(inputs, memory, layer, feedForward)
+    hidden = boundedSiLU(project(signal, Up[layer]))
+    append RMSNorm(project(hidden, Down[layer])) to history
+
+forward(tokens, passes):
+    rows = RMSNorm of each row of table
+    prelude = [the row of the token at each position]
+    runLayer(1, prelude, empty)                # 1 + 2 = 3 rows per position
+
+    memory = empty
+    repeat passes times:
+        history = copy of prelude              # every pass starts here
+        runLayer(2, history, memory)
+        runLayer(3, history, memory)
+        memory = the last 4 rows of history    # Out, Down, Out, Down
+
+    runLayer(4, history, empty)                # 3 + 4 + 2 = 9 rows
+    return depthRead(history, depthQuery["final"])
+
+logits(tokens, passes, position, answers):
+    state = forward(tokens, passes)[position]  # FP32 from here to the loss
+    return dot(RMSNorm(table[answer]), state) for each answer in answers

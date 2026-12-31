@@ -1,8 +1,14 @@
 import type { Article } from "./articles.ts";
+import model from "./capri-milli-v7/model.txt?raw";
+import training from "./capri-milli-v7/training.txt?raw";
 import previousResults from "../../../capri_milli_v6/README.md?url&no-inline";
 import experiment from "../../../capri_milli_v7/README.md?url&no-inline";
 import division from "../../../capri_milli_v7/src/bin/division.rs?url&no-inline";
 import planner from "../../../capri_milli_v7/src/model.rs?url&no-inline";
+import attentionKernel from "../../../capri_milli_v7/src/kernels/attention.kernite?url&no-inline";
+import directionKernel from "../../../capri_milli_v7/src/kernels/directions.kernite?url&no-inline";
+import gateKernel from "../../../capri_milli_v7/src/kernels/gate.kernite?url&no-inline";
+import rowKernel from "../../../capri_milli_v7/src/kernels/rows.kernite?url&no-inline";
 import replayProof from "../../../../src/Transformer/CapriMilli/V7/Replay.lean?url&no-inline";
 import causalityProof from "../../../../src/Transformer/CapriMilli/V7/Causality.lean?url&no-inline";
 import divisionProof from "../../../../src/Transformer/CapriMilli/V7/Division.lean?url&no-inline";
@@ -13,14 +19,15 @@ export const capriMilliV7: Article = {
   lead: "One model gets 47,666 answers right. The other gets 561. Train them again and the second model wins by 25,066 answers. Which one would you keep?",
   topic: "experiments",
   createdAt: "2026-12-29T19:58:03Z",
-  updatedAt: "2026-12-29T20:18:29Z",
-  minutes: 8,
+  updatedAt: "2026-12-31T06:35:31Z",
+  minutes: 12,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "We chose Norm-E for Capri-Milli v7. It keeps the B3 loop and extends normalization to token values and projection columns. At five passes it missed only two answers in 122,880 predictions on a chain of lookups.",
         "On modular division the ranking changed. After 160,000 updates, B3 averaged 81.79% and Norm-E 66.46% on hidden pairs. Each learned the task well on two of three seeds. The older v6 averaged 98.86% and took less time. For division alone, I’d still choose v6.",
+        "The whole model and its training loop are written out in pseudocode at the end, with a table of which steps run in BF16 and which in FP32.",
       ],
     },
     {
@@ -120,6 +127,71 @@ export const capriMilliV7: Article = {
       sources: [
         { label: "Capri-Milli v6 · timings and accuracy on the same splits", href: previousResults },
         { label: "Capri-Milli v7 · the paired runs and reproduction commands", href: experiment },
+      ],
+    },
+    {
+      title: "Appendix. The whole model in pseudocode",
+      paragraphs: [
+        "This is v7 with Norm-E, from token numbers to scores. Read it from the bottom up. The function forward shows the loop, runLayer shows the two writes of a layer, and gate shows how one pass reads the previous one. An index range such as 0..15 includes both ends, and the dot · between a matrix and a vector is their product.",
+      ],
+      pseudocode: model,
+      closingParagraphs: [
+        "Count the learned numbers for the lookup task, whose table has 68 rows. The table holds 68 × 128 = 8,704. The six square matrices in each of four layers hold 4 × 6 × 128² = 393,216. The eight controllers hold 8 × 2 × 256 × 64 = 262,144. The sixteen learned queries hold 16 × 128 = 2,048. Add 16 score gains, 16 rotary offsets and 8 gate gains and you get 666,152. Division has 97 rows in place of 68, so it adds 29 × 128 = 3,712 and reaches 669,864.",
+        "B3 differs in four places. Its function project multiplies by the matrix as stored. Its values skip RMSNorm. It has no gate gains, and the gates start closed because Expand starts at zero.",
+      ],
+      sources: [
+        { label: "Rust · the order of every operation", href: planner },
+        { label: "Kernite · heads, rotation and causal softmax", href: attentionKernel },
+        { label: "Kernite · the gate", href: gateKernel },
+        { label: "Kernite · column directions", href: directionKernel },
+        { label: "Kernite · RMSNorm and the bounded SiLU", href: rowKernel },
+      ],
+    },
+    {
+      title: "Appendix. The whole training loop in pseudocode",
+      paragraphs: [
+        "Both tasks share the model, the draw of one to five passes and the optimizer. They differ in the batches and in the length of the schedule. The lookup task also has a curriculum. It starts with questions that need no table at all and allows one more hop each time the model gets 90% of a fixed check right.",
+      ],
+      pseudocode: training,
+      closingParagraphs: [
+        "The gradient runs back through every pass that the update drew. Nothing is cut between passes, so the first pass learns what the later ones will want to read.",
+        "The three paired lookup runs carried one more check. Before each update, the inference program answered one question per window from the same weights. If a single bit of its scores or probabilities differed from the training program’s, the run stopped. The division program makes that comparison when training starts and again at every evaluation.",
+      ],
+      sources: [
+        { label: "Division · batches, schedule and evaluation", href: division },
+        { label: "Capri-Milli v7 · commands for both tasks", href: experiment },
+      ],
+    },
+    {
+      title: "Appendix. Where is BF16, where is FP32, where is FP16?",
+      paragraphs: [
+        "Everything the program stores is FP32. That covers the weights, both AdamW moments, the activations kept for the backward pass, the gradients and the checkpoints. BF16 exists only inside large matrix products. The program hands cuBLAS two FP32 matrices and asks for the mode CUBLAS_COMPUTE_32F_FAST_16BF. This allows the library to round the factors to BF16, multiply them on the tensor cores and return an FP32 result. It is a permission, so the library picks the kernel. FP16 is used nowhere.",
+      ],
+      table: {
+        caption: "Precision of each step. “BF16 product” means FP32 in, BF16 factors, FP32 sum and FP32 out. Each row covers the forward step and its derivative.",
+        headings: ["Step", "N-Hop Lookup", "Modular division"],
+        rows: [
+          ["Query, Key, Value, Out, Up, Down, Narrow, Expand", "BF16 product", "BF16 product"],
+          ["Query times key, shares times value", "BF16 product", "FP32"],
+          ["Final state times the table", "FP32", "FP32"],
+          ["RMSNorm and column directions", "FP32", "FP32"],
+          ["Depth and memory reads, gates", "FP32", "FP32"],
+          ["Rotation, score scale, softmax, bounded SiLU", "FP32", "FP32"],
+          ["Loss, sums of shared gradients, AdamW", "FP32", "FP32"],
+        ],
+      },
+      closingParagraphs: [
+        "Why do the two tasks differ in the second row? A lookup window has 144 tokens, so its attention goes through cuBLAS. A division window has three, and one small FP32 kernel handles the whole attention step. The final scores stay in FP32 for both tasks, and so do their derivatives.",
+        "Every other step is a kernel of our own, and all of its arithmetic is FP32. Exponentials, logarithms, tanh, sine and cosine use the GPU’s approximate FP32 instructions, so their last bits can differ from the exactly rounded result.",
+        "What does BF16 cost? It keeps FP32’s 8 exponent bits and cuts the significant bits from 24 to 8. Neighbours between 1 and 2 are 1/128 apart, so rounding to the nearest one moves a factor by at most 1/256, or about 0.4%. Adding in FP32 keeps later additions from losing that much again.",
+        "FP16 makes the opposite trade. It has 11 significant bits and only 5 exponent bits. Its largest number is 65,504 and its smallest positive one is 2⁻²⁴ ≈ 0.00000006. Our loss is a mean, so every derivative starts with a factor of 1/640 on lookups and 1/2,048 on division, and it can shrink further on the way back. In FP16 anything below half of that smallest number rounds to zero, unless we scale the loss up first. BF16 has nearly the range of FP32, so we train without such scaling. This argument comes from the number formats alone. We haven’t trained v7 in FP16 to compare.",
+        "The learning rate and the two bias corrections of AdamW are computed in FP64 on the CPU and rounded to FP32 before each update.",
+      ],
+      sources: [
+        { label: "NVIDIA · cuBLAS compute types", href: "https://docs.nvidia.com/cuda/cublas/index.html" },
+        { label: "Capri-Milli v7 · storage, accumulation and the requested product mode", href: experiment },
+        { label: "Kernite · attention heads and softmax in FP32", href: attentionKernel },
+        { label: "Kernite · RMSNorm and the bounded SiLU in FP32", href: rowKernel },
       ],
     },
   ],

@@ -1,0 +1,52 @@
+# policy(prefix) returns one logit per token. A prefix is the prompt
+# followed by the tokens generated so far.
+
+update(policy, prompts, reward):
+
+    # 1. Sample a group and freeze what the sampler saw.
+    for each prompt:
+        for index in 1..K:                     # K ≥ 2 independent answers
+            answer[index] = sample(policy, prompt)      # temperature 1
+            earned[index] = reward(prompt, answer[index])
+        for each prefix h that some answer passes through:
+            q[h] = softmax(policy(h))          # a constant from here on
+
+    # 2. How much better did each answer do than its neighbours?
+        average = mean(earned)
+        for index in 1..K:
+            advantage[index] = 2 × K × (earned[index] − average) / (K − 1)
+
+    # 3. Add the advantages up at each prefix.
+        b[h][token] = 0 for every prefix h and token
+        for index in 1..K:
+            h = prompt
+            for token in answer[index]:
+                b[h][token] += advantage[index] / K
+                h = h followed by token
+        M[h] = Σ over tokens of b[h][token]
+
+    # 4. Replay the same group several times.
+    repeat passes times:
+        direction = 0                          # one entry per weight
+        for each prompt and each of its prefixes h:
+            z = policy(h)                      # the logits as they are now
+            p = softmax(z)
+            if M[h] < 0:
+                reference = q[h]               # center the score
+            else:
+                reference = p                  # ordinary REINFORCE
+            push = b[h] − M[h] × reference     # one number per token
+            direction += Σ over tokens of push[token] × ∂z[token] / ∂weights
+        weights += stepSize × direction / number of prompts
+
+
+# The same push for a library that differentiates for you. Maximize the
+# sum of objective(h) over prefixes, averaged over prompts. Pass no
+# gradient through b, M or q.
+
+objective(h):
+    z = policy(h)
+    if M[h] < 0:
+        return Σ over tokens of (b[h][token] − M[h] × q[h][token]) × z[token]
+    else:
+        return Σ over tokens of b[h][token] × z[token] − M[h] × logSumExp(z)

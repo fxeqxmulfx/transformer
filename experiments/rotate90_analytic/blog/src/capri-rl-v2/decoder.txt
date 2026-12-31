@@ -1,0 +1,53 @@
+# Sizes
+width = 8      hiddenWidth = 16      length = 4      prompts = 4
+K = 8          passes = 8            stepSize = 1/8
+rounds = 64                          # 256 in the longer runs
+
+# Learned weights, 600 in all. Uniform(variance) is centered on zero.
+tokenVector[6, width]                Uniform on [−1, 1)   # 4 prompts, 2 bits
+positionVector[4, width]             Uniform on [−1, 1)
+Query, Key, Value, AttentionOutput   Uniform(1/8)         # each 8 × 8
+Expand, 8 inputs to 16               Uniform(1/8)
+Contract, 16 inputs to 8             Uniform(1/16)
+readout[width]                       0
+
+
+RMSNorm(vector):
+    return vector / √(mean(vector²) + 0.00001)
+
+policy(prompt, bits):                # the log odds that the next bit is 1
+    tokens = prompt followed by bits
+    for each position:
+        token = tokens[position]
+        state[position] = tokenVector[token] + positionVector[position]
+        input = RMSNorm(state[position])
+        query[position] = Query · input
+        key[position]   = Key · input
+        value[position] = Value · input
+    last = the last position         # one block, so only this row matters now
+    shares = softmax over positions of dot(query[last], key[position]) / √8
+    context = Σ over positions of shares[position] × value[position]
+    row = state[last] + AttentionOutput · context
+    row = row + Contract · tanh(Expand · RMSNorm(row))
+    return dot(readout, RMSNorm(row)) / √8
+
+
+train(seed, winners):                # winners[prompt] is a set of answers
+    weights = the starting values above, drawn with seed
+    repeat rounds times:
+        for each prompt:
+            for each of its 1 + 2 + 4 + 8 = 15 prefixes h:
+                q[h] = sigmoid(policy(prompt, h))
+            draw 8 answers, each bit 1 with probability q[bits so far]
+            earned[index] = 1 if answer[index] is in winners[prompt] else 0
+            b, M = steps 2 and 3 of the update
+
+        repeat passes times:
+            direction = 0
+            for each prompt and prefix h:
+                p = sigmoid(policy(prompt, h))
+                reference = q[h] if M[h] < 0 else p
+                push = b[h][1] − M[h] × reference
+                direction += push × ∂policy(prompt, h) / ∂weights
+            weights += stepSize × direction / prompts
+    return weights
