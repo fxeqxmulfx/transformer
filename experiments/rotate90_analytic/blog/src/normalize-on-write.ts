@@ -14,7 +14,7 @@ import geometryProof from "../../../../src/Transformer/CapriMilli/V7/Geometry.le
 
 export const normalizeOnWrite: Article = {
   id: "normalize-on-write-scale-on-read",
-  title: "Normalize on write, scale on read",
+  title: "Normalize on write, scale on read (WIP)",
   lead: "Two tokens get equal attention. One still contributes three times as much. Where should we put the normalization, and what happens if we ask the same question about a matrix?",
   topic: "methods",
   createdAt: "2026-12-29T15:44:12Z",

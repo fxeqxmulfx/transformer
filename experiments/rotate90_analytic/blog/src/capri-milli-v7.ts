@@ -9,7 +9,7 @@ import divisionProof from "../../../../src/Transformer/CapriMilli/V7/Division.le
 
 export const capriMilliV7: Article = {
   id: "capri-milli-v7",
-  title: "Capri-Milli v7. Leave out one seed and the winner changes",
+  title: "Capri-Milli v7. Leave out one seed and the winner changes (WIP)",
   lead: "One model gets 47,666 answers right. The other gets 561. Train them again and the second model wins by 25,066 answers. Which one would you keep?",
   topic: "experiments",
   createdAt: "2026-12-29T19:58:03Z",

@@ -14,7 +14,7 @@ import exploration from "../../../capri_group_replay/examples/transformer/length
 
 export const selectiveCentering: Article = {
   id: "capri-rl-v2",
-  title: "Capri-RL v2. Which branches need score centering?",
+  title: "Capri-RL v2. Which branches need score centering? (WIP)",
   lead: "A model tried 11, 10, 00 and 00. Only 11 worked. Suppose the first bit is already 0. Why can replaying these answers push the second bit harder and harder toward 1?",
   topic: "methods",
   createdAt: "2026-12-29T18:05:00Z",
