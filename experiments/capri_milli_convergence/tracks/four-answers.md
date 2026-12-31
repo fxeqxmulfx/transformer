@@ -132,6 +132,62 @@ exact answer for denominator swaps by either multiplier at the plateau, rising a
 120,000. Evaluate each prediction on each seed. This checks the route of information, leaving
 open why training selects that route and how long a different route would have taken.
 
+### The predicted early route failed on all three seeds
+
+Each entry below counts matches out of 37,248. At the plateau the unmodified model picked
+the right group 37,035, 36,502 and 36,981 times respectively. Change the donor group by
+multiplying the numerator by 5. Which position transfers it?
+
+| Seed | Donor group via denominator | Donor group via numerator | Exact via denominator, ×5 | Exact via denominator, ×22 |
+| --- | ---: | ---: | ---: | ---: |
+| 200 | 163 | 37,038 | 50 | 9,235 |
+| 201 | 571 | 34,748 | 166 | 9,048 |
+| 202 | 3 | 28,460 | 1 | 9,059 |
+
+Both predictions about the group in `5f32d2b1b` failed on each seed. The numerator swap
+carried the new group 76.4–99.4% of the time. The denominator swap did so at most 1.54%.
+The low exact transfer prediction held for both multipliers. A strong character in the
+units at the denominator does not identify where the output reads that information.
+
+At 120,000 the denominator swap gave the exact donor answer in 37,183, 37,236 and 37,036
+cases for ×22. For ×5 the counts were 37,184, 36,898 and **449**. The prediction of over
+85% transfer failed on seed 202 for ×5. Its unmodified model got 37,046 right.
+
+### How special were the two multipliers?
+
+In an exploratory follow-up, replace only the denominator memory. Use four other denominators
+(5–8) and shifts 0, 24, 48 and 72 over all 96 nonzero quotients. Each multiplier now has
+96 × 4 × 4 = 1,536 examples. Use 1 to check unmodified performance. Multipliers 22, 75 and
+96 change the member within a group (4,608 examples). The other 92 change the group
+(141,312 examples). Count the exact donor answers across multipliers, including trials
+where the unmodified answer was wrong.
+
+| Seed, shuffle 48 | Plateau within | Plateau across | 120,000 within | 120,000 across | 441,047 within | 441,047 across |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 200 | 1,147 | 10 | 4,602 | 136,621 | 4,608 | 141,312 |
+| 201 | 948 | 895 | 4,605 | 84,721 | 4,608 | 141,312 |
+| 202 | 976 | 776 | 4,604 | 2,925 | 4,596 | 109,401 |
+
+On seed 202 at 120,000 the unmodified model got 1,536 / 1,536 right. Every within-group
+multiplier transferred at least 1,534 exact answers. No other nonidentity multiplier
+transferred more than 86. The gap shrank by the endpoint. On seed 201 the 59.95% across
+groups at 120,000 shows how much the single multiplier ×5 overstated transfer in this
+broader comparison. Both the denominators and the shifts changed between experiments.
+
+| Seed, shuffle 72 | 120,000 within | 120,000 across | 441,047 within | 441,047 across |
+| --- | ---: | ---: | ---: | ---: |
+| 200 | 1,065 | 10,788 | 1,559 | 50,440 |
+| 201 | 4,265 | 130,770 | 4,322 | 132,554 |
+| 202 | 4,608 | 138,870 | 4,608 | 141,307 |
+
+The within-group advantage of the shuffle of 48 is not universal. At 120,000 the
+shuffle of 72 on seed 202 transfers almost perfectly across groups too. On seed 201,
+shuffle 72 has high transfer even though the network misses most withdrawn divisions.
+These contexts include training triples. A memory of particular pairs can also transfer.
+The intervention tests dependence on earlier keys and values in a frozen FP32 model.
+It can produce combinations of states absent from training. It does not isolate a single
+character or establish that removing the four-way ambiguity would speed up training.
+
 ## Reproduction
 
 From `experiments/capri_milli_mixed`, replay the BF16 model on the fixed samples. Each
@@ -187,4 +243,24 @@ RUSTFLAGS="-C target-cpu=native" cargo build --manifest-path "$package/Cargo.tom
 RUSTFLAGS="-C target-cpu=native" cargo test --manifest-path "$package/Cargo.toml" --release --locked
 reader="$package/target/release/units-and-waves"
 "$reader" characters "$location"/seed-20[012]/*/weights-30000.f32
+```
+
+For the swaps, keep the same `reader`, `location` and `output` in Bash.
+
+```sh
+for command in swap sweep; do
+    "$reader" "$command" "$location"/seed-200/shuffle-48/weights-40000.f32 \
+        "$location"/seed-201/shuffle-48/weights-60000.f32 \
+        "$location"/seed-202/shuffle-48/weights-30000.f32 \
+        "$location"/seed-20[012]/shuffle-48/weights-120000.f32 > "$output/$command.tsv"
+done
+cat "$output/swap.tsv"
+"$reader" sweep "$location"/seed-20[012]/shuffle-48/weights-441047.f32 \
+    "$location"/seed-20[012]/shuffle-72/weights-{120000,441047}.f32 > "$output/comparison.tsv"
+awk '$2 == "denominator" {
+    group = ($3 == 1 ? "clean" : ($3 == 22 || $3 == 75 || $3 == 96 ? "within" : "across"))
+    key = $1 " " group
+    exact[key] += $6
+    total[key] += $4
+} END { for (key in total) print key, exact[key], total[key] }' "$output"/{sweep,comparison}.tsv | sort
 ```

@@ -46,6 +46,9 @@ Why did the shuffle of 48 take longer than the shuffle of 72 to generalize addit
 200–202 it spent longer near 25% on ordinary test triples. At a checkpoint chosen for each seed,
 the four highest scores were exactly the four answers associated with one group of quotients on
 71–79% of these triples. With 72 shuffled names the highest rate in the same window was below 1%.
+On the plateau the donor group usually followed a swap at the numerator. Later a swap at the
+denominator transferred the exact answer within the group on over 99% of the tested contexts
+in all three models. Transfer to another group varied substantially across seeds.
 [Four possible answers at the plateau](tracks/four-answers.md)
 
 ## What ends the standstill?

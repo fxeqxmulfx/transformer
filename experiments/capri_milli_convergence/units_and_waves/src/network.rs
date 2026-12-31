@@ -83,7 +83,7 @@ pub fn of_units<T>(path: &Path, reading: impl Fn(&[f64], f64) -> T) -> std::io::
     Ok(read_units(&Model::new(&parameters, Program::Mixed), &parameters, reading))
 }
 
-fn parameters(path: &Path) -> std::io::Result<Vec<f32>> {
+pub(crate) fn parameters(path: &Path) -> std::io::Result<Vec<f32>> {
     let bytes = std::fs::read(path)?;
     Ok(bytes.chunks_exact(4).map(|part| f32::from_le_bytes([part[0], part[1], part[2], part[3]])).collect())
 }
