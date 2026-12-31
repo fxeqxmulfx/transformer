@@ -209,3 +209,31 @@ keep the early intervention fixed and compare downstream corrections from the ei
 additive pairs, the eight leading character pairs, and a permuted additive correction. Compare
 the raw energies too. Predict more than 75% restored with eight waves and under 25% with eight
 characters in all four cases. These thresholds were chosen after the broad projection results.
+
+### Eight frequencies are enough to restore most answers
+
+Hold the intervention at block 3 fixed. Choose the eight leading frequencies of each basis by the
+clean mean state at the shift position after attention 4. For either projected function P, subtract
+P(ux) − P(x). The extra rescaling control multiplies the character correction by the square root
+of the wave energy divided by the character energy. Energy here sums squared corrections over
+quotients and channels before broadcasting to all shifts.
+
+| Seed | Factor | Waves restored | Characters restored | Shuffled wave correction | Wave energy | Character energy | Characters at matched energy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 2 | 69,239 | 0 | 776 | 106.78 | 146.53 | 0 |
+| 3 | 5 | 73,198 | 4 | 837 | 107.12 | 211.06 | 0 |
+| 4 | 2 | 74,496 | 0 | 794 | 72.67 | 6.08 | 158 |
+| 4 | 5 | 74,496 | 157 | 1,161 | 74.47 | 36.37 | 4,001 |
+
+All counts are out of 74,496. All four comparisons passed both thresholds. Even when the character
+correction was larger, it restored at most four answers on seed 3. The difference persists after
+matching energy. This is evidence that a small set of additive frequencies carries a usable effect
+of the early intervention at this particular position. The experiment does not establish a minimum
+size or identify an individual attention head. The test uses the original quotient to compute the
+correction in both bases.
+
+```sh
+for seed in 3 4; do
+    target/release/capri-milli-mixed why basis-change compensate "runs/transition/s$seed" 441047 --sparse
+done
+```

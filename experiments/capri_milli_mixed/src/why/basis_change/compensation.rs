@@ -122,7 +122,11 @@ fn agreement(clean: &[f32], changed: &[f32], prediction: &[f32]) -> (f64, f64) {
 }
 
 pub(super) fn run(arguments: &[String]) -> Result<()> {
-    let [directory, update] = arguments else { return Err("expected DIRECTORY UPDATE".into()) };
+    let [directory, update, options @ ..] = arguments else { return Err("expected DIRECTORY UPDATE".into()) };
+    let sparse = options == ["--sparse"];
+    if !sparse && !options.is_empty() {
+        return Err("expected DIRECTORY UPDATE [--sparse]".into());
+    }
     let directory = Path::new(directory);
     let (shape, seed) = shape_of(directory)?;
     if shape.layers != 4 {
@@ -133,7 +137,8 @@ pub(super) fn run(arguments: &[String]) -> Result<()> {
     let test = Pairs(fit.0.iter_mut().map(|row| row.split_off(FIT)).collect());
     let fit = measure(&network, &fit, &Change::default(), 1, true);
     let characters = Spectrum::of(&fit.joint, Basis::Characters).holding(0.99);
-    let waves = Spectrum::of(&fit.downstream, Basis::Waves).holding(0.90);
+    let spectrum = Spectrum::of(&fit.downstream, Basis::Waves);
+    let waves = if sparse { spectrum.order()[..8].to_vec() } else { spectrum.holding(0.90) };
     let joint = projected(&fit.joint, &functions_of(Basis::Characters, &characters));
     let downstream = projected(&fit.downstream, &functions_of(Basis::Waves, &waves));
     let clean = measure(&network, &test, &Change::default(), 1, false);
@@ -142,19 +147,37 @@ pub(super) fn run(arguments: &[String]) -> Result<()> {
         "seed {seed} update {update} total {total} correct {} characters {characters:?} waves {waves:?}",
         clean.original
     );
-    println!("factor\tshifted\toriginal_after_turn\tcosine\trelative_error\trestored\tpermuted\tcorrection_alone");
+    if sparse {
+        println!("factor\twaves\tcharacters\tpermuted\twave_energy\tcharacter_energy\trescaled_characters");
+    } else {
+        println!("factor\tshifted\toriginal_after_turn\tcosine\trelative_error\trestored\tpermuted\tcorrection_alone");
+    }
     for factor in [2, 5] {
         let mut change = turn(&joint, shape.width, factor);
-        let moved = measure(&network, &test, &change, factor, false);
         let prediction = difference(&downstream, factor);
-        let (cosine, error) = agreement(&clean.downstream, &moved.downstream, &prediction);
-        let mut corrected = |permute| {
+        let mut corrected = |values: &[f32], permute| {
             change.shift_c.truncate(1);
-            change.shift_c.push((7, correction(&prediction, permute)));
+            change.shift_c.push((7, correction(values, permute)));
             measure(&network, &test, &change, factor, false).original
         };
-        let restored = corrected(false);
-        let permuted = corrected(true);
+        let restored = corrected(&prediction, false);
+        let permuted = corrected(&prediction, true);
+        if sparse {
+            let order = Spectrum::of(&fit.downstream, Basis::Characters).order();
+            let projection = projected(&fit.downstream, &functions_of(Basis::Characters, &order[..8]));
+            let mut alternative = difference(&projection, factor);
+            let other = corrected(&alternative, false);
+            let wave_energy = super::function::power(&prediction);
+            let character_energy = super::function::power(&alternative);
+            let scale = (wave_energy / character_energy).sqrt() as f32;
+            alternative.iter_mut().for_each(|value| *value *= scale);
+            let rescaled = corrected(&alternative, false);
+            println!("{factor}\t{restored}\t{other}\t{permuted}\t{wave_energy:.6}\t{character_energy:.6}\t{rescaled}");
+            continue;
+        }
+        change.shift_c.truncate(1);
+        let moved = measure(&network, &test, &change, factor, false);
+        let (cosine, error) = agreement(&clean.downstream, &moved.downstream, &prediction);
         let alone = Change { shift_c: vec![(7, correction(&prediction, false))], ..Change::default() };
         let alone = measure(&network, &test, &alone, factor, false).original;
         println!(
