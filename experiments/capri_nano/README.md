@@ -182,6 +182,38 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked amsgrad -- --include-ignored
 ```
 
+#### Four blocks without residual connections
+
+Can the model recover all 9,409 sums if each block replaces its input?
+With `residual=false` each of the four blocks sets
+`state = RMSNorm(bounded_silu(projection × state)) / 2`.
+The factor 1/√4 stays in place. Backpropagation also drops the identity
+path. We keep all 7,200 parameters, the tied table, seed 421, the full
+gradient, constant learning rate 0.1 and weight decay 0.0001.
+
+| Optimizer | First solution with residuals | First solution without residuals | Minimum held-out margin without residuals |
+| --- | ---: | ---: | ---: |
+| AdamW | 377 | 296 | 0.048712443 |
+| AdamW with AMSGrad | 1,007 | 448 | 0.010174285 |
+
+One update is one epoch. Removing the residual connections saved 81
+updates (21.5%) with AdamW and 559 (55.5%) with AMSGrad on this seed.
+Both runs stopped at the first perfect table. A separate scalar calculation
+verified every prediction and the minimum margin at both checkpoints.
+
+```sh
+cargo build --release --locked
+for optimizer in adamw amsgrad
+do
+  directory="runs/addition-without-residual-${optimizer}-full-batch-width-32-depth-4-seed-421"
+  mkdir -p "$directory"
+  target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+    schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution \
+    residual=false optimizer="$optimizer" directory="$directory" > "$directory/scores.csv"
+done
+cargo test --release --locked -- --include-ignored without_residual cross_entropy_gradient
+```
+
 ### One wider block on addition
 
 Can a single wider block solve all 9,409 sums? We keep the seed-421 split,

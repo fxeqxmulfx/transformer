@@ -62,15 +62,19 @@ fn trajectory(
     architecture: Architecture,
     full_batch: bool,
     stop_at_solution: bool,
+    residual: bool,
 ) -> Outcome {
     let mut run = Run::for_task(configuration, task, architecture);
     let name = match architecture {
         Architecture::Original => "v1",
+        Architecture::Tied if !residual => "v2-without-residual",
+        Architecture::Separate if !residual => "v2-separate-without-residual",
         Architecture::Tied => "v2",
         Architecture::Separate => "v2-separate",
     };
     let mut evaluation = Evaluation {
-        version_two: (architecture != Architecture::Original).then(|| VersionTwo::new(&run.model, run.w.len())),
+        version_two: (architecture != Architecture::Original)
+            .then(|| VersionTwo::new(&run.model, run.w.len()).with_residual(residual)),
         partial_gradient: full_batch.then(|| vec![0.0; run.w.len()]),
         scratch: run.model.scratch(),
     };
@@ -189,6 +193,7 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
 
 pub fn run(arguments: &[String]) -> Outcome {
     let configuration = configuration(arguments)?;
+    let residual = list::<bool>(arguments, "residual", "true")[0];
     let full_batch = match list::<String>(arguments, "batch", "minibatch")[0].as_str() {
         "minibatch" => false,
         "full" => true,
@@ -217,13 +222,13 @@ pub fn run(arguments: &[String]) -> Outcome {
     let directories = list::<String>(arguments, "directory", "runs/comparison");
     let directory = Path::new(&directories[0]);
     eprintln!(
-        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution}",
+        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution} residual={residual}",
         configuration.amsgrad
     );
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
-        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution)?;
+        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution, residual)?;
     }
     Ok(())
 }
