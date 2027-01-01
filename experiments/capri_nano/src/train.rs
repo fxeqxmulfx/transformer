@@ -60,6 +60,13 @@ impl Cfg {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Architecture {
+    Original,
+    Tied,
+    Separate,
+}
+
 pub struct Run {
     pub model: Model,
     pub w: Vec<f64>,
@@ -80,22 +87,18 @@ pub struct Run {
 
 impl Run {
     pub fn new(cfg: &Cfg) -> Self {
-        Self::for_task(cfg, Task::Division, false)
+        Self::for_task(cfg, Task::Division, Architecture::Original)
     }
 
-    pub fn for_task(configuration: &Cfg, task: Task, normalized: bool) -> Self {
-        let weights = if normalized {
-            initial_with_variance(
-                configuration.seed,
-                configuration.d,
-                configuration.depth,
-                1.0 / configuration.d as f64,
-            )
+    pub fn for_task(configuration: &Cfg, task: Task, architecture: Architecture) -> Self {
+        let model = Model::new(configuration.d, configuration.depth);
+        // Append the untied classifier so the input and block draws stay identical.
+        let parameters = model.size() + usize::from(architecture == Architecture::Separate) * P * model.d;
+        let weights = if architecture != Architecture::Original {
+            initial_with_variance(configuration.seed, parameters, 1.0 / configuration.d as f64)
         } else {
             initial(configuration.seed, configuration.d, configuration.depth)
         };
-        let model = Model::new(configuration.d, configuration.depth);
-        let parameters = model.size();
         let (train, heldout) = task.split(configuration.split);
         Run {
             w: weights,

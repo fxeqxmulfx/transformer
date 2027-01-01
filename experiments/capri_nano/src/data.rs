@@ -113,9 +113,9 @@ impl Sampler {
 }
 
 pub fn initial(seed: u32, d: usize, depth: usize) -> Vec<f64> {
-    initial_with_variance(seed, d, depth, 2.0 / d as f64)
+    initial_with_variance(seed, P * d + depth * d * d, 2.0 / d as f64)
 }
 
-pub fn initial_with_variance(seed: u32, width: usize, depth: usize, variance: f64) -> Vec<f64> {
-    Random(u64::from(seed) ^ 0x73696d706c650004).normals(P * width + depth * width * width, variance.sqrt())
+pub fn initial_with_variance(seed: u32, parameters: usize, variance: f64) -> Vec<f64> {
+    Random(u64::from(seed) ^ 0x73696d706c650004).normals(parameters, variance.sqrt())
 }

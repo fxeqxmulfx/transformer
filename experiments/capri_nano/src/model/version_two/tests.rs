@@ -1,7 +1,7 @@
 use super::*;
-use crate::data::{Random, Task};
+use crate::data::{Random, Sampler, Task};
 use crate::model::{EPS, Q};
-use crate::train::{Cfg, Run};
+use crate::train::{Architecture, Cfg, Run};
 
 const ROWS: [Row; 4] = [[0, 1, 0], [3, 20, 5], [9, 9, 1], [12, 3, 4]];
 
@@ -14,24 +14,27 @@ fn normalize(vector: &mut [f64]) {
 }
 
 // Scalar calculation, explicitly summing contributions from each input channel.
-fn reference(weights: &[f64], [numerator, denominator, _]: Row) -> Vec<f64> {
-    let mut table = weights[..97 * 32].to_vec();
-    for row in table.as_chunks_mut::<32>().0 {
+fn reference<const WIDTH: usize>(weights: &[f64], depth: usize, [first, second, _]: Row) -> Vec<f64> {
+    let mut table = weights[..P * WIDTH].to_vec();
+    for row in table.as_chunks_mut::<WIDTH>().0 {
         normalize(row);
     }
-    let left = &table[numerator as usize * 32..];
-    let right = &table[denominator as usize * 32..];
-    let mut state = [0.0; 32];
-    for channel in (0..32).step_by(2) {
+    let left = &table[first as usize * WIDTH..];
+    let right = &table[second as usize * WIDTH..];
+    let mut state = [0.0; WIDTH];
+    for channel in (0..WIDTH).step_by(2) {
         state[channel] = (left[channel] - right[channel + 1]) / 2.0_f64.sqrt();
         state[channel + 1] = (left[channel + 1] + right[channel]) / 2.0_f64.sqrt();
     }
-    for layer in weights[97 * 32..].as_chunks::<{ 32 * 32 }>().0 {
-        let mut branch = [0.0; 32];
-        for (input, column) in state.iter().zip(layer.as_chunks::<32>().0) {
+    let end = (P + depth * WIDTH) * WIDTH;
+    let layers = weights[P * WIDTH..end].chunks_exact(WIDTH * WIDTH);
+    let divisor = (depth as f64).sqrt();
+    for layer in layers {
+        let mut branch = [0.0; WIDTH];
+        for (input, column) in state.iter().zip(layer.as_chunks::<WIDTH>().0) {
             let length = column.iter().map(|value| value.powi(2)).sum::<f64>().sqrt();
             if length > 0.0 {
-                for output in 0..32 {
+                for output in 0..WIDTH {
                     branch[output] += input * column[output] / length;
                 }
             }
@@ -40,28 +43,34 @@ fn reference(weights: &[f64], [numerator, denominator, _]: Row) -> Vec<f64> {
             *value = 6.0 * (*value / 6.0).tanh() / (1.0 + (-*value).exp());
         }
         normalize(&mut branch);
-        for channel in 0..32 {
-            state[channel] += branch[channel] / 2.0;
+        for channel in 0..WIDTH {
+            state[channel] += branch[channel] / divisor;
+        }
+    }
+    if weights.len() > end {
+        table.copy_from_slice(&weights[end..]);
+        for row in table.as_chunks_mut::<WIDTH>().0 {
+            normalize(row);
         }
     }
     table
-        .as_chunks::<32>()
+        .as_chunks::<WIDTH>()
         .0
         .iter()
-        .map(|row| row.iter().zip(state).map(|(value, hidden)| value * hidden).sum())
+        .map(|row| row.iter().zip(&state).map(|(value, hidden)| value * hidden).sum())
         .collect()
 }
 
 #[test]
 fn normalized_columns_and_tied_logits_match_scalar_reference() {
     let configuration = Cfg::fast(4, 421);
-    let mut run = Run::for_task(&configuration, Task::Division, true);
+    let mut run = Run::for_task(&configuration, Task::Division, Architecture::Tied);
     let original = Run::new(&configuration);
     assert_eq!(run.w.len(), 7200);
     for (weight, previous) in run.w.iter().zip(original.w) {
         assert!((weight * 2.0_f64.sqrt() - previous).abs() < 1e-15);
     }
-    let mut version = VersionTwo::new(&run.model);
+    let mut version = VersionTwo::new(&run.model, run.w.len());
     let mut scratch = run.model.scratch();
     let mut gradient = vec![0.0; run.w.len()];
     let start = P * 32;
@@ -69,7 +78,7 @@ fn normalized_columns_and_tied_logits_match_scalar_reference() {
     version.gradient(&run.model, &run.w, &ROWS, &mut scratch, &mut gradient);
     assert_eq!(&gradient[start..start + 32], &[0.0; 32]);
     for (row, scores) in ROWS.into_iter().zip(scratch.z.as_chunks::<Q>().0) {
-        for (expected, actual) in reference(&run.w, row).iter().zip(scores) {
+        for (expected, actual) in reference::<32>(&run.w, 4, row).iter().zip(scores) {
             assert!((expected - actual).abs() < 1e-11);
         }
     }
@@ -77,31 +86,96 @@ fn normalized_columns_and_tied_logits_match_scalar_reference() {
 
 #[test]
 fn cross_entropy_gradient_matches_differences_in_each_parameter_group() {
-    let run = Run::for_task(&Cfg::fast(4, 421), Task::Division, true);
-    let mut version = VersionTwo::new(&run.model);
+    check_gradient(32, 4, Architecture::Tied, &ROWS);
+    check_gradient(128, 1, Architecture::Tied, &ROWS);
+    let (training, _) = Task::Addition.split(421);
+    let mut sampler = Sampler::new(421, training.len());
+    for batch in 0..10 {
+        let indices = sampler.next();
+        if batch == 0 || batch == 9 {
+            let rows: Vec<_> = indices.iter().map(|&index| training[index]).collect();
+            check_gradient(256, 1, Architecture::Tied, &rows);
+            check_gradient(256, 1, Architecture::Separate, &rows);
+        }
+    }
+}
+
+fn check_gradient(width: usize, depth: usize, architecture: Architecture, rows: &[Row]) {
+    let mut configuration = Cfg::fast(depth, 421);
+    configuration.d = width;
+    let run = Run::for_task(&configuration, Task::Addition, architecture);
+    let mut version = VersionTwo::new(&run.model, run.w.len());
     let mut scratch = run.model.scratch();
     let mut gradient = vec![0.0; run.w.len()];
-    version.gradient(&run.model, &run.w, &ROWS, &mut scratch, &mut gradient);
+    version.gradient(&run.model, &run.w, rows, &mut scratch, &mut gradient);
     let mut random = Random(721);
-    let boundaries = [0, 3104, 4128, 5152, 6176, 7200];
-    for pair in boundaries.windows(2) {
-        let range = pair[0]..pair[1];
+    let mut start = 0;
+    let mut ends: Vec<_> = (0..=depth).map(|layer| (P + layer * width) * width).collect();
+    if architecture == Architecture::Separate {
+        ends.push(run.w.len());
+    }
+    for end in ends {
+        let range = start..end;
+        start = end;
         for _ in 0..3 {
             let direction = random.normals(range.len(), 0.03);
             let predicted: f64 =
                 gradient[range.clone()].iter().zip(&direction).map(|(change, value)| change * value).sum();
-            let mut loss = |distance: f64| {
+            let mut losses = |distance: f64| {
                 let mut trial = run.w.clone();
                 for (weight, value) in trial[range.clone()].iter_mut().zip(&direction) {
                     *weight += distance * value;
                 }
                 version.prepare(&trial, run.model.d);
-                version.forward(&run.model, &ROWS, &mut scratch);
-                run.model.cross_entropy_cotangent(&ROWS, &mut scratch)
+                version.forward(&run.model, rows, &mut scratch);
+                rows.iter()
+                    .zip(scratch.z.as_chunks::<Q>().0)
+                    .map(|(row, scores)| {
+                        let logits = &scores[..P];
+                        let peak = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                        let sum: f64 = logits.iter().map(|score| (score - peak).exp()).sum();
+                        (peak - logits[row[2] as usize]) + sum.ln()
+                    })
+                    .collect::<Vec<_>>()
             };
-            let measured = (loss(1e-5) - loss(-1e-5)) / 2e-5;
+            // Subtract per example before summing to avoid cancellation of large batch totals.
+            let measured = losses(1e-5)
+                .into_iter()
+                .zip(losses(-1e-5))
+                .map(|(positive, negative)| positive - negative)
+                .sum::<f64>()
+                / 2e-5;
             assert!((measured - predicted).abs() < 1e-7 * (1.0 + predicted.abs()), "{measured} vs {predicted}");
         }
+    }
+}
+
+#[test]
+fn retying_the_classifier_recovers_logits_and_summed_gradients() {
+    let mut configuration = Cfg::fast(1, 421);
+    configuration.d = 256;
+    let tied = Run::for_task(&configuration, Task::Addition, Architecture::Tied);
+    let mut separate = Run::for_task(&configuration, Task::Addition, Architecture::Separate);
+    let table = P * configuration.d;
+    let offset = tied.w.len();
+    assert_eq!(offset, 90_368);
+    assert_eq!(&separate.w[..offset], &tied.w);
+    assert_ne!(&separate.w[offset..], &tied.w[..table]);
+    separate.w[offset..].copy_from_slice(&tied.w[..table]);
+    let evaluate = |run: &Run| {
+        let mut version = VersionTwo::new(&run.model, run.w.len());
+        let mut scratch = run.model.scratch();
+        let mut gradient = vec![f64::NAN; run.w.len()];
+        version.gradient(&run.model, &run.w, &run.train[..BATCH], &mut scratch, &mut gradient);
+        (scratch.z, gradient)
+    };
+    let (scores, gradient) = evaluate(&tied);
+    let (separate_scores, separate_gradient) = evaluate(&separate);
+    assert_eq!(scores, separate_scores);
+    assert_eq!(&gradient[table..], &separate_gradient[table..offset]);
+    for index in 0..table {
+        let combined = separate_gradient[index] + separate_gradient[offset + index];
+        assert!((combined - gradient[index]).abs() < 1e-9);
     }
 }
 
@@ -114,12 +188,77 @@ fn addition_checkpoint_solves_every_pair_with_scalar_readout() {
     for left in 0..97 {
         for right in 0..97 {
             let answer = (left + right) % 97;
-            let logits = reference(&weights, [left, right, answer]);
+            let logits = reference::<32>(&weights, 4, [left, right, answer]);
             for (candidate, score) in logits.iter().enumerate() {
                 if candidate != answer as usize {
                     assert!(logits[answer as usize] > *score, "wrong sum for {left} + {right}");
                 }
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "requires the seed-421 width-128 addition checkpoint"]
+fn wide_addition_endpoint_matches_scalar_readout() {
+    check_single_block::<128>("runs/addition-width-128-depth-1-seed-421", "v2", 20_000, 4704, 4675);
+}
+
+#[test]
+#[ignore = "requires the seed-421 width-256 addition checkpoints"]
+fn constant_rate_addition_matches_scalar_readout() {
+    let tied = "runs/addition-width-256-depth-1-rate-0.001-decay-0.01-seed-421";
+    let separate = "runs/addition-separate-width-256-depth-1-rate-0.001-decay-0.01-seed-421";
+    check_single_block::<256>(tied, "v2", 0, 50, 47);
+    check_single_block::<256>(separate, "v2-separate", 0, 42, 45);
+    check_single_block::<256>(tied, "v2", 467, 4485, 44);
+    check_single_block::<256>(separate, "v2-separate", 467, 4514, 0);
+    check_single_block::<256>(tied, "v2", 20_000, 4704, 800);
+}
+
+fn check_single_block<const WIDTH: usize>(
+    directory: &str,
+    version: &str,
+    update: usize,
+    training_correct: usize,
+    held_correct: usize,
+) {
+    let tables = if version == "v2" { 1 } else { 2 };
+    let parameters = (tables * P + WIDTH) * WIDTH;
+    let weights = if update == 0 {
+        crate::data::initial_with_variance(421, parameters, 1.0 / WIDTH as f64)
+    } else {
+        let bytes =
+            std::fs::read(format!("{directory}/addition-{version}-width-{WIDTH}-depth-1-421-{update}.bin")).unwrap();
+        assert_eq!(bytes.len(), parameters * 8);
+        bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect()
+    };
+    let (training, held) = Task::Addition.split(421);
+    let mut after_left = [[false; P]; P];
+    let mut after_right = [[false; P]; P];
+    for &[left, right, answer] in &training {
+        after_left[left as usize][answer as usize] = true;
+        after_right[right as usize][answer as usize] = true;
+    }
+    for (split, rows, expected) in [("training", training, training_correct), ("held", held, held_correct)] {
+        let mut correct = 0;
+        let mut copies = 0;
+        let mut seen_with_both = 0;
+        for [left, right, answer] in rows {
+            assert_eq!(answer, (left + right) % 97);
+            assert_eq!(after_left[left as usize][answer as usize], split == "training");
+            assert_eq!(after_right[right as usize][answer as usize], split == "training");
+            let logits = reference::<WIDTH>(&weights, 1, [left, right, answer]);
+            let prediction = (0..P).max_by(|&first, &second| logits[first].total_cmp(&logits[second])).unwrap();
+            assert!(logits.iter().enumerate().all(|(index, value)| index == prediction || *value < logits[prediction]));
+            correct += usize::from(prediction == answer as usize);
+            copies += usize::from(prediction == left as usize);
+            seen_with_both +=
+                usize::from(after_left[left as usize][prediction] && after_right[right as usize][prediction]);
+        }
+        eprintln!(
+            "{version} width {WIDTH} update {update} {split} correct {correct} copies {copies} seen with both {seen_with_both}"
+        );
+        assert_eq!(correct, expected);
     }
 }

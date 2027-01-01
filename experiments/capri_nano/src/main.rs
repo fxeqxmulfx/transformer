@@ -123,11 +123,7 @@ fn growth(c: &Cfg, delta: f64, every: usize) {
 fn main() -> Outcome {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("compare") => comparison::run(
-            list(&args, "seed", "421")[0],
-            &list::<String>(&args, "directory", "runs/comparison")[0],
-            &list::<String>(&args, "task", "division")[0],
-        ),
+        Some("compare") => comparison::run(&args),
         Some("sweep") => sweep(configs(&args)),
         Some("growth") => {
             growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);

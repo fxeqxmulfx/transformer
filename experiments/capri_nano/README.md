@@ -41,7 +41,8 @@ In [v2](src/model/version_two.rs) the tied table uses row RMSNorm for both
 operands and the classifier. Add the numerator and the quarter-turned
 denominator, then divide by √2. Each block projects the current sum with
 unit Euclidean columns, applies `6 tanh(value / 6) sigmoid(value)`, and adds
-half the RMS-normalized result to the sum. The sum goes directly to the
+the RMS-normalized result divided by √depth to the sum. The factor is 1/2
+for four blocks and 1 for a single block. The sum goes directly to the
 next projection or classifier. RMSNorm uses ε = 10⁻⁵ throughout.
 
 At 467, v2 answered 4,630 held-out pairs correctly. At 636 it solved all
@@ -51,9 +52,11 @@ the Lean certificates below apply only to v1.
 
 From this directory, run the following commands. The CSV includes minimum
 correct-class margins and the [coherent fraction](#discovery-from-initialization)
-on all nonzero pairs. A wrong answer among the first 64 held-out pairs
-excludes a perfect state. Every remaining candidate gets a full evaluation
-through the first full solution. Saved weights at the first hits, step 467
+on all nonzero pairs. Until the first perfect held-out score, each update
+is checked on 64 held-out pairs, prioritizing recent errors. After that
+first hit, a training error also rules out a perfect full table. Every
+surviving candidate and every scheduled report gets a full evaluation.
+Saved weights at the first hits, step 467
 and the endpoint are raw little-endian binary64 values in initializer order.
 
 ```sh
@@ -89,7 +92,86 @@ test checks all 9,409 predictions from the saved v2 weights at 747.
 cargo build --release --locked
 mkdir -p runs/addition-seed-421
 target/release/capri-nano compare task=addition seed=421 directory=runs/addition-seed-421 > runs/addition-seed-421/scores.csv
-cargo test --release --locked -- --include-ignored
+cargo test --release --locked addition_checkpoint_solves_every_pair_with_scalar_readout -- --include-ignored
+```
+
+### One wider block on addition
+
+Can a single wider block solve all 9,409 sums? We keep the seed-421 split,
+batch order and bounded SiLU of Nano v2. Initial weight variance is
+`1 / width`. Each table has `97 × width` weights and each block adds
+`width²` more. The two operands always share an input table. The classifier
+can reuse that table (`classifier=tied`, the historical default) or have
+its own independently trained rows (`classifier=separate`). Both tables
+use row RMSNorm. The separate classifier follows the projection weights in
+the initialization stream and checkpoint, preserving all earlier draws.
+
+| Width × depth | Classifier | Weights | AdamW | Training correct at 20,000 | Held-out correct at 20,000 | First perfect table |
+| --- | --- | ---: | --- | ---: | ---: | ---: |
+| 32 × 4 | Tied | 7,200 | Fast | 4,704 | 4,704 | 747 |
+| 128 × 1 | Tied | 28,800 | Fast | 4,704 | 4,675 | None through 20,000 |
+| 256 × 1 | Tied | 90,368 | Constant | 4,704 | 800 | None through 20,000 |
+| 256 × 1 | Separate | 115,200 | Constant | Stopped early | Stopped early | None through 14,750 |
+
+The separate run stopped after the report at update 14,750. At that same
+update both width-256 models solved all 4,704 training pairs. The tied
+classifier solved 743 of 4,705 held-out pairs (15.79%) and the separate
+classifier solved 126 (2.68%). Untying reduced copying at initialization
+but hurt generalization in this comparison.
+
+Both AdamW settings use β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸. Fast warms up
+linearly to 0.1 over 10 updates and stays there with weight decay 10⁻⁴.
+At width 256 the learning rate is 0.001 from the first update through the
+last. Weight decay is 0.01 on every parameter. This multiplies each weight
+by `1 − 0.001 × 0.01 = 0.99999` before the adaptive gradient term.
+The two width-256 runs isolate the choice of classifier on one seed.
+The change from width 128 to 256 also changes the optimizer settings.
+
+#### Which sums does the model predict?
+
+At initialization the tied model copies the first operand on all 9,409
+pairs. With the normalized input row denoted by `embedding(left)`, the
+skip connection alone contributes `‖embedding(left)‖² / √2` to the logit
+for the first operand. At width 256 this term is about 181. Untying the
+classifier replaces the squared norm with a dot product between independent
+rows. The new model copies the first operand on 104 pairs at initialization.
+
+The separate classifier still misses every held-out pair at update 467.
+Consider a prediction for a held-out pair `(left, right)`. Was the predicted
+sum seen in training with this left operand and also with this right operand?
+The correct sum cannot pass either check. Given one operand and the sum,
+subtraction modulo 97 uniquely recovers the other operand, so the training
+example would have to be the held-out pair itself.
+
+| Classifier at width 256 | Update | Correct of 4,705 held out | Copies of first operand | Predicted sum seen with both operands separately |
+| --- | ---: | ---: | ---: | ---: |
+| Tied | 0 | 47 | 4,705 | 1,258 |
+| Separate | 0 | 45 | 51 | 1,197 |
+| Tied | 467 | 44 | 583 | 3,484 |
+| Separate | 467 | 0 | 60 | 4,191 |
+| Tied | 20,000 | 800 | 697 | 2,224 |
+
+The [scalar test](src/model/version_two/tests.rs) computes these counts
+from the initial weights and saved checkpoints. Gradient checks use the
+first 512 and final 96 examples of the first shuffled epoch. The commands
+below run to 20,000 by default. For the separate classifier only the
+reports through 14,750 were used. Its saved weights are from update 467.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-width-128-depth-1-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=128 depth=1 seed=421 \
+  directory="$directory" > "$directory/scores.csv"
+directory=runs/addition-width-256-depth-1-rate-0.001-decay-0.01-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=256 depth=1 seed=421 classifier=tied \
+  schedule=constant learning_rate=0.001 weight_decay=0.01 directory="$directory" > "$directory/scores.csv"
+directory=runs/addition-separate-width-256-depth-1-rate-0.001-decay-0.01-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=256 depth=1 seed=421 classifier=separate \
+  schedule=constant learning_rate=0.001 weight_decay=0.01 directory="$directory" > "$directory/scores.csv"
+cargo test --release --locked -- --include-ignored wide_addition_endpoint constant_rate_addition --nocapture
 ```
 
 ## The certificate

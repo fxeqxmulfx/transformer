@@ -1,5 +1,5 @@
 //! Nano v2 uses one normalized write per block. The residual sum, including
-//! the final state passed to the tied classifier, keeps its length.
+//! the final state passed to the classifier, keeps its length.
 use super::{BATCH, Model, P, Row, Scratch, gemm, norm, norm_back, tied_input};
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -11,6 +11,8 @@ pub struct VersionTwo {
     inverse_lengths: Vec<f64>,
     derivatives: Vec<f64>,
     residual_scale: f64,
+    projection_end: usize,
+    classifier_start: usize,
 }
 
 fn bounded_silu(value: f64) -> (f64, f64) {
@@ -21,12 +23,17 @@ fn bounded_silu(value: f64) -> (f64, f64) {
 }
 
 impl VersionTwo {
-    pub fn new(model: &Model) -> Self {
+    pub fn new(model: &Model, parameters: usize) -> Self {
+        let projection_end = model.size();
+        let separate = parameters != projection_end;
+        assert!(!separate || parameters == projection_end + P * model.d);
         Self {
-            effective: vec![0.0; model.size()],
-            inverse_lengths: vec![0.0; model.size() / model.d],
+            effective: vec![0.0; parameters],
+            inverse_lengths: vec![0.0; parameters / model.d],
             derivatives: vec![0.0; BATCH * model.d * model.depth],
             residual_scale: 1.0 / (model.depth as f64).sqrt(),
+            projection_end,
+            classifier_start: if separate { projection_end } else { 0 },
         }
     }
 
@@ -35,8 +42,10 @@ impl VersionTwo {
     pub fn prepare(&mut self, weights: &[f64], width: usize) {
         let start = P * width;
         norm(&weights[..start], &mut self.effective, &mut self.inverse_lengths, width);
-        let columns = weights[start..].chunks_exact(width);
-        let directions = self.effective[start..].chunks_exact_mut(width);
+        let end = self.projection_end;
+        norm(&weights[end..], &mut self.effective[end..], &mut self.inverse_lengths[end / width..], width);
+        let columns = weights[start..end].chunks_exact(width);
+        let directions = self.effective[start..end].chunks_exact_mut(width);
         for ((column, direction), inverse) in columns.zip(directions).zip(&mut self.inverse_lengths[P..]) {
             let length = column.iter().map(|value| value * value).sum::<f64>().sqrt();
             *inverse = if length == 0.0 { 0.0 } else { length.recip() };
@@ -49,8 +58,10 @@ impl VersionTwo {
     fn differentiate_weights(&self, gradient: &mut [f64], width: usize) {
         let start = P * width;
         norm_back(&self.effective[..start], &mut gradient[..start], &self.inverse_lengths, width);
-        let directions = self.effective[start..].chunks_exact(width);
-        let changes = gradient[start..].chunks_exact_mut(width);
+        let end = self.projection_end;
+        norm_back(&self.effective[end..], &mut gradient[end..], &self.inverse_lengths[end / width..], width);
+        let directions = self.effective[start..end].chunks_exact(width);
+        let changes = gradient[start..end].chunks_exact_mut(width);
         for ((direction, change), inverse) in directions.zip(changes).zip(&self.inverse_lengths[P..]) {
             let radial: f64 = direction.iter().zip(change.iter()).map(|(value, incoming)| value * incoming).sum();
             for (incoming, value) in change.iter_mut().zip(direction) {
@@ -85,7 +96,7 @@ impl VersionTwo {
                 *value += self.residual_scale * *contribution;
             }
         }
-        model.readout(&self.effective, rows.len(), scratch);
+        model.readout(&self.effective[self.classifier_start..], rows.len(), scratch);
     }
 
     /// The shared optimizer divides both the loss and gradient by the actual batch size.
@@ -102,7 +113,8 @@ impl VersionTwo {
         self.prepare(weights, width);
         self.forward(model, rows, scratch);
         let loss = model.cross_entropy_cotangent(rows, scratch);
-        model.readout_backward(&self.effective, rows.len(), scratch, gradient);
+        let classifier = self.classifier_start;
+        model.readout_backward(&self.effective[classifier..], rows.len(), scratch, &mut gradient[classifier..]);
         for layer in (0..model.depth).rev() {
             let offset = layer * BATCH * width;
             let branch = &mut scratch.t[..count];
@@ -118,8 +130,11 @@ impl VersionTwo {
         for change in &mut scratch.u[..count] {
             *change *= FRAC_1_SQRT_2;
         }
+        // With a tied table the classifier has already filled the input gradient.
+        if classifier != 0 {
+            gradient[..P * width].fill(0.0);
+        }
         model.input_backward(rows, &scratch.u, gradient);
-        // The same normalized row can occur in both operands and in the classifier.
         self.differentiate_weights(gradient, width);
         loss
     }
