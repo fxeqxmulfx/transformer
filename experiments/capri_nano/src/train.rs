@@ -160,8 +160,6 @@ impl Run {
         gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
         mut trial: Option<&mut [f64]>,
     ) -> f64 {
-        self.t += 1;
-        let c = &self.cfg;
         self.g.fill(0.0);
         let batch = self.sampler.next();
         let mut rows = Vec::with_capacity(BATCH);
@@ -171,7 +169,33 @@ impl Run {
             self.model.gradient(&self.w, &rows, &mut self.s, trial);
         }
         let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g);
-        let k = 1.0 / batch.len() as f64;
+        self.rows = rows;
+        self.apply_gradient(loss, self.rows.len(), trial)
+    }
+
+    /// Sum the unaveraged gradients at fixed weights, including the short final chunk.
+    pub(crate) fn step_full_batch(
+        &mut self,
+        partial: &mut [f64],
+        mut gradient: impl FnMut(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
+    ) -> f64 {
+        assert_eq!(partial.len(), self.g.len());
+        self.g.fill(0.0);
+        let mut loss = 0.0;
+        for rows in self.train.chunks(BATCH) {
+            partial.fill(0.0);
+            loss += gradient(&self.model, &self.w, rows, &mut self.s, partial);
+            for (total, contribution) in self.g.iter_mut().zip(partial.iter()) {
+                *total += contribution;
+            }
+        }
+        self.apply_gradient(loss, self.train.len(), None)
+    }
+
+    fn apply_gradient(&mut self, loss: f64, count: usize, mut trial: Option<&mut [f64]>) -> f64 {
+        self.t += 1;
+        let c = &self.cfg;
+        let k = 1.0 / count as f64;
         let lr = c.rate(self.t);
         self.p1 *= c.b1;
         self.p2 *= c.b2;
@@ -192,7 +216,6 @@ impl Run {
             }
             (self.w[i], self.m[i], self.v[i]) = update(self.w[i], self.m[i], self.v[i], g, wd);
         }
-        self.rows = rows;
         loss * k
     }
     /// Total correct over both halves, with the smallest margin.

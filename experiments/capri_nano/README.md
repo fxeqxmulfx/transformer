@@ -121,6 +121,37 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked addition_without_warmup -- --ignored
 ```
 
+### Full gradient on addition
+
+Does one AdamW update per epoch reduce the number of updates to the first
+perfect table? We keep the tied Nano v2 with width 32, four blocks, seed
+421, constant learning rate 0.1 and weight decay 0.0001 from the run above.
+In full-batch mode we process the training split in fixed order. We sum
+the gradients of nine groups of 512 and one of 96 at the same weights,
+divide by 4,704 and update both moments and the weights once. The 4,705
+held-out pairs only enter evaluation.
+
+| Batch | First perfect held-out and full table | Epochs completed | Training examples processed |
+| --- | ---: | --- | ---: |
+| Minibatch | 582 | 58 plus two batches | 58 × 4,704 + 2 × 512 = 273,856 |
+| Full | 377 | 377 | 377 × 4,704 = 1,773,408 |
+
+On this seed the full gradient saved 205 optimizer updates (35.2%) and
+processed 6.48 times as many examples. The smallest correct-class margins
+at update 377 were 3.878008 on training and 0.003831 on held-out pairs.
+The run stopped at the first full solution. An independent scalar forward
+pass checked every sum from the saved weights.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-full-batch-width-32-depth-4-rate-0.1-decay-0.0001-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+  schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution \
+  directory="$directory" > "$directory/scores.csv"
+cargo test --release --locked full_batch -- --include-ignored
+```
+
 ### One wider block on addition
 
 Can a single wider block solve all 9,409 sums? We keep the seed-421 split,

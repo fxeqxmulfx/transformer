@@ -1,8 +1,8 @@
-//! Check every state through the first full solution,
-//! then continue training to measure whether the solution survives.
+//! Check every state through the first full solution. Optionally continue
+//! training to measure whether the solution survives.
 use crate::data::{BATCH, P, Row, Task};
 use crate::discovery::coherent_fraction;
-use crate::model::{Q, Scratch, VersionTwo, gap};
+use crate::model::{Model, Q, Scratch, VersionTwo, gap};
 use crate::train::{Architecture, Cfg, Run};
 use crate::{Outcome, list};
 use std::fs;
@@ -10,17 +10,21 @@ use std::path::Path;
 
 struct Evaluation {
     version_two: Option<VersionTwo>,
+    partial_gradient: Option<Vec<f64>>,
     scratch: Scratch,
 }
 
 impl Evaluation {
     fn step(&mut self, run: &mut Run) -> f64 {
-        match &mut self.version_two {
-            None => run.step(),
-            Some(version) => run.step_with_gradient(
-                |model, weights, rows, scratch, gradient| version.gradient(model, weights, rows, scratch, gradient),
-                None,
-            ),
+        let version = &mut self.version_two;
+        let gradient =
+            |model: &Model, weights: &[f64], rows: &[Row], scratch: &mut Scratch, output: &mut [f64]| match version {
+                None => model.gradient(weights, rows, scratch, output),
+                Some(normalized) => normalized.gradient(model, weights, rows, scratch, output),
+            };
+        match &mut self.partial_gradient {
+            Some(partial) => run.step_full_batch(partial, gradient),
+            None => run.step_with_gradient(gradient, None),
         }
     }
 
@@ -51,7 +55,14 @@ fn evaluate(rows: &[Row], scores: &[f64]) -> (usize, f64) {
     (correct, minimum)
 }
 
-fn trajectory(configuration: &Cfg, directory: &Path, task: Task, architecture: Architecture) -> Outcome {
+fn trajectory(
+    configuration: &Cfg,
+    directory: &Path,
+    task: Task,
+    architecture: Architecture,
+    full_batch: bool,
+    stop_at_solution: bool,
+) -> Outcome {
     let mut run = Run::for_task(configuration, task, architecture);
     let name = match architecture {
         Architecture::Original => "v1",
@@ -60,6 +71,7 @@ fn trajectory(configuration: &Cfg, directory: &Path, task: Task, architecture: A
     };
     let mut evaluation = Evaluation {
         version_two: (architecture != Architecture::Original).then(|| VersionTwo::new(&run.model, run.w.len())),
+        partial_gradient: full_batch.then(|| vec![0.0; run.w.len()]),
         scratch: run.model.scratch(),
     };
     let rows = [run.train.as_slice(), run.heldout.as_slice()].concat();
@@ -134,7 +146,14 @@ fn trajectory(configuration: &Cfg, directory: &Path, task: Task, architecture: A
         if held_hit || full_hit || update == 467 || update == configuration.budget {
             let bytes: Vec<_> = run.w.iter().flat_map(|weight| weight.to_le_bytes()).collect();
             let prefix = if task == Task::Addition { "addition-" } else { "" };
-            fs::write(directory.join(format!("{prefix}{name}-{shape}{}-{update}.bin", configuration.seed)), bytes)?;
+            let batch = if full_batch { "full-" } else { "" };
+            fs::write(
+                directory.join(format!("{prefix}{name}-{batch}{shape}{}-{update}.bin", configuration.seed)),
+                bytes,
+            )?;
+        }
+        if stop_at_solution && full_hit {
+            break;
         }
     }
     eprintln!("{name} seed {} first held {first_held:?}, first full {first_full:?}", configuration.seed);
@@ -164,6 +183,16 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
 
 pub fn run(arguments: &[String]) -> Outcome {
     let configuration = configuration(arguments)?;
+    let full_batch = match list::<String>(arguments, "batch", "minibatch")[0].as_str() {
+        "minibatch" => false,
+        "full" => true,
+        _ => return Err("choose batch=minibatch or batch=full".into()),
+    };
+    let stop_at_solution = match list::<String>(arguments, "stop", "budget")[0].as_str() {
+        "budget" => false,
+        "solution" => true,
+        _ => return Err("choose stop=budget or stop=solution".into()),
+    };
     let task = match list::<String>(arguments, "task", "division")[0].as_str() {
         "division" => Task::Division,
         "addition" => Task::Addition,
@@ -181,11 +210,11 @@ pub fn run(arguments: &[String]) -> Outcome {
     };
     let directories = list::<String>(arguments, "directory", "runs/comparison");
     let directory = Path::new(&directories[0]);
-    eprintln!("{configuration}");
+    eprintln!("{configuration} full_batch={full_batch} stop_at_solution={stop_at_solution}");
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
-        trajectory(&configuration, directory, task, architecture)?;
+        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution)?;
     }
     Ok(())
 }
@@ -193,6 +222,42 @@ pub fn run(arguments: &[String]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_batch_averages_every_training_row_before_one_adamw_update() {
+        let settings = configuration(&[String::from("schedule=constant")]).unwrap();
+        let mut run = Run::for_task(&settings, Task::Addition, Architecture::Tied);
+        let initial = run.w.clone();
+        let mut evaluation = Evaluation {
+            version_two: Some(VersionTwo::new(&run.model, initial.len())),
+            partial_gradient: Some(vec![0.0; initial.len()]),
+            scratch: run.model.scratch(),
+        };
+        let loss = evaluation.step(&mut run);
+        assert_eq!(run.t, 1);
+
+        // Equal-sized groups of four give a separate check of the 512 + ... + 96 reduction.
+        let mut reference = VersionTwo::new(&run.model, initial.len());
+        let mut scratch = run.model.scratch();
+        let mut partial = vec![0.0; initial.len()];
+        let mut gradient = vec![0.0; initial.len()];
+        let mut total_loss = 0.0;
+        for rows in run.train.chunks(4) {
+            total_loss += reference.gradient(&run.model, &initial, rows, &mut scratch, &mut partial);
+            for (total, contribution) in gradient.iter_mut().zip(&partial) {
+                *total += contribution;
+            }
+        }
+        assert!((loss - total_loss / 4704.0).abs() < 1e-10);
+        for (index, total) in gradient.iter().enumerate() {
+            let mean = total / 4704.0;
+            assert!((run.g[index] - mean).abs() < 1e-11);
+            assert!((run.m[index] - 0.1 * mean).abs() < 1e-11);
+            assert!((run.v[index] - 0.02 * mean * mean).abs() < 1e-11);
+            let expected = 0.99999 * initial[index] - 0.1 * mean / (mean.abs() + 1e-8);
+            assert!((run.w[index] - expected).abs() < 1e-9);
+        }
+    }
 
     #[test]
     fn constant_rate_and_decay_apply_from_the_first_update() {
