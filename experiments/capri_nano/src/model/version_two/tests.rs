@@ -182,7 +182,19 @@ fn retying_the_classifier_recovers_logits_and_summed_gradients() {
 #[test]
 #[ignore = "requires the seed-421 addition checkpoint"]
 fn addition_checkpoint_solves_every_pair_with_scalar_readout() {
-    let bytes = std::fs::read("runs/addition-seed-421/addition-v2-421-747.bin").unwrap();
+    check_four_block_solution("runs/addition-seed-421", 747);
+}
+
+#[test]
+#[ignore = "requires the seed-421 four-block addition checkpoints without warmup"]
+fn addition_without_warmup_solves_every_pair_with_scalar_readout() {
+    let directory = "runs/addition-width-32-depth-4-rate-0.1-decay-0.0001-seed-421";
+    check_four_block_solution(directory, 582);
+    check_four_block_solution(directory, 20_000);
+}
+
+fn check_four_block_solution(directory: &str, update: usize) {
+    let bytes = std::fs::read(format!("{directory}/addition-v2-421-{update}.bin")).unwrap();
     assert_eq!(bytes.len(), 7200 * 8);
     let weights: Vec<_> = bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect();
     for left in 0..97 {

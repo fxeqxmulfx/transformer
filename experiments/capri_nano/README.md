@@ -95,6 +95,32 @@ target/release/capri-nano compare task=addition seed=421 directory=runs/addition
 cargo test --release --locked addition_checkpoint_solves_every_pair_with_scalar_readout -- --include-ignored
 ```
 
+### Four blocks without warmup
+
+How soon does Nano v2 solve every sum if AdamW starts at 0.1? We keep the
+width-32, depth-4 tied model, seed 421, batch order, weight decay 0.0001,
+β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸. Only the first nine learning rates change.
+
+| Learning rate | First perfect held-out and full table | Correct at update 20,000 |
+| --- | ---: | ---: |
+| Linear warmup to 0.1 over ten updates | 747 | 9,408 / 9,409 |
+| Constant 0.1 from the first update | 582 | 9,409 / 9,409 |
+
+The first full solution came 165 updates earlier on this seed, after 58
+epochs and two batches. At update 582 the smallest correct-class margin
+was 1.134832 on training pairs and 0.201777 on held-out pairs. Two held-out
+errors returned at update 600. The scalar test checks all 9,409 sums at
+updates 582 and 20,000 directly from the saved weights.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-width-32-depth-4-rate-0.1-decay-0.0001-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+  schedule=constant learning_rate=0.1 weight_decay=0.0001 directory="$directory" > "$directory/scores.csv"
+cargo test --release --locked addition_without_warmup -- --ignored
+```
+
 ### One wider block on addition
 
 Can a single wider block solve all 9,409 sums? We keep the seed-421 split,
