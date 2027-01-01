@@ -8,11 +8,15 @@ pub const BATCH: usize = 512;
 #[derive(Clone)]
 pub struct Random(pub u64);
 
+pub const RANDOM_INCREMENT: u64 = 0x9e3779b97f4a7c15;
+pub const FIRST_MULTIPLIER: u64 = 0xbf58476d1ce4e5b9;
+pub const SECOND_MULTIPLIER: u64 = 0x94d049bb133111eb;
+
 impl Random {
     pub fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        self.0 = self.0.wrapping_add(RANDOM_INCREMENT);
+        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(FIRST_MULTIPLIER);
+        let z = (z ^ (z >> 27)).wrapping_mul(SECOND_MULTIPLIER);
         z ^ (z >> 31)
     }
     fn index(&mut self, bound: u64) -> usize {

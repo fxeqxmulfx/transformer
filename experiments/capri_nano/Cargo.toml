@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 kernite-macros = "=0.11.0"
 kernite-cpu = "=0.11.0"
+kernite-cuda = "=0.11.0"
 kernite-graph = "=0.11.0"
 kernite-graph-engine = "=0.11.0"
 

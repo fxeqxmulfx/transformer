@@ -168,6 +168,45 @@ target/release/capri-nano rare-splits from=0 to=1048575 count=16 > "$directory/s
 target/release/capri-nano initial-radius > "$directory/initial-radius.csv"
 ```
 
+#### How small can any of the 225 groups start?
+
+The CUDA command below checks the 97 raw embedding rows and 128 raw
+projection columns for **every** 32-bit seed. These are 225 × 2³² =
+966,367,641,600 groups. The calculation uses integer arithmetic until
+the final conversion to a norm, with no logarithms in the search.
+
+For one group, let `P` be the product of its 16 factors `1−u`. The raw
+squared norm is `−log(P)/16` in exact arithmetic. Starting at `B = 2³¹`,
+the kernel updates
+
+```text
+B ← B − floor(B × numerator / 2²⁴) = ceil(B × (1 − u)).
+```
+
+Rounding up at each factor preserves `P ≤ B / 2³¹` by induction. Each
+factor is in (0,1], so the total rounding slack is below 16/2³¹.
+A prefix below the cutoff cannot yield a larger product later. If all
+seeds in a range fall below the cutoff, the program repeats that range
+without pruning. The maximum uses the smallest seed to break ties.
+The CPU checks small complete ranges at both ends of the seed space,
+a launch boundary and every winning seed with the training generator.
+
+| Group type | Largest final B | Zero-based group in storage | Seed | Exact-real initial norm exceeds |
+| --- | ---: | ---: | ---: | ---: |
+| Embedding rows | 517,767,874 | 3 | 1909105261 | 0.2981741 |
+| Projection columns | 693,395,747 | 146 | 3243721017 | 0.2658066 |
+
+The lower bounds are `sqrt(−log(B / 2³¹) / 16)` rounded down. This is a
+finite exhaustive computation for initialization only. It makes no
+claim about later weights. The checked Kernite 0.11.0 kernel reproduced
+all 225 integer maxima and seeds of the initial scan.
+
+```sh
+directory=runs/addition-first-solution-100000
+mkdir -p "$directory"
+target/release/capri-nano initial-groups > "$directory/initial-groups.csv"
+```
+
 ### Gradient Lipschitz constant on the recorded states
 
 The training loss rose on **619 of 6,200 updates** before gradient descent

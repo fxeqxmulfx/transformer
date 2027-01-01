@@ -8,6 +8,7 @@ mod discovery;
 mod edge;
 mod grid;
 mod harmonics;
+mod initialization;
 mod kernels;
 mod mechanism;
 mod model;
@@ -171,6 +172,7 @@ fn main() -> Outcome {
         Some("search") => search::search(&args),
         Some("rare-splits") => search::rare_splits(&args),
         Some("initial-radius") => search::initial_radius(&args),
+        Some("initial-groups") => initialization::report(&args),
         Some("discovery") => {
             let seed = list(&args, "seed", "421")[0];
             let growth = match list::<String>(&args, "growth", "none")[0].as_str() {
