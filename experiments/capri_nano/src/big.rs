@@ -8,55 +8,52 @@ pub const PAD: usize = 8;
 
 #[kernite_macros::kernels]
 pub mod kernels {
-    /// `acc += a b` in lanes of 64 bits, without carries: `rows` blocks of 8 lanes of `a`, and
-    /// `cols` vectors of `b`, which has 8 zero lanes before its first.
-    pub unsafe extern "sysv64" fn addmul(acc: *mut u64, a: *const u64, b: *const u64, rows: usize, cols: usize) {
-        label(block);
-        let x: [ymm; 8];
-        for r in 0..8 {
-            vpbroadcastq(x[r], [a + 8 * r]);
+    /// Accumulate one block of eight digits against a factor padded on both sides.
+    pub extern "sysv64" fn addmul(accumulator: &mut [u64], block: &[u64; 8], factor: &[u64]) {
+        let digits: [ymm; 8];
+        for lane in 0..8 {
+            vpbroadcastq(digits[lane], [block + 8 * lane]);
         }
-        let (pa, pb, k): (gpr, gpr, gpr);
-        mov(pa, acc);
-        mov(pb, b);
-        mov(k, cols);
+        let (index, end): (gpr, gpr);
+        zero(index);
         label(step);
-        let s: ymm;
-        vmovdqu(s, [pa]);
-        for r in 0..8 {
-            let t: ymm;
-            vpmuludq(t, x[r], [pb - 8 * r]);
-            vpaddq(s, s, t);
+        lea(end, [index + 4]);
+        cmp(end, accumulator.len);
+        ja(done);
+        lea(end, [index + 12]);
+        cmp(end, factor.len);
+        ja(done);
+        let sum: ymm;
+        vmovdqu(sum, [accumulator + index * 8]);
+        for lane in 0..8 {
+            let product: ymm;
+            vpmuludq(product, digits[lane], [factor + index * 8 + 8 * (8 - lane)]);
+            vpaddq(sum, sum, product);
         }
-        vmovdqu([pa], s);
-        add(pa, 32);
-        add(pb, 32);
-        dec(k);
-        jnz(step);
-        add(acc, 64);
-        add(a, 64);
-        dec(rows);
-        jnz(block);
+        vmovdqu([accumulator + index * 8], sum);
+        add(index, 4);
+        jmp(step);
+        label(done);
     }
 
-    /// One pass of carries of 27 bits over `n` vectors, from the top down:
-    /// `x[k] = (x[k] mod 2^27) + (x[k-1] >> 27)`. `x` has a zero lane before its first.
-    pub unsafe extern "sysv64" fn carry(x: *mut u64, n: usize) {
-        let (m, end): (ymm, gpr);
-        vmovdqu(m, [[(1u64 << 27) - 1; 4]]);
-        mov(end, n);
-        shl(end, 5);
-        add(end, x);
+    /// Carry from high to low. The first lane is the read-only predecessor of the first vector.
+    pub extern "sysv64" fn carry(lanes: &mut [u64]) {
+        let (mask, index): (ymm, gpr);
+        vmovdqu(mask, [[(1u64 << 27) - 1; 4]]);
+        mov(index, lanes.len);
         label(top);
-        sub(end, 32);
-        let (v, u): (ymm, ymm);
-        vpand(v, m, [end]);
-        vmovdqu(u, [end - 8]);
-        vpsrlq(u, u, 27);
-        vpaddq(v, v, u);
-        vmovdqu([end], v);
-        dec(n);
-        jnz(top);
+        cmp(index, 5);
+        jb(done);
+        sub(index, 5);
+        let (low, high): (ymm, ymm);
+        vpand(low, mask, [lanes + index * 8 + 8]);
+        vmovdqu(high, [lanes + index * 8]);
+        vpsrlq(high, high, 27);
+        vpaddq(low, low, high);
+        vmovdqu([lanes + index * 8 + 8], low);
+        inc(index);
+        jmp(top);
+        label(done);
     }
 }
 
@@ -90,16 +87,21 @@ impl Acc {
             self.pass();
             self.load = small;
         }
-        // SAFETY: the kernel reads `na` lanes of `a`, which the padding of 8 covers past its digits, and the lanes
-        // of `b` from 7 before its first to 4 `cols` past it, at most 11 past its digits but for the last vector.
-        unsafe {
-            kernels::addmul(self.lanes.as_mut_ptr().add(PAD), a.as_ptr().add(PAD), b.as_ptr().add(PAD), na / 8, cols);
+        let mut padded;
+        let factor = if nb.is_multiple_of(4) {
+            b
+        } else {
+            padded = b.to_vec();
+            padded.resize(PAD + 4 * cols, 0);
+            &padded
+        };
+        for (index, block) in a[PAD..][..na].as_chunks::<8>().0.iter().enumerate() {
+            kernels::addmul(&mut self.lanes[PAD + 8 * index..][..4 * cols], block, factor);
         }
     }
     fn pass(&mut self) {
-        let n = (self.lanes.len() - 2 * PAD) / 4;
-        // SAFETY: the vectors end `PAD` lanes before the end, and lane `PAD - 1` is zero.
-        unsafe { kernels::carry(self.lanes.as_mut_ptr().add(PAD), n) };
+        let end = self.lanes.len() - PAD;
+        kernels::carry(&mut self.lanes[PAD - 1..end]);
     }
     /// Add `2^shift k` for a small `k`.
     pub fn add_pow(&mut self, k: u64, shift: usize) {
@@ -453,6 +455,30 @@ mod tests {
             v.push(*s >> 37);
         }
         Big::from(&v[..])
+    }
+
+    #[test]
+    fn multiplication_and_carries_cover_partial_vectors() {
+        let mut accumulator = Acc::new();
+        for first in 1..=17 {
+            for second in 1..=17 {
+                let mut left = vec![0; first + 2 * PAD];
+                let mut right = vec![0; second + 2 * PAD];
+                left[PAD..][..first].fill(MASK);
+                right[PAD..][..second].fill(MASK);
+                accumulator.reset(first + second + 2 * PAD);
+                accumulator.addmul(&left, &right);
+                accumulator.settle();
+                assert!(accumulator.finish());
+                // (base^first − 1)(base^second − 1) has a low one, then
+                // zeros up to the smaller power, with one borrow at the larger.
+                let mut expected = vec![0; first + second];
+                expected[0] = 1;
+                expected[first.min(second)..].fill(MASK);
+                expected[first.max(second)] -= 1;
+                assert_eq!(trim(accumulator.digits()), expected);
+            }
+        }
     }
 
     #[test]

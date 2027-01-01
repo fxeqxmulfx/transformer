@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod big;
 mod cert;
 mod comparison;
@@ -31,10 +33,11 @@ pub fn on_engine(tasks: u64, task: impl Fn(u64) -> bool + Send + Sync + 'static)
     let (next, task) = (Arc::new(AtomicU64::new(0)), Arc::new(task));
     let mut taken = e.graph.memory(vec![0u64; e.cpus.len()])?;
     for (p, cpu) in e.cpus.into_iter().enumerate() {
+        let threads = e.nodes[p].cpus().len();
         let (next, task) = (next.clone(), task.clone());
         cpu.call(&mut e.graph, taken.part_mut(p..p + 1), move |count| {
             let mine = AtomicU64::new(0);
-            launch(cpu.grid(), |_| {
+            launch(cpu.grid(threads, 1), |_| {
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     if i >= tasks || !task(i) {

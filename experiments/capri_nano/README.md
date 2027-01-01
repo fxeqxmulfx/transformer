@@ -1388,10 +1388,18 @@ bypassed, before a rebuild.
 
 ## Reproduction
 
-The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
+The crate pins Kernite to 0.11.0 and forbids handwritten unsafe code.
+Kernite checks slice bounds in the exponential, digit arithmetic and
+matrix kernels. The latter specialize the five model layouts at widths
+32, 128 and 256. Other widths use the same fused multiply-adds in the
+same order in Rust. The matrix tests compare every entry against a
+scalar contraction, including the 96-row final training chunk.
+
+From this folder run
 
 ```sh
-cargo build --release
+cargo build --release --locked
+cargo test --release --locked
 ```
 
 From the root of the checkout (`cert` takes 40 minutes and 63 GB in `runs/cert`):

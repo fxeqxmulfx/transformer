@@ -21,79 +21,87 @@ pub mod cpu {
         1.0,
     ];
 
-    /// `c[i][j] += sum_k a[i * rs + k * cs] * b[k][j]` for `i < m` and `j < 4 * V`, `m` a multiple
-    /// of 4. `shape` points at `m`, `k`, then the bytes `ldc`, `ldb`, `rs` and `cs`.
-    #[instances(1, 2)]
-    pub unsafe extern "sysv64" fn gemm<const V: usize>(c: *mut f64, a: *const f64, b: *const f64, shape: *const usize) {
-        let (m, k, ldc, ldb, rs, cs): (gpr, gpr, gpr, gpr, gpr, gpr);
-        mov(m, [shape]);
-        mov(k, [shape + 8]);
-        mov(ldc, [shape + 16]);
-        mov(ldb, [shape + 24]);
-        mov(rs, [shape + 32]);
-        mov(cs, [shape + 40]);
-        let (ldc3, rs3, ct, at): (gpr, gpr, gpr, gpr);
-        lea(ldc3, [ldc + ldc * 2]);
-        lea(rs3, [rs + rs * 2]);
-        mov(ct, c);
-        mov(at, a);
+    /// Accumulate an eight-column panel, visiting the contraction index in order.
+    /// The slices start at column zero of this panel and end with its last row.
+    #[instances((32, 32, 1), (104, 32, 1), (32, 104, 1), (32, 1, 104), (32, 1, 32), (128, 128, 1), (104, 128, 1), (128, 104, 1), (128, 1, 104), (128, 1, 128), (256, 256, 1), (104, 256, 1), (256, 104, 1), (256, 1, 104), (256, 1, 256))]
+    pub extern "sysv64" fn panel<const WIDTH: usize, const ROW_STRIDE: usize, const STEP: usize>(
+        destination: &mut [f64],
+        left: &[f64],
+        right: &[f64],
+    ) {
+        let (destination_last, left_last, right_last): (gpr, gpr, gpr);
+        mov(destination_last, destination.len);
+        cmp(destination_last, 3 * WIDTH + 8);
+        jb(done);
+        sub(destination_last, 3 * WIDTH + 8);
+        mov(left_last, left.len);
+        cmp(left_last, 3 * ROW_STRIDE + 1);
+        jb(done);
+        sub(left_last, 3 * ROW_STRIDE + 1);
+        mov(right_last, right.len);
+        cmp(right_last, 8);
+        jb(done);
+        sub(right_last, 8);
+        let (destination_index, left_start): (gpr, gpr);
+        zero(destination_index);
+        zero(left_start);
         label(rows);
-        let acc: [ymm; 4 * V];
-        for r in 0..4 {
-            for v in 0..V {
-                if r < 3 {
-                    vmovupd(acc[r * V + v], [ct + ldc * r + 32 * v]);
-                } else {
-                    vmovupd(acc[r * V + v], [ct + ldc3 + 32 * v]);
-                }
+        cmp(destination_index, destination_last);
+        ja(done);
+        let sums: [ymm; 8];
+        for row in 0..4 {
+            for vector in 0..2 {
+                vmovupd(sums[2 * row + vector], [destination + destination_index * 8 + 8 * WIDTH * row + 32 * vector]);
             }
         }
-        let (pa, pb, l): (gpr, gpr, gpr);
-        mov(pa, at);
-        mov(pb, b);
-        mov(l, k);
+        let (left_index, right_index): (gpr, gpr);
+        mov(left_index, left_start);
+        zero(right_index);
         label(step);
-        let row: [ymm; V];
-        for v in 0..V {
-            vmovupd(row[v], [pb + 32 * v]);
+        cmp(right_index, right_last);
+        ja(store);
+        cmp(left_index, left_last);
+        ja(done);
+        let factors: [ymm; 2];
+        for vector in 0..2 {
+            vmovupd(factors[vector], [right + right_index * 8 + 32 * vector]);
         }
-        for r in 0..4 {
-            let t: ymm;
-            if r < 3 {
-                vbroadcastsd(t, [pa + rs * r]);
-            } else {
-                vbroadcastsd(t, [pa + rs3]);
-            }
-            for v in 0..V {
-                vfmadd231pd(acc[r * V + v], t, row[v]);
-            }
-        }
-        add(pa, cs);
-        add(pb, ldb);
-        dec(l);
-        jnz(step);
-        for r in 0..4 {
-            for v in 0..V {
-                if r < 3 {
-                    vmovupd([ct + ldc * r + 32 * v], acc[r * V + v]);
-                } else {
-                    vmovupd([ct + ldc3 + 32 * v], acc[r * V + v]);
-                }
+        for row in 0..4 {
+            let factor: ymm;
+            vbroadcastsd(factor, [left + left_index * 8 + 8 * ROW_STRIDE * row]);
+            for vector in 0..2 {
+                vfmadd231pd(sums[2 * row + vector], factor, factors[vector]);
             }
         }
-        lea(ct, [ct + ldc * 4]);
-        lea(at, [at + rs * 4]);
-        sub(m, 4);
-        ja(rows);
+        add(left_index, STEP);
+        add(right_index, WIDTH);
+        jmp(step);
+        label(store);
+        for row in 0..4 {
+            for vector in 0..2 {
+                vmovupd([destination + destination_index * 8 + 8 * WIDTH * row + 32 * vector], sums[2 * row + vector]);
+            }
+        }
+        add(destination_index, 4 * WIDTH);
+        add(left_start, 4 * ROW_STRIDE);
+        jmp(rows);
+        label(done);
     }
 
     /// `p[q] = e^(z[q] - peak)` for `n` classes, a positive multiple of 4, with every exponent at
     /// most zero. Each exponential is `e^r 2^k`, with `e^r` by its Taylor series to degree 13.
-    pub unsafe extern "sysv64" fn exp(p: *mut f64, z: *const f64, peak: f64, n: usize) {
+    pub extern "sysv64" fn exp(p: &mut [f64], z: &[f64], peak: f64) {
         vbroadcastsd(peak.ymm, peak);
+        let (index, end): (gpr, gpr);
+        zero(index);
         label(top);
+        lea(end, [index + 4]);
+        cmp(end, p.len);
+        ja(done);
+        cmp(end, z.len);
+        ja(done);
         let (x, k, s): (ymm, ymm, ymm);
-        vmovupd(x, [z]);
+        vmovupd(x, [z + index * 8]);
         vsubpd(x, x, peak.ymm);
         vmaxpd(x, x, [[-700.0f64; 4]]);
         vmulpd(k, x, [[std::f64::consts::LOG2_E; 4]]);
@@ -110,11 +118,10 @@ pub mod cpu {
         vpaddq(e, e, [[1023u64; 4]]);
         vpsllq(e, e, 52);
         vmulpd(s, s, e);
-        vmovupd([p], s);
-        add(p, 32);
-        add(z, 32);
-        sub(n, 4);
-        ja(top);
+        vmovupd([p + index * 8], s);
+        add(index, 4);
+        jmp(top);
+        label(done);
     }
 }
 
@@ -134,19 +141,50 @@ pub fn gemm(
 ) {
     assert!(m.is_multiple_of(4) && n.is_multiple_of(4) && m > 0 && n > 0 && k > 0);
     assert!((m - 1) * ldc + n <= c.len() && (k - 1) * ldb + n <= b.len() && (m - 1) * rs + (k - 1) * cs < a.len());
-    let shape = [m, k, 8 * ldc, 8 * ldb, 8 * rs, 8 * cs];
-    let mut j = 0;
-    while j < n {
-        // SAFETY: the asserts keep each element that a panel of 8 or 4 columns reaches in its slice, and the
-        // crate is built for a CPU with AVX2 and FMA.
-        unsafe {
-            let (c, b) = (c.as_mut_ptr().add(j), b.as_ptr().add(j));
-            if n - j >= 8 {
-                cpu::gemm::<2>(c, a.as_ptr(), b, shape.as_ptr());
-                j += 8;
-            } else {
-                cpu::gemm::<1>(c, a.as_ptr(), b, shape.as_ptr());
-                j += 4;
+    // Match the five strided layouts used by the model. The readout has
+    // padded width 104, and the transpose is a view of the same inputs.
+    if ldc == ldb && n.is_multiple_of(8) {
+        macro_rules! panels {
+            ($(($width:literal, $row:literal, $step:literal)),+ $(,)?) => {
+                match (ldc, rs, cs) {
+                    $(($width, $row, $step) => {
+                        for start in (0..n).step_by(8) {
+                            let destination = &mut c[start..][..(m - 1) * ldc + 8];
+                            let right = &b[start..][..(k - 1) * ldb + 8];
+                            cpu::panel::<$width, $row, $step>(destination, a, right);
+                        }
+                        return;
+                    },)+
+                    _ => {}
+                }
+            };
+        }
+        panels!(
+            (32, 32, 1),
+            (104, 32, 1),
+            (32, 104, 1),
+            (32, 1, 104),
+            (32, 1, 32),
+            (128, 128, 1),
+            (104, 128, 1),
+            (128, 104, 1),
+            (128, 1, 104),
+            (128, 1, 128),
+            (256, 256, 1),
+            (104, 256, 1),
+            (256, 104, 1),
+            (256, 1, 104),
+            (256, 1, 256),
+        );
+    }
+
+    // Other widths use the same ordered fused multiply-adds.
+    for row in 0..m {
+        for inner in 0..k {
+            let factor = a[row * rs + inner * cs];
+            let destination = &mut c[row * ldc..][..n];
+            for (sum, value) in destination.iter_mut().zip(&b[inner * ldb..][..n]) {
+                *sum = factor.mul_add(*value, *sum);
             }
         }
     }
@@ -154,7 +192,41 @@ pub fn gemm(
 
 pub fn exp(p: &mut [f64], z: &[f64], peak: f64) {
     assert!(p.len().is_multiple_of(4) && p.len() == z.len() && !p.is_empty());
-    // SAFETY: both slices have the multiple of 4 elements that the kernel reaches, and the crate is built for a
-    // CPU with AVX2 and FMA.
-    unsafe { cpu::exp(p.as_mut_ptr(), z.as_ptr(), peak, p.len()) }
+    cpu::exp(p, z, peak)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::Random;
+
+    #[test]
+    fn every_matrix_layout_matches_ordered_fused_multiply_adds() {
+        let mut random = Random(421);
+        for width in [12, 32, 128, 256] {
+            for (columns, row_stride, step, terms) in [
+                (width, width, 1, width),
+                (104, width, 1, width),
+                (width, 104, 1, 97),
+                (width, 1, 104, 96),
+                (width, 1, width, 512),
+            ] {
+                let rows = 12;
+                let left = random.normals((rows - 1) * row_stride + (terms - 1) * step + 1, 1.0);
+                let right = random.normals(terms * columns, 1.0);
+                let mut actual = random.normals(rows * columns, 1.0);
+                let mut expected = actual.clone();
+                gemm(&mut actual, &left, &right, rows, columns, terms, columns, columns, row_stride, step);
+                for row in 0..rows {
+                    for column in 0..columns {
+                        let sum = &mut expected[row * columns + column];
+                        for inner in 0..terms {
+                            *sum = left[row * row_stride + inner * step].mul_add(right[inner * columns + column], *sum);
+                        }
+                    }
+                }
+                assert_eq!(actual, expected, "width {width}, columns {columns}, row stride {row_stride}, step {step}");
+            }
+        }
+    }
 }
