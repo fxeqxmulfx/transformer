@@ -1,9 +1,82 @@
-//! Random search for the cheapest run that reaches a perfect held-out score.
+//! Seed selection for fixed-step addition and random searches for the Fast profile.
 
-use crate::data::Random;
+use crate::data::{P, Random, Task, initial_stream};
 use crate::train::*;
 use crate::{Outcome, list, on_engine};
 use std::time::Instant;
+
+/// Sum the 16 nonnegative radial numerators used by the first width-32
+/// embedding row. A prefix reaching the incumbent cannot improve it.
+fn radial_sum(seed: u32, cutoff: u32) -> u32 {
+    let mut stream = initial_stream(seed);
+    let mut total = 0;
+    for _ in 0..16 {
+        total += (stream.next() >> 40) as u32;
+        stream.next();
+        if total >= cutoff {
+            break;
+        }
+    }
+    total
+}
+
+/// For the exact Box–Muller row, -log(1-u) ≥ u gives
+/// squared norm ≥ radial_sum / (16 × 2^24) at initial variance 1/32.
+pub fn initial_radius(arguments: &[String]) -> Outcome {
+    let first = list::<u32>(arguments, "from", "0")[0];
+    let last = list::<u32>(arguments, "to", "4294967295")[0];
+    if first > last {
+        return Err("choose a nonempty seed range".into());
+    }
+    let mut minimum = u32::MAX;
+    let mut witness = first;
+    for seed in first..=last {
+        let candidate = radial_sum(seed, minimum);
+        if candidate < minimum {
+            minimum = candidate;
+            witness = seed;
+        }
+    }
+    println!("seeds,minimum_radial_numerator,seed,denominator");
+    println!("{},{minimum},{witness},{}", u64::from(last) + 1 - u64::from(first), 16 << 24);
+    Ok(())
+}
+
+/// Select difficult addition splits using only training frequencies. The
+/// original seed still sets both the shuffle and the initial parameters.
+pub fn rare_splits(arguments: &[String]) -> Outcome {
+    let first = list(arguments, "from", "0")[0];
+    let last = list(arguments, "to", "65535")[0];
+    let count = list::<usize>(arguments, "count", "8")[0];
+    if first > last || count == 0 {
+        return Err("choose a nonempty seed range and a positive count".into());
+    }
+    let mut smallest = std::collections::BinaryHeap::new();
+    for seed in first..=last {
+        let (training, held) = Task::Addition.split(seed);
+        let mut frequencies = [[0_u16; P]; 3];
+        for row in training {
+            for (counts, index) in frequencies.iter_mut().zip(row) {
+                counts[index as usize] += 1;
+            }
+        }
+        let mut minimum = (u16::MAX, [0; 3], [0; 3]);
+        for row in held {
+            let counts = std::array::from_fn(|position| frequencies[position][row[position] as usize]);
+            minimum = minimum.min((counts.iter().sum(), row, counts));
+        }
+        let (total, row, counts) = minimum;
+        smallest.push((total, seed, row, counts));
+        if smallest.len() > count {
+            smallest.pop();
+        }
+    }
+    println!("seed,total,left,right,answer,left_count,right_count,answer_count");
+    for (total, seed, [left, right, answer], [left_count, right_count, answer_count]) in smallest.into_sorted_vec() {
+        println!("{seed},{total},{left},{right},{answer},{left_count},{right_count},{answer_count}");
+    }
+    Ok(())
+}
 
 pub fn search(args: &[String]) -> Outcome {
     let seconds: u64 = list(args, "seconds", "300")[0];
@@ -68,4 +141,24 @@ pub fn fast(args: &[String]) -> Outcome {
         }
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::initial_with_variance;
+
+    #[test]
+    fn radial_prefix_preserves_the_minimum_and_bounds_the_actual_row() {
+        let mut best = u32::MAX;
+        for seed in (0..1024).chain([u32::MAX, 1_084_097_949]) {
+            let full = radial_sum(seed, u32::MAX);
+            assert_eq!(radial_sum(seed, best).min(best), full.min(best));
+            best = best.min(full);
+            let row = initial_with_variance(seed, 32, 1.0 / 32.0);
+            let mean = f64::from(full) / f64::from(16 << 24);
+            assert!(row.iter().map(|weight| weight * weight).sum::<f64>() >= -(-mean).ln_1p());
+        }
+        assert_eq!(best, 27_951_410);
+    }
 }

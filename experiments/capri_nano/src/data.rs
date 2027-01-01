@@ -117,5 +117,9 @@ pub fn initial(seed: u32, d: usize, depth: usize) -> Vec<f64> {
 }
 
 pub fn initial_with_variance(seed: u32, parameters: usize, variance: f64) -> Vec<f64> {
-    Random(u64::from(seed) ^ 0x73696d706c650004).normals(parameters, variance.sqrt())
+    initial_stream(seed).normals(parameters, variance.sqrt())
+}
+
+pub fn initial_stream(seed: u32) -> Random {
+    Random(u64::from(seed) ^ 0x73696d706c650004)
 }

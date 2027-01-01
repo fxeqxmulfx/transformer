@@ -102,6 +102,72 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked -- --include-ignored gradient_descent
 ```
 
+### First solution by epoch 100,000
+
+For any seed, does one state get **all** 4,704 training and 4,705 held-out
+answers strictly right by epoch 100,000? Count the initial state as epoch
+zero. A tie fails. One wrong answer rules out the whole state. The loop
+checks recent errors first and scores the whole table whenever that check
+finds no error. A first hit ends the search, even if a later update could
+lose a correct answer.
+
+```sh
+cargo build --release --locked
+seed=3
+directory=runs/addition-first-solution-100000/seed-$seed
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied \
+  schedule=constant learning_rate=0.1 weight_decay=0 batch=full stop=solution \
+  budget=100000 optimizer=sgd history=true seed="$seed" directory="$directory" \
+  > "$directory/scores.csv" 2> "$directory/training.log"
+```
+
+The seed controls both the shuffle and the original variance 1/32
+initialization. With `history=true`, `v2-<seed>-failures.csv` records the
+pair, answer, rival and both scores for every state before the first hit,
+including epoch 100,000 if the search fails. The gradients file contains
+the pre-update loss, Euclidean norm of the full training gradient and
+extremes of the 225 raw group norms. A hit at epoch N gives N gradient
+records and N wrong answers at epochs 0 through N − 1. A missed deadline
+gives 100,000 gradients and 100,001 wrong answers. The default budget of
+`compare` stays at 20,000 for older experiments.
+
+#### Which seeds should stress the two claims?
+
+The first claim concerns a perfect table before the deadline. The second
+concerns the limit of the full training gradient if we keep updating
+forever. The following two scans choose seeds before looking at any train
+or held-out scores. They leave the initialization and update rule intact.
+
+| Command | Domain | Selection |
+| --- | --- | --- |
+| `rare-splits` | Seeds 0 through 1,048,575 | The 16 splits with the smallest sum of training counts for a held-out pair's left operand, right operand and answer in their respective roles. Seed 269221 has counts 23, 33, 37 for (11, 92, 6). |
+| `initial-radius` | All 4,294,967,296 seeds | The smallest sum of the first embedding row's 16 radial numerators is 27,951,410 at seed 1084097949. |
+
+For the second scan, each pair of Box–Muller coordinates uses
+`u = numerator / 2²⁴` from the first word, followed by the angle from the
+second. The sum of squares of the pair in exact arithmetic is
+`−log(1−u)/16`, since the variance is 1/32 and the squared sine and cosine
+sum to one. All 16 numerators are nonnegative, so the integer scan can
+skip the remaining words once a prefix reaches the best sum so far.
+By convexity of `−log(1−u)`, the first row's squared norm is at least
+
+```text
+−log(1 − mean(u)) ≥ −log(1 − 27951410 / 268435456) > 0.33159².
+```
+
+This checks one property of every initialization. It rules out an
+initially zero tied table. The bound applies to the first row at epoch
+zero only. The minimizing seed for the integer sum need not minimize
+the actual norm.
+
+```sh
+directory=runs/addition-first-solution-100000
+mkdir -p "$directory"
+target/release/capri-nano rare-splits from=0 to=1048575 count=16 > "$directory/selection.csv"
+target/release/capri-nano initial-radius > "$directory/initial-radius.csv"
+```
+
 ### Gradient Lipschitz constant on the recorded states
 
 The training loss rose on **619 of 6,200 updates** before gradient descent

@@ -8,6 +8,9 @@ use crate::{Outcome, list};
 use std::fs;
 use std::path::Path;
 
+mod history;
+use history::{History, first_failure};
+
 struct Evaluation {
     version_two: Option<VersionTwo>,
     partial_gradient: Option<Vec<f64>>,
@@ -35,13 +38,6 @@ impl Evaluation {
         }
         &self.scratch.z[..rows.len() * Q]
     }
-
-    // One counterexample rules out a perfect state. Check all survivors in the report.
-    fn possible_hit(&mut self, run: &Run, rows: &[Row]) -> bool {
-        rows.iter()
-            .zip(self.scores(run, rows).as_chunks::<Q>().0)
-            .all(|(row, scores)| gap(&scores[..P], row[2] as usize) > 0.0)
-    }
 }
 
 fn evaluate(rows: &[Row], scores: &[f64]) -> (usize, f64) {
@@ -62,6 +58,7 @@ fn trajectory(
     architecture: Architecture,
     full_batch: bool,
     stop_at_solution: bool,
+    history: bool,
 ) -> Outcome {
     let mut run = Run::for_task(configuration, task, architecture);
     let name = match architecture {
@@ -88,9 +85,17 @@ fn trajectory(
     let mut first_full = None;
     let mut peak_gradient = 0.0;
     let mut peak_update = 0;
+    let mut history = history.then(|| History::new(directory, name, configuration.seed)).transpose()?;
     for update in 0..=configuration.budget {
         if update > 0 {
-            if !evaluation.step(&mut run).is_finite() {
+            let sizes = history.as_ref().map(|_| {
+                run.w
+                    .chunks_exact(configuration.d)
+                    .map(|group| group.iter().map(|weight| weight * weight).sum::<f64>().sqrt())
+                    .fold((f64::INFINITY, 0.0_f64), |(smallest, largest), size| (smallest.min(size), largest.max(size)))
+            });
+            let loss = evaluation.step(&mut run);
+            if !loss.is_finite() {
                 return Err(format!("{name} nonfinite training loss on update {update}").into());
             }
             // The optimizer leaves the gradient of the mean loss in run.g.
@@ -103,6 +108,9 @@ fn trajectory(
                     peak_update = update;
                 }
             }
+            if let (Some(writer), Some(sizes)) = (&mut history, sizes) {
+                writer.gradient(update - 1, loss, &run.g, sizes)?;
+            }
         }
         let scheduled = matches!(update, 285 | 300 | 465..=467)
             || (update <= 1000 && update % 50 == 0)
@@ -114,7 +122,10 @@ fn trajectory(
         if let Some(version) = &mut evaluation.version_two {
             version.prepare(&run.w, run.model.d);
         }
-        if !scheduled && !evaluation.possible_hit(&run, &probe) {
+        if !scheduled && let Some((row, logits)) = first_failure::<Q>(&probe, evaluation.scores(&run, &probe)) {
+            if let Some(writer) = &mut history {
+                writer.failure(update, row, logits)?;
+            }
             continue;
         }
         scores.clear();
@@ -142,6 +153,11 @@ fn trajectory(
         // first held-out hit. Once it occurs, any error excludes a full hit.
         if first_full.is_none() {
             let start = if first_held.is_some() { 0 } else { run.train.len() };
+            if let Some(writer) = &mut history {
+                let (row, logits) = first_failure::<P>(&rows[start..], &scores[start * P..])
+                    .ok_or("missing failed row before the first solution")?;
+                writer.failure(update, row, logits)?;
+            }
             let failures = rows[start..]
                 .iter()
                 .zip(scores[start * P..].as_chunks::<P>().0)
@@ -175,6 +191,9 @@ fn trajectory(
             break;
         }
     }
+    if let Some(writer) = history {
+        writer.finish()?;
+    }
     eprintln!("{name} seed {} first held {first_held:?}, first full {first_full:?}", configuration.seed);
     eprintln!("{name} peak gradient infinity norm {peak_gradient:.12} on update {peak_update}");
     Ok(())
@@ -187,6 +206,10 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
     let seed = list(arguments, "seed", "421")[0];
     let depth = list(arguments, "depth", "4")[0];
     let mut settings = Cfg::fast(depth, seed);
+    settings.budget = list(arguments, "budget", &settings.budget.to_string())[0];
+    if settings.budget == 0 {
+        return Err("budget must be positive".into());
+    }
     settings.optimizer = match list::<String>(arguments, "optimizer", "adamw")[0].as_str() {
         "adamw" => Optimizer::AdamWithWeightDecay,
         "amsgrad" => Optimizer::Amsgrad,
@@ -222,6 +245,7 @@ pub fn run(arguments: &[String]) -> Outcome {
         "solution" => true,
         _ => return Err("choose stop=budget or stop=solution".into()),
     };
+    let history = list::<bool>(arguments, "history", "false")[0];
     let task = match list::<String>(arguments, "task", "division")[0].as_str() {
         "division" => Task::Division,
         "addition" => Task::Addition,
@@ -248,7 +272,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
-        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution)?;
+        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution, history)?;
     }
     Ok(())
 }
@@ -256,6 +280,29 @@ pub fn run(arguments: &[String]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capped_run_records_the_initial_state_and_the_unsolved_endpoint() -> Outcome {
+        let arguments = ["schedule=constant", "optimizer=sgd", "weight_decay=0", "budget=2"].map(String::from);
+        let settings = configuration(&arguments)?;
+        assert_eq!(settings.budget, 2);
+        assert!(configuration(&[String::from("budget=0")]).is_err());
+        let directory = std::env::temp_dir().join(format!("capri-nano-history-{}", std::process::id()));
+        fs::create_dir(&directory)?;
+        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, true, true)?;
+        let epochs = |suffix| -> std::io::Result<Vec<usize>> {
+            let contents = fs::read_to_string(directory.join(format!("v2-421-{suffix}.csv")))?;
+            Ok(contents.lines().skip(1).map(|line| line.split(',').next().unwrap().parse().unwrap()).collect())
+        };
+        assert_eq!(epochs("failures")?, [0, 1, 2]);
+        assert_eq!(epochs("gradients")?, [0, 1]);
+        let path = directory.join("addition-v2-sgd-full-421-2.bin");
+        let recorded = fs::read(&path)?;
+        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, true, false)?;
+        assert_eq!(fs::read(&path)?, recorded);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[test]
     fn residual_connections_cannot_be_disabled() {
@@ -334,6 +381,7 @@ mod tests {
     #[test]
     fn default_comparison_keeps_the_fast_schedule() {
         let settings = configuration(&[]).unwrap();
+        assert_eq!(settings.budget, 20_000);
         assert_eq!((settings.d, settings.depth, settings.seed), (32, 4, 421));
         assert_eq!((settings.wde, settings.wdf), (1e-4, 1e-4));
         assert!((settings.rate(1) - 0.01).abs() < f64::EPSILON);

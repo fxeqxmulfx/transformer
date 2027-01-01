@@ -166,6 +166,8 @@ fn main() -> Outcome {
             list(&args, "updates", "false")[0],
         ),
         Some("search") => search::search(&args),
+        Some("rare-splits") => search::rare_splits(&args),
+        Some("initial-radius") => search::initial_radius(&args),
         Some("discovery") => {
             let seed = list(&args, "seed", "421")[0];
             let growth = match list::<String>(&args, "growth", "none")[0].as_str() {
