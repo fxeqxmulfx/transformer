@@ -25,6 +25,44 @@ committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
 `cert` starts with 8,200 fractional bits and drops 17 to 24 for each update, so
 that all radii stay near 2^64 ulps; 431 bits are left at update 467.
 
+## CAPRI Nano v2
+
+Does Nano still recover the table with [Milli v7](../capri_milli_v7)'s
+projection directions and bounded SiLU? Both versions use 7,200 parameters,
+the same seed-421 split, Gaussian draws before scaling, shuffled batches and
+Fast AdamW schedule. This binary64 comparison continues to update 20,000.
+
+| Version | Initial variance | Block | First perfect held-out / full table | Held-out correct at 20,000 |
+| --- | --- | --- | --- | --- |
+| v1 | 2/32 | Original ReLU | 467 / 467 | 4,656 / 4,656 |
+| v2 | 1/32 | Normalized writes and bounded SiLU | 636 / 636 | 4,656 / 4,656 |
+
+In [v2](src/model/version_two.rs) the tied table uses row RMSNorm for both
+operands and the classifier. Add the numerator and the quarter-turned
+denominator, then divide by √2. Each block projects the current sum with
+unit Euclidean columns, applies `6 tanh(value / 6) sigmoid(value)`, and adds
+half the RMS-normalized result to the sum. The sum goes directly to the
+next projection or classifier. RMSNorm uses ε = 10⁻⁵ throughout.
+
+At 467, v2 answered 4,630 held-out pairs correctly. At 636 it solved all
+9,312 pairs, then missed one held-out pair at 650. This single seed was
+selected for v1. The comparison changes several features together and
+the Lean certificates below apply only to v1.
+
+From this directory, run the following commands. The CSV includes minimum
+correct-class margins and the [coherent fraction](#discovery-from-initialization)
+on all nonzero pairs. A wrong answer among the first 64 held-out pairs
+excludes a perfect state. Every remaining candidate gets a full evaluation
+through the first full solution. Saved weights at the first hits, step 467
+and the endpoint are raw little-endian binary64 values in initializer order.
+
+```sh
+cargo test --release --locked
+cargo build --release --locked
+mkdir -p runs/version-two-seed-421
+target/release/capri-nano compare seed=421 directory=runs/version-two-seed-421 > runs/version-two-seed-421/scores.csv
+```
+
 ## The certificate
 
 `src/Transformer/Rotate90/CapriNano` proves sound a program on natural

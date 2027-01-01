@@ -65,6 +65,27 @@ fn energy(mut mean: Aligned, total: f64, row_count: usize) -> Energy {
     Energy { mean, coherent, residual }
 }
 
+/// The usual discovery statistic over both halves, evaluated on live logits.
+pub fn coherent_fraction(rows: &[Row], scores: &[f64]) -> f64 {
+    assert_eq!(scores.len(), rows.len() * P);
+    let classes = std::array::from_fn(|quotient| std::array::from_fn(|index| quotient * (index + 1) % P));
+    let mut sum = [0.0; UNITS];
+    let mut total = 0.0;
+    let mut count = 0;
+    for (row, logits) in rows.iter().zip(scores.as_chunks::<P>().0) {
+        if row[2] != 0 {
+            aligned_row(*row, logits, &classes, |index, value| {
+                sum[index] += value;
+                total += value * value;
+            });
+            count += 1;
+        }
+    }
+    assert_eq!(count, UNITS * UNITS);
+    let measured = energy(sum, total, count);
+    measured.coherent / (measured.coherent + measured.residual)
+}
+
 fn measure(model: &Model, w: &[f64], rows: &[Row], classes: &RelativeClasses) -> Energy {
     let mut mean = [0.0; UNITS];
     let mut total = 0.0;

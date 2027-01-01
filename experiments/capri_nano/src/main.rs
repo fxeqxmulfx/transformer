@@ -1,5 +1,6 @@
 mod big;
 mod cert;
+mod comparison;
 mod data;
 mod discovery;
 mod edge;
@@ -122,6 +123,7 @@ fn growth(c: &Cfg, delta: f64, every: usize) {
 fn main() -> Outcome {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("compare") => comparison::run(list(&args, "seed", "421")[0], &list::<String>(&args, "directory", "runs/comparison")[0]),
         Some("sweep") => sweep(configs(&args)),
         Some("growth") => {
             growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);
@@ -217,7 +219,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano compare|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

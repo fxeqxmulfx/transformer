@@ -4,7 +4,9 @@ use crate::data::{BATCH, P, Row};
 use crate::kernels::{exp, gemm};
 
 mod affine;
+mod version_two;
 pub use affine::Approximation;
+pub use version_two::VersionTwo;
 
 pub const EPS: f64 = 1e-5;
 /// Classes with padding to whole vectors.
@@ -31,7 +33,6 @@ pub struct Scratch {
     t: Vec<f64>,
     tr: Vec<f64>,
     et: Vec<f64>,
-    table: Vec<f64>,
     ge: Vec<f64>,
 }
 
@@ -88,7 +89,6 @@ impl Model {
             t: z(b * d),
             tr: z(d * d),
             et: z(d * Q),
-            table: z(Q * d),
             ge: z(Q * d),
         }
     }
@@ -114,13 +114,18 @@ impl Model {
             }
         }
         norm(&s.x[..b * d], &mut s.h, &mut s.inv_h, d);
-        for q in 0..P {
-            for i in 0..d {
-                s.et[i * Q + q] = w[q * d + i];
+        self.readout(w, b, s);
+    }
+
+    fn readout(&self, weights: &[f64], batch: usize, scratch: &mut Scratch) {
+        let width = self.d;
+        for token in 0..P {
+            for channel in 0..width {
+                scratch.et[channel * Q + token] = weights[token * width + channel];
             }
         }
-        s.z[..b * Q].fill(0.0);
-        gemm(&mut s.z, &s.h, &s.et, b, Q, d, Q, Q, d, 1);
+        scratch.z[..batch * Q].fill(0.0);
+        gemm(&mut scratch.z, &scratch.h, &scratch.et, batch, Q, width, Q, Q, width, 1);
     }
     /// The sum of the row gradients into `g`, and the sum of the row losses.
     pub fn gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) -> f64 {
@@ -164,14 +169,41 @@ impl Model {
         self.backward(w, rows, s, g, None);
     }
 
+    fn readout_backward(&self, weights: &[f64], batch: usize, scratch: &mut Scratch, gradient: &mut [f64]) {
+        let width = self.d;
+        scratch.u[..batch * width].fill(0.0);
+        gemm(&mut scratch.u, &scratch.r, weights, batch, width, P, width, width, Q, 1);
+        scratch.ge.fill(0.0);
+        gemm(&mut scratch.ge, &scratch.r, &scratch.h, Q, width, batch, width, width, 1, Q);
+        gradient[..P * width].copy_from_slice(&scratch.ge[..P * width]);
+    }
+
+    // The input gradient includes the identity path before this product adds to it.
+    fn projection_backward(
+        &self,
+        weights: &[f64],
+        layer: usize,
+        batch: usize,
+        scratch: &mut Scratch,
+        gradient: &mut [f64],
+    ) {
+        let width = self.d;
+        let inputs = &scratch.n[layer * BATCH * width..][..batch * width];
+        let start = P * width + layer * width * width;
+        let changes = &mut gradient[start..][..width * width];
+        changes.fill(0.0);
+        gemm(changes, inputs, &scratch.t, width, width, batch, width, width, 1, width);
+        for input in 0..width {
+            for output in 0..width {
+                scratch.tr[output * width + input] = weights[start + input * width + output];
+            }
+        }
+        gemm(&mut scratch.u, &scratch.t, &scratch.tr, batch, width, width, width, width, width, 1);
+    }
+
     fn backward(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64], gate_trace: Option<&[f64]>) {
         let (d, b) = (self.d, rows.len());
-        s.table[..P * d].copy_from_slice(&w[..P * d]);
-        s.u[..b * d].fill(0.0);
-        gemm(&mut s.u, &s.r, &s.table, b, d, P, d, d, Q, 1);
-        s.ge.fill(0.0);
-        gemm(&mut s.ge, &s.r, &s.h, Q, d, b, d, d, 1, Q);
-        g[..P * d].copy_from_slice(&s.ge[..P * d]);
+        self.readout_backward(w, b, s, g);
         norm_back(&s.h[..b * d], &mut s.u, &s.inv_h, d);
         for l in (0..self.depth).rev() {
             let offset = l * BATCH * d;
@@ -181,25 +213,21 @@ impl Model {
                 *t = if *gate > 0.0 { self.gain * u } else { 0.0 };
             }
             norm_back(y, &mut s.t, &s.inv_br[l * BATCH..], d);
-            let n = &s.n[l * BATCH * d..][..b * d];
-            let o = P * d + l * d * d;
-            g[o..o + d * d].fill(0.0);
-            gemm(&mut g[o..o + d * d], n, &s.t, d, d, b, d, d, 1, d);
-            for i in 0..d {
-                for j in 0..d {
-                    s.tr[j * d + i] = w[o + i * d + j];
-                }
-            }
-            gemm(&mut s.u, &s.t, &s.tr, b, d, d, d, d, d, 1);
-            norm_back(n, &mut s.u, &s.inv_in[l * BATCH..], d);
+            self.projection_backward(w, l, b, s, g);
+            norm_back(&s.n[offset..][..b * d], &mut s.u, &s.inv_in[l * BATCH..], d);
         }
-        for (r, u) in rows.iter().zip(s.u.chunks_exact(d)) {
-            let (a, e) = (r[0] as usize * d, r[1] as usize * d);
-            for i in (0..d).step_by(2) {
-                g[a + i] += u[i];
-                g[a + i + 1] += u[i + 1];
-                g[e + i] += u[i + 1];
-                g[e + i + 1] -= u[i];
+        self.input_backward(rows, &s.u, g);
+    }
+
+    fn input_backward(&self, rows: &[Row], incoming: &[f64], gradient: &mut [f64]) {
+        for (row, change) in rows.iter().zip(incoming.chunks_exact(self.d)) {
+            let numerator = row[0] as usize * self.d;
+            let denominator = row[1] as usize * self.d;
+            for channel in (0..self.d).step_by(2) {
+                gradient[numerator + channel] += change[channel];
+                gradient[numerator + channel + 1] += change[channel + 1];
+                gradient[denominator + channel] += change[channel + 1];
+                gradient[denominator + channel + 1] -= change[channel];
             }
         }
     }

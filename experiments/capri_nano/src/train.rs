@@ -80,11 +80,21 @@ pub struct Run {
 
 impl Run {
     pub fn new(cfg: &Cfg) -> Self {
+        Self::with_weights(cfg, initial(cfg.seed, cfg.d, cfg.depth))
+    }
+
+    pub fn version_two(configuration: &Cfg) -> Self {
+        let width = configuration.d;
+        let weights = initial_with_variance(configuration.seed, width, configuration.depth, 1.0 / width as f64);
+        Self::with_weights(configuration, weights)
+    }
+
+    fn with_weights(cfg: &Cfg, weights: Vec<f64>) -> Self {
         let model = Model::new(cfg.d, cfg.depth);
         let n = model.size();
         let (train, heldout) = split(cfg.split);
         Run {
-            w: initial(cfg.seed, cfg.d, cfg.depth),
+            w: weights,
             m: vec![0.0; n],
             v: vec![0.0; n],
             g: vec![0.0; n],
@@ -138,7 +148,7 @@ impl Run {
         )
     }
 
-    fn step_with_gradient(
+    pub(crate) fn step_with_gradient(
         &mut self,
         gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
         mut trial: Option<&mut [f64]>,
