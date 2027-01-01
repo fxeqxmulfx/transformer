@@ -174,6 +174,38 @@ target/release/capri-nano compare version=v2 task=addition width=256 depth=1 see
 cargo test --release --locked -- --include-ignored wide_addition_endpoint constant_rate_addition --nocapture
 ```
 
+#### Lower weight decay on the tied classifier
+
+Does reducing AdamW weight decay tenfold improve addition on unseen pairs?
+We repeat the tied width-256, depth-1 run with seed 421 and a constant
+learning rate of 0.001. The only change is weight decay on the input table
+and the projection. At 0.001, the multiplier on each weight before the
+adaptive term is `1 − 0.001 × 0.001 = 0.999999` per update.
+
+Each epoch has ten updates. The counts below cover the same 4,705 held-out
+pairs in both runs.
+
+| Epoch | Updates | Decay 0.01 | Decay 0.001 |
+| ---: | ---: | ---: | ---: |
+| 500 | 5,000 | 153 | 211 |
+| 1,000 | 10,000 | 654 | 530 |
+| 1,500 | 15,000 | 744 | 584 |
+| 1,900 | 19,000 | 796 | 614 |
+
+The last report before the lower-decay run was stopped was at update
+19,000. Both settings solved all 4,704 training pairs there. On this seed
+the lower decay led at epoch 500 and trailed by 182 held-out pairs at
+epoch 1,900. The command below has a budget of 20,000 updates.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-width-256-depth-1-rate-0.001-decay-0.001-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=256 depth=1 seed=421 classifier=tied \
+  schedule=constant learning_rate=0.001 weight_decay=0.001 directory="$directory" > "$directory/scores.csv"
+cargo test --release --locked reduced_decay_addition -- --ignored --nocapture
+```
+
 ## The certificate
 
 `src/Transformer/Rotate90/CapriNano` proves sound a program on natural

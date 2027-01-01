@@ -216,6 +216,13 @@ fn constant_rate_addition_matches_scalar_readout() {
     check_single_block::<256>(tied, "v2", 20_000, 4704, 800);
 }
 
+#[test]
+#[ignore = "requires the seed-421 tied addition checkpoints with weight decay 0.001"]
+fn reduced_decay_addition_matches_scalar_readout() {
+    let directory = "runs/addition-width-256-depth-1-rate-0.001-decay-0.001-seed-421";
+    check_single_block::<256>(directory, "v2", 467, 4487, 44);
+}
+
 fn check_single_block<const WIDTH: usize>(
     directory: &str,
     version: &str,
