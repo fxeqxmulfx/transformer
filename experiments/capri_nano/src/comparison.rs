@@ -147,8 +147,9 @@ fn trajectory(
             let bytes: Vec<_> = run.w.iter().flat_map(|weight| weight.to_le_bytes()).collect();
             let prefix = if task == Task::Addition { "addition-" } else { "" };
             let batch = if full_batch { "full-" } else { "" };
+            let optimizer = if configuration.amsgrad { "amsgrad-" } else { "" };
             fs::write(
-                directory.join(format!("{prefix}{name}-{batch}{shape}{}-{update}.bin", configuration.seed)),
+                directory.join(format!("{prefix}{name}-{optimizer}{batch}{shape}{}-{update}.bin", configuration.seed)),
                 bytes,
             )?;
         }
@@ -164,6 +165,11 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
     let seed = list(arguments, "seed", "421")[0];
     let depth = list(arguments, "depth", "4")[0];
     let mut settings = Cfg::fast(depth, seed);
+    settings.amsgrad = match list::<String>(arguments, "optimizer", "adamw")[0].as_str() {
+        "adamw" => false,
+        "amsgrad" => true,
+        _ => return Err("choose optimizer=adamw or optimizer=amsgrad".into()),
+    };
     settings.d = list(arguments, "width", "32")[0];
     if settings.d == 0 || !settings.d.is_multiple_of(4) || depth == 0 {
         return Err("width must be a positive multiple of four and depth must be positive".into());
@@ -210,7 +216,10 @@ pub fn run(arguments: &[String]) -> Outcome {
     };
     let directories = list::<String>(arguments, "directory", "runs/comparison");
     let directory = Path::new(&directories[0]);
-    eprintln!("{configuration} full_batch={full_batch} stop_at_solution={stop_at_solution}");
+    eprintln!(
+        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution}",
+        configuration.amsgrad
+    );
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {

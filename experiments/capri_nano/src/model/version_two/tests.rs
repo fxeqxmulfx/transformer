@@ -201,21 +201,34 @@ fn full_batch_addition_solves_every_pair_with_scalar_readout() {
     );
 }
 
-fn check_four_block_solution(path: &str) {
+#[test]
+#[ignore = "requires the seed-421 full-batch AMSGrad solution"]
+fn full_batch_amsgrad_solves_every_pair_with_scalar_readout() {
+    let margin = check_four_block_solution(
+        "runs/addition-amsgrad-full-batch-width-32-depth-4-rate-0.1-decay-0.0001-seed-421/addition-v2-amsgrad-full-421-1007.bin",
+    );
+    assert!((margin - 0.000002475).abs() < 5e-10);
+}
+
+fn check_four_block_solution(path: &str) -> f64 {
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(bytes.len(), 7200 * 8);
     let weights: Vec<_> = bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect();
+    let mut minimum_margin = f64::INFINITY;
     for left in 0..97 {
         for right in 0..97 {
             let answer = (left + right) % 97;
             let logits = reference::<32>(&weights, 4, [left, right, answer]);
             for (candidate, score) in logits.iter().enumerate() {
                 if candidate != answer as usize {
-                    assert!(logits[answer as usize] > *score, "wrong sum for {left} + {right}");
+                    let margin = logits[answer as usize] - score;
+                    assert!(margin > 0.0, "wrong sum for {left} + {right}");
+                    minimum_margin = minimum_margin.min(margin);
                 }
             }
         }
     }
+    minimum_margin
 }
 
 #[test]

@@ -152,6 +152,36 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked full_batch -- --include-ignored
 ```
 
+#### AMSGrad with the full gradient
+
+Does keeping the largest second moment help Nano v2 solve the last few
+sums? We change only the denominator in the full-batch run above. Each
+weight keeps its usual second moment and a running maximum of that moment,
+taken before bias correction. The denominator is
+`√(maximum / (1 − β₂ᵗ)) + ε` at update `t`. Decoupled weight decay stays
+at 0.0001, with constant learning rate 0.1, β₁ = 0.9, β₂ = 0.98 and ε = 10⁻⁸.
+
+| Optimizer | First perfect held-out and full table | Minimum held-out margin then |
+| --- | ---: | ---: |
+| AdamW | 377 | 0.003831434 |
+| AdamW with AMSGrad | 1,007 | 0.000002475 |
+
+On seed 421, AMSGrad took 1,007 / 377 ≈ 2.67 times as many updates.
+Every report from 700 through 1,000 showed one held-out error. At 1,007
+the scalar readout verified all 9,409 answers and the small positive
+margin. Replaying both runs reproduced the saved weights and scores
+byte for byte. Both runs stopped at the first solution.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-amsgrad-full-batch-width-32-depth-4-rate-0.1-decay-0.0001-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+  schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution optimizer=amsgrad \
+  directory="$directory" > "$directory/scores.csv"
+cargo test --release --locked amsgrad -- --include-ignored
+```
+
 ### One wider block on addition
 
 Can a single wider block solve all 9,409 sums? We keep the seed-421 split,

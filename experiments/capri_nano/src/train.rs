@@ -1,4 +1,4 @@
-//! AdamW with the schedules of `src/Transformer/Rotate90/CapriMini/Training.lean`.
+//! AdamW with optional AMSGrad and the schedules of `src/Transformer/Rotate90/CapriMini/Training.lean`.
 
 use crate::data::*;
 use crate::model::*;
@@ -11,6 +11,7 @@ pub struct Cfg {
     pub seed: u32,
     pub budget: usize,
     pub schedule: String,
+    pub amsgrad: bool,
     pub peak: f64,
     pub b1: f64,
     pub b2: f64,
@@ -29,6 +30,7 @@ impl Cfg {
             seed,
             budget: 20_000,
             schedule: "fast".into(),
+            amsgrad: false,
             peak: 0.1,
             b1: 0.9,
             b2: 0.98,
@@ -72,6 +74,7 @@ pub struct Run {
     pub w: Vec<f64>,
     pub m: Vec<f64>,
     pub v: Vec<f64>,
+    maximum_second_moment: Option<Vec<f64>>,
     pub t: usize,
     pub g: Vec<f64>,
     pub train: Vec<Row>,
@@ -104,6 +107,7 @@ impl Run {
             w: weights,
             m: vec![0.0; parameters],
             v: vec![0.0; parameters],
+            maximum_second_moment: configuration.amsgrad.then(|| vec![0.0; parameters]),
             g: vec![0.0; parameters],
             t: 0,
             sampler: Sampler::new(configuration.seed, train.len()),
@@ -201,20 +205,27 @@ impl Run {
         self.p2 *= c.b2;
         let (f1, f2) = (1.0 / (1.0 - self.p1), 1.0 / (1.0 - self.p2));
         let te = P * c.d;
-        let update = |w, m, v, g, wd| {
+        let update = |w, m, v, g, wd, previous_maximum: Option<f64>| {
             let m = c.b1 * m + (1.0 - c.b1) * g;
             let v: f64 = c.b2 * v + (1.0 - c.b2) * g * g;
-            let w = (1.0 - lr * wd) * w - lr * f1 * m / ((f2 * v).sqrt() + c.eps);
-            (w, m, v)
+            // Take the coordinatewise maximum before bias correction. Keep v for the next recurrence.
+            let maximum = previous_maximum.map_or(v, |previous| previous.max(v));
+            let w = (1.0 - lr * wd) * w - lr * f1 * m / ((f2 * maximum).sqrt() + c.eps);
+            (w, m, v, maximum)
         };
         for i in 0..self.w.len() {
             let g = k * self.g[i];
             self.g[i] = g;
             let wd = if i < te { c.wde } else { c.wdf };
+            let previous = self.maximum_second_moment.as_ref().map(|values| values[i]);
             if let Some(trial) = &mut trial {
-                trial[i] = update(self.w[i], self.m[i], self.v[i], k * trial[i], wd).0;
+                trial[i] = update(self.w[i], self.m[i], self.v[i], k * trial[i], wd, previous).0;
             }
-            (self.w[i], self.m[i], self.v[i]) = update(self.w[i], self.m[i], self.v[i], g, wd);
+            let maximum;
+            (self.w[i], self.m[i], self.v[i], maximum) = update(self.w[i], self.m[i], self.v[i], g, wd, previous);
+            if let Some(values) = &mut self.maximum_second_moment {
+                values[i] = maximum;
+            }
         }
         loss * k
     }
@@ -277,6 +288,42 @@ impl std::fmt::Display for Cfg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn amsgrad_takes_each_maximum_before_bias_correction() {
+        let mut configuration = Cfg::fast(4, 421);
+        configuration.amsgrad = true;
+        configuration.schedule = "constant".into();
+        let mut run = Run::for_task(&configuration, Task::Addition, Architecture::Tied);
+        let mut partial = vec![0.0; run.w.len()];
+        let coordinates = [0, P * configuration.d];
+        let mut expected = coordinates.map(|index| run.w[index]);
+        let mut first = [0.0; 2];
+        let mut second = [0.0; 2];
+        let mut maximum = [0.0_f64; 2];
+        // The table and projection peak at different times, followed by shrinking moments.
+        for gradients in [[2.0, -1.0], [0.0, 3.0], [0.0, 0.0], [1.0, 0.0]] {
+            run.step_full_batch(&mut partial, |_, _, rows, _, output| {
+                for (index, gradient) in coordinates.into_iter().zip(gradients) {
+                    output[index] = rows.len() as f64 * gradient;
+                }
+                0.0
+            });
+            let step = run.t as i32;
+            for (slot, index) in coordinates.into_iter().enumerate() {
+                let gradient = gradients[slot];
+                first[slot] = 0.9 * first[slot] + 0.1 * gradient;
+                second[slot] = 0.98 * second[slot] + 0.02 * gradient * gradient;
+                maximum[slot] = maximum[slot].max(second[slot]);
+                let numerator = first[slot] / (1.0 - 0.9_f64.powi(step));
+                let denominator = (maximum[slot] / (1.0 - 0.98_f64.powi(step))).sqrt() + 1e-8;
+                expected[slot] = 0.99999 * expected[slot] - 0.1 * numerator / denominator;
+                assert!((run.v[index] - second[slot]).abs() < 1e-14);
+                assert!((run.maximum_second_moment.as_ref().unwrap()[index] - maximum[slot]).abs() < 1e-14);
+                assert!((run.w[index] - expected[slot]).abs() < 1e-13);
+            }
+        }
+    }
 
     #[test]
     fn trial_matches_full_update_from_surrogate_moments() {
