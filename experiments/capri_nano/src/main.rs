@@ -13,6 +13,7 @@ mod radius;
 mod rows;
 mod search;
 mod sensitivity;
+mod smoothness;
 mod train;
 
 use kernite_cpu::{SPIN, launch};
@@ -124,6 +125,7 @@ fn main() -> Outcome {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("compare") => comparison::run(&args),
+        Some("smoothness") => smoothness::run(&args),
         Some("sweep") => sweep(configs(&args)),
         Some("growth") => {
             growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);

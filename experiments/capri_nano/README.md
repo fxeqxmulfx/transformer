@@ -102,6 +102,93 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked -- --include-ignored gradient_descent
 ```
 
+### Gradient Lipschitz constant on the recorded states
+
+The training loss rose on **619 of 6,200 updates** before gradient descent
+solved the addition table. How large did the gradient changes get?
+We replayed the run above, including the initial state and the gradient
+at the solution. The weights at epochs 467 and 6,200 matched the saved
+checkpoints byte for byte. Write `F` for mean training cross-entropy,
+`g = ∇F` and `η = 0.1`. All norms below are Euclidean in the 7,200 raw
+parameters. At each step `θₜ₊₁ = θₜ − ηgₜ`.
+
+| Measurement | Largest value | Epochs |
+| --- | ---: | --- |
+| ‖gᵢ − gⱼ‖ / ‖θᵢ − θⱼ‖ over adjacent states | 25.55735331 | 97 and 98 |
+| Same ratio over all nonadjacent states | 22.00377785 | 1,254 and 1,257 |
+| Estimated Hessian operator norm at 300 sampled states | 36.736591 | 100 |
+
+The maximum ratio over all 19,223,100 pairs gives the Lipschitz constant
+on the **finite set** of 6,201 states, up to binary64 error. To exclude
+pairs that cannot raise the maximum, we bound their numerator by the sum
+of the two gradient norms and their denominator below by the distance
+in a subset of coordinates. The threshold `2/η = 20` was exceeded on
+655 adjacent pairs. A uniform smoothness bound below 20 would imply
+descent at every step by the descent lemma.
+
+Other directions can be sharper. At every 25th epoch we estimated both
+ends of the Hessian spectrum with 24 Lanczos iterations, using
+`(g(θ + hv) − g(θ − hv)) / (2h)` for a unit vector `v` and `h = 10⁻⁵`.
+We repeated selected epochs and filled in epochs 75–125 with 48 iterations,
+another starting vector and `h = 10⁻⁶`. The two estimates at epoch 100
+were 36.73659137 and 36.73659130. At epoch 6,200 the refined estimate
+was 8.379576. These samples give no upper bound between states or over
+the whole parameter space.
+
+### A multistep Lyapunov candidate
+
+Can an energy decrease over a fixed number of updates even when a single
+update raises the loss? For the raw loss the shortest such horizon was
+174. Over 173 updates there was still one increase, from epoch 1,088
+to 1,261.
+
+Consider `E = F − cη‖g‖²`. A quadratic loss suggests `c = 1/4`.
+Its gradient varies linearly on a step, so the trapezoid rule gives
+`Fₜ − Fₜ₊₁ = η⟨gₜ + gₜ₊₁, gₜ⟩/2`. Subtracting
+`η(‖gₜ‖² − ‖gₜ₊₁‖²)/4` leaves exactly `η‖gₜ + gₜ₊₁‖²/4`.
+For Nano v2 the loss is nonlinear. We tested this correction on every
+overlapping window of the same trajectory.
+
+| Horizon k | Windows | Failures of Fₜ > Fₜ₊ₖ | Failures of Eₜ > Eₜ₊ₖ at c = 1/4 |
+| ---: | ---: | ---: | ---: |
+| 1 | 6,200 | 619 | 520 |
+| 16 | 6,185 | 449 | 1 |
+| 17 | 6,184 | 435 | 0 |
+| 174 | 6,027 | 0 | 0 |
+
+Each window requires `Fₜ − Fₜ₊ₖ > cη(‖gₜ‖² − ‖gₜ₊ₖ‖²)`. Intersecting these
+linear constraints gave an empty interval for every horizon below 17.
+At 16 the lower and upper limits were 0.25020281 and 0.25013315.
+At 17 the feasible interval was approximately (0.24862883, 0.25997251).
+
+With `c = 1/4`, define `Vₜ = (Eₜ + … + Eₜ₊₁₆) / 17`. Then
+`Vₜ − Vₜ₊₁ = (Eₜ − Eₜ₊₁₇) / 17`. The smallest observed drop in the
+numerator was 0.00016837187. The smallest ratio
+`(Eₜ − Eₜ₊₁₇) / (η ∑ⱼ₌₀¹⁶ ‖gₜ₊ⱼ‖²)` was 0.00029024824 at epoch 2,693.
+
+The bounded gradient and nonnegative loss give a lower bound on E.
+If the ratio inequality with a fixed positive constant held indefinitely,
+summing it on disjoint 17-step blocks would give `∑ₜ ‖gₜ‖² < ∞` and
+`‖gₜ‖ → 0`. This is a conditional implication. The numerical check covers
+only seed 421 through the first perfect table.
+
+To reproduce the measurements, first generate the solution checkpoints
+above. The replay writes a 714,404,808-byte trace under `runs/`.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-gradient-smoothness-seed-421
+mkdir -p "$directory"
+target/release/capri-nano smoothness action=replay > "$directory/steps.csv"
+target/release/capri-nano smoothness action=secants > "$directory/secants.log"
+target/release/capri-nano smoothness action=lyapunov > "$directory/lyapunov.csv"
+target/release/capri-nano smoothness action=spectrum > "$directory/spectrum.csv"
+epochs="0,$(seq -s, 75 125),1250,1255,1261,2450,3486,3500,3750,6200"
+target/release/capri-nano smoothness action=spectrum iterations=48 radius=0.000001 \
+  start_seed=8867 at="$epochs" > "$directory/refinement.csv"
+cargo test --release --locked -- --include-ignored smoothness
+```
+
 ### Bounded derivatives for projection columns
 
 What happens to a gradient when a raw projection column shrinks to zero?

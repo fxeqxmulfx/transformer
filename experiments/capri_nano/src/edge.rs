@@ -66,7 +66,7 @@ fn extremes(a: &[f64], b: &[f64]) -> (f64, f64) {
 
 /// The extreme Ritz values of a symmetric map after `k` Lanczos steps from `start`, with full
 /// reorthogonalization; they lie inside the spectrum.
-fn lanczos(k: usize, start: &[f64], mut apply: impl FnMut(&[f64]) -> Vec<f64>) -> (f64, f64) {
+pub(crate) fn lanczos(k: usize, start: &[f64], mut apply: impl FnMut(&[f64]) -> Vec<f64>) -> (f64, f64) {
     let s = dot(start, start).sqrt();
     let mut q: Vec<Vec<f64>> = vec![start.iter().map(|a| a / s).collect()];
     let (mut al, mut be) = (vec![], vec![]);
