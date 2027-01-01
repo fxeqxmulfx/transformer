@@ -270,6 +270,17 @@ fn residual_solutions_with_column_epsilon_match_scalar_readout() {
     assert!((amsgrad_margin - 0.001716658).abs() < 5e-10);
 }
 
+#[test]
+#[ignore = "requires both seed-421 residual solutions without weight decay"]
+fn residual_solutions_without_weight_decay_match_scalar_readout() {
+    let adam = "runs/addition-without-weight-decay-adamw-full-batch-residual-seed-421";
+    let amsgrad = "runs/addition-without-weight-decay-amsgrad-full-batch-residual-seed-421";
+    let adam_margin = scalar_margin(&format!("{adam}/addition-v2-full-421-332.bin"), EPS);
+    let amsgrad_margin = scalar_margin(&format!("{amsgrad}/addition-v2-amsgrad-full-421-932.bin"), EPS);
+    assert!((adam_margin - 0.015549115).abs() < 5e-10);
+    assert!((amsgrad_margin - 0.000641893).abs() < 5e-10);
+}
+
 fn check_four_block_solution(path: &str) -> f64 {
     scalar_margin(path, 0.0)
 }

@@ -33,6 +33,42 @@ At depth four the factor is ½. The backward pass adds the gradient
 through the branch to the gradient through the identity path.
 The training command rejects `residual=false`.
 
+### Full-gradient addition without weight decay
+
+How many epochs does Nano v2 need to solve all 9,409 sums modulo 97
+without weight decay? We set `weight_decay=0` for both
+the tied table and the four projection matrices. With the constant
+learning rate 0.1, the multiplier on each weight changes from 0.99999
+to 1. The `adamw` command then implements Adam.
+
+We kept width 32, four residual blocks, normalization ε = 10⁻⁵,
+β₁ = 0.9, β₂ = 0.98 and optimizer ε = 10⁻⁸. Each epoch uses one mean
+gradient over the 4,704 training pairs. Seed 421 fixes the split and
+initial weights for both decay settings.
+
+| Optimizer | First perfect epoch at decay 0.0001 | First perfect epoch at decay 0 | Minimum held-out margin at decay 0 |
+| --- | ---: | ---: | ---: |
+| AdamW | 366 | 332 | 0.015549115 |
+| AdamW with AMSGrad | 1,078 | 932 | 0.000641893 |
+
+On this seed, removing decay saved 34 epochs for Adam and 146 for
+AMSGrad. Both runs peaked at ‖∇L‖∞ = 0.524252487514 on the first update.
+A separate scalar calculation verified every sum at both solutions.
+Replays reproduced the weights, scores and logs byte for byte.
+
+```sh
+cargo build --release --locked
+for optimizer in adamw amsgrad
+do
+  directory="runs/addition-without-weight-decay-${optimizer}-full-batch-residual-seed-421"
+  mkdir -p "$directory"
+  target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+    schedule=constant learning_rate=0.1 weight_decay=0 batch=full stop=solution \
+    optimizer="$optimizer" directory="$directory" > "$directory/scores.csv" 2> "$directory/training.log"
+done
+cargo test --release --locked -- --include-ignored residual_solutions_without_weight_decay
+```
+
 ### Bounded derivatives for projection columns
 
 What happens to a gradient when a raw projection column shrinks to zero?
