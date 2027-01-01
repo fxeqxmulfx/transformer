@@ -90,9 +90,23 @@ fn trajectory(
     };
     let mut first_held = None;
     let mut first_full = None;
+    let mut peak_gradient = 0.0;
+    let mut peak_update = 0;
     for update in 0..=configuration.budget {
-        if update > 0 && !evaluation.step(&mut run).is_finite() {
-            return Err(format!("{name} nonfinite training loss on update {update}").into());
+        if update > 0 {
+            if !evaluation.step(&mut run).is_finite() {
+                return Err(format!("{name} nonfinite training loss on update {update}").into());
+            }
+            // The optimizer leaves the gradient of the mean loss in run.g.
+            for value in &run.g {
+                if !value.is_finite() {
+                    return Err(format!("{name} nonfinite gradient on update {update}").into());
+                }
+                if value.abs() > peak_gradient {
+                    peak_gradient = value.abs();
+                    peak_update = update;
+                }
+            }
         }
         let scheduled = matches!(update, 285 | 300 | 465..=467)
             || (update <= 1000 && update % 50 == 0)
@@ -162,6 +176,7 @@ fn trajectory(
         }
     }
     eprintln!("{name} seed {} first held {first_held:?}, first full {first_full:?}", configuration.seed);
+    eprintln!("{name} peak gradient infinity norm {peak_gradient:.12} on update {peak_update}");
     Ok(())
 }
 

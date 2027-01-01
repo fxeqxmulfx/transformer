@@ -27,6 +27,63 @@ that all radii stay near 2^64 ulps; 431 bits are left at update 467.
 
 ## CAPRI Nano v2
 
+### Bounded derivatives for projection columns
+
+What happens to a gradient when a raw projection column shrinks to zero?
+In [Nano v2](src/model/version_two.rs) every projection column now uses
+`u = w / r`, where `r = √(sum(w²) + ε)` and ε = 10⁻⁵. The sum is over
+the outgoing weights of one input channel. RMSNorm still uses a mean
+of squares, and the optimizer keeps its own ε = 10⁻⁸.
+
+Differentiating the quotient gives `J = (I − u uᵀ) / r`. A perpendicular
+perturbation is scaled by `1/r` and a parallel one by
+`(1 − ‖u‖²)/r = ε/r³`. Both factors are at most `1/√ε ≈ 316.23`.
+At zero, `J = I/√ε`, so a zero column can receive a gradient.
+
+This bounds the Euclidean operator norm of **one column normalization**.
+For row RMSNorm the same calculation uses `r = √(mean(w²) + ε)` and
+`J = (I − u uᵀ/width) / r`, giving the same bound. In real arithmetic
+the effective columns and embedding rows lie in closed balls of radii
+1 and √width. For fixed network dimensions, the mean cross-entropy is
+a smooth function of these effective weights on their compact product.
+Its gradient is therefore bounded there. Applying the bounded normalization
+Jacobians gives a finite uniform bound on the raw loss gradient, including
+its infinity norm. The measured peaks below are specific to the runs.
+
+We used seed 421 for addition modulo 97, width 32, four blocks, a tied
+table, no residual connections, and a write factor of ½. Each update
+uses the mean gradient over all 4,704 training pairs, constant learning
+rate 0.1, β₁ = 0.9, β₂ = 0.98 and decoupled weight decay 0.0001.
+
+| Optimizer | First full solution before ε | First full solution with ε | Minimum held-out margin with ε | Peak ‖∇L‖∞ with ε |
+| --- | ---: | ---: | ---: | ---: |
+| AdamW | 296 | 296 | 0.004785021 | 0.454037624069 |
+| AdamW with AMSGrad | 448 | 463 | 0.002368015 | 0.454037624069 |
+
+Both peaks occurred on the second update. We checked every coordinate
+of the mean loss gradient before adaptive scaling at every update through
+the first full solution. The scalar readout verified all 9,409 sums from
+each saved checkpoint.
+
+```sh
+cargo build --release --locked
+for optimizer in adamw amsgrad
+do
+  directory="runs/addition-column-epsilon-${optimizer}-full-batch-without-residual-seed-421"
+  mkdir -p "$directory"
+  target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+    schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution \
+    residual=false optimizer="$optimizer" directory="$directory" > "$directory/scores.csv" 2> "$directory/training.log"
+done
+cargo test --release --locked -- --include-ignored column_epsilon cross_entropy_gradient normalized_columns
+```
+
+### Earlier runs with unit projection columns
+
+The remaining Nano v2 results below used exact unit column normalization.
+Use commit `582ee1849` for their training commands. The scalar tests
+retain the earlier normalization for those saved checkpoints.
+
 Does Nano still recover the table with [Milli v7](../capri_milli_v7)'s
 projection directions and bounded SiLU? Both versions use 7,200 parameters,
 the same seed-421 split, Gaussian draws before scaling, shuffled batches and
@@ -37,7 +94,7 @@ Fast AdamW schedule. This binary64 comparison continues to update 20,000.
 | v1 | 2/32 | Original ReLU | 467 / 467 | 4,656 / 4,656 |
 | v2 | 1/32 | Normalized writes and bounded SiLU | 636 / 636 | 4,656 / 4,656 |
 
-In [v2](src/model/version_two.rs) the tied table uses row RMSNorm for both
+In these runs the tied table uses row RMSNorm for both
 operands and the classifier. Add the numerator and the quarter-turned
 denominator, then divide by √2. Each block projects the current sum with
 unit Euclidean columns, applies `6 tanh(value / 6) sigmoid(value)`, and adds

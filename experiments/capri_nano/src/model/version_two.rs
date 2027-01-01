@@ -54,8 +54,8 @@ impl VersionTwo {
         let columns = weights[start..end].chunks_exact(width);
         let directions = self.effective[start..end].chunks_exact_mut(width);
         for ((column, direction), inverse) in columns.zip(directions).zip(&mut self.inverse_lengths[P..]) {
-            let length = column.iter().map(|value| value * value).sum::<f64>().sqrt();
-            *inverse = if length == 0.0 { 0.0 } else { length.recip() };
+            let squared_length = column.iter().map(|value| value * value).sum::<f64>();
+            *inverse = (squared_length + super::EPS).sqrt().recip();
             for (output, value) in direction.iter_mut().zip(column) {
                 *output = value * *inverse;
             }
@@ -69,6 +69,8 @@ impl VersionTwo {
         norm_back(&self.effective[end..], &mut gradient[end..], &self.inverse_lengths[end / width..], width);
         let directions = self.effective[start..end].chunks_exact(width);
         let changes = gradient[start..end].chunks_exact_mut(width);
+        // For u = w / sqrt(||w||² + ε), the Jacobian is inverse * (I - u uᵀ).
+        // This includes w = 0, where it becomes I / sqrt(ε).
         for ((direction, change), inverse) in directions.zip(changes).zip(&self.inverse_lengths[P..]) {
             let radial: f64 = direction.iter().zip(change.iter()).map(|(value, incoming)| value * incoming).sum();
             for (incoming, value) in change.iter_mut().zip(direction) {

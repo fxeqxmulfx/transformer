@@ -13,8 +13,14 @@ fn normalize(vector: &mut [f64]) {
     }
 }
 
-// Scalar calculation, explicitly summing contributions from each input channel.
-fn reference<const WIDTH: usize>(weights: &[f64], depth: usize, [first, second, _]: Row, residual: bool) -> Vec<f64> {
+// Archived checkpoints from before column regularization use column_epsilon = 0.
+fn reference<const WIDTH: usize>(
+    weights: &[f64],
+    depth: usize,
+    [first, second, _]: Row,
+    residual: bool,
+    column_epsilon: f64,
+) -> Vec<f64> {
     let mut table = weights[..P * WIDTH].to_vec();
     for row in table.as_chunks_mut::<WIDTH>().0 {
         normalize(row);
@@ -32,7 +38,7 @@ fn reference<const WIDTH: usize>(weights: &[f64], depth: usize, [first, second, 
     for layer in layers {
         let mut branch = [0.0; WIDTH];
         for (input, column) in state.iter().zip(layer.as_chunks::<WIDTH>().0) {
-            let length = column.iter().map(|value| value.powi(2)).sum::<f64>().sqrt();
+            let length = (column.iter().map(|value| value.powi(2)).sum::<f64>() + column_epsilon).sqrt();
             if length > 0.0 {
                 for output in 0..WIDTH {
                     branch[output] += input * column[output] / length;
@@ -79,11 +85,33 @@ fn normalized_columns_and_tied_logits_match_scalar_reference() {
     let start = P * 32;
     run.w[start..start + 32].fill(0.0);
     version.gradient(&run.model, &run.w, &ROWS, &mut scratch, &mut gradient);
-    assert_eq!(&gradient[start..start + 32], &[0.0; 32]);
+    assert!(gradient[start..start + 32].iter().all(|value| value.is_finite()));
+    assert!(gradient[start..start + 32].iter().any(|value| *value != 0.0));
     for (row, scores) in ROWS.into_iter().zip(scratch.z.as_chunks::<Q>().0) {
-        for (expected, actual) in reference::<32>(&run.w, 4, row, true).iter().zip(scores) {
+        for (expected, actual) in reference::<32>(&run.w, 4, row, true, EPS).iter().zip(scores) {
             assert!((expected - actual).abs() < 1e-11);
         }
+    }
+}
+
+#[test]
+fn column_epsilon_bounds_radial_and_transverse_derivatives_at_zero_and_nearby() {
+    let model = Model::new(32, 4);
+    let mut version = VersionTwo::new(&model, model.size());
+    let mut weights = vec![0.0; model.size()];
+    let start = P * model.d;
+    for radius in [0.0, 1e-12, EPS.sqrt(), 1.0] {
+        weights[start] = radius;
+        version.prepare(&weights, model.d);
+        let divisor = (radius * radius + 1e-5).sqrt();
+        assert!((version.effective[start] - radius / divisor).abs() < 1e-14);
+        let mut gradient = vec![0.0; weights.len()];
+        gradient[start] = 1.0;
+        gradient[start + 1] = -2.0;
+        version.differentiate_weights(&mut gradient, model.d);
+        assert!((gradient[start] - 1e-5 / divisor.powi(3)).abs() < 1e-12);
+        assert!((gradient[start + 1] + 2.0 / divisor).abs() < 1e-12);
+        assert!(gradient.iter().all(|value| value.is_finite()));
     }
 }
 
@@ -219,18 +247,30 @@ fn full_batch_amsgrad_solves_every_pair_with_scalar_readout() {
 fn without_residual_connections_both_optimizers_solve_every_pair() {
     let adamw = "runs/addition-without-residual-adamw-full-batch-width-32-depth-4-seed-421";
     let amsgrad = "runs/addition-without-residual-amsgrad-full-batch-width-32-depth-4-seed-421";
-    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-without-residual-full-421-296.bin"), false);
+    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-without-residual-full-421-296.bin"), false, 0.0);
     let amsgrad_margin =
-        scalar_margin(&format!("{amsgrad}/addition-v2-without-residual-amsgrad-full-421-448.bin"), false);
+        scalar_margin(&format!("{amsgrad}/addition-v2-without-residual-amsgrad-full-421-448.bin"), false, 0.0);
     assert!((adamw_margin - 0.048712443).abs() < 5e-10);
     assert!((amsgrad_margin - 0.010174285).abs() < 5e-10);
 }
 
-fn check_four_block_solution(path: &str) -> f64 {
-    scalar_margin(path, true)
+#[test]
+#[ignore = "requires both seed-421 solutions with column epsilon"]
+fn column_epsilon_preserves_full_table_solutions_for_both_optimizers() {
+    let adamw = "runs/addition-column-epsilon-adamw-full-batch-without-residual-seed-421";
+    let amsgrad = "runs/addition-column-epsilon-amsgrad-full-batch-without-residual-seed-421";
+    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-without-residual-full-421-296.bin"), false, EPS);
+    let amsgrad_margin =
+        scalar_margin(&format!("{amsgrad}/addition-v2-without-residual-amsgrad-full-421-463.bin"), false, EPS);
+    assert!((adamw_margin - 0.004785021).abs() < 5e-10);
+    assert!((amsgrad_margin - 0.002368015).abs() < 5e-10);
 }
 
-fn scalar_margin(path: &str, residual: bool) -> f64 {
+fn check_four_block_solution(path: &str) -> f64 {
+    scalar_margin(path, true, 0.0)
+}
+
+fn scalar_margin(path: &str, residual: bool, column_epsilon: f64) -> f64 {
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(bytes.len(), 7200 * 8);
     let weights: Vec<_> = bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect();
@@ -238,7 +278,7 @@ fn scalar_margin(path: &str, residual: bool) -> f64 {
     for left in 0..97 {
         for right in 0..97 {
             let answer = (left + right) % 97;
-            let logits = reference::<32>(&weights, 4, [left, right, answer], residual);
+            let logits = reference::<32>(&weights, 4, [left, right, answer], residual, column_epsilon);
             for (candidate, score) in logits.iter().enumerate() {
                 if candidate != answer as usize {
                     let margin = logits[answer as usize] - score;
@@ -308,7 +348,7 @@ fn check_single_block<const WIDTH: usize>(
             assert_eq!(answer, (left + right) % 97);
             assert_eq!(after_left[left as usize][answer as usize], split == "training");
             assert_eq!(after_right[right as usize][answer as usize], split == "training");
-            let logits = reference::<WIDTH>(&weights, 1, [left, right, answer], true);
+            let logits = reference::<WIDTH>(&weights, 1, [left, right, answer], true, 0.0);
             let prediction = (0..P).max_by(|&first, &second| logits[first].total_cmp(&logits[second])).unwrap();
             assert!(logits.iter().enumerate().all(|(index, value)| index == prediction || *value < logits[prediction]));
             correct += usize::from(prediction == answer as usize);
