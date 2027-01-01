@@ -35,7 +35,7 @@ pub fn search(args: &[String]) -> Outcome {
             seed,
             budget: pick(&budgets, &mut rng),
             schedule: ["wsd", "cosine", "flat-cosine"][(rng.next() % 3) as usize].to_string(),
-            amsgrad: false,
+            optimizer: Optimizer::AdamWithWeightDecay,
             peak: pick(&peaks, &mut rng),
             b1: pick(&[0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9], &mut rng),
             b2: pick(&[0.9, 0.95, 0.98, 0.99, 0.995], &mut rng),

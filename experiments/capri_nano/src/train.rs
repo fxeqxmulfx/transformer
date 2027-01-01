@@ -1,7 +1,16 @@
-//! AdamW with optional AMSGrad and the schedules of `src/Transformer/Rotate90/CapriMini/Training.lean`.
+//! Plain gradient descent and AdamW with optional AMSGrad.
+//! The schedules follow `src/Transformer/Rotate90/CapriMini/Training.lean`.
 
 use crate::data::*;
 use crate::model::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Optimizer {
+    #[default]
+    AdamWithWeightDecay,
+    Amsgrad,
+    StochasticGradientDescent,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Cfg {
@@ -11,7 +20,7 @@ pub struct Cfg {
     pub seed: u32,
     pub budget: usize,
     pub schedule: String,
-    pub amsgrad: bool,
+    pub optimizer: Optimizer,
     pub peak: f64,
     pub b1: f64,
     pub b2: f64,
@@ -30,7 +39,7 @@ impl Cfg {
             seed,
             budget: 20_000,
             schedule: "fast".into(),
-            amsgrad: false,
+            optimizer: Optimizer::AdamWithWeightDecay,
             peak: 0.1,
             b1: 0.9,
             b2: 0.98,
@@ -103,11 +112,12 @@ impl Run {
             initial(configuration.seed, configuration.d, configuration.depth)
         };
         let (train, heldout) = task.split(configuration.split);
+        let moments = if configuration.optimizer == Optimizer::StochasticGradientDescent { 0 } else { parameters };
         Run {
             w: weights,
-            m: vec![0.0; parameters],
-            v: vec![0.0; parameters],
-            maximum_second_moment: configuration.amsgrad.then(|| vec![0.0; parameters]),
+            m: vec![0.0; moments],
+            v: vec![0.0; moments],
+            maximum_second_moment: (configuration.optimizer == Optimizer::Amsgrad).then(|| vec![0.0; parameters]),
             g: vec![0.0; parameters],
             t: 0,
             sampler: Sampler::new(configuration.seed, train.len()),
@@ -201,6 +211,18 @@ impl Run {
         let c = &self.cfg;
         let k = 1.0 / count as f64;
         let lr = c.rate(self.t);
+        if c.optimizer == Optimizer::StochasticGradientDescent {
+            for (index, (weight, gradient)) in self.w.iter_mut().zip(&mut self.g).enumerate() {
+                *gradient *= k;
+                let decay = if index < P * c.d { c.wde } else { c.wdf };
+                let retained = (1.0 - lr * decay) * *weight;
+                if let Some(alternative) = &mut trial {
+                    alternative[index] = retained - lr * (k * alternative[index]);
+                }
+                *weight = retained - lr * *gradient;
+            }
+            return loss * k;
+        }
         self.p1 *= c.b1;
         self.p2 *= c.b2;
         let (f1, f2) = (1.0 / (1.0 - self.p1), 1.0 / (1.0 - self.p2));
@@ -269,19 +291,15 @@ impl std::fmt::Display for Cfg {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(
             f,
-            "d={} depth={} seed={} budget={} schedule={} peak={} b1={} b2={} eps={:e} wd={} wde={}",
-            self.d,
-            self.depth,
-            self.seed,
-            self.budget,
-            self.schedule,
-            self.peak,
-            self.b1,
-            self.b2,
-            self.eps,
-            self.wdf,
-            self.wde
-        )
+            "d={} depth={} seed={} budget={} schedule={} peak={}",
+            self.d, self.depth, self.seed, self.budget, self.schedule, self.peak
+        )?;
+        if self.optimizer == Optimizer::StochasticGradientDescent {
+            write!(f, " momentum=0")?;
+        } else {
+            write!(f, " b1={} b2={} eps={:e}", self.b1, self.b2, self.eps)?;
+        }
+        write!(f, " wd={} wde={}", self.wdf, self.wde)
     }
 }
 
@@ -292,7 +310,7 @@ mod tests {
     #[test]
     fn amsgrad_takes_each_maximum_before_bias_correction() {
         let mut configuration = Cfg::fast(4, 421);
-        configuration.amsgrad = true;
+        configuration.optimizer = Optimizer::Amsgrad;
         configuration.schedule = "constant".into();
         let mut run = Run::for_task(&configuration, Task::Addition, Architecture::Tied);
         let mut partial = vec![0.0; run.w.len()];

@@ -281,6 +281,14 @@ fn residual_solutions_without_weight_decay_match_scalar_readout() {
     assert!((amsgrad_margin - 0.000641893).abs() < 5e-10);
 }
 
+#[test]
+#[ignore = "requires the seed-421 full-batch gradient descent solution"]
+fn full_batch_gradient_descent_solves_every_pair_with_scalar_readout() {
+    let directory = "runs/addition-without-weight-decay-sgd-full-batch-residual-seed-421";
+    let margin = scalar_margin(&format!("{directory}/addition-v2-sgd-full-421-6200.bin"), EPS);
+    assert!((margin - 0.000763380).abs() < 5e-10);
+}
+
 fn check_four_block_solution(path: &str) -> f64 {
     scalar_margin(path, 0.0)
 }

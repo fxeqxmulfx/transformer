@@ -3,7 +3,7 @@
 use crate::data::{BATCH, P, Row, Task};
 use crate::discovery::coherent_fraction;
 use crate::model::{Model, Q, Scratch, VersionTwo, gap};
-use crate::train::{Architecture, Cfg, Run};
+use crate::train::{Architecture, Cfg, Optimizer, Run};
 use crate::{Outcome, list};
 use std::fs;
 use std::path::Path;
@@ -161,7 +161,11 @@ fn trajectory(
             let bytes: Vec<_> = run.w.iter().flat_map(|weight| weight.to_le_bytes()).collect();
             let prefix = if task == Task::Addition { "addition-" } else { "" };
             let batch = if full_batch { "full-" } else { "" };
-            let optimizer = if configuration.amsgrad { "amsgrad-" } else { "" };
+            let optimizer = match configuration.optimizer {
+                Optimizer::AdamWithWeightDecay => "",
+                Optimizer::Amsgrad => "amsgrad-",
+                Optimizer::StochasticGradientDescent => "sgd-",
+            };
             fs::write(
                 directory.join(format!("{prefix}{name}-{optimizer}{batch}{shape}{}-{update}.bin", configuration.seed)),
                 bytes,
@@ -183,10 +187,11 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
     let seed = list(arguments, "seed", "421")[0];
     let depth = list(arguments, "depth", "4")[0];
     let mut settings = Cfg::fast(depth, seed);
-    settings.amsgrad = match list::<String>(arguments, "optimizer", "adamw")[0].as_str() {
-        "adamw" => false,
-        "amsgrad" => true,
-        _ => return Err("choose optimizer=adamw or optimizer=amsgrad".into()),
+    settings.optimizer = match list::<String>(arguments, "optimizer", "adamw")[0].as_str() {
+        "adamw" => Optimizer::AdamWithWeightDecay,
+        "amsgrad" => Optimizer::Amsgrad,
+        "sgd" => Optimizer::StochasticGradientDescent,
+        _ => return Err("choose optimizer=adamw, optimizer=amsgrad or optimizer=sgd".into()),
     };
     settings.d = list(arguments, "width", "32")[0];
     if settings.d == 0 || !settings.d.is_multiple_of(4) || depth == 0 {
@@ -234,10 +239,12 @@ pub fn run(arguments: &[String]) -> Outcome {
     };
     let directories = list::<String>(arguments, "directory", "runs/comparison");
     let directory = Path::new(&directories[0]);
-    eprintln!(
-        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution} residual=true",
-        configuration.amsgrad
-    );
+    let optimizer = match configuration.optimizer {
+        Optimizer::AdamWithWeightDecay => "amsgrad=false",
+        Optimizer::Amsgrad => "amsgrad=true",
+        Optimizer::StochasticGradientDescent => "optimizer=sgd",
+    };
+    eprintln!("{configuration} {optimizer} full_batch={full_batch} stop_at_solution={stop_at_solution} residual=true");
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
@@ -257,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn full_batch_averages_every_training_row_before_one_adamw_update() {
+    fn full_batch_averages_every_training_row_before_adamw_and_gradient_descent() {
         let settings = configuration(&[String::from("schedule=constant")]).unwrap();
         let mut run = Run::for_task(&settings, Task::Addition, Architecture::Tied);
         let initial = run.w.clone();
@@ -268,6 +275,14 @@ mod tests {
         };
         let loss = evaluation.step(&mut run);
         assert_eq!(run.t, 1);
+
+        let arguments = ["optimizer=sgd", "weight_decay=0", "schedule=constant"].map(String::from);
+        let mut descent = Run::for_task(&configuration(&arguments).unwrap(), Task::Addition, Architecture::Tied);
+        assert_eq!(descent.w, initial);
+        assert_eq!(evaluation.step(&mut descent), loss);
+        assert_eq!(descent.t, 1);
+        assert!(descent.m.is_empty() && descent.v.is_empty());
+        assert_eq!(descent.g, run.g);
 
         // Equal-sized groups of four give a separate check of the 512 + ... + 96 reduction.
         let mut reference = VersionTwo::new(&run.model, initial.len());
@@ -285,10 +300,18 @@ mod tests {
         for (index, total) in gradient.iter().enumerate() {
             let mean = total / 4704.0;
             assert!((run.g[index] - mean).abs() < 1e-11);
+            assert!((descent.w[index] - (initial[index] - 0.1 * mean)).abs() < 1e-11);
             assert!((run.m[index] - 0.1 * mean).abs() < 1e-11);
             assert!((run.v[index] - 0.02 * mean * mean).abs() < 1e-11);
             let expected = 0.99999 * initial[index] - 0.1 * mean / (mean.abs() + 1e-8);
             assert!((run.w[index] - expected).abs() < 1e-9);
+        }
+
+        // A second update would reveal any carry-over from the first gradient.
+        let before = descent.w.clone();
+        evaluation.step(&mut descent);
+        for ((weight, previous), change) in descent.w.iter().zip(before).zip(&descent.g) {
+            assert_eq!(*weight, previous - 0.1 * change);
         }
     }
 

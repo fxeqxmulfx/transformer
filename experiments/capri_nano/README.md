@@ -69,6 +69,39 @@ done
 cargo test --release --locked -- --include-ignored residual_solutions_without_weight_decay
 ```
 
+### Plain gradient descent on addition
+
+How many epochs does the same network need if we remove Adam's adaptive
+scaling and momentum? We changed only the optimizer to `optimizer=sgd`.
+With `batch=full`, the update is deterministic gradient descent. Each
+epoch sums gradients over the 4,704 training pairs at fixed weights,
+then applies `weight -= 0.1 × (gradient_sum / 4704)` to each of the
+7,200 parameters. Weight decay stays at zero.
+
+| Epoch | Training correct out of 4,704 | Held-out correct out of 4,705 | Minimum held-out margin |
+| ---: | ---: | ---: | ---: |
+| 3,250 | 2,934 | 769 | −9.749133541 |
+| 3,750 | 4,704 | 4,523 | −2.388076051 |
+| 5,750 | 4,704 | 4,704 | −0.316385410 |
+| 6,000 | 4,704 | 4,704 | −0.150520084 |
+| 6,200 | 4,704 | 4,705 | 0.000763380 |
+
+The first perfect table took 6,200 epochs, about 18.7 times the 332
+epochs Adam needed on seed 421. The run checked for a solution after
+every update. The peak ‖∇L‖∞ was 0.524252487514 at the first update.
+An independent scalar readout checked all 9,409 sums and the smallest
+margin at epoch 6,200.
+
+```sh
+cargo build --release --locked
+directory=runs/addition-without-weight-decay-sgd-full-batch-residual-seed-421
+mkdir -p "$directory"
+target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+  schedule=constant learning_rate=0.1 weight_decay=0 batch=full stop=solution \
+  optimizer=sgd directory="$directory" > "$directory/scores.csv" 2> "$directory/training.log"
+cargo test --release --locked -- --include-ignored gradient_descent
+```
+
 ### Bounded derivatives for projection columns
 
 What happens to a gradient when a raw projection column shrinks to zero?
