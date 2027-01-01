@@ -63,10 +63,31 @@ pub fn table() -> Vec<Row> {
 
 /// The first half of the shuffled table trains, the second half is held out.
 pub fn split(seed: u32) -> (Vec<Row>, Vec<Row>) {
-    let mut rows = table();
-    Random(u64::from(seed) ^ 0x73706c6974730002).shuffle(&mut rows);
-    let heldout = rows.split_off(HALF);
-    (rows, heldout)
+    Task::Division.split(seed)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Task {
+    Division,
+    Addition,
+}
+
+impl Task {
+    pub fn split(self, seed: u32) -> (Vec<Row>, Vec<Row>) {
+        let mut rows = match self {
+            Self::Division => table(),
+            Self::Addition => {
+                let modulus = P as u32;
+                (0..modulus)
+                    .flat_map(|left| (0..modulus).map(move |right| [left, right, (left + right) % modulus]))
+                    .collect()
+            }
+        };
+        Random(u64::from(seed) ^ 0x73706c6974730002).shuffle(&mut rows);
+        // The odd row of the addition table goes to the held-out split.
+        let heldout = rows.split_off(rows.len() / 2);
+        (rows, heldout)
+    }
 }
 
 pub struct Sampler {

@@ -1,7 +1,7 @@
 //! Paired Fast trajectories. Check every state through the first full solution,
 //! then continue training to measure whether the solution survives.
 use crate::Outcome;
-use crate::data::{BATCH, HALF, P, Row};
+use crate::data::{BATCH, P, Row, Task};
 use crate::discovery::coherent_fraction;
 use crate::model::{Q, Scratch, VersionTwo, gap};
 use crate::train::{Cfg, Run};
@@ -53,12 +53,14 @@ fn evaluate(rows: &[Row], scores: &[f64]) -> (usize, f64) {
     (correct, minimum)
 }
 
-fn trajectory(configuration: &Cfg, directory: &Path, normalized: bool) -> Outcome {
-    let mut run = if normalized { Run::version_two(configuration) } else { Run::new(configuration) };
+fn trajectory(configuration: &Cfg, directory: &Path, task: Task, normalized: bool) -> Outcome {
+    let mut run = Run::for_task(configuration, task, normalized);
     let name = if normalized { "v2" } else { "v1" };
     let mut evaluation =
         Evaluation { version_two: normalized.then(|| VersionTwo::new(&run.model)), scratch: run.model.scratch() };
     let rows = [run.train.as_slice(), run.heldout.as_slice()].concat();
+    let mut padded = rows.clone();
+    padded.resize(rows.len().next_multiple_of(4), rows[0]);
     let mut scores = Vec::with_capacity(rows.len() * P);
     let mut first_held = None;
     let mut first_full = None;
@@ -80,18 +82,20 @@ fn trajectory(configuration: &Cfg, directory: &Path, normalized: bool) -> Outcom
             continue;
         }
         scores.clear();
-        for batch in rows.chunks(BATCH) {
+        for batch in padded.chunks(BATCH) {
             for logits in evaluation.scores(&run, batch).as_chunks::<Q>().0 {
                 scores.extend_from_slice(&logits[..P]);
             }
         }
+        scores.truncate(rows.len() * P);
         if !scores.iter().all(|value| value.is_finite()) {
             return Err(format!("{name} nonfinite scores after update {update}").into());
         }
-        let (training, training_margin) = evaluate(&run.train, &scores[..HALF * P]);
-        let (held, held_margin) = evaluate(&run.heldout, &scores[HALF * P..]);
-        let held_hit = held == HALF && first_held.is_none();
-        let full_hit = held == HALF && training == HALF && first_full.is_none();
+        let (train_scores, held_scores) = scores.split_at(run.train.len() * P);
+        let (training, training_margin) = evaluate(&run.train, train_scores);
+        let (held, held_margin) = evaluate(&run.heldout, held_scores);
+        let held_hit = held == run.heldout.len() && first_held.is_none();
+        let full_hit = held == run.heldout.len() && training == run.train.len() && first_full.is_none();
         if held_hit {
             first_held = Some(update);
         }
@@ -99,7 +103,7 @@ fn trajectory(configuration: &Cfg, directory: &Path, normalized: bool) -> Outcom
             first_full = Some(update);
         }
         if scheduled || held_hit || full_hit {
-            let fraction = coherent_fraction(&rows, &scores);
+            let fraction = coherent_fraction(task, &rows, &scores);
             println!(
                 "{name},{},{update},{training},{held},{training_margin:.9},{held_margin:.9},{fraction:.12}",
                 configuration.seed
@@ -107,18 +111,57 @@ fn trajectory(configuration: &Cfg, directory: &Path, normalized: bool) -> Outcom
         }
         if held_hit || full_hit || update == 467 || update == configuration.budget {
             let bytes: Vec<_> = run.w.iter().flat_map(|weight| weight.to_le_bytes()).collect();
-            fs::write(directory.join(format!("{name}-{}-{update}.bin", configuration.seed)), bytes)?;
+            let prefix = if task == Task::Addition { "addition-" } else { "" };
+            fs::write(directory.join(format!("{prefix}{name}-{}-{update}.bin", configuration.seed)), bytes)?;
         }
     }
     eprintln!("{name} seed {} first held {first_held:?}, first full {first_full:?}", configuration.seed);
     Ok(())
 }
 
-pub fn run(seed: u32, directory: &str) -> Outcome {
+pub fn run(seed: u32, directory: &str, task: &str) -> Outcome {
+    let task = match task {
+        "division" => Task::Division,
+        "addition" => Task::Addition,
+        _ => return Err("choose task=addition or task=division".into()),
+    };
     let configuration = Cfg::fast(4, seed);
     let directory = Path::new(directory);
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
-    trajectory(&configuration, directory, false)?;
-    trajectory(&configuration, directory, true)
+    trajectory(&configuration, directory, task, false)?;
+    trajectory(&configuration, directory, task, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addition_split_contains_each_ordered_pair_once() {
+        let (training, held) = Task::Addition.split(421);
+        assert_eq!((training.len(), held.len()), (4704, 4705));
+        assert_eq!(training.len() % BATCH, 96);
+        let mut visited = [[false; P]; P];
+        for [left, right, answer] in training.into_iter().chain(held) {
+            assert_eq!(answer, (left + right) % 97);
+            let slot = &mut visited[left as usize][right as usize];
+            assert!(!*slot);
+            *slot = true;
+        }
+        assert!(visited.into_iter().flatten().all(|present| present));
+    }
+
+    #[test]
+    fn alignment_recovers_perfect_scores_in_each_group() {
+        for task in [Task::Addition, Task::Division] {
+            let (mut rows, held) = task.split(421);
+            rows.extend(held);
+            let mut scores = vec![0.0; rows.len() * P];
+            for (row, logits) in rows.iter().zip(scores.as_chunks_mut::<P>().0) {
+                logits[row[2] as usize] = 1.0;
+            }
+            assert!((coherent_fraction(task, &rows, &scores) - 1.0).abs() < 1e-9);
+        }
+    }
 }

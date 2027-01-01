@@ -80,26 +80,30 @@ pub struct Run {
 
 impl Run {
     pub fn new(cfg: &Cfg) -> Self {
-        Self::with_weights(cfg, initial(cfg.seed, cfg.d, cfg.depth))
+        Self::for_task(cfg, Task::Division, false)
     }
 
-    pub fn version_two(configuration: &Cfg) -> Self {
-        let width = configuration.d;
-        let weights = initial_with_variance(configuration.seed, width, configuration.depth, 1.0 / width as f64);
-        Self::with_weights(configuration, weights)
-    }
-
-    fn with_weights(cfg: &Cfg, weights: Vec<f64>) -> Self {
-        let model = Model::new(cfg.d, cfg.depth);
-        let n = model.size();
-        let (train, heldout) = split(cfg.split);
+    pub fn for_task(configuration: &Cfg, task: Task, normalized: bool) -> Self {
+        let weights = if normalized {
+            initial_with_variance(
+                configuration.seed,
+                configuration.d,
+                configuration.depth,
+                1.0 / configuration.d as f64,
+            )
+        } else {
+            initial(configuration.seed, configuration.d, configuration.depth)
+        };
+        let model = Model::new(configuration.d, configuration.depth);
+        let parameters = model.size();
+        let (train, heldout) = task.split(configuration.split);
         Run {
             w: weights,
-            m: vec![0.0; n],
-            v: vec![0.0; n],
-            g: vec![0.0; n],
+            m: vec![0.0; parameters],
+            v: vec![0.0; parameters],
+            g: vec![0.0; parameters],
             t: 0,
-            sampler: Sampler::new(cfg.seed, train.len()),
+            sampler: Sampler::new(configuration.seed, train.len()),
             s: model.scratch(),
             model,
             train,
@@ -108,7 +112,7 @@ impl Run {
             rows: vec![],
             p1: 1.0,
             p2: 1.0,
-            cfg: cfg.clone(),
+            cfg: configuration.clone(),
         }
     }
     /// The traces of the last batch.

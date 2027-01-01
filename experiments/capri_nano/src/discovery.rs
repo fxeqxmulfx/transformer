@@ -10,7 +10,7 @@ mod tangent;
 
 use crate::Outcome;
 use crate::cert::{DEPTH, read_state, weights};
-use crate::data::{P, Row, table};
+use crate::data::{P, Row, Task, table};
 use crate::grid::D;
 use crate::model::Model;
 pub use affine::Options as AffineOptions;
@@ -65,25 +65,34 @@ fn energy(mut mean: Aligned, total: f64, row_count: usize) -> Energy {
     Energy { mean, coherent, residual }
 }
 
-/// The usual discovery statistic over both halves, evaluated on live logits.
-pub fn coherent_fraction(rows: &[Row], scores: &[f64]) -> f64 {
+/// Align class scores by the group operation. Addition includes class zero.
+pub fn coherent_fraction(task: Task, rows: &[Row], scores: &[f64]) -> f64 {
     assert_eq!(scores.len(), rows.len() * P);
-    let classes = std::array::from_fn(|quotient| std::array::from_fn(|index| quotient * (index + 1) % P));
-    let mut sum = [0.0; UNITS];
+    let first = usize::from(task == Task::Division);
+    let size = P - first;
+    let mut sum = [0.0; P];
     let mut total = 0.0;
     let mut count = 0;
     for (row, logits) in rows.iter().zip(scores.as_chunks::<P>().0) {
-        if row[2] != 0 {
-            aligned_row(*row, logits, &classes, |index, value| {
-                sum[index] += value;
-                total += value * value;
-            });
-            count += 1;
+        let answer = row[2] as usize;
+        if answer < first {
+            continue;
         }
+        let mean = logits[first..].iter().sum::<f64>() / size as f64;
+        for (relative, accumulated) in sum.iter_mut().enumerate().skip(first) {
+            let class = match task {
+                Task::Addition => (answer + relative) % P,
+                Task::Division => answer * relative % P,
+            };
+            let value = logits[class] - mean;
+            *accumulated += value;
+            total += value * value;
+        }
+        count += 1;
     }
-    assert_eq!(count, UNITS * UNITS);
-    let measured = energy(sum, total, count);
-    measured.coherent / (measured.coherent + measured.residual)
+    assert_eq!(count, size * size);
+    let coherent: f64 = sum.iter().map(|value| (value / count as f64).powi(2)).sum();
+    coherent / (total / count as f64)
 }
 
 fn measure(model: &Model, w: &[f64], rows: &[Row], classes: &RelativeClasses) -> Energy {

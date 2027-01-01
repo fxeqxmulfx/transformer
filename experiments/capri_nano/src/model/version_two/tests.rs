@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::Random;
+use crate::data::{Random, Task};
 use crate::model::{EPS, Q};
 use crate::train::{Cfg, Run};
 
@@ -55,7 +55,7 @@ fn reference(weights: &[f64], [numerator, denominator, _]: Row) -> Vec<f64> {
 #[test]
 fn normalized_columns_and_tied_logits_match_scalar_reference() {
     let configuration = Cfg::fast(4, 421);
-    let mut run = Run::version_two(&configuration);
+    let mut run = Run::for_task(&configuration, Task::Division, true);
     let original = Run::new(&configuration);
     assert_eq!(run.w.len(), 7200);
     for (weight, previous) in run.w.iter().zip(original.w) {
@@ -77,7 +77,7 @@ fn normalized_columns_and_tied_logits_match_scalar_reference() {
 
 #[test]
 fn cross_entropy_gradient_matches_differences_in_each_parameter_group() {
-    let run = Run::version_two(&Cfg::fast(4, 421));
+    let run = Run::for_task(&Cfg::fast(4, 421), Task::Division, true);
     let mut version = VersionTwo::new(&run.model);
     let mut scratch = run.model.scratch();
     let mut gradient = vec![0.0; run.w.len()];
@@ -101,6 +101,25 @@ fn cross_entropy_gradient_matches_differences_in_each_parameter_group() {
             };
             let measured = (loss(1e-5) - loss(-1e-5)) / 2e-5;
             assert!((measured - predicted).abs() < 1e-7 * (1.0 + predicted.abs()), "{measured} vs {predicted}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the seed-421 addition checkpoint"]
+fn addition_checkpoint_solves_every_pair_with_scalar_readout() {
+    let bytes = std::fs::read("runs/addition-seed-421/addition-v2-421-747.bin").unwrap();
+    assert_eq!(bytes.len(), 7200 * 8);
+    let weights: Vec<_> = bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect();
+    for left in 0..97 {
+        for right in 0..97 {
+            let answer = (left + right) % 97;
+            let logits = reference(&weights, [left, right, answer]);
+            for (candidate, score) in logits.iter().enumerate() {
+                if candidate != answer as usize {
+                    assert!(logits[answer as usize] > *score, "wrong sum for {left} + {right}");
+                }
+            }
         }
     }
 }

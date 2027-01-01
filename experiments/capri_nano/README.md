@@ -60,7 +60,36 @@ and the endpoint are raw little-endian binary64 values in initializer order.
 cargo test --release --locked
 cargo build --release --locked
 mkdir -p runs/version-two-seed-421
-target/release/capri-nano compare seed=421 directory=runs/version-two-seed-421 > runs/version-two-seed-421/scores.csv
+target/release/capri-nano compare task=division seed=421 directory=runs/version-two-seed-421 > runs/version-two-seed-421/scores.csv
+```
+
+### Addition modulo 97
+
+How soon does each version solve `(left + right) mod 97`? Both inputs range
+from 0 to 96. The second embedding still turns by 90°. We shuffle all
+97 × 97 = 9,409 ordered pairs with seed 421, train on the first 4,704 and
+hold out the other 4,705. A pair and its reverse can fall in different
+halves. Each epoch has nine batches of 512 and one of 96. We keep the
+division run's initialization and optimizer settings for each version.
+
+| Model | Held-out correct at 467 | First perfect held-out | First perfect full table |
+| --- | ---: | ---: | ---: |
+| v1 | 911 / 4,705 | 6,930 | 6,930 |
+| v2 | 4,651 / 4,705 | 747 | 747 |
+
+On this seed, v1 took 6,930 / 747 ≈ 9.28 times as many updates as v2
+to the first perfect score. At 750, v2 missed one held-out pair.
+At 20,000, v1 solved all 9,409 pairs and v2 solved 9,408, with its
+one error on the held-out half. The
+coherent fraction uses all 97 classes and aligns the centered logit for
+class `(answer + offset) mod 97` at each offset. The separate scalar
+test checks all 9,409 predictions from the saved v2 weights at 747.
+
+```sh
+cargo build --release --locked
+mkdir -p runs/addition-seed-421
+target/release/capri-nano compare task=addition seed=421 directory=runs/addition-seed-421 > runs/addition-seed-421/scores.csv
+cargo test --release --locked -- --include-ignored
 ```
 
 ## The certificate
