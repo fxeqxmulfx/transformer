@@ -62,19 +62,15 @@ fn trajectory(
     architecture: Architecture,
     full_batch: bool,
     stop_at_solution: bool,
-    residual: bool,
 ) -> Outcome {
     let mut run = Run::for_task(configuration, task, architecture);
     let name = match architecture {
         Architecture::Original => "v1",
-        Architecture::Tied if !residual => "v2-without-residual",
-        Architecture::Separate if !residual => "v2-separate-without-residual",
         Architecture::Tied => "v2",
         Architecture::Separate => "v2-separate",
     };
     let mut evaluation = Evaluation {
-        version_two: (architecture != Architecture::Original)
-            .then(|| VersionTwo::new(&run.model, run.w.len()).with_residual(residual)),
+        version_two: (architecture != Architecture::Original).then(|| VersionTwo::new(&run.model, run.w.len())),
         partial_gradient: full_batch.then(|| vec![0.0; run.w.len()]),
         scratch: run.model.scratch(),
     };
@@ -181,6 +177,9 @@ fn trajectory(
 }
 
 fn configuration(arguments: &[String]) -> Result<Cfg, String> {
+    if arguments.iter().any(|argument| argument.starts_with("residual=") && argument != "residual=true") {
+        return Err("Nano v2 always uses residual connections. See commit 4646c2f1f for the archived ablation.".into());
+    }
     let seed = list(arguments, "seed", "421")[0];
     let depth = list(arguments, "depth", "4")[0];
     let mut settings = Cfg::fast(depth, seed);
@@ -208,7 +207,6 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
 
 pub fn run(arguments: &[String]) -> Outcome {
     let configuration = configuration(arguments)?;
-    let residual = list::<bool>(arguments, "residual", "true")[0];
     let full_batch = match list::<String>(arguments, "batch", "minibatch")[0].as_str() {
         "minibatch" => false,
         "full" => true,
@@ -237,13 +235,13 @@ pub fn run(arguments: &[String]) -> Outcome {
     let directories = list::<String>(arguments, "directory", "runs/comparison");
     let directory = Path::new(&directories[0]);
     eprintln!(
-        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution} residual={residual}",
+        "{configuration} amsgrad={} full_batch={full_batch} stop_at_solution={stop_at_solution} residual=true",
         configuration.amsgrad
     );
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
-        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution, residual)?;
+        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution)?;
     }
     Ok(())
 }
@@ -251,6 +249,12 @@ pub fn run(arguments: &[String]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn residual_connections_cannot_be_disabled() {
+        assert!(configuration(&[String::from("residual=true")]).is_ok());
+        assert!(configuration(&[String::from("residual=false")]).is_err());
+    }
 
     #[test]
     fn full_batch_averages_every_training_row_before_one_adamw_update() {

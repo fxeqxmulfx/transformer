@@ -18,7 +18,6 @@ fn reference<const WIDTH: usize>(
     weights: &[f64],
     depth: usize,
     [first, second, _]: Row,
-    residual: bool,
     column_epsilon: f64,
 ) -> Vec<f64> {
     let mut table = weights[..P * WIDTH].to_vec();
@@ -49,9 +48,6 @@ fn reference<const WIDTH: usize>(
             *value = 6.0 * (*value / 6.0).tanh() / (1.0 + (-*value).exp());
         }
         normalize(&mut branch);
-        if !residual {
-            state.fill(0.0);
-        }
         for channel in 0..WIDTH {
             state[channel] += branch[channel] / divisor;
         }
@@ -88,7 +84,7 @@ fn normalized_columns_and_tied_logits_match_scalar_reference() {
     assert!(gradient[start..start + 32].iter().all(|value| value.is_finite()));
     assert!(gradient[start..start + 32].iter().any(|value| *value != 0.0));
     for (row, scores) in ROWS.into_iter().zip(scratch.z.as_chunks::<Q>().0) {
-        for (expected, actual) in reference::<32>(&run.w, 4, row, true, EPS).iter().zip(scores) {
+        for (expected, actual) in reference::<32>(&run.w, 4, row, EPS).iter().zip(scores) {
             assert!((expected - actual).abs() < 1e-11);
         }
     }
@@ -116,27 +112,48 @@ fn column_epsilon_bounds_radial_and_transverse_derivatives_at_zero_and_nearby() 
 }
 
 #[test]
+fn each_block_adds_half_its_normalized_write_at_depth_four() {
+    let run = Run::for_task(&Cfg::fast(4, 421), Task::Addition, Architecture::Tied);
+    let mut version = VersionTwo::new(&run.model, run.w.len());
+    let mut scratch = run.model.scratch();
+    version.prepare(&run.w, run.model.d);
+    version.forward(&run.model, &ROWS, &mut scratch);
+    let count = ROWS.len() * run.model.d;
+    let stride = BATCH * run.model.d;
+    for layer in 0..run.model.depth {
+        let start = layer * stride;
+        let input = &scratch.n[start..][..count];
+        let write = &scratch.y[start..][..count];
+        let output =
+            if layer + 1 == run.model.depth { &scratch.h[..count] } else { &scratch.n[start + stride..][..count] };
+        for ((before, contribution), after) in input.iter().zip(write).zip(output) {
+            assert_eq!(*after, before + 0.5 * contribution);
+        }
+    }
+}
+
+#[test]
 fn cross_entropy_gradient_matches_differences_in_each_parameter_group() {
-    check_gradient(32, 4, Architecture::Tied, &ROWS, true);
-    check_gradient(128, 1, Architecture::Tied, &ROWS, true);
+    check_gradient(32, 4, Architecture::Tied, &ROWS);
+    check_gradient(128, 1, Architecture::Tied, &ROWS);
     let (training, _) = Task::Addition.split(421);
     let mut sampler = Sampler::new(421, training.len());
     for batch in 0..10 {
         let indices = sampler.next();
         if batch == 0 || batch == 9 {
             let rows: Vec<_> = indices.iter().map(|&index| training[index]).collect();
-            check_gradient(32, 4, Architecture::Tied, &rows, false);
-            check_gradient(256, 1, Architecture::Tied, &rows, true);
-            check_gradient(256, 1, Architecture::Separate, &rows, true);
+            check_gradient(32, 4, Architecture::Tied, &rows);
+            check_gradient(256, 1, Architecture::Tied, &rows);
+            check_gradient(256, 1, Architecture::Separate, &rows);
         }
     }
 }
 
-fn check_gradient(width: usize, depth: usize, architecture: Architecture, rows: &[Row], residual: bool) {
+fn check_gradient(width: usize, depth: usize, architecture: Architecture, rows: &[Row]) {
     let mut configuration = Cfg::fast(depth, 421);
     configuration.d = width;
     let run = Run::for_task(&configuration, Task::Addition, architecture);
-    let mut version = VersionTwo::new(&run.model, run.w.len()).with_residual(residual);
+    let mut version = VersionTwo::new(&run.model, run.w.len());
     let mut scratch = run.model.scratch();
     let mut gradient = vec![0.0; run.w.len()];
     version.gradient(&run.model, &run.w, rows, &mut scratch, &mut gradient);
@@ -243,34 +260,21 @@ fn full_batch_amsgrad_solves_every_pair_with_scalar_readout() {
 }
 
 #[test]
-#[ignore = "requires the two seed-421 full-batch solutions without residual connections"]
-fn without_residual_connections_both_optimizers_solve_every_pair() {
-    let adamw = "runs/addition-without-residual-adamw-full-batch-width-32-depth-4-seed-421";
-    let amsgrad = "runs/addition-without-residual-amsgrad-full-batch-width-32-depth-4-seed-421";
-    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-without-residual-full-421-296.bin"), false, 0.0);
-    let amsgrad_margin =
-        scalar_margin(&format!("{amsgrad}/addition-v2-without-residual-amsgrad-full-421-448.bin"), false, 0.0);
-    assert!((adamw_margin - 0.048712443).abs() < 5e-10);
-    assert!((amsgrad_margin - 0.010174285).abs() < 5e-10);
-}
-
-#[test]
-#[ignore = "requires both seed-421 solutions with column epsilon"]
-fn column_epsilon_preserves_full_table_solutions_for_both_optimizers() {
-    let adamw = "runs/addition-column-epsilon-adamw-full-batch-without-residual-seed-421";
-    let amsgrad = "runs/addition-column-epsilon-amsgrad-full-batch-without-residual-seed-421";
-    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-without-residual-full-421-296.bin"), false, EPS);
-    let amsgrad_margin =
-        scalar_margin(&format!("{amsgrad}/addition-v2-without-residual-amsgrad-full-421-463.bin"), false, EPS);
-    assert!((adamw_margin - 0.004785021).abs() < 5e-10);
-    assert!((amsgrad_margin - 0.002368015).abs() < 5e-10);
+#[ignore = "requires both seed-421 residual solutions with column epsilon"]
+fn residual_solutions_with_column_epsilon_match_scalar_readout() {
+    let adamw = "runs/addition-column-epsilon-adamw-full-batch-residual-seed-421";
+    let amsgrad = "runs/addition-column-epsilon-amsgrad-full-batch-residual-seed-421";
+    let adamw_margin = scalar_margin(&format!("{adamw}/addition-v2-full-421-366.bin"), EPS);
+    let amsgrad_margin = scalar_margin(&format!("{amsgrad}/addition-v2-amsgrad-full-421-1078.bin"), EPS);
+    assert!((adamw_margin - 0.005572052).abs() < 5e-10);
+    assert!((amsgrad_margin - 0.001716658).abs() < 5e-10);
 }
 
 fn check_four_block_solution(path: &str) -> f64 {
-    scalar_margin(path, true, 0.0)
+    scalar_margin(path, 0.0)
 }
 
-fn scalar_margin(path: &str, residual: bool, column_epsilon: f64) -> f64 {
+fn scalar_margin(path: &str, column_epsilon: f64) -> f64 {
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(bytes.len(), 7200 * 8);
     let weights: Vec<_> = bytes.as_chunks::<8>().0.iter().copied().map(f64::from_le_bytes).collect();
@@ -278,7 +282,7 @@ fn scalar_margin(path: &str, residual: bool, column_epsilon: f64) -> f64 {
     for left in 0..97 {
         for right in 0..97 {
             let answer = (left + right) % 97;
-            let logits = reference::<32>(&weights, 4, [left, right, answer], residual, column_epsilon);
+            let logits = reference::<32>(&weights, 4, [left, right, answer], column_epsilon);
             for (candidate, score) in logits.iter().enumerate() {
                 if candidate != answer as usize {
                     let margin = logits[answer as usize] - score;
@@ -348,7 +352,7 @@ fn check_single_block<const WIDTH: usize>(
             assert_eq!(answer, (left + right) % 97);
             assert_eq!(after_left[left as usize][answer as usize], split == "training");
             assert_eq!(after_right[right as usize][answer as usize], split == "training");
-            let logits = reference::<WIDTH>(&weights, 1, [left, right, answer], true, 0.0);
+            let logits = reference::<WIDTH>(&weights, 1, [left, right, answer], 0.0);
             let prediction = (0..P).max_by(|&first, &second| logits[first].total_cmp(&logits[second])).unwrap();
             assert!(logits.iter().enumerate().all(|(index, value)| index == prediction || *value < logits[prediction]));
             correct += usize::from(prediction == answer as usize);

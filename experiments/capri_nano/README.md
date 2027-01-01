@@ -27,6 +27,12 @@ that all radii stay near 2^64 ulps; 431 bits are left at update 467.
 
 ## CAPRI Nano v2
 
+Every block keeps its input and adds a normalized update,
+`state += RMSNorm(bounded_silu(projection × state)) / √depth`.
+At depth four the factor is ½. The backward pass adds the gradient
+through the branch to the gradient through the identity path.
+The training command rejects `residual=false`.
+
 ### Bounded derivatives for projection columns
 
 What happens to a gradient when a raw projection column shrinks to zero?
@@ -50,33 +56,40 @@ Its gradient is therefore bounded there. Applying the bounded normalization
 Jacobians gives a finite uniform bound on the raw loss gradient, including
 its infinity norm. The measured peaks below are specific to the runs.
 
-We used seed 421 for addition modulo 97, width 32, four blocks, a tied
-table, no residual connections, and a write factor of ½. Each update
-uses the mean gradient over all 4,704 training pairs, constant learning
-rate 0.1, β₁ = 0.9, β₂ = 0.98 and decoupled weight decay 0.0001.
+We used seed 421 for addition modulo 97, width 32, four residual blocks
+and a tied table. Each update uses the mean gradient over all 4,704
+training pairs, so one update is one epoch. Both optimizers use constant
+learning rate 0.1, β₁ = 0.9, β₂ = 0.98 and decoupled weight decay 0.0001.
 
 | Optimizer | First full solution before ε | First full solution with ε | Minimum held-out margin with ε | Peak ‖∇L‖∞ with ε |
 | --- | ---: | ---: | ---: | ---: |
-| AdamW | 296 | 296 | 0.004785021 | 0.454037624069 |
-| AdamW with AMSGrad | 448 | 463 | 0.002368015 | 0.454037624069 |
+| AdamW | 377 | 366 | 0.005572052 | 0.524252487514 |
+| AdamW with AMSGrad | 1,007 | 1,078 | 0.001716658 | 0.524252487514 |
 
-Both peaks occurred on the second update. We checked every coordinate
+Both peaks occurred on the first update. We checked every coordinate
 of the mean loss gradient before adaptive scaling at every update through
 the first full solution. The scalar readout verified all 9,409 sums from
-each saved checkpoint.
+each solution checkpoint. Repeating the two runs reproduced the weights,
+scores and logs byte for byte.
 
 ```sh
 cargo build --release --locked
 for optimizer in adamw amsgrad
 do
-  directory="runs/addition-column-epsilon-${optimizer}-full-batch-without-residual-seed-421"
+  directory="runs/addition-column-epsilon-${optimizer}-full-batch-residual-seed-421"
   mkdir -p "$directory"
   target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
     schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution \
-    residual=false optimizer="$optimizer" directory="$directory" > "$directory/scores.csv" 2> "$directory/training.log"
+    optimizer="$optimizer" directory="$directory" > "$directory/scores.csv" 2> "$directory/training.log"
 done
-cargo test --release --locked -- --include-ignored column_epsilon cross_entropy_gradient normalized_columns
+cargo test --release --locked -- --include-ignored column_epsilon each_block_adds cross_entropy_gradient normalized_columns
 ```
+
+The archived ablation without residual connections used the same column
+ε and write factor. AdamW solved the table at epoch 296 (minimum held-out
+margin 0.004785021) and AMSGrad at epoch 463 (0.002368015). Both gradient
+peaks were 0.454037624069 on update two. Commit `4646c2f1f` contains the
+commands and scalar checks for those checkpoints.
 
 ### Earlier runs with unit projection columns
 
@@ -239,13 +252,13 @@ target/release/capri-nano compare version=v2 task=addition width=32 depth=4 clas
 cargo test --release --locked amsgrad -- --include-ignored
 ```
 
-#### Four blocks without residual connections
+#### Archived runs without residual connections
 
 Can the model recover all 9,409 sums if each block replaces its input?
-With `residual=false` each of the four blocks sets
+In commit `582ee1849` each of the four blocks could instead compute
 `state = RMSNorm(bounded_silu(projection × state)) / 2`.
-The factor 1/√4 stays in place. Backpropagation also drops the identity
-path. We keep all 7,200 parameters, the tied table, seed 421, the full
+The factor 1/√4 stayed in place. Backpropagation also dropped the identity
+path. We kept all 7,200 parameters, the tied table, seed 421, the full
 gradient, constant learning rate 0.1 and weight decay 0.0001.
 
 | Optimizer | First solution with residuals | First solution without residuals | Minimum held-out margin without residuals |
@@ -257,19 +270,6 @@ One update is one epoch. Removing the residual connections saved 81
 updates (21.5%) with AdamW and 559 (55.5%) with AMSGrad on this seed.
 Both runs stopped at the first perfect table. A separate scalar calculation
 verified every prediction and the minimum margin at both checkpoints.
-
-```sh
-cargo build --release --locked
-for optimizer in adamw amsgrad
-do
-  directory="runs/addition-without-residual-${optimizer}-full-batch-width-32-depth-4-seed-421"
-  mkdir -p "$directory"
-  target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
-    schedule=constant learning_rate=0.1 weight_decay=0.0001 batch=full stop=solution \
-    residual=false optimizer="$optimizer" directory="$directory" > "$directory/scores.csv"
-done
-cargo test --release --locked -- --include-ignored without_residual cross_entropy_gradient
-```
 
 ### One wider block on addition
 

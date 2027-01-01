@@ -1,5 +1,5 @@
-//! Nano v2 uses one normalized write per block. With the residual connection
-//! disabled this write replaces the state. The classifier sees the final state directly.
+//! Nano v2 adds one normalized write to the residual stream per block.
+//! The classifier sees the final state directly.
 use super::{BATCH, Model, P, Row, Scratch, gemm, norm, norm_back, tied_input};
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -10,7 +10,6 @@ pub struct VersionTwo {
     effective: Vec<f64>,
     inverse_lengths: Vec<f64>,
     derivatives: Vec<f64>,
-    residual: bool,
     residual_scale: f64,
     projection_end: usize,
     classifier_start: usize,
@@ -32,16 +31,10 @@ impl VersionTwo {
             effective: vec![0.0; parameters],
             inverse_lengths: vec![0.0; parameters / model.d],
             derivatives: vec![0.0; BATCH * model.d * model.depth],
-            residual: true,
             residual_scale: 1.0 / (model.depth as f64).sqrt(),
             projection_end,
             classifier_start: if separate { projection_end } else { 0 },
         }
-    }
-
-    pub fn with_residual(mut self, enabled: bool) -> Self {
-        self.residual = enabled;
-        self
     }
 
     // Nano stores input-major matrices. Each input's outgoing vector is
@@ -102,8 +95,7 @@ impl VersionTwo {
             let write = &mut scratch.y[offset..][..count];
             norm(branch, write, &mut scratch.inv_br[layer * BATCH..], width);
             for (value, contribution) in state.iter_mut().zip(write) {
-                let scaled = self.residual_scale * *contribution;
-                *value = if self.residual { *value + scaled } else { scaled };
+                *value += self.residual_scale * *contribution;
             }
         }
         model.readout(&self.effective[self.classifier_start..], rows.len(), scratch);
@@ -135,10 +127,7 @@ impl VersionTwo {
             for (change, derivative) in branch.iter_mut().zip(&self.derivatives[offset..]) {
                 *change *= derivative;
             }
-            // The projection backward pass adds to the existing input gradient.
-            if !self.residual {
-                scratch.u[..count].fill(0.0);
-            }
+            // The projection adds its gradient to the identity path already in scratch.u.
             model.projection_backward(&self.effective, layer, rows.len(), scratch, gradient);
         }
         for change in &mut scratch.u[..count] {
