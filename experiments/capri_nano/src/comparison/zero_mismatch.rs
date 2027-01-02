@@ -81,7 +81,13 @@ pub fn audit(arguments: &[String]) -> Outcome {
             }
         }
     }
-    let mut verification = Verification::new(&run);
+    let pairs = verify_table(&run)?;
+    println!("KL0 passed on {pairs} pairs, {P} logits and {P} probabilities per pair");
+    Ok(())
+}
+
+pub(super) fn verify_table(run: &Run) -> Outcome<usize> {
+    let mut verification = Verification::new(run);
     verification.prepare(&run.w, run.model.d);
     let mut training = VersionTwo::new(&run.model, run.w.len());
     let mut scratch = run.model.scratch();
@@ -95,8 +101,7 @@ pub fn audit(arguments: &[String]) -> Outcome {
         verification.verify(&run.model, batch, &scratch)?;
     }
     assert_eq!(verification.checked_rows, rows.len());
-    println!("KL0 passed on {pairs} pairs, {P} logits and {P} probabilities per pair");
-    Ok(())
+    Ok(pairs)
 }
 
 #[cfg(test)]

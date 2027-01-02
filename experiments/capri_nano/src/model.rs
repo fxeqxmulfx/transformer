@@ -4,6 +4,7 @@ use crate::data::{BATCH, P, Row};
 use crate::kernels::{exp, gemm};
 
 mod affine;
+pub(crate) mod scalar;
 mod version_two;
 pub use affine::Approximation;
 pub use version_two::VersionTwo;

@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use train::*;
 
-type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+type Outcome<Value = ()> = Result<Value, Box<dyn Error + Send + Sync>>;
 
 /// Runs `task(0), task(1), ...` until one gives false or `tasks` are taken, on a place per NUMA node.
 pub fn on_engine(tasks: u64, task: impl Fn(u64) -> bool + Send + Sync + 'static) -> Outcome {
@@ -130,6 +130,7 @@ fn main() -> Outcome {
     match args.first().map(String::as_str) {
         Some("compare") => comparison::run(&args),
         Some("kl0") => comparison::audit(&args),
+        Some("verify-solutions") => comparison::verify_solutions(&args),
         Some("smoothness") => smoothness::run(&args),
         Some("sweep") => sweep(configs(&args)),
         Some("growth") => {
@@ -229,7 +230,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano compare|kl0|initial-radius|initial-groups|rare-splits|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano compare|kl0|verify-solutions|initial-radius|initial-groups|rare-splits|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

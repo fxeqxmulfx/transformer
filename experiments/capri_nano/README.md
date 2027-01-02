@@ -175,6 +175,33 @@ gradient and failure histories matched the unchecked run byte for byte.
 The standalone audit passed on all 9,409 pairs at initialization and at
 the first-solution checkpoints of seeds 421 and 8.
 
+#### Checking the first hit
+
+`verify-solutions` expects the 100,000-epoch addition configuration
+above. It checks a consecutive sequence of finite failing scores with
+correct modular labels, rejects an unfinished run, runs KL0 on the final
+table and recomputes both splits with a [scalar model](src/model/scalar.rs).
+Agreement requires the same number correct and an absolute difference
+of at most 10⁻⁸ in each minimum margin. The score file rounds margins
+to nine decimal places.
+
+This checks the structure of the failure log and the actual terminal
+weights. For a check of the intermediate states, `replay=true` also
+restarts the original optimizer at the given seed. At every recorded
+failure the scalar model must agree on both logits to within 10⁻⁸
+and the answer must lose or tie. The final 7,200 weights must match
+the saved bytes exactly. The optimizer and its gradient kernels are
+shared across both runs. This checks the binary64 computation on
+the same platform. It does not enclose the exact-real trajectory.
+
+```sh
+directory=runs/addition-first-solution-100000
+target/release/capri-nano verify-solutions directory="$directory" seeds=0,1,2,8,421
+target/release/capri-nano verify-solutions directory="$directory" seeds=421 replay=true
+# Omit seeds to require every seed directory to be complete.
+target/release/capri-nano verify-solutions directory="$directory" > "$directory/audit.csv"
+```
+
 #### Which seeds should stress the two claims?
 
 The first claim concerns a perfect table before the deadline. The second
