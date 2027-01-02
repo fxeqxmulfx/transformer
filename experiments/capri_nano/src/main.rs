@@ -135,6 +135,7 @@ fn main() -> Outcome {
         Some("verify-solutions") => comparison::verify_solutions(&args),
         Some("match-loss") => comparison::match_loss(&args),
         Some("basis-growth") => comparison::basis_growth(&args),
+        Some("solution-set") => comparison::solution_set(&args),
         Some("verify-rates") => comparison::verify_rates(&args[1..]),
         Some("split-coverage") => coverage::report(&args),
         Some("split-correlation") => coverage::correlation::report(&args),
@@ -238,7 +239,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano compare|kl0|verify-solutions|match-loss|basis-growth|verify-rates|initial-radius|initial-groups|rare-splits|split-coverage|split-correlation|additive-spectrum|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano compare|kl0|verify-solutions|match-loss|basis-growth|solution-set|verify-rates|initial-radius|initial-groups|rare-splits|split-coverage|split-correlation|additive-spectrum|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

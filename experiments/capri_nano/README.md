@@ -1289,6 +1289,91 @@ awk -F, 'FNR>1 {
 }}' "$unit/growth-first-sixteen.csv" "$tenth/growth-tenth.csv" | sort -n
 ```
 
+#### Can GD leave the set of correct answers?
+
+Yes, even after 220 successive correct states. At rate 1 on seed 1 the
+first perfect epoch is 807. Every state up to and including 1,026
+remains correct. There are errors at **each of 24 consecutive states**
+from 1,027 to 1,050. Training continues through them without any change
+of rule. The scheduled evaluations at 1,000 and 1,250 both miss the
+excursion.
+
+| Epoch | Training errors | Held-out errors | Worst signed margin | Energy in four leading table pairs | Aligned fraction of centered scores |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,026 | 0 | 0 | +0.15885 | 97.390% | 94.95% |
+| 1,027 | 0 | 2 | −0.35993 | 97.389% | 94.89% |
+| 1,032 | 3,708 | 3,724 | −25.63833 | 96.949% | 68.68% |
+| 1,050 | 0 | 1 | −0.02635 | 97.316% | 94.03% |
+| 1,051 | 0 | 0 | +0.02789 | 97.319% | 94.08% |
+
+The four leaders are 2, 44, 9 and 4, in that order at all five
+checkpoints. The last wrong row is (67, 39) with rival 7 and correct
+answer 9. Fixed-point intervals with 96 fractional bits resolve the
+individual classifications at these saved weights. The separate
+aggregate loss test at 1,050 is inconclusive. This check does not
+enclose the accumulated rounding error of GD.
+
+Measure the distance to [all score tables with margin at least one](solution_set.md).
+The squared distance sums over all 9,409 rows. Below 1/2 every answer
+must be correct at that state. At epoch 1,001 on seed 1 this distance
+already falls below the cutoff. The later excursion shows why this
+pointwise certificate cannot guarantee future correctness. Even
+entering the closed set with margin one at 1,907 permits a drop below
+one at 2,061, this time with all answers still correct.
+
+| Seed | Epochs | Window length | Windows | Loss increases | Squared distance increases | Top-four fraction declines |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 421 | 0–1,205 | 1 | 1,205 | 232 | 344 | 51 |
+| 421 | 0–1,205 | 16 | 1,190 | 65 | 420 | 0 |
+| 421 | 0–1,205 | 64 | 1,142 | 0 | 438 | 0 |
+| 1 | 807–1,500 | 1 | 693 | 13 | 19 | 9 |
+| 1 | 807–1,500 | 256 | 438 | 15 | 7 | 45 |
+| 1 | 807–1,500 | 512 | 182 | 0 | 0 | 0 |
+
+Every possible starting epoch in the stated range is included if its
+endpoint is also in range. For seed 1, before the first solution,
+2 of 744 chords of length 64 have negative curvature after [uniform
+line averaging](solution_set.md#3-how-much-does-a-multistep-chord-smooth-the-training-loss).
+In contrast, from 807 to 1,500 every nonzero chord at every listed
+length has positive averaged curvature despite the excursion.
+
+On seed 421 the distance falls to 0.9692 at the first correct state
+(1,205), below $\sqrt{1/2}$ at 1,271 and to zero at 2,239. At the
+last of these epochs the gradient norm is 0.002298 and the raw
+weights are still 14.35 Euclidean units from the weights at epoch
+100,000. That endpoint is a diagnostic reference chosen after training.
+Neither distance enters the updates.
+
+```sh
+continued=runs/addition-unit-rate-gradient-100000
+for seed in 1 421; do
+  folder="$continued/seed-$seed"
+  mkdir -p "$folder"
+  target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+    seed="$seed" schedule=constant learning_rate=1 weight_decay=0 optimizer=sgd batch=full \
+    stop=budget budget=100000 history=true directory="$folder" \
+    > "$folder/scores.csv" 2> "$folder/training.log" || exit 1
+done
+epochs=1026,1027,1032,1050,1051
+target/release/capri-nano solution-set directory="$continued" seeds=1 margin=1 learning_rate=1 \
+  through=1500 snapshot_epochs="$epochs" > "$continued/return-1.csv" 2> "$continued/return-1-windows.csv"
+target/release/capri-nano solution-set directory="$continued" seeds=421 margin=1 learning_rate=1 \
+  through=2239 > "$continued/approach-421.csv" 2> "$continued/approach-421-windows.csv"
+target/release/capri-nano solution-set directory="$continued" seeds=1 margin=1 learning_rate=1 \
+  through=2061 > "$continued/robust-1.csv" 2> "$continued/robust-1-windows.csv"
+target/release/capri-nano additive-spectrum quantity=basis directory="$continued" seeds=1 epochs="$epochs"
+target/release/capri-nano additive-spectrum directory="$continued" seeds=1 epochs="$epochs"
+target/release/capri-nano smoothness action=loss-levels directory="$continued" seeds=1 epochs="$epochs"
+```
+
+The [replay](src/comparison/solution_set.rs) checks the logged loss,
+gradient statistics and group sizes, compares available first-hit,
+epoch 467 and terminal weights on reaching them and evaluates the
+full table at every step. Standard output has one row per state.
+The window summaries on standard error split the chords into approach,
+crossing and continuation. Omit `through` to reach the recorded terminal
+epoch.
+
 #### Can the exact architecture solve addition using one frequency pair?
 
 Yes. The [explicit construction](character_construction.md) uses the
