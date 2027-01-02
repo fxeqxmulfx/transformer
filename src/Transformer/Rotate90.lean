@@ -204,6 +204,7 @@ public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 public import Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
 public import Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
+public import Transformer.Rotate90.CapriNanoVersionTwo.WindowDeadline
 
 /-!
 # Expressivity and learning for Rotate90 on modular division

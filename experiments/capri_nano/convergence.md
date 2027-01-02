@@ -186,6 +186,12 @@ $W_t-W_{t+1}\ge a_t$. The minimum is bounded below by the lower bound on
 $V$. In either version there is still a separate question about held-out
 margins.
 
+On a compact space there is another route. For a bounded waiting time
+the [sliding minimum](compact_descent.md) needs only a strict improvement
+somewhere in the window at moving states below a ceiling. This gives
+stationarity without a uniform quadratic payment. The quantitative
+condition (1) has the additional benefit of square summability.
+
 ## When does a finite deadline follow?
 
 Use $m_t$ for the smallest correct logit minus the largest competing

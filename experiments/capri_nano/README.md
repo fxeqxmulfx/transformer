@@ -300,6 +300,26 @@ target/release/capri-nano smoothness action=blocks directory="$directory" seeds=
 cargo test --release --locked smoothness::blocks
 ```
 
+#### Can strict progress alone imply stationarity?
+
+[The sliding-window proof](compact_descent.md) uses the minimum of
+the current loss and the next `K − 1` losses. Suppose every moving state
+at or below the starting ceiling has a strictly lower loss within the
+next `K` updates. The size of the improvement may depend on the state.
+On a compact space with a continuous update, that condition suffices
+for the gradient to tend to zero if it is continuous and zero at fixed
+points. For Nano the normalized coordinates extend the unit GD step
+continuously to a compact product of closed balls.
+
+[Lean also proves the conditional deadline](../../src/Transformer/Rotate90/CapriNanoVersionTwo/WindowDeadline.lean).
+It needs a lower bound on the decrease between consecutive window
+minima whenever the last state of the first window has a nonpositive
+margin. The proof gives no numerical value for this bound. Moreover,
+for any ceiling above log 97, a neighborhood of the stationary tied
+family rules out the strict progress test on the entire sublevel.
+Using this criterion requires control of a smaller region or a later
+start.
+
 #### Can a real GD step increase the loss?
 
 Yes. The [integer interval calculation](real_steps.md) starts from the
@@ -978,6 +998,7 @@ lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 lake build Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
 lake build Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
+lake build Transformer.Rotate90.CapriNanoVersionTwo.WindowDeadline
 lake env lean scripts/Axioms.lean
 ```
 
