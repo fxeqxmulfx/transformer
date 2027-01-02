@@ -334,6 +334,7 @@ mod tests {
         let recorded = fs::read(&path)?;
         let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
         let mut snapshots = Snapshots::new(&[1, 2], 2, true)?;
+        snapshots.winners = Some(crate::additive_spectrum::WinnerHistory::default());
         assert_eq!(
             solutions::verify_prefix(
                 &mut replay,
@@ -347,6 +348,9 @@ mod tests {
             3
         );
         snapshots.publish(&directory, 421)?;
+        let winners = fs::read_to_string(directory.join("winner-history-421.csv"))?;
+        assert_eq!(winners.lines().count(), 4);
+        assert!(winners.lines().next_back().unwrap().starts_with("2,2,"));
         assert!(!directory.join("replay-421-2.bin").exists());
         let mut first_step = Run::for_task(&settings, Task::Addition, Architecture::Tied);
         let mut version = VersionTwo::new(&first_step.model, first_step.w.len());

@@ -1,5 +1,8 @@
 //! Check additive consistency of the complete table of strict winners.
 //! Anchor selection and the inferred errors use only training labels.
+mod history;
+pub(crate) use history::WinnerHistory;
+
 #[cfg(test)]
 mod tests;
 

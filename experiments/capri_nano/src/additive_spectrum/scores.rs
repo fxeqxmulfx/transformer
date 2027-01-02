@@ -48,7 +48,7 @@ pub(super) fn load_run(directory: &Path, seed: u32, epoch: usize) -> Outcome<Run
 pub(super) fn unlabeled<Prediction>(
     model: &Model,
     weights: &[f64],
-    convert: impl Fn(&[f64; Q]) -> Outcome<Prediction>,
+    mut convert: impl FnMut(&[f64; Q]) -> Outcome<Prediction>,
 ) -> Outcome<Vec<Prediction>> {
     let mut version = VersionTwo::new(model, weights.len());
     version.prepare(weights, WIDTH);

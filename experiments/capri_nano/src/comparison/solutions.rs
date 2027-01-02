@@ -87,6 +87,9 @@ pub(super) fn verify_prefix(
     let count = first.unwrap_or(terminal + 1);
     for epoch in 0..=terminal {
         snapshots.capture(epoch, &run.w)?;
+        if let Some(winners) = &mut snapshots.winners {
+            winners.capture(run, epoch)?;
+        }
         if epoch < count {
             let line = failures.next().ok_or_else(|| format!("missing witness at epoch {epoch}"))??;
             let (row, rival, score, competing) = witness(&line, epoch)?;
@@ -126,6 +129,9 @@ pub(super) fn verify_prefix(
     }
     if failures.next().is_some() {
         return Err("extra witness after the first hit or deadline".into());
+    }
+    if let Some(winners) = &snapshots.winners {
+        winners.validate(terminal, first)?;
     }
     if gradients.next().is_some() {
         return Err("extra gradient after the final update".into());
@@ -208,7 +214,14 @@ fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, sol
     Ok(first)
 }
 
-fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, mode: Replay, requested: &[usize]) -> Outcome {
+fn audit_seed(
+    directory: &Path,
+    seed: u32,
+    learning_rate: f64,
+    mode: Replay,
+    requested: &[usize],
+    winner_history: bool,
+) -> Outcome {
     let replay = mode != Replay::Disabled;
     let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
@@ -226,6 +239,7 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, mode: Replay, req
     }
     let first = first_solution(&log, seed, learning_rate, epoch, solved)?;
     let mut snapshots = Snapshots::new(requested, epoch, replay)?;
+    snapshots.winners = winner_history.then(crate::additive_spectrum::WinnerHistory::default);
     let count = verify_prefix(&mut run, directory, seed, epoch, first, mode, &mut snapshots)?;
     load_checkpoint(&mut run, directory, seed, epoch, replay)?;
     zero_mismatch::verify_table(&run)?;
@@ -254,6 +268,10 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     let seeds = selected_seeds(arguments, directory)?;
     let replay = list::<bool>(arguments, "replay", "false")[0];
     let enclosed = list::<bool>(arguments, "enclose_witnesses", "false")[0];
+    let winner_history = list::<bool>(arguments, "winner_history", "false")[0];
+    if winner_history && !replay {
+        return Err("winner_history=true requires replay=true".into());
+    }
     let mode = match (replay, enclosed) {
         (false, false) => Replay::Disabled,
         (true, false) => Replay::Scalar,
@@ -269,7 +287,7 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
         "seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed,first_solution"
     );
     for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, mode, &requested)
+        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, mode, &requested, winner_history)
             .map_err(|error| format!("seed {seed}: {error}"))?;
     }
     Ok(())

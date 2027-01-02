@@ -8,6 +8,7 @@ mod construction;
 mod forecast;
 mod gradient;
 mod rectangles;
+pub(crate) use rectangles::WinnerHistory;
 mod rivals;
 mod scores;
 #[cfg(test)]

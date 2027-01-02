@@ -8,6 +8,7 @@ use std::path::Path;
 
 #[derive(Default)]
 pub(super) struct Snapshots {
+    pub(super) winners: Option<crate::additive_spectrum::WinnerHistory>,
     pending: BTreeSet<usize>,
     captured: BTreeMap<usize, Vec<u8>>,
 }
@@ -37,6 +38,9 @@ impl Snapshots {
     pub(super) fn publish(self, directory: &Path, seed: u32) -> Outcome {
         if !self.pending.is_empty() {
             return Err("missing replay snapshot".into());
+        }
+        if let Some(winners) = self.winners {
+            winners.publish(directory, seed)?;
         }
         for (epoch, bytes) in self.captured {
             let original = directory.join(format!("addition-v2-sgd-full-{seed}-{epoch}.bin"));

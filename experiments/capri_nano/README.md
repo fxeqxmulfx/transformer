@@ -1085,6 +1085,41 @@ its gradient kernels are shared across both runs. This checks the
 binary64 computation on the same platform. It does not enclose the
 exact-real trajectory.
 
+#### When does a prediction change?
+
+With `winner_history=true`, [replay](src/additive_spectrum/rectangles/history.rs)
+also evaluates all 9,409 inputs at **every** state. It rejects ties
+and nonfinite scores. The output `winner-history-<seed>.csv` in the
+seed directory has one row for each maximal interval of constant
+winning classes. Both endpoints are included. A change from one wrong
+class to another ends an interval even if accuracy stays fixed.
+
+`changed` counts cells that switched at the start of the interval
+(zero at initialization). `minimum_lead` is the smallest winning
+logit minus the runner-up over all inputs and epochs in that interval.
+The winning class may be wrong. `closest_epoch` gives its first
+attainment. For fewer than 97 mistakes, `sparse_errors` lists every
+wrong pair as `left+right=prediction`. The replay checks the rectangle
+certificate at every change and compares the earliest perfect table
+with the recorded first hit. This is a binary64 test of every winner.
+The more expensive interval check still covers one witness per
+pre-solution state.
+
+On seed 137 the 496 states through the first solution formed 431
+intervals. From 482 through 494 the only error was 29 + 50, predicted
+as 23. The rival still led by 0.00045534 at epoch 494. At 495 the
+answer 79 won and all 9,409 predictions were correct.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+for seed in 137 839559434; do
+  target/release/capri-nano verify-solutions directory="$directory" seeds="$seed" \
+    learning_rate=1 replay=true winner_history=true
+done
+```
+
+#### Replay examples
+
 ```sh
 directory=runs/addition-first-solution-100000
 target/release/capri-nano verify-solutions directory="$directory" seeds=0,1,2,8,421
