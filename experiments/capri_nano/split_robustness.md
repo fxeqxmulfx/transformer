@@ -52,6 +52,11 @@ This contradicts (2). Thus every rectangle of area at least 1,296
 contains **at least 16 edges**. After any 15 deletions it still has
 an edge. The value 1,100 leaves slack in the inequality.
 
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/SplitDiscrepancy.lean)
+gives (2) for any finite square mask. For any nonnegative bound $B$
+with $O\le B^2$, it proves $e>k$ whenever $A>p+B+4k$. The bound on
+$O$ is an input to this proof.
+
 ## Can a perfect matching disappear?
 
 After deletion, if some nonempty set of $s$ rows has fewer than $s$
