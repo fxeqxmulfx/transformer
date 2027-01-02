@@ -316,6 +316,25 @@ epoch 600 to 66.23% at 700 and 86.94% at 767. On seed 41 the four
 leading pairs at epoch 100 are 36, 35, 33 and 15. At its first solution
 at 19,240 the same set appears in the order 35, 36, 15 and 33.
 
+#### Can the exact architecture solve addition using one frequency pair?
+
+Yes. The [explicit construction](character_construction.md) uses the
+first block to approximate the four products in the sine and cosine
+addition formulas. The three remaining writes cancel the input in the
+readout plane and add the result. Extra channels keep the RMS denominator
+nearly constant. The analytic margin exceeds 0.029 for every ordered pair
+and every nonzero frequency modulo 97.
+
+The [test](src/additive_spectrum/construction.rs) evaluated all 96 ×
+9,409 = 903,264 cases with the Kernite and independent scalar forward
+passes. The largest projected error was 0.00129810 and the smallest
+margin was 0.04697233. The specified weights exist only in the test.
+No training run uses them.
+
+```sh
+cargo test --release --locked additive_spectrum::construction -- --nocapture
+```
+
 #### How early can we identify the eventual frequencies?
 
 For each seed choose four pairs by the training profile at initialization,

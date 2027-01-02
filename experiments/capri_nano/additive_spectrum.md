@@ -36,6 +36,11 @@ close in one phase but far away in another. Any perturbation whose
 range across classes in each row is below the smallest ideal margin
 preserves every prediction.
 
+Can Nano produce such a score using its own tied weights and bounded
+activation? The [one-pair construction](character_construction.md)
+realizes a perturbed cosine with a uniform margin above 0.029 on all
+inputs, with the original width, depth, residual connections and epsilon.
+
 The exact target in one-hot coordinates uses a different readout. For
 $d=c-s$, the centered target $\mathbf1_{d=0}-1/97$ equals
 $\sum_{k=1}^{96}\chi_k(d)/97$ by summing a geometric progression.

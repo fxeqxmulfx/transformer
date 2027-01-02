@@ -1,6 +1,8 @@
 //! Which additive characters explain the tied Nano v2 scores?
 //! The ranking uses the training split only. A projection changes no weights.
 mod characters;
+#[cfg(test)]
+mod construction;
 mod forecast;
 mod gradient;
 mod scores;
