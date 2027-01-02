@@ -334,7 +334,18 @@ mod tests {
         let recorded = fs::read(&path)?;
         let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
         let mut snapshots = Snapshots::new(&[1, 2], 2, true)?;
-        assert_eq!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true, &mut snapshots)?, 3);
+        assert_eq!(
+            solutions::verify_prefix(
+                &mut replay,
+                &directory,
+                421,
+                2,
+                None,
+                solutions::Replay::Enclosed,
+                &mut snapshots
+            )?,
+            3
+        );
         snapshots.publish(&directory, 421)?;
         assert!(!directory.join("replay-421-2.bin").exists());
         let mut first_step = Run::for_task(&settings, Task::Addition, Architecture::Tied);
@@ -354,7 +365,16 @@ mod tests {
         fs::write(&gradients, original.replacen("\n0,", "\n9,", 1))?;
         let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
         assert!(
-            solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true, &mut Snapshots::default()).is_err()
+            solutions::verify_prefix(
+                &mut replay,
+                &directory,
+                421,
+                2,
+                None,
+                solutions::Replay::Scalar,
+                &mut Snapshots::default()
+            )
+            .is_err()
         );
         fs::write(&gradients, original)?;
         tracking.history = false;

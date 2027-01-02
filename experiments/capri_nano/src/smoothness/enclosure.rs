@@ -9,11 +9,23 @@ mod tests;
 
 use super::PARAMETERS;
 use crate::comparison::{read_weights, selected_seeds};
-use crate::data::Task;
+use crate::data::{Row, Task};
 use crate::{Outcome, list};
 use interval::{Interval, SCALE};
 use network::{Network, Predictions};
 use std::path::Path;
+
+/// Lower bound in units of 2⁻⁹⁶ on a rival's advantage throughout
+/// the box of radius 2⁻⁵² around one replayed binary64 state.
+pub(crate) fn witness_lower(weights: &[f64], row: Row, rival: usize) -> Outcome<i128> {
+    if weights.len() != PARAMETERS
+        || weights.iter().any(|value| !value.is_finite() || value.abs() > (1_u64 << 24) as f64)
+    {
+        return Err("invalid weights in replay".into());
+    }
+    let enclosed: Vec<_> = weights.iter().map(|&value| Interval::binary(value).expand(SCALE >> 52)).collect();
+    Ok(Network::new(&enclosed).rival_gap(row, rival).lower())
+}
 
 fn start(directory: &Path, seed: u32, epoch: usize, radius: i128) -> Outcome<Vec<Interval>> {
     let mut weights = if epoch == 0 {

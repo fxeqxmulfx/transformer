@@ -14,6 +14,15 @@ fn contains(value: Interval, units: i128) -> bool {
 }
 
 #[test]
+fn a_tie_cannot_certify_a_strictly_better_rival_in_a_box() {
+    let mut weights = vec![0.0; PARAMETERS];
+    assert!(super::witness_lower(&weights, [2, 5, 7], 8).unwrap() <= 0);
+    weights[0] = f64::NAN;
+    assert!(super::witness_lower(&weights, [2, 5, 7], 8).is_err());
+    assert!(super::witness_lower(&weights[1..], [2, 5, 7], 8).is_err());
+}
+
+#[test]
 fn signed_endpoint_products_match_independent_integer_arithmetic() {
     // The low parts here fit in one signed 128-bit product. The integer
     // parts place the full product well beyond 128 bits.

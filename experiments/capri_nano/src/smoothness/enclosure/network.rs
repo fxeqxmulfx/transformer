@@ -80,6 +80,11 @@ impl Network {
         Self { groups }
     }
 
+    pub(super) fn rival_gap(&self, row: Row, rival: usize) -> Interval {
+        let logits = self.forward(row).logits;
+        logits[rival] - logits[row[2] as usize]
+    }
+
     fn forward(&self, row: Row) -> Trace {
         let left = &self.groups[row[0] as usize].values;
         let right = &self.groups[row[1] as usize].values;

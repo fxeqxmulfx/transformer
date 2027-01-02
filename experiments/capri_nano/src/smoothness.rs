@@ -9,6 +9,7 @@ use std::path::Path;
 
 mod blocks;
 mod enclosure;
+pub(crate) use enclosure::witness_lower;
 mod lyapunov;
 mod secants;
 mod spectrum;

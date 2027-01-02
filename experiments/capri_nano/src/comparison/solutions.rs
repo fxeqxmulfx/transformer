@@ -7,6 +7,13 @@ use std::io::{BufRead, BufReader};
 const DEADLINE: usize = 100_000;
 const SCORE_TOLERANCE: f64 = 1e-8;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Replay {
+    Disabled,
+    Scalar,
+    Enclosed,
+}
+
 fn settings(seed: u32, learning_rate: f64) -> Cfg {
     let mut configuration = Cfg::fast(4, seed);
     configuration.budget = DEADLINE;
@@ -56,9 +63,11 @@ pub(super) fn verify_prefix(
     seed: u32,
     terminal: usize,
     first: Option<usize>,
-    replay: bool,
+    mode: Replay,
     snapshots: &mut Snapshots,
 ) -> Outcome<usize> {
+    let replay = mode != Replay::Disabled;
+    let mut smallest = None::<(i128, usize)>;
     let mut evaluation = replay.then(|| Evaluation {
         version_two: Some(VersionTwo::new(&run.model, run.w.len())),
         partial_gradient: Some(vec![0.0; run.w.len()]),
@@ -90,6 +99,12 @@ pub(super) fn verify_prefix(
                 {
                     return Err(format!("scalar disagreement on {row:?} at epoch {epoch}").into());
                 }
+                if mode == Replay::Enclosed {
+                    let lower = crate::smoothness::witness_lower(&run.w, row, rival)?;
+                    if smallest.is_none_or(|(previous, _)| lower < previous) {
+                        smallest = Some((lower, epoch));
+                    }
+                }
             }
         }
         if first == Some(epoch) && epoch < terminal {
@@ -114,6 +129,14 @@ pub(super) fn verify_prefix(
     }
     if gradients.next().is_some() {
         return Err("extra gradient after the final update".into());
+    }
+    if let Some((lower, epoch)) = smallest {
+        if lower <= 0 {
+            return Err(format!("unresolved witness box at epoch {epoch}, lower bound {lower}/2^96").into());
+        }
+        eprintln!(
+            "seed {seed} verified {count} witness boxes of radius 2^-52, minimum lower bound {lower}/2^96 at epoch {epoch}"
+        );
     }
     Ok(count)
 }
@@ -185,7 +208,8 @@ fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, sol
     Ok(first)
 }
 
-fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool, requested: &[usize]) -> Outcome {
+fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, mode: Replay, requested: &[usize]) -> Outcome {
+    let replay = mode != Replay::Disabled;
     let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
     let scores = fs::read_to_string(directory.join("scores.csv"))?;
@@ -202,7 +226,7 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool, req
     }
     let first = first_solution(&log, seed, learning_rate, epoch, solved)?;
     let mut snapshots = Snapshots::new(requested, epoch, replay)?;
-    let count = verify_prefix(&mut run, directory, seed, epoch, first, replay, &mut snapshots)?;
+    let count = verify_prefix(&mut run, directory, seed, epoch, first, mode, &mut snapshots)?;
     load_checkpoint(&mut run, directory, seed, epoch, replay)?;
     zero_mismatch::verify_table(&run)?;
     let mut minimum = f64::INFINITY;
@@ -229,6 +253,13 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     let directory = Path::new(&directories[0]);
     let seeds = selected_seeds(arguments, directory)?;
     let replay = list::<bool>(arguments, "replay", "false")[0];
+    let enclosed = list::<bool>(arguments, "enclose_witnesses", "false")[0];
+    let mode = match (replay, enclosed) {
+        (false, false) => Replay::Disabled,
+        (true, false) => Replay::Scalar,
+        (true, true) => Replay::Enclosed,
+        (false, true) => return Err("enclose_witnesses=true requires replay=true".into()),
+    };
     let requested = if arguments.iter().any(|argument| argument.starts_with("snapshot_epochs=")) {
         list::<usize>(arguments, "snapshot_epochs", "0")
     } else {
@@ -238,7 +269,7 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
         "seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed,first_solution"
     );
     for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay, &requested)
+        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, mode, &requested)
             .map_err(|error| format!("seed {seed}: {error}"))?;
     }
     Ok(())

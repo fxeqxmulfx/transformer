@@ -825,6 +825,16 @@ loss, Euclidean gradient norm and pair of raw group norm extremes
 against the saved gradient records. The final 7,200 weights must match
 the saved bytes exactly.
 
+Adding `enclose_witnesses=true` to a replay runs the
+[integer forward pass](real_steps.md) at each logged failure. Each of
+the 7,200 coordinates can vary independently by up to 2⁻⁵² in absolute
+value around the replayed weight. The verifier requires a strictly
+positive lower bound on the rival logit minus the answer logit in every
+box. It prints the smallest lower bound in units of 2⁻⁹⁶ and the epoch
+where it was attained. The boxes are independent. They certify the
+classification of the replayed states without propagating the real GD
+update from one box to the next.
+
 For a continued run (`stop=budget`), the first hit and final state can
 differ. The verifier checks both checkpoints with the scalar model and
 KL0, and replay compares their bytes. The output column `solved` refers
