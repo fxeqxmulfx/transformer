@@ -9,11 +9,13 @@ use std::fs;
 use std::path::Path;
 
 mod history;
+mod matching;
 mod rates;
 mod snapshots;
 mod solutions;
 mod zero_mismatch;
 use history::{History, first_failure};
+pub use matching::match_loss;
 pub use rates::verify_rates;
 use snapshots::Snapshots;
 pub(crate) use snapshots::{checkpoint_epoch, read_weights};
@@ -37,6 +39,15 @@ struct Evaluation {
 }
 
 impl Evaluation {
+    fn replay(run: &Run) -> Self {
+        Self {
+            version_two: Some(VersionTwo::new(&run.model, run.w.len())),
+            partial_gradient: Some(vec![0.0; run.w.len()]),
+            verification: None,
+            scratch: run.model.scratch(),
+        }
+    }
+
     fn step(&mut self, run: &mut Run) -> Result<f64, String> {
         let version = &mut self.version_two;
         let verification = &mut self.verification;

@@ -14,7 +14,7 @@ pub(super) enum Replay {
     Enclosed,
 }
 
-fn settings(seed: u32, learning_rate: f64) -> Cfg {
+pub(super) fn settings(seed: u32, learning_rate: f64) -> Cfg {
     let mut configuration = Cfg::fast(4, seed);
     configuration.budget = DEADLINE;
     configuration.schedule = String::from("constant");
@@ -49,7 +49,13 @@ pub(crate) fn witness(line: &str, epoch: usize) -> Outcome<(Row, usize, f64, f64
     Ok((row, rival, score, competing))
 }
 
-fn gradients_match(recorded: Option<&str>, epoch: usize, loss: f64, gradient: &[f64], sizes: (f64, f64)) -> Outcome {
+pub(super) fn gradients_match(
+    recorded: Option<&str>,
+    epoch: usize,
+    loss: f64,
+    gradient: &[f64],
+    sizes: (f64, f64),
+) -> Outcome {
     let calculated = history::gradient_record(epoch, loss, gradient, sizes);
     if recorded != Some(calculated.as_str()) {
         return Err(format!("gradient history differs at epoch {epoch}").into());
@@ -68,12 +74,7 @@ pub(super) fn verify_prefix(
 ) -> Outcome<usize> {
     let replay = mode != Replay::Disabled;
     let mut smallest = None::<(i128, usize)>;
-    let mut evaluation = replay.then(|| Evaluation {
-        version_two: Some(VersionTwo::new(&run.model, run.w.len())),
-        partial_gradient: Some(vec![0.0; run.w.len()]),
-        verification: None,
-        scratch: run.model.scratch(),
-    });
+    let mut evaluation = replay.then(|| Evaluation::replay(run));
     let mut failures = BufReader::new(fs::File::open(directory.join(format!("v2-{seed}-failures.csv")))?).lines();
     if failures.next().transpose()?.as_deref() != Some("epoch,left,right,answer,rival,answer_score,rival_score") {
         return Err("missing witness header".into());
@@ -217,7 +218,7 @@ fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, sol
 pub(super) struct Audit {
     pub(super) first: Option<usize>,
     pub(super) checked_training: bool,
-    epoch: usize,
+    pub(super) epoch: usize,
     solved: bool,
     count: usize,
     training: usize,

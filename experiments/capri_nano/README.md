@@ -203,19 +203,22 @@ and a vanishing full gradient on the **same** trajectory. A finite
 hit cannot establish either limit. [Lean proves stationarity](fixed_rate.md)
 for every training list and every real initial point throughout a
 common interval of sufficiently small steps. The interval comes from
-global smoothness. It does not justify the three rates in this table.
+global smoothness. It does not justify the four rates in this table.
 
-| Seed | Rate 1 | Rate 0.5 | Rate 2 |
-| ---: | ---: | ---: | ---: |
-| 521 | Miss | 2,324 | 1,630 |
-| 571 | Miss | 1,077 | 7,099 |
-| 839559434 | Miss | 1,429 | 849 |
+| Seed | Rate 1 | Rate 0.5 | Rate 2 | Rate 0.1 |
+| ---: | ---: | ---: | ---: | ---: |
+| 521 | Miss | 2,324 | 1,630 | 2,730 |
+| 571 | Miss | 1,077 | 7,099 | 6,367 |
+| 839559434 | Miss | 1,429 | 849 | 5,544 |
 
 These retries were selected because the reference runs missed or were
 still incomplete late in training.
 They establish existence of successful numerical runs for these seeds.
-They give no estimate of a success probability. Interval checks at the
-three saved rate 0.5 endpoints give 9,409 unique correct winners each.
+They give no estimate of a success probability. Interval checks at all
+six saved endpoints for rates 0.5 and 0.1 give 9,409 unique correct
+winners each. On seed 521 at rate 0.1 the update from 2,729 to 2,730
+increases training loss from 0.170565 to 0.171007 and fixes the last
+error on $73+96=72$ modulo 97 against rival 70.
 
 The [joint audit](src/comparison/rates.rs) checks each recorded trial
 with the same witness count, scalar checkpoint evaluation and terminal
@@ -235,10 +238,59 @@ unit=runs/addition-unit-rate-first-solution-100000
 continued=runs/addition-unit-rate-contiguous-100000
 half=runs/addition-half-rate-first-solution-100000
 double=runs/addition-double-rate-first-solution-100000
+tenth=runs/addition-tenth-rate-first-solution-100000
 target/release/capri-nano verify-rates rate=1:"$unit" rate=1:"$continued" \
-  rate=0.5:"$half" rate=2:"$double" seeds=521,571,839559434
-target/release/capri-nano smoothness action=gaps directory="$half" \
+  rate=0.5:"$half" rate=2:"$double" rate=0.1:"$tenth" seeds=521,571,839559434
+for directory in "$half" "$tenth"
+do
+  target/release/capri-nano smoothness action=gaps directory="$directory" \
+    seeds=521,571,839559434 epochs=terminal
+done
+target/release/capri-nano smoothness action=loss-levels directory="$tenth" \
   seeds=521,571,839559434 epochs=terminal
+target/release/capri-nano additive-spectrum directory="$tenth" \
+  seeds=521,571,839559434 epochs=terminal details=true
+```
+
+#### Which frequencies are present at comparable training losses?
+
+On seed 521, rates 1 and 0.5 first drop below 0.2 at epochs 557
+and 626. The actual losses are 0.19972 and 0.19840. The four leading
+frequency pairs of the mean training profile are 48, 43, 12 and 29
+at both crossings, with the last two switching order. Offset 16
+has the smallest weighted cosine gap at both points. The two runs
+have 315 and 332 total errors respectively. Only the second run
+reaches a perfect table by the deadline.
+
+The [matching command](src/comparison/matching.rs) selects the first
+**pre-update** state strictly below each requested loss. It rejects
+missing levels. After checking the completed run it replays through
+the last selected gradient, compares every gradient log record in
+that prefix, and saves the selected weights. It measures the count,
+sum and maximum of positive loss differences up to each crossing.
+For the 225 [unit-ball coordinates](normalized_limit.md) it also
+reports the sum of squared group displacements across the prefix and
+the largest individual group displacement. The step starting at a
+crossing is excluded from the path statistics at that crossing.
+
+```sh
+for trial in "1 $continued" "0.5 $half" "2 $double" "0.1 $tenth"
+do
+  directory=${trial#* }
+  for seed in 521 571 839559434
+  do
+    folder="$directory"
+    if [ "$directory" = "$continued" ] && [ "$seed" = 839559434 ]; then folder="$unit"; fi
+    target/release/capri-nano match-loss learning_rate="${trial%% *}" directory="$folder" \
+      seeds="$seed" levels=4,3,2,1,0.5,0.2 > "$folder/matched-$seed.csv"
+    epochs=$(awk -F, 'NR>1{print $4}' "$folder/matched-$seed.csv" | paste -sd,)
+    for quantity in scores loss-levels rivals
+    do
+      target/release/capri-nano additive-spectrum directory="$folder" seeds="$seed" \
+        quantity="$quantity" epochs="$epochs" details=true
+    done
+  done
+done
 ```
 
 #### Which seed missed the deadline?
