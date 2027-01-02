@@ -825,6 +825,84 @@ target/release/capri-nano additive-spectrum directory="$directory" seeds=421 \
   epochs="0,$epochs" quantity=gradient > "$directory/forces-complete-421.csv"
 ```
 
+#### Can the winners alone expose the last few errors?
+
+On a connected training graph, strict winners solve addition exactly
+when all training predictions agree and **no rectangle is inconsistent**.
+A rectangle fails if its two diagonal sums of predicted classes differ
+modulo 97. The [counting argument](winner_rectangles.md) shows that
+one wrong answer breaks 9,216 rectangles, the smallest positive count.
+It also identifies the count with the deficit in a fourth spectral
+moment averaged over all 97 output characters.
+
+Take a predicted row and column as an anchor. Reconstruct every class
+from them by addition and subtraction. If this additive reconstruction
+agrees with the training labels it is correct everywhere. The number
+of inconsistent rectangles through that anchor counts the exact errors.
+Whenever there are fewer than 97 errors, some anchor must pass. The
+[checker](src/additive_spectrum/rectangles.rs) withholds the held-out
+labels until after the decision. It requires unique winners and checks
+connectivity separately for each split.
+
+| Seed | Epoch | Inconsistent rectangles | Training errors | Total errors inferred |
+| ---: | ---: | ---: | ---: | ---: |
+| 421 | 767 | 3,825,114 | 27 | 459 |
+| 421 | 1,000 | 36,858 | 0 | 4 |
+| 421 | 1,204 | 9,216 | 0 | 1 |
+| 421 | 1,205 | 0 | 0 | 0 |
+| 41 | 10,000 | 9,216 | 0 | 1 |
+| 41 | 12,000 | 18,431 | 0 | 2 |
+| 41 | 19,239 | 9,216 | 0 | 1 |
+| 41 | 19,240 | 0 | 0 | 0 |
+| 839559434 | 100,000 | 27,550 | 0 | 3 |
+
+All 256 first-hit tables on seeds 0–255 had zero violations. Of the
+1,206 states through seed 421's first hit, 446 admitted an anchor.
+Every estimate agreed with the subsequent labeled check. From 767
+onward every epoch admitted an anchor, and neither the rectangle count
+nor the total error count increased. Yet **45 individual transitions
+from right to wrong** occurred on 44 different pairs through epoch 790.
+From 1,135 through 1,204 there was exactly one error at every epoch.
+
+On seed 41 even the count rose. From 10,000 to 12,000 the loss fell
+from 0.00102528 to 0.00080808. The pair 20 + 87 changed from a correct
+10 to an incorrect 29, while 62 + 38 was wrong at both endpoints.
+Consequently a decreasing training loss cannot guarantee monotonicity
+of this discrete spectral test on the recorded trajectories.
+
+For seed 839559434, the anchor at (0, 0) recovered precisely the
+[three errors](#which-seed-missed-the-deadline) found by the independent
+integer logit check. The 27,550 count is also visible directly. The
+three errors each touch 9,216 rectangles. The two in column 36 share
+96 rectangles. Each other pair shares one. No rectangle contains all
+three errors, and the two-error offsets never cancel. The common-column
+offsets differ, and neither diagonal pair sums to zero. Hence the count
+is 3 × 9,216 − 96 − 1 − 1.
+
+Use the preceding replay to save the seed-421 weights. For the count of
+newly wrong pairs, read the error files in epoch order and record when
+each pair last appeared.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano additive-spectrum directory="$directory" quantity=rectangles \
+  seeds="$(seq -s, 0 255)" epochs=terminal > "$directory/rectangles-first-256.csv"
+target/release/capri-nano additive-spectrum directory="$directory" quantity=rectangles \
+  seeds=421 epochs="$(seq -s, 0 1205)" details=true > "$directory/rectangles-421-history.csv"
+target/release/capri-nano verify-solutions directory="$directory" learning_rate=1 \
+  seeds=41 replay=true snapshot_epochs=10000,12000,19239
+target/release/capri-nano additive-spectrum directory="$directory" quantity=rectangles \
+  seeds=41 epochs=10000,12000,19239,19240 details=true
+target/release/capri-nano additive-spectrum directory="$directory" quantity=rectangles \
+  seeds=839559434 epochs=terminal details=true
+awk -F, 'FNR==1 {epoch=767+files++; next}
+  {pair=$1 "," $2
+   if (epoch>767 && previous[pair]!=epoch-1) {changes++; affected[pair]++; last=epoch}
+   previous[pair]=epoch}
+  END {print changes,length(affected),last}' "$directory"/seed-421/rectangle-errors-{767..1205}.csv
+cargo test --release --locked additive_spectrum::rectangles
+```
+
 #### Can we certify the table without checking held-out answers?
 
 Use the network's predictions for every input, with the answer field

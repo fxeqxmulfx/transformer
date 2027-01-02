@@ -7,6 +7,7 @@ mod completion;
 mod construction;
 mod forecast;
 mod gradient;
+mod rectangles;
 mod rivals;
 mod scores;
 #[cfg(test)]
@@ -157,10 +158,13 @@ pub fn report(arguments: &[String]) -> Outcome {
         ),
         "gradient" => println!("{}", gradient::HEADER),
         "completion" => println!("{}", completion::HEADER),
+        "rectangles" => println!("{}", rectangles::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
         "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
-        _ => return Err("choose quantity=scores, gradient, forecast, capacity, completion or rivals".into()),
+        _ => {
+            return Err("choose quantity=scores, gradient, forecast, capacity, completion, rectangles or rivals".into());
+        }
     };
     for seed in seeds {
         let folder = directory.join(format!("seed-{seed}"));
@@ -169,6 +173,7 @@ pub fn report(arguments: &[String]) -> Outcome {
             match quantity {
                 "gradient" => gradient::report(&folder, seed, epoch, details)?,
                 "completion" => completion::report(&folder, seed, epoch, details)?,
+                "rectangles" => rectangles::report(&folder, seed, epoch, details)?,
                 _ => spectrum(&folder, seed, epoch, scores::read(&folder, seed, epoch)?, details)?,
             }
         }

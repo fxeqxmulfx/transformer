@@ -3,8 +3,8 @@
 use super::{Profile, WIDTH};
 use crate::Outcome;
 pub(super) use crate::comparison::checkpoint_epoch as epoch;
-use crate::data::{BATCH, P, Task};
-use crate::model::{EPS, Q, VersionTwo};
+use crate::data::{BATCH, P, Row, Task};
+use crate::model::{EPS, Model, Q, VersionTwo};
 use crate::train::{Architecture, Cfg, Run};
 use std::path::Path;
 
@@ -41,6 +41,31 @@ pub(super) fn load_run(directory: &Path, seed: u32, epoch: usize) -> Outcome<Run
         }
     }
     Ok(run)
+}
+
+/// Row-major table in the original class order. The model never receives
+/// an answer, even on the training inputs.
+pub(super) fn unlabeled<Prediction>(
+    model: &Model,
+    weights: &[f64],
+    convert: impl Fn(&[f64; Q]) -> Outcome<Prediction>,
+) -> Outcome<Vec<Prediction>> {
+    let mut version = VersionTwo::new(model, weights.len());
+    version.prepare(weights, WIDTH);
+    let mut scratch = model.scratch();
+    let mut inputs: Vec<Row> = (0..P * P).map(|index| [(index / P) as u32, (index % P) as u32, 0]).collect();
+    inputs.resize((P * P).next_multiple_of(4), [0; 3]);
+    let mut predictions = Vec::with_capacity(P * P);
+    for rows in inputs.chunks(BATCH) {
+        version.forward(model, rows, &mut scratch);
+        for logits in scratch.z.as_chunks::<Q>().0.iter().take(rows.len()) {
+            if predictions.len() == P * P {
+                break;
+            }
+            predictions.push(convert(logits)?);
+        }
+    }
+    Ok(predictions)
 }
 
 pub(super) fn read(directory: &Path, seed: u32, epoch: usize) -> Outcome<Scores> {

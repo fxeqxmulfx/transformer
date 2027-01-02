@@ -6,10 +6,10 @@ mod pattern;
 #[cfg(test)]
 mod tests;
 
-use super::{P, PAIRS, Profile, WIDTH};
+use super::{P, PAIRS, Profile};
 use crate::Outcome;
-use crate::data::{BATCH, Row};
-use crate::model::{Model, Q, VersionTwo};
+use crate::data::Row;
+use crate::model::{Model, Q};
 use fixed::{Mass, SCALE, quantize};
 use nuclear::character_bounds;
 use pattern::Pattern;
@@ -18,25 +18,12 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 fn predictions(model: &Model, weights: &[f64]) -> Outcome<Vec<Mass>> {
-    let mut version = VersionTwo::new(model, weights.len());
-    version.prepare(weights, WIDTH);
-    let mut scratch = model.scratch();
-    let mut inputs: Vec<Row> = (0..P * P).map(|index| [(index / P) as u32, (index % P) as u32, 0]).collect();
-    inputs.resize((P * P).next_multiple_of(4), [0; 3]);
-    let mut probabilities = Vec::with_capacity(P * P);
-    for rows in inputs.chunks(BATCH) {
-        version.forward(model, rows, &mut scratch);
-        for logits in scratch.z.as_chunks::<Q>().0.iter().take(rows.len()) {
-            if probabilities.len() == P * P {
-                break;
-            }
-            let mut output = [0.0; Q];
-            Model::probabilities(logits, &mut output);
-            let values = std::array::from_fn(|index| output[index]);
-            probabilities.push(quantize(&values, &logits[..P])?);
-        }
-    }
-    Ok(probabilities)
+    super::scores::unlabeled(model, weights, |logits| {
+        let mut output = [0.0; Q];
+        Model::probabilities(logits, &mut output);
+        let values = std::array::from_fn(|index| output[index]);
+        quantize(&values, &logits[..P])
+    })
 }
 
 struct Estimate {

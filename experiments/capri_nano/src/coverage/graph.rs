@@ -39,7 +39,7 @@ fn shortcut<const SIZE: usize>(rows: &[u128; SIZE]) -> (u8, u8) {
     (deficit, flags)
 }
 
-fn connected<const SIZE: usize>(rows: &[u128; SIZE]) -> bool {
+pub(crate) fn connected<const SIZE: usize>(rows: &[u128; SIZE]) -> bool {
     let mut reached = rows[0];
     loop {
         let before = reached;

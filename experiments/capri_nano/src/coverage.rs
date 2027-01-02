@@ -7,6 +7,7 @@ use std::time::Instant;
 
 mod device;
 mod graph;
+pub(crate) use graph::connected;
 
 const CHUNK: usize = 65_536;
 const ROLES: [&str; 3] = ["left", "right", "answer"];
