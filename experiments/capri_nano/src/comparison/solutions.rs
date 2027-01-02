@@ -7,10 +7,11 @@ use std::io::{BufRead, BufReader};
 const DEADLINE: usize = 100_000;
 const SCORE_TOLERANCE: f64 = 1e-8;
 
-fn settings(seed: u32) -> Cfg {
+fn settings(seed: u32, learning_rate: f64) -> Cfg {
     let mut configuration = Cfg::fast(4, seed);
     configuration.budget = DEADLINE;
     configuration.schedule = String::from("constant");
+    configuration.peak = learning_rate;
     configuration.optimizer = Optimizer::StochasticGradientDescent;
     configuration.wde = 0.0;
     configuration.wdf = 0.0;
@@ -91,11 +92,11 @@ fn scalar_score(weights: &[f64], rows: &[Row]) -> Outcome<(usize, f64)> {
     Ok((correct, minimum))
 }
 
-fn audit_seed(directory: &Path, seed: u32, replay: bool) -> Outcome {
-    let mut run = Run::for_task(&settings(seed), Task::Addition, Architecture::Tied);
+fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> Outcome {
+    let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
     let expected = format!(
-        "d=32 depth=4 seed={seed} budget={DEADLINE} schedule=constant peak=0.1 momentum=0 wd=0 wde=0 optimizer=sgd full_batch=true stop_at_solution=true residual=true"
+        "d=32 depth=4 seed={seed} budget={DEADLINE} schedule=constant peak={learning_rate} momentum=0 wd=0 wde=0 optimizer=sgd full_batch=true stop_at_solution=true residual=true"
     );
     if log.lines().next() != Some(expected.as_str()) {
         return Err("wrong training configuration".into());
@@ -149,6 +150,10 @@ fn audit_seed(directory: &Path, seed: u32, replay: bool) -> Outcome {
 }
 
 pub fn verify_solutions(arguments: &[String]) -> Outcome {
+    let learning_rate = list::<f64>(arguments, "learning_rate", "0.1")[0];
+    if !learning_rate.is_finite() || learning_rate <= 0.0 {
+        return Err("expected a positive learning_rate".into());
+    }
     let directories = list::<String>(arguments, "directory", "runs/addition-first-solution-100000");
     let directory = Path::new(&directories[0]);
     let seeds: Vec<u32> = if arguments.iter().any(|argument| argument.starts_with("seeds=")) {
@@ -170,7 +175,7 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     let replay = list::<bool>(arguments, "replay", "false")[0];
     println!("seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed");
     for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, replay)
+        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay)
             .map_err(|error| format!("seed {seed}: {error}"))?;
     }
     Ok(())
@@ -179,6 +184,20 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_rate_replay_uses_the_unchanged_seed_and_full_budget() {
+        let original = settings(421, 0.1);
+        let selected = settings(421, 1.0);
+        assert_eq!(selected.budget, 100_000);
+        assert_eq!(selected.rate(1), 1.0);
+        assert_eq!(selected.rate(100_000), 1.0);
+        let earlier = Run::for_task(&original, Task::Addition, Architecture::Tied);
+        let later = Run::for_task(&selected, Task::Addition, Architecture::Tied);
+        assert_eq!(later.w, earlier.w);
+        assert_eq!(later.train, earlier.train);
+        assert_eq!(later.heldout, earlier.heldout);
+    }
 
     #[test]
     fn witnesses_must_be_ordered_finite_and_actually_fail() {

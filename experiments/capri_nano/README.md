@@ -132,6 +132,59 @@ records and N wrong answers at epochs 0 through N − 1. A missed deadline
 gives 100,000 gradients and 100,001 wrong answers. The default budget of
 `compare` stays at 20,000 for older experiments.
 
+#### Which constant step should the all-seed experiment use?
+
+Only seed 421 entered the rate comparison. We retained the original
+split, variance 1/32, full-batch SGD, zero decay, four residual blocks
+and tied readout. The tuning cap was 1,000 epochs. In the preliminary
+runs that went farther, only the first 1,000 epochs enter this comparison.
+The 80 rates below all reached a first solution or were checked through
+at least epoch 640. Runs stopped earlier than 1,000 without a solution
+only establish a lower bound on their first hit.
+
+| Constant rate | First perfect epoch on seed 421 | Result |
+| ---: | ---: | --- |
+| 2 | 582 | Fastest observed |
+| 1.975 | 583 | Smallest observed within 10% |
+| 6 | 633 | Also within 10% |
+| 1 | 1,205 | Selected for the theory and the subsequent runs |
+| 0.1 | 6,200 | Earlier baseline |
+
+The fastest time sets the integer cutoff at ⌊11 × 582 / 10⌋ = 640.
+This identifies the smallest qualifying rate on the tested list.
+The list samples the real line, so it cannot give a continuous optimum.
+The last two times come from the separate 100,000-epoch experiment.
+**The subsequent rate is fixed at 1 by design.** It gives the direct
+update `weights ← weights − mean_gradient`. At epoch 1,000 the model still
+missed four held-out pairs on seed 421. The longer run reproduced all
+1,000 gradients and the wrong answers at epochs 0 through 1,000 exactly.
+It passed KL0 on 4,704 × 1,205 = 5,668,320 training rows. The minimum
+held-out margin at its first hit was 0.000551476.
+
+To reproduce the selection, the loop below gives each candidate the
+full tuning cap, including those originally stopped at a shorter cutoff.
+
+```sh
+rates="0.05 0.075 0.1 0.125 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.475 0.5 0.525
+0.55 0.575 0.6 0.625 0.65 0.675 0.7 0.725 0.75 0.775 0.8 0.825 0.85 0.875
+0.9 0.925 0.95 1 1.2 1.35 1.4 1.5 1.525 1.55 1.575 1.6 1.625 1.65 1.675
+1.7 1.725 1.75 1.775 1.8 1.825 1.85 1.875 1.9 1.925 1.95 1.975 2 2.05
+2.2 2.25 2.4 2.5 2.6 2.8 2.9 2.95 3 3.2 4 5 6 6.4 7 8 10 12 12.8
+16 25.6 51.2 102.4"
+for rate in $rates; do
+  directory=runs/addition-rate-comparison-1000/step-$rate
+  mkdir -p "$directory"
+  target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+    seed=421 schedule=constant learning_rate="$rate" weight_decay=0 optimizer=sgd batch=full \
+    stop=solution budget=1000 history=true directory="$directory" \
+    > "$directory/scores.csv" 2> "$directory/training.log" || exit 1
+done
+```
+
+For the subsequent seed study use the same command with a fresh directory
+per seed, `learning_rate=1` and `budget=100000`. The verifier takes
+`learning_rate=1` as well.
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares
