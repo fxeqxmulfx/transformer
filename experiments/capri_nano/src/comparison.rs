@@ -111,12 +111,7 @@ fn trajectory(
     let mut history = tracking.history.then(|| History::new(directory, name, configuration.seed)).transpose()?;
     for update in 0..=configuration.budget {
         if update > 0 {
-            let sizes = history.as_ref().map(|_| {
-                run.w
-                    .chunks_exact(configuration.d)
-                    .map(|group| group.iter().map(|weight| weight * weight).sum::<f64>().sqrt())
-                    .fold((f64::INFINITY, 0.0_f64), |(smallest, largest), size| (smallest.min(size), largest.max(size)))
-            });
+            let sizes = history.as_ref().map(|_| history::group_sizes(&run.w, configuration.d));
             let loss = evaluation.step(&mut run).map_err(|error| format!("update {update}: {error}"))?;
             if !loss.is_finite() {
                 return Err(format!("{name} nonfinite training loss on update {update}").into());
@@ -334,6 +329,16 @@ mod tests {
         assert_eq!(epochs("gradients")?, [0, 1]);
         let path = directory.join("addition-v2-sgd-full-421-2.bin");
         let recorded = fs::read(&path)?;
+        let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
+        assert_eq!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true)?, 3);
+        assert_eq!(replay.t, 2);
+        assert_eq!(replay.w.iter().flat_map(|weight| weight.to_le_bytes()).collect::<Vec<_>>(), recorded);
+        let gradients = directory.join("v2-421-gradients.csv");
+        let original = fs::read_to_string(&gradients)?;
+        fs::write(&gradients, original.replacen("\n0,", "\n9,", 1))?;
+        let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
+        assert!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true).is_err());
+        fs::write(&gradients, original)?;
         tracking.history = false;
         tracking.zero_mismatch = false;
         trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, tracking)?;

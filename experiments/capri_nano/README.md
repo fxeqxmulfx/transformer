@@ -311,10 +311,19 @@ This checks the structure of the failure log and the actual terminal
 weights. For a check of the intermediate states, `replay=true` also
 restarts the original optimizer at the given seed. At every recorded
 failure the scalar model must agree on both logits to within 10⁻⁸
-and the answer must lose or tie. The final 7,200 weights must match
-the saved bytes exactly. The optimizer and its gradient kernels are
-shared across both runs. This checks the binary64 computation on
-the same platform. It does not enclose the exact-real trajectory.
+and the answer must lose or tie. Replay also checks every pre-update
+loss, Euclidean gradient norm and pair of raw group norm extremes
+against the saved gradient records. The final 7,200 weights must match
+the saved bytes exactly.
+
+For a continued run (`stop=budget`), the first hit and final state can
+differ. The verifier checks both checkpoints with the scalar model and
+KL0, and replay compares their bytes. The output column `solved` refers
+to the final state. The last column, `first_solution`, gives the first
+strict hit or stays empty if the deadline expired. The optimizer and
+its gradient kernels are shared across both runs. This checks the
+binary64 computation on the same platform. It does not enclose the
+exact-real trajectory.
 
 ```sh
 directory=runs/addition-first-solution-100000

@@ -4,6 +4,20 @@ use std::fs::File;
 use std::io::{BufWriter, Result, Write};
 use std::path::Path;
 
+pub(super) const GRADIENT_HEADER: &str = "epoch,loss,gradient_norm,smallest_group_norm,largest_group_norm";
+
+pub(super) fn group_sizes(weights: &[f64], width: usize) -> (f64, f64) {
+    weights
+        .chunks_exact(width)
+        .map(|group| group.iter().map(|weight| weight * weight).sum::<f64>().sqrt())
+        .fold((f64::INFINITY, 0.0_f64), |(smallest, largest), size| (smallest.min(size), largest.max(size)))
+}
+
+pub(super) fn gradient_record(epoch: usize, loss: f64, gradient: &[f64], sizes: (f64, f64)) -> String {
+    let norm = gradient.iter().map(|change| change * change).sum::<f64>().sqrt();
+    format!("{epoch},{loss},{norm},{},{}", sizes.0, sizes.1)
+}
+
 pub(super) struct History {
     gradients: BufWriter<File>,
     failures: BufWriter<File>,
@@ -15,14 +29,13 @@ impl History {
             |suffix: &str| File::create(directory.join(format!("{name}-{seed}-{suffix}.csv"))).map(BufWriter::new);
         let mut gradients = open("gradients")?;
         let mut failures = open("failures")?;
-        writeln!(gradients, "epoch,loss,gradient_norm,smallest_group_norm,largest_group_norm")?;
+        writeln!(gradients, "{GRADIENT_HEADER}")?;
         writeln!(failures, "epoch,left,right,answer,rival,answer_score,rival_score")?;
         Ok(Self { gradients, failures })
     }
 
     pub(super) fn gradient(&mut self, epoch: usize, loss: f64, gradient: &[f64], sizes: (f64, f64)) -> Result<()> {
-        let norm = gradient.iter().map(|change| change * change).sum::<f64>().sqrt();
-        writeln!(self.gradients, "{epoch},{loss},{norm},{},{}", sizes.0, sizes.1)
+        writeln!(self.gradients, "{}", gradient_record(epoch, loss, gradient, sizes))
     }
 
     pub(super) fn failure(&mut self, epoch: usize, [left, right, answer]: Row, scores: &[f64]) -> Result<()> {

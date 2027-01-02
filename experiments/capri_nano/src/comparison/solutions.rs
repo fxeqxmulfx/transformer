@@ -42,37 +42,76 @@ fn witness(line: &str, epoch: usize) -> Outcome<(Row, usize, f64, f64)> {
     Ok((row, rival, score, competing))
 }
 
-fn verify_prefix(run: &mut Run, path: &Path, epoch: usize, solved: bool, replay: bool) -> Outcome<usize> {
+fn gradients_match(recorded: Option<&str>, epoch: usize, loss: f64, gradient: &[f64], sizes: (f64, f64)) -> Outcome {
+    let calculated = history::gradient_record(epoch, loss, gradient, sizes);
+    if recorded != Some(calculated.as_str()) {
+        return Err(format!("gradient history differs at epoch {epoch}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn verify_prefix(
+    run: &mut Run,
+    directory: &Path,
+    seed: u32,
+    terminal: usize,
+    first: Option<usize>,
+    replay: bool,
+) -> Outcome<usize> {
     let mut evaluation = replay.then(|| Evaluation {
         version_two: Some(VersionTwo::new(&run.model, run.w.len())),
         partial_gradient: Some(vec![0.0; run.w.len()]),
         verification: None,
         scratch: run.model.scratch(),
     });
-    let mut lines = BufReader::new(fs::File::open(path)?).lines();
-    if lines.next().transpose()?.as_deref() != Some("epoch,left,right,answer,rival,answer_score,rival_score") {
+    let mut failures = BufReader::new(fs::File::open(directory.join(format!("v2-{seed}-failures.csv")))?).lines();
+    if failures.next().transpose()?.as_deref() != Some("epoch,left,right,answer,rival,answer_score,rival_score") {
         return Err("missing witness header".into());
     }
-    let count = epoch + usize::from(!solved);
-    for index in 0..count {
-        let line = lines.next().ok_or_else(|| format!("missing witness at epoch {index}"))??;
-        let (row, rival, score, competing) = witness(&line, index)?;
-        if let Some(evaluation) = &mut evaluation {
-            let logits = reference::<32>(&run.w, 4, row, EPS);
-            let answer = logits[row[2] as usize];
-            if !(answer <= logits[rival]
-                && (answer - score).abs() <= SCORE_TOLERANCE
-                && (logits[rival] - competing).abs() <= SCORE_TOLERANCE)
-            {
-                return Err(format!("scalar disagreement on {row:?} at epoch {index}").into());
-            }
-            if index < epoch {
-                evaluation.step(run)?;
+    let gradients =
+        if replay { fs::read_to_string(directory.join(format!("v2-{seed}-gradients.csv")))? } else { String::new() };
+    let mut gradients = gradients.lines();
+    if replay && gradients.next() != Some(history::GRADIENT_HEADER) {
+        return Err("missing gradient header".into());
+    }
+    let count = first.unwrap_or(terminal + 1);
+    for epoch in 0..=terminal {
+        if epoch < count {
+            let line = failures.next().ok_or_else(|| format!("missing witness at epoch {epoch}"))??;
+            let (row, rival, score, competing) = witness(&line, epoch)?;
+            if replay {
+                let logits = reference::<32>(&run.w, 4, row, EPS);
+                let answer = logits[row[2] as usize];
+                if !(answer <= logits[rival]
+                    && (answer - score).abs() <= SCORE_TOLERANCE
+                    && (logits[rival] - competing).abs() <= SCORE_TOLERANCE)
+                {
+                    return Err(format!("scalar disagreement on {row:?} at epoch {epoch}").into());
+                }
             }
         }
+        if first == Some(epoch) && epoch < terminal {
+            load_checkpoint(run, directory, seed, epoch, replay)?;
+            zero_mismatch::verify_table(run)?;
+            for rows in [&run.train, &run.heldout] {
+                if scalar_score(&run.w, rows)?.0 != rows.len() {
+                    return Err("first-hit checkpoint contains a scalar error".into());
+                }
+            }
+        }
+        if epoch < terminal
+            && let Some(evaluation) = &mut evaluation
+        {
+            let sizes = history::group_sizes(&run.w, run.model.d);
+            let loss = evaluation.step(run)?;
+            gradients_match(gradients.next(), epoch, loss, &run.g, sizes)?;
+        }
     }
-    if lines.next().is_some() {
-        return Err("extra witness after the terminal state".into());
+    if failures.next().is_some() {
+        return Err("extra witness after the first hit or deadline".into());
+    }
+    if gradients.next().is_some() {
+        return Err("extra gradient after the final update".into());
     }
     Ok(count)
 }
@@ -92,15 +131,61 @@ fn scalar_score(weights: &[f64], rows: &[Row]) -> Outcome<(usize, f64)> {
     Ok((correct, minimum))
 }
 
+fn load_checkpoint(run: &mut Run, directory: &Path, seed: u32, epoch: usize, replay: bool) -> Outcome {
+    let bytes = fs::read(directory.join(format!("addition-v2-sgd-full-{seed}-{epoch}.bin")))?;
+    if bytes.len() != run.w.len() * 8 {
+        return Err("wrong checkpoint length".into());
+    }
+    for (weight, &stored) in run.w.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        if replay && weight.to_le_bytes() != stored {
+            return Err(format!("the replayed weights differ at epoch {epoch}").into());
+        }
+        *weight = f64::from_le_bytes(stored);
+        if !weight.is_finite() {
+            return Err("nonfinite checkpoint".into());
+        }
+    }
+    Ok(())
+}
+
+fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, solved: bool) -> Outcome<Option<usize>> {
+    let expected = format!(
+        "d=32 depth=4 seed={seed} budget={DEADLINE} schedule=constant peak={learning_rate} momentum=0 wd=0 wde=0 optimizer=sgd full_batch=true stop_at_solution="
+    );
+    let stopped = match log.lines().next().and_then(|line| line.strip_prefix(&expected)) {
+        Some("true residual=true") => true,
+        Some("false residual=true") => false,
+        _ => return Err("wrong training configuration".into()),
+    };
+    let label = format!("v2 seed {seed} first held ");
+    let mut records = log.lines().filter_map(|line| line.strip_prefix(&label));
+    let (_, result) =
+        records.next().and_then(|line| line.split_once(", first full ")).ok_or("missing first solution")?;
+    let first = match result {
+        "None" => None,
+        _ => Some(
+            result
+                .strip_prefix("Some(")
+                .and_then(|number| number.strip_suffix(')'))
+                .ok_or("malformed first solution")?
+                .parse::<usize>()?,
+        ),
+    };
+    if records.next().is_some()
+        || terminal > DEADLINE
+        || terminal != if stopped { first.unwrap_or(DEADLINE) } else { DEADLINE }
+        || first.is_some_and(|epoch| epoch > terminal)
+        || (first == Some(terminal) && !solved)
+        || (first.is_none() && solved)
+    {
+        return Err("incomplete or inconsistent run".into());
+    }
+    Ok(first)
+}
+
 fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> Outcome {
     let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
-    let expected = format!(
-        "d=32 depth=4 seed={seed} budget={DEADLINE} schedule=constant peak={learning_rate} momentum=0 wd=0 wde=0 optimizer=sgd full_batch=true stop_at_solution=true residual=true"
-    );
-    if log.lines().next() != Some(expected.as_str()) {
-        return Err("wrong training configuration".into());
-    }
     let scores = fs::read_to_string(directory.join("scores.csv"))?;
     let fields: Vec<_> = scores.lines().next_back().ok_or("missing scores")?.split(',').collect();
     let ["v2", saved_seed, epoch, training, held, training_margin, held_margin, _] = fields[..] else {
@@ -110,31 +195,12 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> 
     let training = training.parse::<usize>()?;
     let held = held.parse::<usize>()?;
     let solved = training == run.train.len() && held == run.heldout.len();
-    let hit = solved.then_some(epoch);
-    if saved_seed.parse::<u32>()? != seed
-        || epoch > DEADLINE
-        || (!solved && epoch != DEADLINE)
-        || !log.lines().any(|line| {
-            line.starts_with(&format!("v2 seed {seed} first held ")) && line.ends_with(&format!("first full {hit:?}"))
-        })
-    {
-        return Err("incomplete or inconsistent run".into());
+    if saved_seed.parse::<u32>()? != seed {
+        return Err("incorrect seed in terminal scores".into());
     }
-    let failures = directory.join(format!("v2-{seed}-failures.csv"));
-    let count = verify_prefix(&mut run, &failures, epoch, solved, replay)?;
-    let bytes = fs::read(directory.join(format!("addition-v2-sgd-full-{seed}-{epoch}.bin")))?;
-    if bytes.len() != run.w.len() * 8 {
-        return Err("wrong checkpoint length".into());
-    }
-    for (weight, &stored) in run.w.iter_mut().zip(bytes.as_chunks::<8>().0) {
-        if replay && weight.to_le_bytes() != stored {
-            return Err("the replayed weights differ from the checkpoint".into());
-        }
-        *weight = f64::from_le_bytes(stored);
-        if !weight.is_finite() {
-            return Err("nonfinite checkpoint".into());
-        }
-    }
+    let first = first_solution(&log, seed, learning_rate, epoch, solved)?;
+    let count = verify_prefix(&mut run, directory, seed, epoch, first, replay)?;
+    load_checkpoint(&mut run, directory, seed, epoch, replay)?;
     zero_mismatch::verify_table(&run)?;
     let mut minimum = f64::INFINITY;
     for (rows, expected, recorded) in [(&run.train, training, training_margin), (&run.heldout, held, held_margin)] {
@@ -145,7 +211,8 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> 
         }
         minimum = minimum.min(margin);
     }
-    println!("{seed},{epoch},{solved},{count},{training},{held},{minimum},{replay}");
+    let solution = first.map(|number| number.to_string()).unwrap_or_default();
+    println!("{seed},{epoch},{solved},{count},{training},{held},{minimum},{replay},{solution}");
     Ok(())
 }
 
@@ -158,7 +225,9 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     let directory = Path::new(&directories[0]);
     let seeds = selected_seeds(arguments, directory)?;
     let replay = list::<bool>(arguments, "replay", "false")[0];
-    println!("seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed");
+    println!(
+        "seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed,first_solution"
+    );
     for seed in seeds {
         audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay)
             .map_err(|error| format!("seed {seed}: {error}"))?;
@@ -189,6 +258,37 @@ pub(crate) fn selected_seeds(arguments: &[String], directory: &Path) -> Outcome<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_solution_and_final_score_can_differ_only_on_a_continued_run() {
+        let record = |stopped: bool, hit: &str| {
+            format!(
+                "d=32 depth=4 seed=421 budget=100000 schedule=constant peak=1 momentum=0 wd=0 wde=0 optimizer=sgd full_batch=true stop_at_solution={stopped} residual=true\nv2 seed 421 first held Some(1205), first full {hit}"
+            )
+        };
+        let continued = record(false, "Some(1205)");
+        assert_eq!(first_solution(&continued, 421, 1.0, DEADLINE, false).unwrap(), Some(1205));
+        assert!(first_solution(&continued, 421, 1.0, 1205, true).is_err());
+        let stopped = record(true, "Some(1205)");
+        assert_eq!(first_solution(&stopped, 421, 1.0, 1205, true).unwrap(), Some(1205));
+        assert!(first_solution(&stopped, 421, 1.0, DEADLINE, true).is_err());
+        assert!(first_solution(&stopped, 421, 1.0, 1205, false).is_err());
+        assert!(first_solution(&record(false, "Some(100001)"), 421, 1.0, DEADLINE, false).is_err());
+        assert_eq!(first_solution(&record(false, "None"), 421, 1.0, DEADLINE, false).unwrap(), None);
+        assert!(first_solution(&record(true, "None"), 421, 1.0, DEADLINE, true).is_err());
+    }
+
+    #[test]
+    fn gradient_replay_rejects_a_one_bit_change_in_the_record() {
+        let values = [3.0, 4.0, 0.0, 1.0];
+        let sizes = history::group_sizes(&values, 2);
+        assert_eq!(sizes, (1.0, 5.0));
+        let expected = Some("5,0.25,5,1,5");
+        assert!(gradients_match(expected, 5, 0.25, &values[..2], sizes).is_ok());
+        assert!(gradients_match(expected, 5, 0.25_f64.next_up(), &values[..2], sizes).is_err());
+        assert!(gradients_match(expected, 5, 0.25, &[3.0, 4.0_f64.next_up()], sizes).is_err());
+        assert!(gradients_match(None, 5, 0.25, &values[..2], sizes).is_err());
+    }
 
     #[test]
     fn unit_rate_replay_uses_the_unchanged_seed_and_full_budget() {
