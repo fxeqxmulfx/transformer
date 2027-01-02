@@ -2,40 +2,16 @@
 //! offset class − (left + right). Order rows as training then held out.
 use super::{Profile, WIDTH};
 use crate::Outcome;
+pub(super) use crate::comparison::checkpoint_epoch as epoch;
 use crate::data::{BATCH, P, Task};
 use crate::model::{EPS, Q, VersionTwo};
 use crate::train::{Architecture, Cfg, Run};
-use std::fs;
 use std::path::Path;
 
 pub(super) struct Scores {
     pub(super) rows: Vec<Profile>,
     pub(super) training: usize,
     pub(super) readout: [Profile; WIDTH],
-}
-
-pub(super) fn epoch(directory: &Path, seed: u32, selected: &str) -> Outcome<usize> {
-    match selected {
-        "terminal" => {
-            let scores = fs::read_to_string(directory.join("scores.csv"))?;
-            let line = scores.lines().next_back().ok_or("no recorded scores")?;
-            let mut fields = line.split(',');
-            if fields.next() != Some("v2") || fields.next().ok_or("missing seed")?.parse::<u32>()? != seed {
-                return Err("expected Nano v2 scores for the requested seed".into());
-            }
-            Ok(fields.next().ok_or("missing epoch")?.parse()?)
-        }
-        "first" => {
-            let log = fs::read_to_string(directory.join("training.log"))?;
-            let result = log
-                .lines()
-                .find_map(|line| line.split_once(", first full Some("))
-                .and_then(|(_, result)| result.strip_suffix(')'))
-                .ok_or("missing first solution")?;
-            Ok(result.parse()?)
-        }
-        other => Ok(other.parse()?),
-    }
 }
 
 fn readout(weights: &[f64]) -> [Profile; WIDTH] {

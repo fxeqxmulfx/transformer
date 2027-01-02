@@ -8,6 +8,7 @@ use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 mod blocks;
+mod enclosure;
 mod lyapunov;
 mod secants;
 mod spectrum;
@@ -123,6 +124,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     let directory = Path::new(&directories[0]);
     match list::<String>(arguments, "action", "replay")[0].as_str() {
         "blocks" => blocks::report(directory, arguments),
+        "enclosure" => enclosure::report(directory, arguments),
         "replay" => replay(directory),
         "lyapunov" => lyapunov::report(directory),
         "secants" => secants::report(directory),

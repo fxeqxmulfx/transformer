@@ -252,6 +252,64 @@ target/release/capri-nano smoothness action=blocks directory="$directory" seeds=
 cargo test --release --locked smoothness::blocks
 ```
 
+#### Can a real GD step increase the loss?
+
+Yes. The [integer interval calculation](real_steps.md) starts from the
+original 24-bit draws and evaluates Box–Muller, all 4,704 training rows
+and the full real gradient with outward rounding. It covers the first
+two consecutive updates, including the gradient at the resulting state.
+
+| Seed | Consequence in real arithmetic at rate one |
+| ---: | --- |
+| 39 | Loss rises by more than 0.3537 on the second update. The gradient Lipschitz constant on that step exceeds 2.017. |
+| 54 | The first squared gradient norm exceeds twice the initial loss. No block length from zero permits ½ descent. |
+| 2859140805 | Even with unlimited waiting, a partition into loss descent blocks from zero requires a coefficient below 0.118. The corrected energy at epoch one is below −23.28. |
+
+In a separate calculation, include all points within 2⁻⁶⁰ in each
+coordinate of seed 421's saved epoch-1,204 weights. Every such point has
+exactly one wrong answer. One exact-real GD step gives 9,409 strictly
+correct answers everywhere in the box with minimum margin above 0.000321.
+At radius 2⁻⁵² this check leaves one sign unresolved. Reaching the
+smaller box from the real initialization remains open.
+
+For seed 41, one exact-real GD step at the saved epoch-19,239 weights
+also fixes the last error. Its worst held margin increases from below
+−0.0000974 to above 0.0000599.
+
+Use the [replay command](#how-much-of-the-additive-signal-reaches-the-gd-step)
+to generate the epoch-1,204 snapshot. Epoch zero requires only the seed.
+The report gives lower and upper integer endpoints with a common
+denominator 2⁹⁶. The two builds produced identical prefix and small-box
+reports.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+mkdir -p "$directory"
+cargo build --release --locked
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=enclosure directory="$directory" \
+    seeds=39,54,2859140805,421,650495152 epochs=0 steps=2 > "$directory/real-prefix$suffix.csv"
+  "$build/release/capri-nano" smoothness action=enclosure directory="$directory" \
+    seeds=421 epochs=1204 radius_units=68719476736 > "$directory/real-robust$suffix.csv"
+done
+cmp "$directory/real-prefix.csv" "$directory/real-prefix-checked.csv"
+cmp "$directory/real-robust.csv" "$directory/real-robust-checked.csv"
+target/release/capri-nano smoothness action=enclosure directory="$directory" \
+  seeds=421 epochs=1204,1205,467,767 > "$directory/real-solutions.csv"
+target/release/capri-nano smoothness action=enclosure directory="$directory" \
+  seeds=421 epochs=1204 radius_units=17592186044416 > "$directory/real-wider-box.csv"
+target/release/capri-nano verify-solutions directory="$directory" seeds=41 learning_rate=1 \
+  replay=true snapshot_epochs=19239
+target/release/capri-nano smoothness action=enclosure directory="$directory" seeds=41 epochs=19239
+directory=runs/addition-unit-rate-gradient-100000
+target/release/capri-nano smoothness action=enclosure directory="$directory" seeds=421 epochs=100000
+cargo test --release --locked smoothness::enclosure
+```
+
 #### Do the logits solve addition in the additive Fourier basis?
 
 With rate 1 and seed 421, the energy fraction explained by a common

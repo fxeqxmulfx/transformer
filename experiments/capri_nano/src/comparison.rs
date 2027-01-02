@@ -14,7 +14,7 @@ mod solutions;
 mod zero_mismatch;
 use history::{History, first_failure};
 use snapshots::Snapshots;
-pub(crate) use snapshots::read_weights;
+pub(crate) use snapshots::{checkpoint_epoch, read_weights};
 pub use solutions::verify_solutions;
 pub(crate) use solutions::{selected_seeds, witness};
 use zero_mismatch::Verification;

@@ -1,0 +1,132 @@
+//! Certify one or more exact-real GD steps by enclosing the complete objective
+//! and all 7,200 partial derivatives. Later checkpoints start separate boxes.
+mod elementary;
+mod initial;
+mod interval;
+mod network;
+#[cfg(test)]
+mod tests;
+
+use super::PARAMETERS;
+use crate::comparison::{read_weights, selected_seeds};
+use crate::data::Task;
+use crate::{Outcome, list};
+use interval::{Interval, SCALE};
+use network::{Network, Predictions};
+use std::path::Path;
+
+fn start(directory: &Path, seed: u32, epoch: usize, radius: i128) -> Outcome<Vec<Interval>> {
+    let mut weights = if epoch == 0 {
+        initial::weights(seed)
+    } else {
+        let bytes = read_weights(directory, seed, epoch)?;
+        if bytes.len() != PARAMETERS * 8 {
+            return Err("expected a tied width-32 four-block checkpoint".into());
+        }
+        let mut result = Vec::with_capacity(PARAMETERS);
+        for stored in bytes.as_chunks::<8>().0 {
+            let value = f64::from_le_bytes(*stored);
+            if !value.is_finite() || value.abs() > (1_u64 << 24) as f64 {
+                return Err("invalid or out-of-range weight".into());
+            }
+            result.push(Interval::binary(value));
+        }
+        result
+    };
+    for weight in &mut weights {
+        *weight = weight.expand(radius);
+    }
+    Ok(weights)
+}
+
+fn endpoints(value: Interval) -> String {
+    format!("{},{}", value.lower(), value.upper())
+}
+
+fn counts(predictions: &Predictions) -> String {
+    format!(
+        "{},{},{},{}",
+        predictions.correct,
+        predictions.failed,
+        predictions.unresolved,
+        endpoints(predictions.minimum.expect("empty split"))
+    )
+}
+
+fn squared_norm(direction: &[Interval]) -> Interval {
+    assert_eq!(direction.len(), PARAMETERS);
+    direction.iter().fold(Interval::ZERO, |total, value| total + value.square())
+}
+
+fn certify(directory: &Path, seed: u32, epoch: usize, radius: i128, steps: usize) -> Outcome {
+    let (training, held) = Task::Addition.split(seed);
+    let mut weights = start(directory, seed, epoch, radius)?;
+    let mut network = Network::new(&weights);
+    let mut current = network.training(&training);
+    let mut held_predictions = network.predictions(&held);
+    let mut square = squared_norm(&current.gradient);
+    let mut expense = square;
+    for step in 0..steps {
+        for (weight, change) in weights.iter_mut().zip(&current.gradient) {
+            *weight = *weight - *change;
+        }
+        let width = weights.iter().map(|value| value.upper() - value.lower()).max().unwrap();
+        network = Network::new(&weights);
+        let next = network.training(&training);
+        let next_square = squared_norm(&next.gradient);
+        expense += next_square;
+        let next_held = network.predictions(&held);
+        let remainder = current.loss - next.loss - square.divide(2);
+        let status = if remainder.lower() >= 0 {
+            "proved"
+        } else if remainder.upper() < 0 {
+            "refuted"
+        } else {
+            "unresolved"
+        };
+        println!(
+            "{seed},{epoch},{step},{radius},{SCALE},{},{},{},{},{status},{width},{},{},{},{},{},{}",
+            endpoints(current.loss),
+            endpoints(square),
+            endpoints(next.loss),
+            endpoints(remainder),
+            counts(&current.predictions),
+            counts(&held_predictions),
+            counts(&next.predictions),
+            counts(&next_held),
+            endpoints(next_square),
+            endpoints(expense),
+        );
+        current = next;
+        square = next_square;
+        held_predictions = next_held;
+    }
+    Ok(())
+}
+
+pub(super) fn report(directory: &Path, arguments: &[String]) -> Outcome {
+    let epochs = list::<String>(arguments, "epochs", "0");
+    let radius = list::<i128>(arguments, "radius_units", "0")[0];
+    let steps = list::<usize>(arguments, "steps", "1")[0];
+    if !(0..=SCALE).contains(&radius) || steps == 0 || epochs.is_empty() {
+        return Err("expected a radius in [0,1], at least one step and a starting epoch".into());
+    }
+    let seeds = selected_seeds(arguments, directory)?;
+    println!(concat!(
+        "seed,start_epoch,step,radius_units,scale,loss_lower,loss_upper,gradient_squared_lower,gradient_squared_upper,",
+        "next_loss_lower,next_loss_upper,remainder_lower,remainder_upper,half_descent,maximum_next_width,",
+        "training_correct,training_failed,training_unresolved,training_margin_lower,training_margin_upper,",
+        "held_correct,held_failed,held_unresolved,held_margin_lower,held_margin_upper,",
+        "next_training_correct,next_training_failed,next_training_unresolved,next_training_margin_lower,next_training_margin_upper,",
+        "next_held_correct,next_held_failed,next_held_unresolved,next_held_margin_lower,next_held_margin_upper,",
+        "next_gradient_squared_lower,next_gradient_squared_upper,expense_through_next_lower,expense_through_next_upper"
+    ));
+    for seed in seeds {
+        let folder = directory.join(format!("seed-{seed}"));
+        for selected in &epochs {
+            let epoch = crate::comparison::checkpoint_epoch(&folder, seed, selected)?;
+            certify(&folder, seed, epoch, radius, steps)?;
+        }
+    }
+    Ok(())
+}

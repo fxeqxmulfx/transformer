@@ -23,7 +23,10 @@ The second statement does not require the parameters to converge. The
 first allows subsequent errors. Neither claim follows from testing a
 finite set of successful runs. The arguments below concern real
 arithmetic. The [replays](README.md#checking-the-first-hit) concern the
-binary64 implementation.
+binary64 implementation. The [real interval checks](real_steps.md)
+cover the first two updates from five original seeds and separate
+local steps from saved checkpoints. They show that a unit step can
+increase the loss even from the seeded trajectory.
 
 ## What does normalization control for the whole trajectory?
 
