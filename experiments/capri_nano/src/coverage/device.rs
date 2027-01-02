@@ -7,6 +7,7 @@ pub(super) mod kernels {
         output: *mut u64,
         first: u32,
         count: u32,
+        correlation: u32,
         key: u64,
         offset: u64,
         increment: u64,
@@ -124,12 +125,139 @@ pub(super) mod kernels {
         if branch {
             bra(word);
         }
+        let result: u64;
+        let raw: [u32; 4];
+        let row: [u32; 4];
+        let (start_bit, shift, complement, temporary): (u32, u32, u32, u32);
+        setp.eq.u32(branch, correlation, 0);
+        if branch {
+            bra(frequencies_only);
+        }
+        // Rows 1 through 96 in twelve groups of eight. Cache a group,
+        // then sweep earlier rows, counting each unordered pair once.
+        let cached: [u32; 32];
+        let (group, earlier, later, end, distance, score, absolute): (u32, u32, u32, u32, u32, u32, u32);
+        mov.u32(score, 0);
+        mov.u32(group, 1);
+        label(next_group);
+        setp.gt.u32(branch, group, 89);
+        if branch {
+            bra(invalid);
+        }
+        for member in 0..8 {
+            add.u32(later, group, member);
+            mul.lo.u32(start_bit, later, 97);
+            shr.u32(slot, start_bit, 5);
+            setp.ge.u32(branch, slot, 292);
+            if branch {
+                bra(invalid);
+            }
+            mad.lo.u32(address, slot, 128, base);
+            and.b32(shift, start_bit, 31);
+            mov.u32(complement, 32);
+            sub.u32(complement, complement, shift);
+            for part in 0..4 {
+                atom.shared.or.b32(raw[part], [address + 128 * part], 0);
+            }
+            for part in 0..4 {
+                shr.u32(cached[4 * member + part], raw[part], shift);
+                if part < 3 {
+                    shl.b32(temporary, raw[part + 1], complement);
+                    or.b32(cached[4 * member + part], cached[4 * member + part], temporary);
+                } else {
+                    and.b32(cached[4 * member + part], cached[4 * member + part], 1);
+                }
+            }
+        }
+        add.u32(end, group, 7);
+        mov.u32(earlier, 0);
+        label(next_earlier);
+        setp.ge.u32(branch, earlier, 96);
+        if branch {
+            bra(invalid);
+        }
+        mul.lo.u32(start_bit, earlier, 97);
+        shr.u32(slot, start_bit, 5);
+        setp.ge.u32(branch, slot, 292);
+        if branch {
+            bra(invalid);
+        }
+        mad.lo.u32(address, slot, 128, base);
+        and.b32(shift, start_bit, 31);
+        mov.u32(complement, 32);
+        sub.u32(complement, complement, shift);
+        for part in 0..4 {
+            atom.shared.or.b32(raw[part], [address + 128 * part], 0);
+        }
+        for part in 0..4 {
+            shr.u32(row[part], raw[part], shift);
+            if part < 3 {
+                shl.b32(temporary, raw[part + 1], complement);
+                or.b32(row[part], row[part], temporary);
+            } else {
+                and.b32(row[part], row[part], 1);
+            }
+        }
+        for member in 0..8 {
+            mov.u32(distance, 0);
+            for part in 0..4 {
+                xor.b32(temporary, cached[4 * member + part], row[part]);
+                popc.b32(temporary, temporary);
+                setp.gt.u32(branch, temporary, 32);
+                if branch {
+                    bra(invalid);
+                }
+                setp.gt.u32(branch, distance, 96);
+                if branch {
+                    bra(invalid);
+                }
+                add.u32(distance, distance, temporary);
+            }
+            // Absolute dot product of the two sign rows is |97 - 2d|.
+            setp.gt.u32(branch, distance, 97);
+            if branch {
+                bra(invalid);
+            }
+            mov.u32(absolute, 97);
+            sub.u32(temporary, absolute, distance);
+            max.u32(absolute, temporary, distance);
+            min.u32(temporary, temporary, distance);
+            setp.lt.u32(branch, absolute, temporary);
+            if branch {
+                bra(invalid);
+            }
+            sub.u32(absolute, absolute, temporary);
+            add.u32(later, group, member);
+            setp.lt.u32(branch, earlier, later);
+            selp.u32(absolute, absolute, 0, branch);
+            setp.gt.u32(branch, absolute, 97);
+            if branch {
+                bra(invalid);
+            }
+            setp.gt.u32(branch, score, 43808304);
+            if branch {
+                bra(invalid);
+            }
+            mad.lo.u32(score, absolute, absolute, score);
+        }
+        add.u32(earlier, earlier, 1);
+        setp.lt.u32(branch, earlier, end);
+        if branch {
+            bra(next_earlier);
+        }
+        add.u32(group, group, 8);
+        setp.lt.u32(branch, group, 97);
+        if branch {
+            bra(next_group);
+        }
+        shl.b32(score, score, 1);
+        cvt.u64.u32(result, score);
+        bra(store);
+        label(frequencies_only);
         // A row is 97 consecutive bits. The four words below are a
         // bitwise vector of 97 counters, each represented in seven planes.
         let right: [u32; 28];
         let answers: [u32; 28];
-        let raw: [u32; 4];
-        let row: [u32; 4];
         // Two passes use the same greedy edges. Keep the last eight
         // unmatched rows for disjoint length-three augmentations.
         let (anchor, available, unused, held, chosen): ([u32; 4], [u32; 4], [u32; 4], [u32; 32], [u32; 4]);
@@ -155,17 +283,8 @@ pub(super) mod kernels {
         for entry in 0..32 {
             mov.u32(held[entry], 0);
         }
-        let (left, minimum_left, maximum_left, start_bit, shift, complement, ones, total): (
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-        );
-        let (temporary, carry_right, carry_answers, next_carry, low): (u32, u32, u32, u32, u32);
+        let (left, minimum_left, maximum_left, ones, total): (u32, u32, u32, u32, u32);
+        let (carry_right, carry_answers, next_carry, low): (u32, u32, u32, u32);
         for plane in 0..28 {
             mov.u32(right[plane], 0);
             mov.u32(answers[plane], 0);
@@ -361,7 +480,6 @@ pub(super) mod kernels {
         }
         let (eligible, preferred): ([u32; 4], [u32; 4]);
         let (extreme, combined, digit): (u32, u32, u32);
-        let result: u64;
         cvt.u64.u32(result, minimum_left);
         cvt.u64.u32(wide, maximum_left);
         shl.b64(wide, wide, 24);

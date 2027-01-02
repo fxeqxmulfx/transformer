@@ -5,6 +5,7 @@ use kernite_cuda::{Cuda, Grid};
 use std::collections::BinaryHeap;
 use std::time::Instant;
 
+pub(crate) mod correlation;
 mod device;
 mod graph;
 pub(crate) use graph::connected;
@@ -51,7 +52,7 @@ impl Scanner {
         Ok(Self { driver, kernels })
     }
 
-    fn collect(&self, first: u32, count: u32) -> Outcome<Vec<u64>> {
+    fn collect(&self, first: u32, count: u32, correlation: bool) -> Outcome<Vec<u64>> {
         if count == 0 || first.checked_add(count - 1).is_none() {
             return Err("invalid seed interval".into());
         }
@@ -62,6 +63,7 @@ impl Scanner {
             &mut result,
             first,
             count,
+            u32::from(correlation),
             SPLIT_KEY,
             RANDOM_INCREMENT.wrapping_mul(DRAW_COUNT),
             RANDOM_INCREMENT.wrapping_neg(),
@@ -75,7 +77,7 @@ impl Scanner {
     fn validate(&self) -> Outcome {
         let mut checks = graph::Checks::default();
         for (first, count) in [(0, 513), (u32::MAX - 128, 129), (1_084_097_949, 1)] {
-            for (offset, packed) in self.collect(first, count)?.into_iter().enumerate() {
+            for (offset, packed) in self.collect(first, count, false)?.into_iter().enumerate() {
                 let seed = first + offset as u32;
                 let expected = reference(seed).map(|entry| entry.0);
                 let measured = unpack(seed, packed)?;
@@ -108,7 +110,7 @@ pub fn report(arguments: &[String]) -> Outcome {
     let mut next_report = start + (1 << 25);
     while start < end {
         let count = (end - start).min(CHUNK as u64) as u32;
-        let results = scanner.collect(start as u32, count)?;
+        let results = scanner.collect(start as u32, count, false)?;
         for (offset, packed) in results.into_iter().enumerate() {
             let seed = start as u32 + offset as u32;
             let minima = unpack(seed, packed)?;

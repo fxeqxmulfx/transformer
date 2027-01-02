@@ -1171,6 +1171,32 @@ target/release/capri-nano split-coverage from=0 to=4294967295 count=64 \
   > "$directory/all-graphs.csv" 2> "$directory/all-graphs.log"
 ```
 
+#### What if 15 training pairs were erased?
+
+The [rectangle bound](split_robustness.md) gives a sufficient test for
+connectivity and a perfect matching after **any** 15 edge deletions.
+In addition to the degree bound, it needs the off-diagonal squared
+Gram norm of the sign mask to be at most 1,210,000. An isolated token
+is possible after 16 deletions. GD always trains on the original split.
+
+| Seed range | Largest off-diagonal squared norm | Seed attaining it | CPU comparisons |
+| --- | ---: | ---: | --- |
+| 0 to 8,191 | 972,224 | 1,423 | Every seed |
+| 4,294,959,104 to 4,294,967,295 | 981,072 | 4,294,960,410 | Every seed |
+| 0 to 1,048,575 | 1,005,712 | 1,033,136 | Validation set, launch boundaries and extrema |
+
+```sh
+directory=runs/addition-first-solution-100000/coverage
+mkdir -p "$directory"
+cargo build --release --locked
+cargo test --release --locked coverage
+target/release/capri-nano split-correlation from=0 to=8191 count=4 verify_all=true
+target/release/capri-nano split-correlation from=4294959104 to=4294967295 count=4 verify_all=true
+target/release/capri-nano split-correlation from=0 to=1048575 count=8
+target/release/capri-nano split-correlation from=0 to=4294967295 count=64 \
+  > "$directory/all-correlations.csv" 2> "$directory/all-correlations.log"
+```
+
 #### How small can any of the 225 groups start?
 
 The CUDA command below checks the 97 raw embedding rows and 128 raw
