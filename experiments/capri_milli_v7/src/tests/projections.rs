@@ -10,6 +10,70 @@ use crate::{
 const PROJECTIONS: Variant = Variant::NormalizedProjections;
 const MATRIX: usize = WIDTH * WIDTH;
 
+#[test]
+#[ignore = "uses CUDA"]
+fn stabilized_columns_differentiate_the_full_loss_at_a_zero_column() {
+    use crate::{device::Command, workspace::Plan};
+    let variant = Variant::StabilizedProjections;
+    let mut weights = variant.initial(101);
+    weights[model::matrices()..variant.controller_start()].fill(0.25);
+    let start = model::shape().down(3);
+    let column = (start..start + MATRIX).step_by(WIDTH);
+    for index in column.clone() {
+        weights[index] = 0.0;
+    }
+    let mut plan = Plan::new(variant, 3, true, true);
+    let Some(Command::Kernel { addresses, name, .. }) = plan.commands.pop() else { unreachable!() };
+    assert_eq!(name, "optimize");
+    let gradient = addresses[1];
+    let Some(Command::Kernel { name, .. }) = plan.commands.pop() else { unreachable!() };
+    assert_eq!(name, "limit_offsets");
+    let mut device = Device::with_capacity(true, plan.elements);
+    let batch = lookup::batch(101, 640, 4, true);
+    device.upload(INPUT, &batch);
+    super::objective(&mut device, &plan.commands, &weights, &batch);
+    let derivatives = device.download(gradient, weights.len());
+    assert!(derivatives.iter().all(|value| value.is_finite()));
+    let norm = column.clone().map(|index| f64::from(derivatives[index]).powi(2)).sum::<f64>().sqrt();
+    assert!(norm > 0.0);
+    let forward = Plan::audit(variant, 3, true);
+    assert!(forward.elements <= plan.elements);
+    let distance = 1.0e-5_f64;
+    let mut moved_loss = |sign: f64| {
+        for index in column.clone() {
+            weights[index] = (sign * distance * f64::from(derivatives[index]) / norm) as f32;
+        }
+        super::objective(&mut device, &forward.commands, &weights, &batch)
+    };
+    let measured = (moved_loss(1.0) - moved_loss(-1.0)) / (2.0 * distance);
+    println!("zero column derivative {norm}, central difference {measured}");
+    assert!((measured - norm).abs() < 0.01 * norm);
+}
+
+#[test]
+#[ignore = "uses CUDA"]
+fn stabilized_columns_reload_and_pass_the_distribution_audit() {
+    let directory = std::env::temp_dir().join(format!("capri-milli-v8-frozen-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let variant = Variant::StabilizedProjections;
+    let mut weights = variant.initial(101);
+    weights[model::matrices()..variant.controller_start()].fill(0.25);
+    // A zero column in the first query matrix exercises the new denominator.
+    let start = model::shape().q(0);
+    for index in (start..start + MATRIX).step_by(WIDTH) {
+        weights[index] = 0.0;
+    }
+    let mut bytes = vec![0; 8];
+    bytes.extend(weights.into_iter().flat_map(f32::to_le_bytes));
+    std::fs::write(directory.join("final.bin"), bytes).unwrap();
+    std::fs::write(directory.join("model.txt"), "Capri-Milli v8\ntask n-hop-lookup\narchitecture v8-norm-e\n").unwrap();
+    let mut network = crate::CapriMilli::<true>::load(&directory).unwrap();
+    assert_eq!(network.name(), variant.name());
+    assert_eq!(network.passes(), 5);
+    network.verify_zero_mismatch().unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// Materialize each effective matrix independently. Columns are strided
 /// because the kernels store one contiguous row per output coordinate.
 fn project(raw: &[f32], effective: &mut [f32], inputs: usize, gain: f64) {

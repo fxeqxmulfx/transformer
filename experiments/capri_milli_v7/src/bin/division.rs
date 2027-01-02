@@ -234,15 +234,16 @@ fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let [command, version, seed, directory, options @ ..] = arguments.as_slice() else {
         return Err(
-            "usage: division train|evaluate v7|original|projections SEED DIRECTORY [UPDATE [PASSES]] [--decay VALUE]"
+            "usage: division train|evaluate v7|v8|original|projections SEED DIRECTORY [UPDATE [PASSES]] [--decay VALUE]"
                 .into(),
         );
     };
     let variant = match version.as_str() {
         "v7" => ARCHITECTURE,
+        "v8" => Variant::StabilizedProjections,
         "original" => ORIGINAL,
         "projections" => Variant::NormalizedProjections,
-        _ => return Err("choose v7 (Norm-E), projections (Norm-E) or original (B3)".into()),
+        _ => return Err("choose v7 (Norm-E), v8 (stabilized Norm-E), projections (v7) or original (B3)".into()),
     };
     let seed = seed.parse::<u32>()? as u64;
     let directory = Path::new(directory);

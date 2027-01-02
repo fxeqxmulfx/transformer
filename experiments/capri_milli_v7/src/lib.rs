@@ -75,6 +75,18 @@ pub fn train_with_normalized_projections(
     train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections, None)
 }
 
+/// Train v8 with the same planner and initialization as v7 Norm-E.
+pub fn train_with_stabilized_projections(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+    rounding: Option<Nvfp4>,
+) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, Variant::StabilizedProjections, rounding)
+}
+
 /// Norm-E training with quantized projection adjoints.
 pub fn train_nvfp4(
     directory: &Path,
@@ -100,8 +112,9 @@ fn train_variant(
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
     }
     let architecture = if variant == ORIGINAL { "B3" } else { variant.name() };
+    let version = if variant == Variant::StabilizedProjections { "v8" } else { "v7" };
     let mut identity = format!(
-        "Capri-Milli v7\ntask n-hop-lookup\narchitecture {architecture}\nseed {seed}\nupdates {updates}\nparameters {}\n",
+        "Capri-Milli {version}\ntask n-hop-lookup\narchitecture {architecture}\nseed {seed}\nupdates {updates}\nparameters {}\n",
         variant.parameters()
     );
     if checked {
@@ -118,7 +131,7 @@ fn train_variant(
         }
     } else {
         if directory.join("resume.bin").try_exists()? || directory.join("final.bin").try_exists()? {
-            return Err("choose a new training directory or resume one with a v7 model.txt".into());
+            return Err(format!("choose a new training directory or resume one with a {version} model.txt").into());
         }
         engine::replace(&manifest, identity.as_bytes());
     }
@@ -137,8 +150,12 @@ fn train_variant(
     engine::train_planned(&mut device, training, lookup::Curriculum::Original, checked, plans)
 }
 
+/// The original loader accepts the historical v7 architectures and bare weights.
+pub type CapriMilliV7 = CapriMilli<false>;
+
 /// A trained model with a reusable inference graph for one pass count.
-pub struct CapriMilliV7 {
+/// The two versions have identical tensor shapes but different column maps.
+pub struct CapriMilli<const STABILIZED_COLUMNS: bool> {
     graph: CudaGraph,
     device: Device,
     variant: Variant,
@@ -146,7 +163,7 @@ pub struct CapriMilliV7 {
     passes: usize,
 }
 
-impl CapriMilliV7 {
+impl<const STABILIZED_COLUMNS: bool> CapriMilli<STABILIZED_COLUMNS> {
     /// Use seven passes for B3 and the value-only control, five for Norm-E.
     pub fn load(checkpoint: &Path) -> Result<Self> {
         Self::load_at(checkpoint, None)
@@ -163,7 +180,17 @@ impl CapriMilliV7 {
     fn load_at(checkpoint: &Path, passes: Option<usize>) -> Result<Self> {
         let path = if checkpoint.is_dir() { checkpoint.join("final.bin") } else { checkpoint.to_owned() };
         let manifest = path.with_file_name("model.txt");
-        let variant = if manifest.try_exists()? {
+        let variant = if STABILIZED_COLUMNS {
+            // Bare v7 weights have the same length. Require a v8 run identity.
+            let identity = fs::read_to_string(manifest)?;
+            if identity.lines().next() != Some("Capri-Milli v8")
+                || identity.lines().find_map(|line| line.strip_prefix("architecture "))
+                    != Some(Variant::StabilizedProjections.name())
+            {
+                return Err("expected a Capri-Milli v8 model.txt".into());
+            }
+            Variant::StabilizedProjections
+        } else if manifest.try_exists()? {
             let identity = fs::read_to_string(manifest)?;
             match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {
                 Some("B3") => ORIGINAL,
@@ -177,7 +204,7 @@ impl CapriMilliV7 {
         } else {
             ORIGINAL
         };
-        let passes = passes.unwrap_or(if variant == Variant::NormalizedProjections { DEFAULT_PASSES } else { 7 });
+        let passes = passes.unwrap_or(if variant.normalizes_projections() { DEFAULT_PASSES } else { 7 });
         // Old ablation weights have identical lengths. Check the original
         // label when the file is still next to its experiment scores.
         let scores = path.with_file_name("scores.csv");
@@ -185,7 +212,7 @@ impl CapriMilliV7 {
             let contents = fs::read_to_string(scores)?;
             let name = contents.lines().nth(1).and_then(|line| line.split(',').next());
             if name != Some(variant.name()) && !(variant == ORIGINAL && name == Some("v7")) {
-                return Err("expected weights from Capri-Milli v7 or the B3 study".into());
+                return Err("score file does not match the checkpoint architecture".into());
             }
         }
         let (update, _, weights) = engine::read_checkpoint(&path, variant.parameters())?;

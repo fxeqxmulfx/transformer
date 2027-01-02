@@ -66,7 +66,7 @@ impl TrainingPlans {
         for passes in 1..=loops {
             let mut step = Plan::new(variant, passes, true, ordered);
             if let Some(policy) = rounding {
-                assert_eq!(variant, model::ARCHITECTURE);
+                assert!(variant.normalizes_projections());
                 crate::nvfp4::apply(&mut step, policy, true, true);
             }
             let score = Plan::new(variant, passes, false, false);

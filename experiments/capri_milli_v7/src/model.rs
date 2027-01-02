@@ -9,6 +9,10 @@ use capri_milli_mixed::{
     model::{Activation, Shape},
 };
 
+#[cfg(test)]
+#[path = "stabilized_columns.rs"]
+mod stabilized_columns;
+
 pub const WIDTH: usize = 128;
 pub const MAXIMUM_PASSES: usize = 10;
 const RANK: usize = 64;
@@ -31,6 +35,7 @@ pub enum Variant {
     UnnormalizedController,
     NormalizedValues,
     NormalizedProjections,
+    StabilizedProjections,
 }
 
 pub const ORIGINAL: Variant = Variant::UnnormalizedController;
@@ -48,11 +53,15 @@ impl Variant {
 
     // Eight additional gains sit beside the other controls, outside AdamW decay.
     pub fn controller_start(self) -> usize {
-        matrices() + if self == Self::NormalizedProjections { 8 } else { 0 }
+        matrices() + if self.normalizes_projections() { 8 } else { 0 }
+    }
+
+    pub fn normalizes_projections(self) -> bool {
+        matches!(self, Self::NormalizedProjections | Self::StabilizedProjections)
     }
 
     pub fn normalizes_values(self) -> bool {
-        matches!(self, Self::NormalizedValues | Self::NormalizedProjections)
+        self == Self::NormalizedValues || self.normalizes_projections()
     }
 
     pub fn from_index(index: usize) -> Self {
@@ -66,6 +75,7 @@ impl Variant {
             Self::UnnormalizedController => "v7-B3",
             Self::NormalizedValues => "v7-normalized-values",
             Self::NormalizedProjections => "v7-norm-e",
+            Self::StabilizedProjections => "v8-norm-e",
             Self::Feedback { mode, preserve } => {
                 ["v7-A", "v7-B", "v7-C", "v7-D", "v7-E", "v7-F"][mode + 3 * usize::from(preserve)]
             }
@@ -81,7 +91,7 @@ impl Variant {
             let mut directions = data::Random(seed ^ 0x646972656374);
             for _ in 0..8 {
                 weights.extend(random.normals(GATE_MATRIX, 1.0 / 16.0));
-                if self == Self::NormalizedProjections {
+                if self.normalizes_projections() {
                     weights.extend(directions.normals(GATE_MATRIX, 1.0 / 8.0));
                 } else {
                     weights.resize(weights.len() + GATE_MATRIX, 0.0);
@@ -186,6 +196,12 @@ impl Planner {
         let partials = self.reserve(8 * RANK);
         self.backward.push(kernel("sum_groups", &[], 2, &[partials, GRADIENT + matrices()], &[8, RANK as u32]));
         let controller = self.variant.controller_start();
+        // The offset belongs to the whole column, before the square root.
+        let epsilon = match self.variant {
+            Variant::NormalizedProjections => 0.0_f32,
+            Variant::StabilizedProjections => 1.0e-5_f32,
+            _ => unreachable!(),
+        };
         for (start, inputs, copies, spacing, gated) in [
             (shape().q(0), WIDTH, 24, GATE_MATRIX, 0),
             (controller, 2 * WIDTH, 8, 2 * GATE_MATRIX, 0),
@@ -199,7 +215,7 @@ impl Planner {
                 &[gated],
                 copies * inputs / 4,
                 &[start, effective, GRADIENT + start, GRADIENT + effective, matrices(), partials],
-                &[inputs as u32, spacing as u32, scale.to_bits()],
+                &[inputs as u32, spacing as u32, scale.to_bits(), epsilon.to_bits()],
             );
         }
     }
@@ -232,9 +248,10 @@ impl Planner {
         let Some(memory) = previous else { return input };
         let (mode, preserve, normalize_controller) = match self.variant {
             Variant::Feedback { mode, preserve } => (mode, preserve, true),
-            Variant::UnnormalizedController | Variant::NormalizedValues | Variant::NormalizedProjections => {
-                (1, false, false)
-            }
+            Variant::UnnormalizedController
+            | Variant::NormalizedValues
+            | Variant::NormalizedProjections
+            | Variant::StabilizedProjections => (1, false, false),
             Variant::Baseline => unreachable!(),
         };
         let gate = 4 * (layer - 1) + role;
@@ -389,7 +406,7 @@ pub fn record(
         backward: vec![],
     };
     planner.shared(0, parameters);
-    if variant == Variant::NormalizedProjections {
+    if variant.normalizes_projections() {
         planner.prepare_projections();
     }
     let table = planner.reserve(VOCABULARY * WIDTH);

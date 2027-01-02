@@ -4,7 +4,7 @@
 #[instances((0,0),(1,0),(0,1),(1,1))]
 pub unsafe extern "ptx-kernel" fn directions<const REVERSE: usize, const GATED: usize>(
     raw: *const f32, effective: *mut f32, gradient: *mut f32, incoming: *const f32,
-    gains: *const f32, partials: *mut f32, inputs: u32, spacing: u32, scale: f32
+    gains: *const f32, partials: *mut f32, inputs: u32, spacing: u32, scale: f32, epsilon: f32
 ) {
     let (column,lane,matrix,channel,base,start,index,stride,end): (u32,u32,u32,u32,u32,u32,u32,u32,u32);
     let (value,change,squares,product,inverse,factor,projection): (f32,f32,f32,f32,f32,f32,f32);
@@ -30,6 +30,10 @@ pub unsafe extern "ptx-kernel" fn directions<const REVERSE: usize, const GATED: 
     setp.lt.u32(more,index,end);
     if more { bra(measure_column); }
     total(squares);
+    // Add epsilon once after the warp reduction, for both forward and reverse.
+    // Only v7 can take the empty-column branch. In v8 the derivative at zero
+    // is the scaled identity divided by sqrt(epsilon).
+    add.rn.f32(squares,squares,epsilon);
     setp.eq.f32(empty,squares,0.0);
     sqrt.rn.f32(inverse,squares);
     rcp.rn.f32(inverse,inverse);

@@ -79,6 +79,36 @@ impl Nvfp4 {
     }
 }
 
+impl std::str::FromStr for Nvfp4 {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "cover" => Ok(Self::Cover),
+            "weights" => Ok(Self::Weights),
+            "fit" => Ok(Self::Fit),
+            "conditional" => Ok(Self::Conditional),
+            "residual" => Ok(Self::Residual),
+            "triple" => Ok(Self::Triple),
+            "expanded" => Ok(Self::Expanded),
+            "three-levels" => Ok(Self::ThreeLevels),
+            "four-levels" => Ok(Self::FourLevels),
+            "aligned" => Ok(Self::Aligned),
+            "tight" => Ok(Self::Tight),
+            "tapered" => Ok(Self::Tapered),
+            "tight-three" => Ok(Self::TightThree),
+            "tight-four" => Ok(Self::TightFour),
+            "matched" => Ok(Self::Matched),
+            "matched-five" => Ok(Self::MatchedFive),
+            "smooth" => Ok(Self::Smooth),
+            "smooth-tapered" => Ok(Self::SmoothTapered),
+            "integer" => Ok(Self::Integer),
+            "hybrid" => Ok(Self::Hybrid),
+            _ => Err("unsupported --nvfp4 policy"),
+        }
+    }
+}
+
 // One additional word in the existing batch upload. Graph captures must
 // read a different word after each replay, including after a restart.
 pub const DRAW: usize = SCHEDULE + 3;

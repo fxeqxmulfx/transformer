@@ -64,29 +64,7 @@ fn train(arguments: &[OsString]) -> Result<()> {
         let value = options.next().ok_or("missing training option value")?;
         match flag.to_str() {
             Some("--nvfp4") => {
-                let policy = match value.to_str() {
-                    Some("cover") => model::Nvfp4::Cover,
-                    Some("weights") => model::Nvfp4::Weights,
-                    Some("fit") => model::Nvfp4::Fit,
-                    Some("conditional") => model::Nvfp4::Conditional,
-                    Some("residual") => model::Nvfp4::Residual,
-                    Some("triple") => model::Nvfp4::Triple,
-                    Some("expanded") => model::Nvfp4::Expanded,
-                    Some("three-levels") => model::Nvfp4::ThreeLevels,
-                    Some("four-levels") => model::Nvfp4::FourLevels,
-                    Some("aligned") => model::Nvfp4::Aligned,
-                    Some("tight") => model::Nvfp4::Tight,
-                    Some("tapered") => model::Nvfp4::Tapered,
-                    Some("tight-three") => model::Nvfp4::TightThree,
-                    Some("tight-four") => model::Nvfp4::TightFour,
-                    Some("matched") => model::Nvfp4::Matched,
-                    Some("matched-five") => model::Nvfp4::MatchedFive,
-                    Some("smooth") => model::Nvfp4::Smooth,
-                    Some("smooth-tapered") => model::Nvfp4::SmoothTapered,
-                    Some("integer") => model::Nvfp4::Integer,
-                    Some("hybrid") => model::Nvfp4::Hybrid,
-                    _ => return Err("unsupported --nvfp4 policy, run capri-milli-v7 for the list".into()),
-                };
+                let policy = value.to_string_lossy().parse::<model::Nvfp4>()?;
                 if rounding.replace(policy).is_some() {
                     return Err("choose one NVFP4 scale policy".into());
                 }
