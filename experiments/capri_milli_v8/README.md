@@ -98,8 +98,60 @@ counterpart. Relative RMS is $\sqrt{\operatorname{mean}_i\lVert\hat h_i-h\rVert^
 with $h$ the full ordinary gradient
 in the same coordinates. The head gradient changes substantially between
 the first two rows while the total relative rounding error barely moves.
-This is one frozen comparison. No optimizer step was taken and v8 training
-accuracy has not been measured.
+This comparison used frozen weights. The training run below used ordinary
+projection adjoints throughout.
+
+## Does v8 still learn N-Hop Lookup?
+
+**Seed 101 reached six hops at update 11,500.** We stopped the run after
+the 12,000 report, with 101 of 512 seven-hop questions correct. The
+[historical v7 Norm-E run](../capri_milli_v7/README.md#three-paired-kl0-runs-per-architecture)
+on the same seed reached ten hops at update 6,500. The older run used a
+different head epsilon. This partial run leaves final convergence open.
+
+We kept the 30,000-update schedule, original curriculum, KL0 checks,
+AdamW peak rate 0.001 and decay 0.1. Every 250 updates the model attempts
+512 validation questions at the current hop count with five passes.
+At least 461 correct answers advance the next training batch by one hop.
+
+| Hops | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First update above threshold | 500 | 2,000 | 4,500 | 4,750 | 5,000 | 5,500 | 11,500 |
+| Correct out of 512 | 497 | 472 | 465 | 512 | 512 | 462 | 484 |
+
+At update 7,500 the same weights answered 109 of 512 six-hop validation
+questions with five passes, 509 with six and 512 with seven. The fixed test
+has 4,096 questions at each length. The following counts use the same
+checkpoint and test questions with only the inference depth changed.
+
+| Passes | 1–4 hops | 5 | 6 | 7 | 8 | 9 | 10 | Correct out of 40,960 | Accuracy |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 16,384 | 4,095 | 771 | 810 | 851 | 788 | 814 | 24,513 | 59.8462% |
+| 10 | 16,384 | 4,096 | 4,096 | 4,079 | 3,706 | 2,731 | 931 | 36,023 | 87.9468% |
+
+The [frozen workspace](../capri_milli_v7/src/workspace.rs) reuses storage
+after the last consumer of each tensor. This fits ten passes on the 4 GiB
+RTX 3050 Laptop GPU with 148,583,264 bytes of tensor storage including
+KL0 audit capacity. The training process kept its original allocation.
+The ten-pass audit passed on all 640 questions at update 7,500.
+
+To reproduce the snapshot in a fresh run, keep the full schedule and
+copy the eight-byte header and 666,152 FP32 weights before the two AdamW
+moment arrays. The local interrupted run retains its last automatic
+optimizer checkpoint at update 10,000. Its later validation reports are
+in the training log.
+
+```sh
+runner=target/release/capri-milli-v8
+directory=runs/lookup-reproduction-seed-101
+"$runner" train --seed 101 --kl0 --updates 30000 --stop-at 7500 --save "$directory"
+head --bytes=2664616 "$directory/resume.bin" > "$directory/weights-7500.bin"
+for passes in 5 10; do
+    "$runner" evaluate "$directory/weights-7500.bin" --passes "$passes"
+done
+"$runner" kl0 "$directory/weights-7500.bin" --passes 10
+"$runner" train --seed 101 --kl0 --updates 30000 --stop-at 12000 --save "$directory"
+```
 
 ## Reproduction
 

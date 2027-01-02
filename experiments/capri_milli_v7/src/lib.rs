@@ -229,7 +229,7 @@ impl<const STABILIZED_COLUMNS: bool> CapriMilli<STABILIZED_COLUMNS> {
             }
         }
         let (update, _, weights) = engine::read_checkpoint(&path, variant.parameters())?;
-        let plan = workspace::Plan::new(variant, passes, false, false);
+        let plan = workspace::Plan::inference(variant, passes);
         let capacity = [false, true]
             .into_iter()
             .map(|ordered| workspace::Plan::audit(variant, passes, ordered).elements)
