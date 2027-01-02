@@ -1106,6 +1106,13 @@ network solves the table. The condition on continued descent and the
 relation between errors and gradient cost remain open for the original
 seeds.
 
+The [normalized limit theorem](normalized_limit.md) gives a necessary
+condition if the effective parameters converge. For each group the
+limiting effective derivative must vanish in the interior or be a
+nonpositive multiple of the unit direction on the boundary. This rules
+out convergence to the particular bad boundary point constructed from
+seed 839559434. It leaves open convergence of the effective parameters.
+
 From the repository root, check the statements and their dependencies with
 
 ```sh

@@ -254,3 +254,7 @@ Its square root exceeds $3.19\cdot10^{-5}$. The derivative of the
 direction map is $(I-q_iq_i^\top)/\|w_i\|$, so some
 $(I-q_iq_i^\top)h_i(q)$ is nonzero. This is consistent with the
 vanishing **raw** gradient in (1), which has a factor $\sqrt{s_i/a_i}$.
+The [necessary limit condition](normalized_limit.md) therefore rules
+out this point as the limit of any real GD trajectory starting with
+finite weights on this split. The obstruction to a uniform deadline
+on the full sublevel still applies.
