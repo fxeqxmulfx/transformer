@@ -2487,6 +2487,18 @@ nonpositive multiple of the unit direction on the boundary. This rules
 out convergence to the particular bad boundary point constructed from
 seed 839559434. It leaves open convergence of the effective parameters.
 
+The [angular stationarity argument](angular_stationarity.md) allows
+many accumulation points. With any sufficiently small constant rate
+the training loss gap to its limit is $O(t^{-1/2})$, and the gradient
+multiplied group by group by the corresponding radius is $O(t^{-1/8})$.
+Consequently even a subsequence cannot approach that bad boundary
+point. The argument also works under sufficient decrease on a tail of
+blocks of bounded length. It uses analytic curve selection. The
+[window theorem](solution_set.md#4-can-time-averages-settle-the-original-predictions)
+in Lean allows different favorable times for each comparison if the
+gradient vanishes. Neither argument shows that the original seeds
+reach only components with correct answers.
+
 From the repository root, check the statements and their dependencies with
 
 ```sh

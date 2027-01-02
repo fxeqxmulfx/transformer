@@ -11,9 +11,11 @@ nonzero tangential derivative. There is a second restriction on the sign
 of the radial derivative. Together they imply the first-order conditions
 for minimizing the training loss on the product of closed balls.
 
-This result assumes convergence of the effective weights. It does not
-establish that convergence or exclude visits along a subsequence. The
-argument uses real arithmetic.
+This radial sign result assumes convergence of the effective weights.
+A [second proof for all accumulation points](angular_stationarity.md)
+removes that assumption for the tangential conclusion under sufficient
+descent, including all sufficiently small constant steps. Both
+arguments use real arithmetic.
 
 ## What does one group tell us?
 

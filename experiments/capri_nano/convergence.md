@@ -9,7 +9,7 @@ $\eta>0$ for the entire run. There is no decay, momentum or learning
 rate schedule. The flags `optimizer=sgd batch=full` implement
 deterministic gradient descent (GD). We ask whether **each seed admits a
 rate** giving both guarantees. The experiments compare separate runs at
-1, 0.5 and 2.
+0.1, 0.5, 1 and 2.
 
 The two mathematical goals concern the same continued trajectory.
 
@@ -23,8 +23,14 @@ The two mathematical goals concern the same continued trajectory.
 
 The [fixed-rate proof](fixed_rate.md) establishes the second goal
 for every training list and every initial point throughout a common
-interval of sufficiently small positive rates. The first goal and
-the joint guarantee remain open.
+interval of sufficiently small positive rates. In that interval
+the [angular stationarity proof](angular_stationarity.md) shows that
+every accumulation point of the normalized weights is stationary
+along every sphere it touches and in every interior group. The set of
+accumulation points is connected. It may contain many solutions.
+For [temporal averages](solution_set.md) a positive uniform late
+margin suffices for the original network. The first goal and the joint
+guarantee remain open.
 
 The **experimental** target is the first simultaneous hit by 100,000
 updates. This allows subsequent errors. [Seed 839559434](README.md#which-seed-missed-the-deadline)
