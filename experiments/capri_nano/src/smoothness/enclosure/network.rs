@@ -14,6 +14,8 @@ static INPUT_SCALE: LazyLock<Interval> = LazyLock::new(|| Interval::point(2 * SC
 
 mod extended;
 pub(in crate::smoothness) use extended::report as extended_report;
+mod mean;
+pub(in crate::smoothness) use mean::report as mean_forward;
 mod segment;
 pub(super) use segment::line_gradient;
 mod tangent;

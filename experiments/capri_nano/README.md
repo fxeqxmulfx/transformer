@@ -1516,6 +1516,66 @@ target/checked/release/capri-nano smoothness action=window-reserve directory="$c
   radius_units=17592186044416 > "$continued/window-reserve-1.csv" 2> "$continued/window-reserve-1.log"
 ```
 
+#### Can a window solve the task even if every state fails?
+
+Yes. Seed 571 at rate 0.1 first solves at 6,367. At epochs
+6,138–6,145 the full-table error counts are respectively **1, 1, 1,
+1, 4, 514, 2,279 and 5,830**. The mean scores over these eight states
+already solve every pair. With seven states (6,138–6,144) the held-out
+input (1, 17) loses to class 20 by more than 0.20228. Including the
+eighth state, the same input is the tightest one, now against class 16.
+
+At state $t$ write $H_t$ for the array of last hidden vectors and
+$E_t$ for the normalized, rescaled tied classifier table. Each logit
+array is $H_t E_t^\top$. Put a bar over a quantity to denote the mean
+over these eight epochs. Compare averaging before and after different
+parts of the calculation.
+
+| Diagnostic on 6,138–6,145 | Training errors | Held-out errors | Minimum training margin | Minimum held-out margin |
+| --- | ---: | ---: | ---: | ---: |
+| $\overline{H_t E_t^\top}$ | 0 | 0 | +0.577811 | +0.073524 |
+| $\bar H\bar E^\top$ | 0 | 0 | +0.550189 | +0.069281 |
+| $\bar H E_{6138}^\top$ | 0 | 0 | +0.558559 | +0.101100 |
+| $\bar H E_{6145}^\top$ | 0 | 1 | +0.517385 | −0.166954 |
+| Single forward pass at $\bar w$ | 98 | 134 | −1.960371 | −2.601974 |
+
+The mean scores differ from the product of the two means by
+$\overline{(H_t-\bar H)(E_t-\bar E)^\top}$, by expanding and using
+linearity of averaging. Here the first classifier can already read
+the mean representation correctly without this covariance. The
+last classifier misses one held-out row on the same representation.
+The averaged raw weights yield 232 errors. All combinations are
+post-training diagnostics. The experiment keeps the original tied
+classifier in every training step.
+
+The [interval forward passes](src/smoothness/enclosure/network/mean.rs)
+resolve all ten split and method combinations, allowing independent
+coordinate perturbations up to $2^{-52}$ around each saved weight.
+Margins above are rounded. For example the minimum eight-state mean
+margin lies between 0.07352372 and 0.07352374. The single-epoch counts
+use separate intervals at the exact saved weights. The window was
+found in a scan of epochs 5,800–6,367. Only one of 561 eight-state
+windows there solved all inputs. None of the 57 means of length 512
+did. Each of those 57 missed only (1, 17). This example shows how a
+time average can cross the classification boundary early. It does
+not give a late reserve on every window as required by the
+[window theorem](solution_set.md#4-can-time-averages-settle-the-original-predictions).
+
+```sh
+directory=runs/addition-tenth-rate-first-solution-100000
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+binary=target/checked/release/capri-nano
+"$binary" solution-set directory="$directory" learning_rate=0.1 seeds=571 \
+  snapshot_epochs="$(seq -s, 1 6367)" > "$directory/checked-distance-571.csv" 2> "$directory/checked-distance-571-windows.csv"
+target/release/capri-nano additive-spectrum quantity=mean-scores directory="$directory" seeds=571 \
+  start=5800 through=6367 windows=1,2,4,8,16,32,47,64,128,192,256,384,512 > "$directory/mean-571.csv"
+"$binary" smoothness action=loss-levels directory="$directory" seeds=571 epochs="$(seq -s, 6138 6145)"
+"$binary" smoothness action=window-reserve directory="$directory" seeds=571 start=6138 through=6145 \
+  states=8 reserve_units=4951760157141521099596496896 radius_units=17592186044416
+"$binary" smoothness action=mean-forward directory="$directory" seeds=571 \
+  start=6138 through=6145 radius_units=17592186044416
+```
+
 #### Can the exact architecture solve addition using one frequency pair?
 
 Yes. The [explicit construction](character_construction.md) uses the

@@ -15,6 +15,7 @@ pub(super) mod loss_levels;
 pub(super) mod margin_step;
 mod network;
 pub(super) use network::extended_report;
+pub(super) use network::mean_forward;
 #[cfg(test)]
 mod tests;
 pub(super) mod window_reserve;
