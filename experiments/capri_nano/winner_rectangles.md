@@ -199,6 +199,18 @@ For $D=27{,}550$ we get $18{,}432<27{,}550\le27{,}648$, hence three
 wrong predictions. The argument uses no information about which cells
 went wrong.
 
+The [Lean count theorem](../../src/Transformer/Rotate90/CapriNanoVersionTwo/SparseMoment.lean)
+allows some observed errors too. Choose any budget $b\le15-r$.
+If $D<(b+1)\cdot96(96-b)$ then $D<124{,}416$, because the difference
+between the two thresholds is $96(15-b)(80-b)$. Thus $m\le52$ by
+averaging. If $b+1\le m\le52$ then
+$m(97-m)-(b+1)(96-b)=(m-b-1)(96-b-m)\ge0$, contradicting (5).
+So $m\le b$, and the erasure argument identifies the table. At
+$b=10$ we obtain the exact ceiling formula even if $r\le5$. Lean
+expresses the ceiling as integer division of $4D+36{,}863$ by
+$36{,}864$. Its inputs are the training pattern conditions, the
+predicted table and the bounds on training errors and violations.
+
 The threshold for guaranteeing at most 15 errors is sharp. In the
 actual split of seed 1,094,238,549, row 74 has 16 observations and 81
 unseen entries. Start with the true table. Increase $k$ of these unseen
