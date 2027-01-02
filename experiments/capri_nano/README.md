@@ -347,6 +347,75 @@ target/release/capri-nano smoothness action=blocks directory="$directory" coeffi
   seeds="$seeds" save_boundaries=true > "$directory/blocks-sequential.csv"
 ```
 
+#### Which of the 500 runs missed the deadline?
+
+Include seeds 0–255, the tuning seed 421, the largest 32-bit seed,
+the first-row radial witness, all 16 low-count splits selected from
+the first million seeds and the 225 group witnesses. These are 500
+distinct seeds. The selection deliberately includes extreme cases,
+so the observed fraction is unsuitable for estimating a success
+probability over random seeds.
+
+* **499 runs solved the table.** Among those hits the median epoch
+  was 1,229, the 90th percentile was 3,573 and the 99th was 15,244
+  (ranks 250, 450 and 495). The range was 495 to 19,240. The only
+  miss was [seed 839559434](#which-seed-missed-the-deadline).
+* The scalar check recomputed 500 terminal tables and checked the
+  structure and recorded gaps of 1,075,629 consecutive failure
+  witnesses. The extra witness comes from the missed terminal state.
+  KL0 passed on 1,075,628 × 4,704 = 5,059,754,112 training examples.
+  The [full replay](#checking-the-first-hit) with interval verification
+  of every witness was done separately for the miss.
+* All 500 prefixes admit [descent blocks](#how-long-do-the-blocks-need-to-be-at-rate-one)
+  at coefficient 1/128. The median smallest block limit was 178, the
+  largest was 2,392 on seed 195. Every run increased its loss at least
+  once, with 108,691 increases in total. On 270 runs some starting
+  state had no qualifying end in the prefix. A valid partition
+  skipped such states. The missed run needs a block limit of only 190.
+* The four leading frequency pairs account for at least 99.35% of
+  the aligned mean profile's energy at all 499 hits. Retaining only
+  these pairs in each logit vector preserves all answers in 112 cases,
+  and removing them preserves all answers in zero. At the missed
+  endpoint their share was 97.93%. Its training profile gap of
+  12.2958 exceeded even the largest first-hit gap of 11.6778 (seed 41).
+  The stopping epochs differ. This comparison supplies no universal
+  threshold. The [rectangle test](#can-the-winners-alone-expose-the-last-few-errors)
+  identified the exact error count on all 500 terminal tables.
+
+Generate the [split and radius](#which-seeds-should-stress-the-two-claims)
+and [group](#how-small-can-any-of-the-225-groups-start) selections
+first. In a fresh run directory use the same full-batch GD command
+for every member. The last four commands select only this cohort if
+other seeds are present.
+
+```sh
+selection=runs/addition-first-solution-100000
+directory=runs/addition-unit-rate-first-solution-100000
+seeds=$({
+  seq 0 255
+  printf '%s\n' 421 4294967295
+  awk -F, 'FNR>1 {print $3}' "$selection/initial-radius.csv"
+  awk -F, 'FNR>1 {print $1}' "$selection/selection.csv"
+  awk -F, 'FNR>1 {print $5}' "$selection/initial-groups.csv"
+} | sort -nu | paste -sd, -)
+for seed in $(printf '%s\n' "$seeds" | tr ',' ' '); do
+  folder="$directory/seed-$seed"
+  mkdir -p "$folder"
+  target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+    seed="$seed" schedule=constant learning_rate=1 weight_decay=0 optimizer=sgd batch=full \
+    stop=solution budget=100000 history=true directory="$folder" \
+    > "$folder/scores.csv" 2> "$folder/training.log" || exit 1
+done
+target/release/capri-nano verify-solutions directory="$directory" seeds="$seeds" learning_rate=1 \
+  > "$directory/audit-500.csv"
+target/release/capri-nano smoothness action=blocks directory="$directory" seeds="$seeds" \
+  coefficient_power=7 save_boundaries=true > "$directory/blocks-500.csv"
+target/release/capri-nano additive-spectrum directory="$directory" seeds="$seeds" epochs=terminal \
+  > "$directory/characters-500.csv"
+target/release/capri-nano additive-spectrum directory="$directory" seeds="$seeds" epochs=terminal \
+  quantity=rectangles > "$directory/rectangles-500.csv"
+```
+
 #### How long do the blocks need to be at rate one?
 
 Let `F` denote the recorded mean training loss and `g` the recorded
