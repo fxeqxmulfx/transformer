@@ -135,7 +135,7 @@ gives 100,000 gradients and 100,001 wrong answers. The default budget of
 #### Which constant step should the all-seed experiment use?
 
 Only seed 421 entered the rate comparison. We retained the original
-split, variance 1/32, full-batch SGD, zero decay, four residual blocks
+split, variance 1/32, gradient descent (GD), zero decay, four residual blocks
 and tied readout. The tuning cap was 1,000 epochs. In the preliminary
 runs that went farther, only the first 1,000 epochs enter this comparison.
 The 80 rates below all reached a first solution or were checked through
@@ -453,13 +453,48 @@ only some witnesses fit in the output.
 These counts concern the split alone. They say nothing about when the
 network gets a particular pair right.
 
+#### Can the observed pairs determine every additive character?
+
+View a training pair as an edge between a left and a right token.
+The [additive kernel theorem](../../src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean)
+relates unique minimum-nuclear-norm recovery of each character to two
+tests on this graph. Is it connected? Can we choose 97 training pairs
+that use each left and each right token exactly once?
+
+The kernel checks that every row shares a column with row zero. This
+joins all left tokens. A perfect matching then joins all right tokens
+too. To find one, give each row its first unused neighboring column.
+Keep up to eight unmatched rows. Replay the same greedy edges once.
+When an unmatched row can take the column of a matched row that has
+another, unused neighbor, give it that column and move the matched row
+to its unused neighbor. Each change uses a distinct original edge and
+a distinct unused column, so it adds one match without losing any.
+
+If either test is inconclusive, or a draw could need rejection, the
+[host](src/coverage/graph.rs) regenerates the split, checks reachability
+and uses a full augmenting path search. It stops on any counterexample.
+The host also checks the device's greedy deficit and flags on the 643
+validation seeds and at every launch boundary. A unit test compares
+matching against all 24 permutations for each of the 65,536 binary
+4-by-4 patterns.
+
+| Seed range | Connected with a perfect matching | Greedy alone | Reassigned | Full search needed | Largest greedy deficit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 to 1,048,575 | 1,048,576 | 302,973 | 745,603 | 0 | 4 |
+
+The integer scan tests the graph hypotheses. The Lean theorem applies
+to the resulting pattern. The [Fourier analysis](additive_spectrum.md)
+separates this recovery problem from the training dynamics of GD.
+
 ```sh
 directory=runs/addition-first-solution-100000/coverage
 mkdir -p "$directory"
 cargo build --release --locked
-target/release/capri-nano split-coverage from=0 to=1048575 count=3 > "$directory/pilot-check.csv"
+cargo test --release --locked coverage
+target/release/capri-nano split-coverage from=0 to=1048575 count=3 \
+  > "$directory/graph-final-pilot.csv" 2> "$directory/graph-final-pilot.log"
 target/release/capri-nano split-coverage from=0 to=4294967295 count=64 \
-  > "$directory/every-seed.csv" 2> "$directory/every-seed.log"
+  > "$directory/all-graphs.csv" 2> "$directory/all-graphs.log"
 ```
 
 #### How small can any of the 225 groups start?

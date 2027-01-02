@@ -130,6 +130,31 @@ pub(super) mod kernels {
         let answers: [u32; 28];
         let raw: [u32; 4];
         let row: [u32; 4];
+        // Two passes use the same greedy edges. Keep the last eight
+        // unmatched rows for disjoint length-three augmentations.
+        let (anchor, available, unused, held, chosen): ([u32; 4], [u32; 4], [u32; 4], [u32; 32], [u32; 4]);
+        let (pass, needs_check, unmatched, repaired, overlap, used, choices, isolated, freed): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        mov.u32(pass, 0);
+        mov.u32(needs_check, 0);
+        mov.u32(unmatched, 0);
+        mov.u32(repaired, 0);
+        for part in 0..4 {
+            mov.u32(anchor[part], 0);
+            mov.u32(unused[part], 0);
+        }
+        for entry in 0..32 {
+            mov.u32(held[entry], 0);
+        }
         let (left, minimum_left, maximum_left, start_bit, shift, complement, ones, total): (
             u32,
             u32,
@@ -148,11 +173,16 @@ pub(super) mod kernels {
         mov.u32(minimum_left, 97);
         mov.u32(maximum_left, 0);
         mov.u32(total, 0);
+        label(start_pass);
+        for part in 0..3 {
+            mov.u32(available[part], 0xffffffff);
+        }
+        mov.u32(available[3], 1);
         mov.u32(left, 0);
         label(count_row);
         setp.ge.u32(branch, left, 97);
         if branch {
-            bra(finish_counts);
+            bra(finish_pass);
         }
         mul.lo.u32(start_bit, left, 97);
         shr.u32(slot, start_bit, 5);
@@ -181,10 +211,63 @@ pub(super) mod kernels {
                 and.b32(row[part], row[part], 1);
             }
             popc.b32(temporary, row[part]);
+            setp.gt.u32(branch, temporary, 32);
+            if branch {
+                bra(invalid);
+            }
+            setp.gt.u32(branch, ones, 96);
+            if branch {
+                bra(invalid);
+            }
             add.u32(ones, ones, temporary);
+        }
+        // Grab the lowest available neighbor. Subtracting the mask
+        // from zero and intersecting isolates its least significant bit.
+        mov.u32(used, 0);
+        for part in 0..4 {
+            and.b32(choices, row[part], available[part]);
+            neg.s32(isolated, choices);
+            and.b32(isolated, isolated, choices);
+            setp.eq.u32(branch, used, 0);
+            selp.u32(chosen[part], isolated, 0, branch);
+            xor.b32(available[part], available[part], chosen[part]);
+            or.b32(used, used, chosen[part]);
+        }
+        setp.ne.u32(branch, pass, 0);
+        if branch {
+            bra(repair);
+        }
+        setp.eq.u32(branch, left, 0);
+        mov.u32(overlap, 0);
+        for part in 0..4 {
+            selp.u32(anchor[part], row[part], anchor[part], branch);
+            and.b32(temporary, anchor[part], row[part]);
+            or.b32(overlap, overlap, temporary);
+        }
+        setp.eq.u32(branch, overlap, 0);
+        if branch {
+            mov.u32(needs_check, 1);
+        }
+        setp.ge.u32(branch, unmatched, 97);
+        if branch {
+            bra(invalid);
+        }
+        setp.eq.u32(branch, used, 0);
+        if branch {
+            add.u32(unmatched, unmatched, 1);
+        }
+        for entry in 0..28 {
+            selp.u32(held[31 - entry], held[27 - entry], held[31 - entry], branch);
+        }
+        for part in 0..4 {
+            selp.u32(held[part], row[part], held[part], branch);
         }
         min.u32(minimum_left, minimum_left, ones);
         max.u32(maximum_left, maximum_left, ones);
+        setp.gt.u32(branch, total, 4704);
+        if branch {
+            bra(invalid);
+        }
         add.u32(total, total, ones);
 
         // Before row a, counter b must stand for the answer a+b. Advance
@@ -210,8 +293,67 @@ pub(super) mod kernels {
                 mov.u32(carry_answers, next_carry);
             }
         }
+        bra(next_row);
+
+        // A held row can take the chosen column of this row if this
+        // row can in turn take a column that no greedy edge used.
+        label(repair);
+        mov.u32(overlap, 0);
+        mov.u32(freed, 0);
+        for part in 0..4 {
+            and.b32(temporary, held[part], chosen[part]);
+            or.b32(overlap, overlap, temporary);
+            and.b32(choices, row[part], unused[part]);
+            neg.s32(isolated, choices);
+            and.b32(isolated, isolated, choices);
+            setp.eq.u32(branch, freed, 0);
+            selp.u32(chosen[part], isolated, 0, branch);
+            or.b32(freed, freed, chosen[part]);
+        }
+        setp.eq.u32(branch, overlap, 0);
+        if branch {
+            bra(next_row);
+        }
+        setp.eq.u32(branch, freed, 0);
+        if branch {
+            bra(next_row);
+        }
+        for part in 0..4 {
+            xor.b32(unused[part], unused[part], chosen[part]);
+        }
+        for entry in 0..28 {
+            mov.u32(held[entry], held[entry + 4]);
+        }
+        setp.ge.u32(branch, repaired, 8);
+        if branch {
+            bra(invalid);
+        }
+        add.u32(repaired, repaired, 1);
+        setp.eq.u32(branch, repaired, unmatched);
+        if branch {
+            bra(finish_counts);
+        }
+        label(next_row);
         add.u32(left, left, 1);
         bra(count_row);
+        label(finish_pass);
+        setp.eq.u32(branch, unmatched, 0);
+        if branch {
+            bra(finish_counts);
+        }
+        setp.gt.u32(branch, unmatched, 8);
+        if branch {
+            bra(finish_counts);
+        }
+        setp.ne.u32(branch, pass, 0);
+        if branch {
+            bra(finish_counts);
+        }
+        for part in 0..4 {
+            mov.u32(unused[part], available[part]);
+        }
+        mov.u32(pass, 1);
+        bra(start_pass);
         label(finish_counts);
         setp.ne.u32(branch, total, 4704);
         if branch {
@@ -267,6 +409,18 @@ pub(super) mod kernels {
             }
             or.b64(result, result, wide);
         }
+        // The last two bytes report the greedy deficit and any test
+        // requiring a full graph search on the host.
+        setp.ne.u32(branch, unmatched, repaired);
+        if branch {
+            or.b32(needs_check, needs_check, 2);
+        }
+        cvt.u64.u32(wide, unmatched);
+        shl.b64(wide, wide, 48);
+        or.b64(result, result, wide);
+        cvt.u64.u32(wide, needs_check);
+        shl.b64(wide, wide, 56);
+        or.b64(result, result, wide);
         bra(store);
         label(rejected);
         mov.u64(result, 0xffffffffffffffff);

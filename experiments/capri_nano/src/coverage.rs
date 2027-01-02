@@ -6,6 +6,7 @@ use std::collections::BinaryHeap;
 use std::time::Instant;
 
 mod device;
+mod graph;
 
 const CHUNK: usize = 65_536;
 const ROLES: [&str; 3] = ["left", "right", "answer"];
@@ -28,10 +29,8 @@ fn unpack(seed: u32, packed: u64) -> Outcome<[u8; 6]> {
     if packed == u64::MAX {
         return Ok(reference(seed).map(|entry| entry.0));
     }
-    let [left, right, answer, left_maximum, right_maximum, answer_maximum, high, highest] = packed.to_le_bytes();
-    if high != 0
-        || highest != 0
-        || [left, right, answer].into_iter().any(|minimum| minimum > 48)
+    let [left, right, answer, left_maximum, right_maximum, answer_maximum, _, _] = packed.to_le_bytes();
+    if [left, right, answer].into_iter().any(|minimum| minimum > 48)
         || [left_maximum, right_maximum, answer_maximum].into_iter().any(|maximum| !(49..=97).contains(&maximum))
     {
         return Err(format!("invalid split frequencies at seed {seed}: {packed:#x}").into());
@@ -73,11 +72,13 @@ impl Scanner {
     }
 
     fn validate(&self) -> Outcome {
+        let mut checks = graph::Checks::default();
         for (first, count) in [(0, 513), (u32::MAX - 128, 129), (1_084_097_949, 1)] {
             for (offset, packed) in self.collect(first, count)?.into_iter().enumerate() {
                 let seed = first + offset as u32;
                 let expected = reference(seed).map(|entry| entry.0);
                 let measured = unpack(seed, packed)?;
+                checks.verify(seed, packed, true)?;
                 if measured != expected || packed == u64::MAX {
                     return Err(format!("split {seed}: obtained {measured:?} but expected {expected:?}").into());
                 }
@@ -100,6 +101,7 @@ pub fn report(arguments: &[String]) -> Outcome {
     let mut histogram = [[0_u64; P + 1]; 6];
     let started = Instant::now();
     let mut fallbacks = 0_u64;
+    let mut checks = graph::Checks::default();
     let mut start = u64::from(first);
     let end = u64::from(last) + 1;
     let mut next_report = start + (1 << 25);
@@ -109,6 +111,7 @@ pub fn report(arguments: &[String]) -> Outcome {
         for (offset, packed) in results.into_iter().enumerate() {
             let seed = start as u32 + offset as u32;
             let minima = unpack(seed, packed)?;
+            checks.verify(seed, packed, offset == 0)?;
             fallbacks += u64::from(packed == u64::MAX);
             if offset == 0 && minima != reference(seed).map(|entry| entry.0) {
                 return Err(format!("incorrect coverage at launch boundary {seed}").into());
@@ -132,6 +135,13 @@ pub fn report(arguments: &[String]) -> Outcome {
             next_report += 1 << 25;
         }
     }
+    if checks.greedy + checks.repaired + checks.searched != end - u64::from(first) {
+        return Err("missing graph certificates".into());
+    }
+    eprintln!(
+        "All training graphs are connected with a perfect matching. Greedy {}, repaired {}, full search {}, largest greedy deficit {}.",
+        checks.greedy, checks.repaired, checks.searched, checks.largest_deficit
+    );
     println!("split,role,seeds,minimum_frequency,seed,token,seeds_at_frequency");
     for (index, queue) in best.into_iter().enumerate() {
         if histogram[index].iter().sum::<u64>() != end - u64::from(first) {

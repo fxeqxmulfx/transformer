@@ -127,9 +127,12 @@ and Parseval's identity against the recorded binary64 scores.
 [Theorem E](../../src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean)
 says that for a unit-modulus rank-one target, unique minimum-nuclear-norm
 recovery from the observed entries is equivalent to connectivity of the
-row–column graph and the presence of a perfect matching. This applies
-to every additive character above. Nano v2 optimizes cross-entropy with
-a tied readout and no weight decay. Showing that its trajectory learns
-the needed phases and controls the residuals is a separate problem.
+row–column graph and the presence of a perfect matching. The specialization
+`forall_isMinOn_addKernel_iff_connected` applies to every additive character
+above. Both tests passed for the [first 1,048,576 training graphs](README.md#can-the-observed-pairs-determine-every-additive-character).
+
+Nano v2 uses gradient descent (GD) on cross-entropy with a tied readout
+and no weight decay. Showing that its trajectory learns the needed phases
+and controls the residuals is a separate problem.
 The [descent criteria](convergence.md) describe what must also be
 controlled to establish the gradient limit.

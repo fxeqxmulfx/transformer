@@ -5,8 +5,10 @@ split and Box–Muller weights of variance $1/32$. Let $S$ be the first 4,704
 pairs and $F$ their mean cross-entropy. Use the tied, width-32, four-block
 residual model. Write $g_t=\nabla F(\theta_t)$ and
 $\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with **$\eta=1$**. There is
-no decay, momentum or learning rate schedule. The arguments keep $\eta$
-explicit so they cover the earlier $\eta=0.1$ experiment too.
+no decay, momentum or learning rate schedule. The flags
+`optimizer=sgd batch=full` implement deterministic gradient descent (GD).
+The arguments keep $\eta$ explicit so they cover the earlier $\eta=0.1$
+experiment too.
 
 The proposed joint result has two different quantifiers in time.
 
