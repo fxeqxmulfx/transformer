@@ -1,6 +1,7 @@
 //! Which additive characters explain the tied Nano v2 scores?
 //! The ranking uses the training split only. A projection changes no weights.
 mod characters;
+mod forecast;
 mod gradient;
 mod scores;
 #[cfg(test)]
@@ -27,7 +28,7 @@ struct Projection {
 }
 
 fn project(rows: &[Profile], modes: &[Mode]) -> Outcome<Vec<Projection>> {
-    let mut results = vec![Projection { power: 0.0, retained: 0, removed: 0, margin: f64::INFINITY }; PAIRS];
+    let mut results = vec![Projection { power: 0.0, retained: 0, removed: 0, margin: f64::INFINITY }; modes.len()];
     for row in rows {
         let mut projection = [0.0; P];
         for (mode, result) in modes.iter().zip(&mut results) {
@@ -44,7 +45,9 @@ fn project(rows: &[Profile], modes: &[Mode]) -> Outcome<Vec<Projection>> {
                 .fold(f64::NEG_INFINITY, f64::max);
             result.removed += usize::from(row[0] - projection[0] > competing);
         }
-        if projection.iter().zip(row).any(|(reconstructed, value)| (reconstructed - value).abs() > 1e-10) {
+        if modes.len() == PAIRS
+            && projection.iter().zip(row).any(|(reconstructed, value)| (reconstructed - value).abs() > 1e-10)
+        {
             return Err("Fourier inversion failed".into());
         }
     }
@@ -144,7 +147,8 @@ pub fn report(arguments: &[String]) -> Outcome {
     let gradients = match list::<String>(arguments, "quantity", "scores")[0].as_str() {
         "scores" => false,
         "gradient" => true,
-        _ => return Err("choose quantity=scores or quantity=gradient".into()),
+        "forecast" => return forecast::report(directory, &seeds, arguments),
+        _ => return Err("choose quantity=scores, quantity=gradient or quantity=forecast".into()),
     };
     if gradients {
         println!("{}", gradient::HEADER);

@@ -316,6 +316,47 @@ epoch 600 to 66.23% at 700 and 86.94% at 767. On seed 41 the four
 leading pairs at epoch 100 are 36, 35, 33 and 15. At its first solution
 at 19,240 the same set appears in the order 35, 36, 15 and 33.
 
+#### How early can we identify the eventual frequencies?
+
+For each seed choose four pairs by the training profile at initialization,
+epoch 100 or the first strict solution. Apply each fixed choice to the
+**first solution's** logits. The [forecast comparison](src/additive_spectrum/forecast.rs)
+checks the two training configurations, KL0 totals and byte equality
+of the early score, gradient and failure logs with their longer prefixes.
+It uses held-out scores only for evaluation.
+
+Across seeds 0 through 127, the network itself was still at 8,461
+correct held-out predictions out of 128 × 4,705 at epoch 100. Each
+intervention below scores 128 × 9,409 = 1,204,352 rows. The energy
+column averages the share of the full aligned profile across seeds.
+The leader is the strongest training frequency pair at the first hit.
+
+| Selection time | Seeds including the leader | Mean aligned energy | Correct when kept | Correct when removed | Seeds still perfect when kept |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initialization | 10 | 9.45% | 78,111 | 1,085,706 | 0 |
+| Epoch 100 | 117 | 89.98% | 1,069,780 | 113,780 | 10 |
+| First solution | 128 | 99.98% | 1,203,697 | 14,482 | 30 |
+
+Early concentration is a tendency. Seed 22's four early choices cover
+only 5.55% of the aligned energy at its first solution. Even knowing
+the leading four pairs at the solution does not generally preserve
+every prediction.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+early=runs/addition-unit-rate-early-100
+for seed in $(seq 0 127); do
+  prefix="$early/seed-$seed"
+  mkdir -p "$prefix"
+  target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+    seed="$seed" schedule=constant learning_rate=1 weight_decay=0 optimizer=sgd batch=full \
+    stop=solution budget=100 history=true directory="$prefix" \
+    > "$prefix/scores.csv" 2> "$prefix/training.log" || exit 1
+done
+target/release/capri-nano additive-spectrum quantity=forecast seeds="$(seq -s, 0 127)" \
+  directory="$directory" early_directory="$early" > "$early/forecast-exploration.csv"
+```
+
 #### How much of the additive signal reaches the GD step?
 
 Each cosine centered on the answer would improve the loss if we
