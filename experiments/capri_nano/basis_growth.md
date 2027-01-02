@@ -148,3 +148,74 @@ sum of (4) over each reported interval. The classification results and
 the seed selection are described in the [experiment](README.md#which-part-of-gd-builds-the-basis).
 These finite identities give no monotonicity or eventual classification
 theorem for the full GD trajectory.
+
+## 4. Can the strongest frequencies change when the surface is smoothed?
+
+Follow the strongest $r$ pairs of the **current** effective table $U$.
+A tie or a change of rank can produce a corner. For a fixed selection
+$S\subseteq\{1,\ldots,48\}$, take its absolute power
+
+$$
+Q_S(U)=2\sum_{k\in S}\|\widehat U_k\|^2. \tag{5}
+$$
+
+The real and imaginary parts of every Fourier component are linear.
+Expanding the squares for any table displacement $D$ gives
+
+$$
+Q_S(U+D)-Q_S(U)
+=\underbrace{4\sum_{k\in S}\operatorname{Re}
+\langle\widehat U_k,\widehat D_k\rangle}_{W_S(U,D)}+Q_S(D).
+\tag{6}
+$$
+
+The same expansion with $a+b=1$ gives the exact gap
+
+$$
+aQ_S(U)+bQ_S(V)-Q_S(aU+bV)=abQ_S(U-V). \tag{7}
+$$
+
+For nonnegative $a,b$ this is nonnegative. What happens if the two
+tables have completely different leading pairs? Take the selection
+that maximizes the power at their mixture. Apply (7) with **this same
+selection** at both endpoints. Each endpoint's own selection can only
+increase its power. This proves convexity of
+
+$$
+Q_r(U)=\max_{|S|=r}Q_S(U),\qquad 0\le r\le48. \tag{8}
+$$
+
+Translating both endpoints by $H_j$ also translates their mixture
+by $H_j$. Adding these inequalities with fixed nonnegative weights
+proves convexity of the finite sum
+
+$$
+U\longmapsto\sum_j\mu_j Q_r(U+H_j),\qquad \mu_j\ge0. \tag{9}
+$$
+
+Weights summing to one give an average. The shifts must be fixed as
+$U$ varies. Data-dependent GD paths generally violate this condition.
+
+For a block of any length $h$, set $U=U_t$, $D=U_{t+h}-U_t$ and
+choose $S$ among the maximizers at the **start**. Adding and subtracting
+$Q_S(U+D)$ in (6) yields
+
+$$
+Q_r(U+D)-Q_r(U)
+=W_S(U,D)+Q_S(D)+[Q_r(U+D)-Q_S(U+D)]. \tag{10}
+$$
+
+Both terms after the linear work are nonnegative. In particular,
+$W_S(U,D)>0$ suffices for an increase. The work can be negative.
+Convexity alone gives no sign for it. A loss gradient points downhill
+for the loss to first order, and its action on this different function
+requires a separate estimate.
+
+The Lean development checks [the secant of the tied normalization](../../src/Transformer/Rotate90/CapriNanoVersionTwo/TableDisplacement.lean),
+[fixed selections](../../src/Transformer/Rotate90/CapriNanoVersionTwo/BasisEnergy.lean)
+and [the maximum and its translations](../../src/Transformer/Rotate90/CapriNanoVersionTwo/BasisSelection.lean).
+Frequency index zero in Lean denotes the pair $k=1$. The final bound
+also instantiates (10) for one actual full-gradient step. The convexity
+variable throughout (5)–(10) is the effective table. The normalized
+fraction $Q_r/\sum_kP_k$, the loss in the raw weights and the time
+series $t\mapsto Q_r(U_t)$ require separate analysis.

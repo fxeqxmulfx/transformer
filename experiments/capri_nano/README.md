@@ -1237,6 +1237,23 @@ pair's amplitude. In 227 of the 690 cases the actual power decreases.
 The classifier and input contributions have opposite signs 688 times.
 The selection of the three pairs is retrospective.
 
+Repeat the selection separately for 16 consecutive seeds at rate 1
+and three harder cases at rate 0.1. The net gain in the eventual
+three strongest pairs is positive in every run. The classifier term
+accounts for **61.41% to 126.22%** of that gain on seeds 0–15.
+Seven of these seeds have negative total input contributions. For
+521, 571 and 839559434 at rate 0.1 the classifier shares are 76.58%,
+87.11% and 73.98%. Each fraction uses all the updates to the first
+solution, counting both signs.
+
+Can we avoid choosing the frequencies in hindsight? At each state
+take the largest sum over all selections of a prescribed size.
+Lean proves [convexity of this absolute power](basis_growth.md#4-can-the-strongest-frequencies-change-when-the-surface-is-smoothed)
+in the effective table, including changes of rank and finite averages
+of fixed translations. Equation (10) splits a block's change into
+linear work on the old leaders and two nonnegative terms. The sign
+of the work along GD is a separate question.
+
 ```sh
 unit=runs/addition-unit-rate-first-solution-100000
 tenth=runs/addition-tenth-rate-first-solution-100000
@@ -1256,6 +1273,20 @@ awk -F, '$5==32||$5==13||$5==11 {initial[$3]+=$7; input[$3]+=$9;
   "$unit/growth-intervals-421.csv" | sort -n
 awk -F, '$3==2500&&($5==48||$5==43||$5==1) {declines+=$12; negative+=$13; opposing+=$14}
   END{print declines,negative,opposing}' "$tenth/growth-intervals-521.csv"
+target/release/capri-nano basis-growth directory="$unit" learning_rate=1 seeds="$(seq -s, 0 15)" \
+  epochs=1,25,50,100,150,200,250,300,350,400,450,467,500,550,600,terminal > "$unit/growth-first-sixteen.csv"
+target/release/capri-nano basis-growth directory="$tenth" learning_rate=0.1 seeds=521,571,839559434 \
+  epochs=1,100,467,800,1000,1500,2000,2500,terminal > "$tenth/growth-tenth.csv"
+awk -F, 'FNR>1 {
+  input[$1,$5]+=$9; output[$1,$5]+=$10; leader[$1,$6]=$5; seeds[$1]=1
+} END{for(seed in seeds){
+  first=0; second=0
+  for(rank=1; rank<=3; rank++){
+    frequency=leader[seed,rank]
+    first+=input[seed,frequency]; second+=output[seed,frequency]
+  }
+  print seed,first,second,second/(first+second)
+}}' "$unit/growth-first-sixteen.csv" "$tenth/growth-tenth.csv" | sort -n
 ```
 
 #### Can the exact architecture solve addition using one frequency pair?
