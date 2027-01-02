@@ -156,6 +156,17 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     }
     let directories = list::<String>(arguments, "directory", "runs/addition-first-solution-100000");
     let directory = Path::new(&directories[0]);
+    let seeds = selected_seeds(arguments, directory)?;
+    let replay = list::<bool>(arguments, "replay", "false")[0];
+    println!("seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed");
+    for seed in seeds {
+        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay)
+            .map_err(|error| format!("seed {seed}: {error}"))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn selected_seeds(arguments: &[String], directory: &Path) -> Outcome<Vec<u32>> {
     let seeds: Vec<u32> = if arguments.iter().any(|argument| argument.starts_with("seeds=")) {
         list(arguments, "seeds", "421")
     } else {
@@ -172,13 +183,7 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     if seeds.is_empty() {
         return Err("no runs selected".into());
     }
-    let replay = list::<bool>(arguments, "replay", "false")[0];
-    println!("seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed");
-    for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay)
-            .map_err(|error| format!("seed {seed}: {error}"))?;
-    }
-    Ok(())
+    Ok(seeds)
 }
 
 #[cfg(test)]

@@ -114,11 +114,11 @@ lose a correct answer.
 ```sh
 cargo build --release --locked
 seed=3
-directory=runs/addition-first-solution-100000/seed-$seed
+directory=runs/addition-unit-rate-first-solution-100000/seed-$seed
 mkdir -p "$directory"
 target/release/capri-nano compare version=v2 task=addition width=32 depth=4 classifier=tied \
-  schedule=constant learning_rate=0.1 weight_decay=0 batch=full stop=solution \
-  budget=100000 optimizer=sgd history=true seed="$seed" directory="$directory" \
+  schedule=constant learning_rate=1 weight_decay=0 batch=full stop=solution \
+  budget=100000 optimizer=sgd history=true --kl0 seed="$seed" directory="$directory" \
   > "$directory/scores.csv" 2> "$directory/training.log"
 ```
 
@@ -185,6 +185,73 @@ For the subsequent seed study use the same command with a fresh directory
 per seed, `learning_rate=1` and `budget=100000`. The verifier takes
 `learning_rate=1` as well.
 
+#### How long do the blocks need to be at rate one?
+
+Let `F` denote the recorded mean training loss and `g` the recorded
+Euclidean gradient norm. For the block condition in
+[the convergence note](convergence.md), take the energy to be `F` and
+the coefficient to be 1/128. A block from `t` to `s` pays for all its
+updates exactly when
+
+```text
+F(t) − F(s) ≥ (g(t)² + … + g(s−1)²) / 128.
+```
+
+Adding the costs before `t` to both sides turns this into a comparison
+of two numbers, the loss plus cumulative cost at each endpoint. A stack
+finds the earliest later state that qualifies for each start. Separately,
+we ask which endpoints are reachable from zero with every jump at most
+`K`. It suffices to keep the greatest reachable value in the preceding
+`K` epochs. A sliding queue drops expired entries and earlier entries
+dominated by later ones. Binary search finds the smallest feasible `K`.
+The checker sums each chosen block again directly.
+
+| Seed | First solution | Starts without a qualifying end by the first hit | Smallest K for consecutive blocks | Failed 17-step windows¹ | Start of ½ descent² | First compatible restart³ |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 421 | 1,205 | 0 | 327 | 6 | 767 | 767 |
+| 1 | 807 | 32 | 261 | 52 | 661 | 661 |
+| 8 | 7,791 | 0 | 217 | 0 | 914 | 1,732 |
+| 35 | 4,073 | 419 | 2,259 | 312 | 3,539 | 3,539 |
+
+1. This column counts all 17-update windows in which the corrected
+   energy `F − g²/4` failed to decrease strictly. It tests the earlier
+   proposal at rate one.
+2. From this epoch to the recorded endpoint, each update satisfies
+   `F(t) − F(t+1) ≥ g(t)²/2`.
+3. Start at an epoch `T` in that final stretch. Use zero as the loss
+   lower bound and `b` equal to the smallest squared norm on the
+   remaining witnessed errors. The first compatible restart is the
+   earliest such `T` with `2 F(T) < (100001 − T) b`. This is a test of
+   compatibility with the measurements. A proof would have to justify
+   the bound on every possible failed state through the deadline and
+   continued descent. No training state is reset.
+
+For example, seed 421 admits boundaries 0, 42, 369, 696, 878 and 1,205.
+Seed 35 needs only 0, 3, 2,262 and 4,073 with its larger limit. Neither
+example gives a bound for later epochs or other seeds.
+
+`constant_cost_excluded` uses a stronger version of the obstruction in
+the note. Every budget from epoch zero has to cover the **sum** of the
+squared norms through the last update before success. If it is at least
+100,001 times the smallest squared norm on a recorded error, a constant
+error cost cannot prove the deadline from zero.
+
+The [checker](src/smoothness/blocks.rs) uses exact nonnegative multiples
+of 2⁻¹⁹² for these comparisons and rejects overflow or lost bits.
+The loss and gradient norm are rounded binary64 inputs. The initial
+values are checked against the seed and the final values recomputed from
+the checkpoint. Use the first-solution command above for each named
+seed before running these checks. The optional boundary files stay with
+the local run. Set `coefficient_power` to `p` for block coefficient 2⁻ᵖ.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano verify-solutions directory="$directory" learning_rate=1 seeds=421,1,8,35
+target/release/capri-nano smoothness action=blocks directory="$directory" seeds=421,1,8,35 \
+  coefficient_power=7 save_boundaries=true > "$directory/block-examples.csv"
+cargo test --release --locked smoothness::blocks
+```
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares
@@ -231,7 +298,9 @@ the first-solution checkpoints of seeds 421 and 8.
 #### Checking the first hit
 
 `verify-solutions` expects the 100,000-epoch addition configuration
-above. It checks a consecutive sequence of finite failing scores with
+above. Specify `learning_rate=1` for the unit-rate runs. The commands
+below use the earlier rate 0.1, which remains the default.
+It checks a consecutive sequence of finite failing scores with
 correct modular labels, rejects an unfinished run, runs KL0 on the final
 table and recomputes both splits with a [scalar model](src/model/scalar.rs).
 Agreement requires the same number correct and an absolute difference

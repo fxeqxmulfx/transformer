@@ -12,6 +12,7 @@ mod history;
 mod solutions;
 mod zero_mismatch;
 use history::{History, first_failure};
+pub(crate) use solutions::selected_seeds;
 pub use solutions::verify_solutions;
 use zero_mismatch::Verification;
 pub use zero_mismatch::audit;

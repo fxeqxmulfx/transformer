@@ -1,4 +1,4 @@
-//! Replay the seed-421 Nano v2 full-gradient solution in raw parameter coordinates.
+//! Replay Nano v2 full-gradient solutions in raw parameter coordinates.
 use crate::data::{BATCH, Task};
 use crate::model::{Scratch, VersionTwo};
 use crate::train::{Architecture, Cfg, Run};
@@ -7,6 +7,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+mod blocks;
 mod lyapunov;
 mod secants;
 mod spectrum;
@@ -50,7 +51,11 @@ struct Objective {
 
 impl Objective {
     fn new() -> Self {
-        let run = Run::for_task(&Cfg::fast(4, 421), Task::Addition, Architecture::Tied);
+        Self::for_seed(421)
+    }
+
+    fn for_seed(seed: u32) -> Self {
+        let run = Run::for_task(&Cfg::fast(4, seed), Task::Addition, Architecture::Tied);
         assert_eq!(run.w.len(), PARAMETERS);
         let version = VersionTwo::new(&run.model, PARAMETERS);
         let scratch = run.model.scratch();
@@ -117,6 +122,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     let directories = list::<String>(arguments, "directory", "runs/addition-gradient-smoothness-seed-421");
     let directory = Path::new(&directories[0]);
     match list::<String>(arguments, "action", "replay")[0].as_str() {
+        "blocks" => blocks::report(directory, arguments),
         "replay" => replay(directory),
         "lyapunov" => lyapunov::report(directory),
         "secants" => secants::report(directory),
