@@ -356,6 +356,25 @@ The per-frequency files are named `cosine-forces-<epoch>.csv`. A
 geometric lower bound evaluated at a checkpoint gives no uniform
 guarantee at future epochs.
 
+We also inspected **every** state on seed 421 through its first hit.
+The recomputed losses and gradient norms matched all 1,205 pre-update
+records. From epoch 767 through 1,204 the minimum of the aligned lower
+bound divided by loss was 0.268616. The flat minimum was 0.257734.
+The maximum ratio of the probability upper bound to mean training
+wrong probability was 38.21565. All three extrema occurred at 1,204.
+These are rounded measurements of the 438 remaining failed states.
+The [reciprocal estimate](convergence.md#can-the-required-gradient-shrink-with-the-loss)
+explains why a lower bound proportional to loss can help even when a
+constant error cost from initialization fails.
+
+```sh
+epochs=$(seq -s, 1 1205)
+target/release/capri-nano verify-solutions directory="$directory" seeds=421 learning_rate=1 \
+  replay=true snapshot_epochs="$epochs"
+target/release/capri-nano additive-spectrum directory="$directory" seeds=421 \
+  epochs="0,$epochs" quantity=gradient > "$directory/forces-complete-421.csv"
+```
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares

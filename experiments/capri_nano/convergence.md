@@ -232,6 +232,77 @@ For CAPRI, (2) would have to link **training** gradients to errors on
 implication uniformly over seeds. In fact the stationary family below
 rules out a positive constant error cost over arbitrary weights.
 
+## Can the required gradient shrink with the loss?
+
+On a failed state the [profile decomposition](additive_spectrum.md#what-survives-the-map-back-to-weights)
+gives two vectors in the original 7,200 coordinates, $g=u+v$. Suppose
+we can control their angle by $\langle u,v\rangle\ge-\rho\|u\|\|v\|$.
+For the tightest nonnegative choice of $\rho$, take the larger of zero
+and the negative cosine, with zero if either vector vanishes. Then
+
+$$
+\begin{aligned}
+\|g\|^2
+&=\|u\|^2+2\langle u,v\rangle+\|v\|^2\\
+&\ge (1-\rho^2)\|u\|^2+(\|v\|-\rho\|u\|)^2\\
+&\ge (1-\rho^2)\|u\|^2.
+\end{aligned}
+$$
+
+With that choice of $\rho$ the last expression is $b^2$, the squared
+geometric lower bound in the profile note. This also works with looser
+angle estimates.
+
+Choose increasing block boundaries $t_0=0,t_1,\ldots$ and coefficients
+$c_i\ge c>0$. Assume $F_{t_i}>0$ and
+
+$$
+F_{t_i}-F_{t_{i+1}}\ge c_i
+  \sum_{j=t_i}^{t_{i+1}-1}\|g_j\|^2.
+$$
+
+At failed boundaries before a chosen block count $m$, seek gains
+$a_i\ge0$ such that
+
+$$
+a_i F_{t_i}^2\le c_i(1-\rho_i^2)\|u_i\|^2.
+$$
+
+The first gradient of the block already pays for this gain. Indeed,
+$F_{t_i}-F_{t_{i+1}}\ge a_i F_{t_i}^2$ and $F_{t_{i+1}}\le F_{t_i}$.
+Since both losses are positive,
+
+$$
+\frac1{F_{t_{i+1}}}-\frac1{F_{t_i}}
+=\frac{F_{t_i}-F_{t_{i+1}}}{F_{t_i}F_{t_{i+1}}}\ge a_i.
+$$
+
+Take $t_m\le100000$. Suppose the [competition bound](additive_spectrum.md#can-probability-alone-certify-the-entire-table)
+at this last boundary gives $U\le Bq$ for $B\ge0$. Then every rival
+on every row satisfies $1-p_{r,0}+p_{r,d}\le B F_{t_m}$ since $q\le F$.
+A single tie or wrong answer would force $1/F_{t_m}\le B$. If no
+earlier boundary solved the table, summing the reciprocal gains proves
+that the last boundary solves it whenever
+
+$$
+B<\frac1{F_0}+\sum_{i=0}^{m-1}a_i .
+$$
+
+The [Lean theorem](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ProfileDescent.lean)
+uses the direct rival inequality. It gives a simultaneous strict solution
+by the deadline and, using continued block descent, summability of the
+squared gradient norms and convergence of the gradient to zero. Only the
+second part needs the infinite continuation. The same argument can be
+applied to a suffix starting at epoch $T$ by shifting the sequences and
+using deadline $100000-T$. This shift leaves every GD update unchanged.
+
+For example, half descent and $b\ge F/4$ give $a_i=1/32$ on one-step
+blocks. With $1/F_T>3.7$ and $B=39$, after 1,130 steps the reciprocal
+would exceed $3.7+1130/32=39.0125$. This is a conditional estimate.
+The [seed-421 measurements](README.md#how-much-of-the-additive-signal-reaches-the-gd-step)
+can check the constants on its observed failed states. They do not
+establish the bounds for other seeds or hypothetical later failures.
+
 ## Can a group norm bound alone prove (1) with a common block limit?
 
 No. There is an obstruction even when every embedding row has norm above

@@ -198,6 +198,7 @@ public import Transformer.Rotate90.CapriMicro.WeightScale
 public import Transformer.Rotate90.CapriMicro.WeightScaleTraining
 public import Transformer.Rotate90.CapriNano
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 public import Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
 
 /-!
