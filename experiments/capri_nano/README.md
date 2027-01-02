@@ -357,13 +357,33 @@ in the per-frequency files. The proof allows arbitrary sine terms.
 The floors are real-arithmetic inequalities and the observed crossings
 use binary64 training records.
 
+Seed 41 gives the same two-pair floor. Its loss first crossed below
+it at epoch 14,052. For all 5,188 states from then through 19,239 the
+loss stayed below that threshold while the pair (20, 87) still gave
+rival 29 a higher score than answer 10. The loss bound forces some
+positive weight in a third pair without guaranteeing every prediction.
+
 ```sh
-target/release/capri-nano additive-spectrum quantity=capacity seeds=421
+target/release/capri-nano additive-spectrum quantity=capacity seeds=41,421
 target/release/capri-nano additive-spectrum quantity=capacity seeds="$(seq -s, 0 255)"
 cargo test --release --locked additive_spectrum::capacity
 ```
 
-The checker needs no checkpoint. It evaluates the signed mask moments
+For the longer trajectory, continue the same GD update after the first
+hit. This command also reproduces the training records used above.
+
+```sh
+directory=runs/addition-unit-rate-gradient-100000
+folder="$directory/seed-421"
+mkdir -p "$folder"
+target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+  schedule=constant learning_rate=1 weight_decay=0 batch=full stop=budget budget=100000 \
+  optimizer=sgd history=true seed=421 directory="$folder" > "$folder/scores.csv" 2> "$folder/training.log"
+target/release/capri-nano additive-spectrum quantity=gradient seeds=421 directory="$directory" epochs=first,terminal
+target/release/capri-nano additive-spectrum seeds=421 directory="$directory" epochs=first,terminal details=true
+```
+
+The capacity checker needs no checkpoint. It evaluates the signed mask moments
 and all 47 frequency ratios with integers. The tests also check all
 1,128 choices of two distinct conjugate pairs before reducing by symmetry.
 
@@ -735,7 +755,9 @@ From the repository root, check the statements and their dependencies with
 export LAKE_ARTIFACT_CACHE=false
 lake build Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 lake build Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
+lake build Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
 lake build Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
 lake env lean scripts/Axioms.lean
 ```

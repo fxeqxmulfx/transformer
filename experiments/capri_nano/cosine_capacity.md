@@ -105,6 +105,10 @@ allowed triples until it finds a witness for each ratio. For example,
 at $r=10$, $(i,j,h)=(1,10,12)$ gives $12+13\cdot100=1312$ and
 $12\cdot100+13\cdot9=1317$, both at most 1325.
 
+The [Lean proof of the two rival bounds](../../src/Transformer/Rotate90/CapriNanoVersionTwo/RivalOffsets.lean)
+provides explicit witnesses. It checks the inequalities by reduction
+and bounds the trigonometric terms using $|\sin x|\le|x|$.
+
 Take $d=i/k$, $e=j/k$ in the field, $\alpha=h/25$. The four rivals
 $\pm d,\pm e$ are distinct and nonzero. Both frequencies have
 weighted gap at most $0.0021\cdot53=0.1113$. Every other gap is at
@@ -150,6 +154,16 @@ $$
 
 for the complement of **any** two pairs. This constrains the aligned
 training profile. It does not bound a held-out margin.
+
+The [Lean training loss theorem](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ProfileCapacity.lean)
+accepts arbitrary nonnegative row weights summing to one. It proves
+the averaging step by subtracting each row's loss, using convexity of
+the exponential and summing over offsets. It applies after reindexing
+by the first frequency. Its hypothesis bounds each even gap by two
+nonnegative cosine terms plus a common cost. Taking the cost to be
+$2\sigma$ and the sum of the two amplitudes at most $B-\sigma$ gives
+the displayed bound. The Fourier reduction, the estimate for $B$ and
+the integer rounding argument are separate from that Lean theorem.
 
 To obtain conservative decimal floors the checker uses
 $\exp(-x)\ge(1-x/2^{18})^{2^{18}}$ for $0\le x\le2^{18}$, starting
