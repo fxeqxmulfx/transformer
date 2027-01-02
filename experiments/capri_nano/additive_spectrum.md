@@ -242,7 +242,9 @@ says that for a unit-modulus rank-one target, unique minimum-nuclear-norm
 recovery from the observed entries is equivalent to connectivity of the
 row–column graph and the presence of a perfect matching. The specialization
 `forall_isMinOn_addKernel_iff_connected` applies to every additive character
-above. Both tests passed for the [first 1,048,576 training graphs](README.md#can-the-observed-pairs-determine-every-additive-character).
+above. Both tests passed for [all 4,294,967,296 seeded training graphs](README.md#can-the-observed-pairs-determine-every-additive-character).
+The finite scan supplies the two hypotheses computationally. The
+implication from those hypotheses to unique recovery is proved in Lean.
 
 Nano v2 uses gradient descent (GD) on cross-entropy with a tied readout
 and no weight decay. Showing that its trajectory learns the needed phases

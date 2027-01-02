@@ -1114,9 +1114,16 @@ only some witnesses fit in the output.
 | Seed range | Lowest training left / right / answer | Lowest held-out left / right / answer |
 | --- | --- | --- |
 | 0 to 1,048,575 | 21 / 22 / 21 | 21 / 21 / 22 |
+| 0 to 4,294,967,295 | 16 / 16 / 15 | 16 / 16 / 16 |
 
-These counts concern the split alone. They say nothing about when the
-network gets a particular pair right.
+Across all 32-bit seeds each operand occurs 16 to 81 times in training
+in each role. Six seeds attain 16 on the left and two on the right.
+Training answer counts range from 15 to 81. Only seed 3,377,250,565
+attains 15, for answer 50. The held-out minima occur on two, one and
+two seeds respectively. The frequency scan and the scan with graph
+checks returned byte-identical tables of 384 distinct witnesses, 64 per
+split and role. Neither scan needed a rejection fallback. These counts
+describe which examples GD sees. They give no deadline for learning them.
 
 #### Can the observed pairs determine every additive character?
 
@@ -1146,9 +1153,11 @@ matching against all 24 permutations for each of the 65,536 binary
 | Seed range | Connected with a perfect matching | Greedy alone | Reassigned | Full search needed | Largest greedy deficit |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0 to 1,048,575 | 1,048,576 | 302,973 | 745,603 | 0 | 4 |
+| 0 to 4,294,967,295 | 4,294,967,296 | 1,239,859,520 | 3,055,107,776 | 0 | 5 |
 
-The integer scan tests the graph hypotheses. The Lean theorem applies
-to the resulting pattern. The [Fourier analysis](additive_spectrum.md)
+This is exhaustive computational evidence for the graph hypotheses.
+The Lean theorem applies to each qualifying pattern. Its proof does
+not check the GPU computation. The [Fourier analysis](additive_spectrum.md)
 separates this recovery problem from the training dynamics of GD.
 
 ```sh
