@@ -252,6 +252,49 @@ target/release/capri-nano smoothness action=blocks directory="$directory" seeds=
 cargo test --release --locked smoothness::blocks
 ```
 
+#### Do the logits solve addition in the additive Fourier basis?
+
+With rate 1 and seed 421, the energy fraction explained by a common
+logit profile shifted by the sum rose from 0.000005969 at initialization
+to 0.019308 at epoch 467 and 0.944969 at the first solution. At that
+solution, three sine–cosine pairs account for **99.9972% of the aligned
+profile's energy** and 95.54% of the centered embedding table's energy.
+The [derivation and intervention](additive_spectrum.md) explain the
+rank-one target for each mode and the constraint imposed by width 32.
+
+At epoch 1,205, rank frequency pairs by the amplitude of the aligned
+training profile. Keep only the first few pairs of each row's logits,
+or remove them. Neither intervention changes the weights.
+
+| Pairs included, in order | Aligned energy of newest pair | Coherence of newest pair | Correct when kept | Correct when removed |
+| --- | ---: | ---: | ---: | ---: |
+| 32 | 48.7710% | 95.89% | 1,878 | 6,737 |
+| 32, 13 | 33.6057% | 95.25% | 7,521 | 614 |
+| 32, 13, 11 | 17.6205% | 92.23% | 9,407 | 28 |
+| 32, 13, 11, 26, 45, 33, 2 | 0.00015% | 0.90% | 9,409 | 47 |
+
+The seven-pair prefix is the first perfect one in this order. The
+three-pair margin is −0.18647, the seven-pair margin 0.07260 and the
+unfiltered margin 0.00055148. Restoring another pair can reduce the
+margin. On seed 0 the first three pairs, 33, 37 and 24, already preserve
+all 9,409 predictions. Seed 1 needs seven pairs in its own order.
+
+The two sufficient uniform margin bounds at seed 421's first hit are
+−18.05 using residual ranges and −2.04 using even and odd parts.
+At this point the direct score check succeeds while these bounds
+remain inconclusive.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano additive-spectrum directory="$directory" seeds=0,1,421 \
+  epochs=0,467,first details=true > "$directory/additive-examples.csv"
+cargo test --release --locked additive_spectrum
+```
+
+With `details=true`, the frequency ranking for each checkpoint is
+written to `seed-<seed>/additive-spectrum-<epoch>.csv`. Use
+`epochs=terminal` for the last saved state of a completed run.
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares
