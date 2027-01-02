@@ -1426,6 +1426,55 @@ The window summaries on standard error split the chords into approach,
 crossing and continuation. Omit `through` to reach the recorded terminal
 epoch.
 
+#### Do averaged scores stay correct through this excursion?
+
+On seed 1 use all 694 consecutive states from 807 through 1,500.
+For every row and fixed rival average the signed score difference
+over each window. Only then take the minimum over rivals. Taking
+the minimum at each state before averaging gives a lower bound
+because that operation is free to change the rival at each epoch.
+
+| States per mean | Overlapping windows | Means with errors | Largest error count | Smallest mean-score margin | Windows with inconclusive lower bound |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 694 | 24 | 7,432 | −27.26741 | 24 |
+| 8 | 687 | 24 | 729 | −2.71316 | 26 |
+| 16 | 679 | 24 | 134 | −1.10477 | 29 |
+| 32 | 663 | 19 | 11 | −0.26456 | 41 |
+| 48 | 647 | 0 | 0 | +0.01555 | 54 |
+| 64 | 631 | 0 | 0 | +0.09975 | 65 |
+| 128 | 567 | 0 | 0 | +0.21384 | 4 |
+| 192 | 503 | 0 | 0 | +0.31611 | 0 |
+
+For windows failing the lower-bound test, the mean itself can be
+right or wrong. At 48 states all 647 means are correct. The window
+1,030–1,077 is the tightest, on input (33, 28). Shorten it to
+1,030–1,075 and this held-out row fails with margin −0.011649.
+Restoring epoch 1,076 gives +0.002156. The shorter scan below covers
+every 47-state window that meets the 24 erroneous states. All other
+47-state windows consist entirely of correct states.
+
+The [calculation](src/additive_spectrum/mean_scores.rs) uses binary64
+prefix sums separately for each batch. The single-state classifications
+agree with all 694 checks from the full GD replay. The largest change
+in the reported minimum margin is below $2.3\cdot10^{-13}$. The
+experiment averages outputs for analysis and never feeds an average
+back into the optimizer.
+
+```sh
+continued=runs/addition-unit-rate-gradient-100000
+# Use the consecutive seed-1 snapshots from the power-window experiment.
+target/release/capri-nano additive-spectrum quantity=mean-scores directory="$continued" \
+  seeds=1 start=807 through=1500 windows=1,2,4,8,16,24,32,48,64,96,128,192,256,384,512 > "$continued/mean-1.csv"
+target/release/capri-nano additive-spectrum quantity=mean-scores directory="$continued" \
+  seeds=1 start=977 through=1100 windows=1,32,40,41,42,43,44,45,46,47,48,49,50 > "$continued/boundary-1.csv"
+awk -F, 'NR>1 {size=$4; errors=$5+$6; count[size]++; missed[size]+=(errors>0)
+  if(errors>peak[size]) peak[size]=errors
+  if(count[size]==1||$7<minimum[size]) minimum[size]=$7
+  uncertain[size]+=($9>0)}
+  END{for(size in count) print size,count[size],missed[size],peak[size]+0,minimum[size],uncertain[size]}' \
+  "$continued/mean-1.csv" | sort -n
+```
+
 #### Can the exact architecture solve addition using one frequency pair?
 
 Yes. The [explicit construction](character_construction.md) uses the

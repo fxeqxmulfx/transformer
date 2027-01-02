@@ -9,6 +9,7 @@ mod construction;
 mod forecast;
 mod gradient;
 mod levels;
+mod mean_scores;
 mod rectangles;
 pub(crate) use rectangles::WinnerHistory;
 mod rivals;
@@ -166,11 +167,12 @@ pub fn report(arguments: &[String]) -> Outcome {
         "rectangles" => println!("{}", rectangles::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
         "basis-windows" => return basis::windows::report(directory, &seeds, arguments),
+        "mean-scores" => return mean_scores::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
         "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
         _ => {
             return Err(
-                "choose quantity=scores, basis, basis-windows, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
+                "choose quantity=scores, mean-scores, basis, basis-windows, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
                     .into(),
             );
         }
