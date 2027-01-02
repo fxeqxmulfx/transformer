@@ -4,8 +4,9 @@ For each integer seed from 0 through $2^{32}-1$, use its original shuffled
 split and Box–Muller weights of variance $1/32$. Let $S$ be the first 4,704
 pairs and $F$ their mean cross-entropy. Use the tied, width-32, four-block
 residual model. Write $g_t=\nabla F(\theta_t)$ and
-$\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with $\eta=0.1$. There is no
-decay, momentum or learning rate schedule.
+$\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with **$\eta=1$**. There is
+no decay, momentum or learning rate schedule. The arguments keep $\eta$
+explicit so they cover the earlier $\eta=0.1$ experiment too.
 
 The proposed joint result has two different quantifiers in time.
 
@@ -105,8 +106,11 @@ $$
 Hence the squared gradient norms are summable and the gradients tend
 to zero. No common upper bound on $s-t$ is needed for this conclusion.
 A single infinite sequence of adjacent blocks covering all updates is
-also enough. The missing input is a proof of continued progress starting
-from the actual seeds.
+also enough. More precisely, pick a set of boundaries containing zero.
+Require the lower bound and (1) only at boundaries, with the later
+epoch also a boundary. The same induction works, replacing the infimum
+above by a lower bound $L$ on the boundary energies. The missing input
+is a proof of continued progress starting from the actual seeds.
 
 For a fixed upper bound $K$ on the waiting time there is even a one-step
 energy. Set $a_t=\gamma\eta\|g_t\|^2$ and define
@@ -121,6 +125,55 @@ a remaining or new candidate no greater than $V_t$. Thus
 $W_t-W_{t+1}\ge a_t$. The minimum is bounded below by the lower bound on
 $V$. In either version there is still a separate question about held-out
 margins.
+
+## When does a finite deadline follow?
+
+Use $m_t$ for the smallest correct logit minus the largest competing
+logit, taking this difference within each row before minimizing over all
+9,409 rows. Let $N$ be the last permitted epoch and $c=\gamma\eta$.
+Suppose we can find numbers $b_t$ such that
+
+$$
+\begin{aligned}
+0\le t\le N,\quad m_t\le0 &\implies b_t\le\|g_t\|^2,\\
+\frac{V_0-L}{c} &< \sum_{t=0}^{N} b_t. \tag{2}
+\end{aligned}
+$$
+
+If every epoch through $N$ had an error or a tie, the sum on the right
+would be at most $\sum_{t=0}^N\|g_t\|^2$. Apply the prefix bound with
+$n=N+1$ to get a contradiction. This uses the gradient **at** the
+deadline on the continued trajectory. It does not require scoring the
+state after the deadline. For a constant $b_t=b$ and $N=100000$, the
+strict budget test is $100001\,b>(V_0-L)/c$.
+
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/VariableBlocks.lean)
+gives both conclusions for any sequences satisfying these assumptions.
+Its scalar example has energy $5,6,0,0,\ldots$ and gradients $1,2,0,0,\ldots$.
+Taking $c=1$ and skipping epoch one as a boundary pays $1^2+2^2=5$
+over the first two steps. The error costs $1,4,1$ exceed five in total,
+so a positive margin must occur by epoch two. The example reaches it
+exactly then.
+
+There is a quick test that can **exclude** the constant choice, even for
+a seed that solves the table. The budget must cover at least
+$\|g_0\|^2$ by the prefix bound at $n=1$. At any failed epoch $t\le N$,
+
+$$
+(N+1)b\le(N+1)\|g_t\|^2.
+$$
+
+If the right side is at most $\|g_0\|^2$, (2) is impossible with a
+constant $b$. At rate one, seed 421 still misses $(43,19)$ at epoch
+1,204. In the binary64 trace, $100001\,\|g_{1204}\|^2\approx5.1264$
+while $\|g_0\|^2\approx28.5161$. Thus this particular proof starting
+from epoch zero fails on the trace, independently of the chosen energy.
+A later starting epoch or time-dependent error costs are still possible.
+
+For CAPRI, (2) would have to link **training** gradients to errors on
+**either** split. A finite gradient history does not establish this
+implication uniformly over seeds. In fact the stationary family below
+rules out a positive constant error cost over arbitrary weights.
 
 ## Can a group norm bound alone prove (1) with a common block limit?
 

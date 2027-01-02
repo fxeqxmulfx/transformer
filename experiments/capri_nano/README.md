@@ -342,6 +342,23 @@ number of steps. The obstruction holds for every split of size 4,704
 and every constant rate at least 0.1. It concerns arbitrary weights
 within those norm bounds. It does not identify a failing seed.
 
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/VariableBlocks.lean)
+establishes the variable-block implication for an arbitrary sequence and
+the extra error cost that suffices for a first solution by a deadline.
+It also gives a test excluding a constant error cost. Seed 421 at rate
+one fails that test for a proof starting at epoch zero, even though the
+network solves the table. The condition on continued descent and the
+relation between errors and gradient cost remain open for the original
+seeds.
+
+From the repository root, check the statements and their dependencies with
+
+```sh
+export LAKE_ARTIFACT_CACHE=false
+lake build Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
+lake env lean scripts/Axioms.lean
+```
+
 ### Gradient Lipschitz constant on the recorded states
 
 The training loss rose on **619 of 6,200 updates** before gradient descent
