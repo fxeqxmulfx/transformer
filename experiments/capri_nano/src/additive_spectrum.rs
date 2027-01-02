@@ -165,11 +165,12 @@ pub fn report(arguments: &[String]) -> Outcome {
         "completion" => println!("{}", completion::HEADER),
         "rectangles" => println!("{}", rectangles::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
+        "basis-windows" => return basis::windows::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
         "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
         _ => {
             return Err(
-                "choose quantity=scores, basis, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
+                "choose quantity=scores, basis, basis-windows, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
                     .into(),
             );
         }

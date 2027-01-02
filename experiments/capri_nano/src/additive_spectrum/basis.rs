@@ -1,5 +1,7 @@
 //! Measure cyclic shift symmetry of the centered tied table itself.
 //! These calculations use no operand pairs, labels or predicted scores.
+pub(super) mod windows;
+
 use super::characters::Wave;
 use super::{P, PAIRS, WIDTH, scores};
 use crate::Outcome;

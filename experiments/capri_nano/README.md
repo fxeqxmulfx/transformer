@@ -1289,6 +1289,58 @@ awk -F, 'FNR>1 {
 }}' "$unit/growth-first-sixteen.csv" "$tenth/growth-tenth.csv" | sort -n
 ```
 
+#### Does the absolute power grow over a block?
+
+Choose four leading pairs **at the start of each window**. Compute
+their linear work and the power of their displacement. Reselect the
+four best at the end and add the gain from the exchange. This
+[identity](basis_growth.md#4-can-the-strongest-frequencies-change-when-the-surface-is-smoothed)
+holds for arbitrary window lengths. It uses neither labels nor a
+choice of terminal frequencies.
+
+| Seed and epochs at rate 1 | Length | Windows | Nonpositive linear work | Nonincreasing absolute power | Nonincreasing fraction | Different leader set |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 421, 0–1,205 | 1 | 1,205 | 131 | 106 | 51 | 39 |
+| 421, 0–1,205 | 16 | 1,190 | 6 | 1 | 0 | 153 |
+| 421, 0–1,205 | 32 | 1,174 | 5 | 0 | 0 | 253 |
+| 1, 0–807 | 64 | 744 | 140 | 16 | 0 | 163 |
+| 1, 0–807 | 256 | 552 | 73 | 0 | 0 | 263 |
+| 1, 807–1,500 | 512 | 182 | 182 | 182 | 0 | 0 |
+
+On seed 421, epochs 0–32 give linear work −0.052376, motion power
++0.033148 and a gain of +0.023246 from replacing three leaders.
+The sum +0.004018 explains how power can grow against the initial
+linear prediction. On seed 1 after the first solution, **all 182**
+listed windows of length 512 lose absolute power while increasing
+the fraction. For example from 807 to 1,319 the same four pairs go
+from 0.936778 to 0.936120 while gaining 0.218 percentage points of
+the centered energy. This rules out long-term monotone growth of
+absolute power on these windows.
+
+Use the [continued training](#can-gd-leave-the-set-of-correct-answers)
+for seed 1 and the run stopped at the first solution for seed 421.
+
+```sh
+first=runs/addition-unit-rate-first-solution-100000
+continued=runs/addition-unit-rate-gradient-100000
+target/release/capri-nano verify-solutions directory="$first" seeds=421 learning_rate=1 \
+  replay=true snapshot_epochs="$(seq -s, 0 1205)"
+target/release/capri-nano solution-set directory="$continued" seeds=1 learning_rate=1 \
+  through=1500 snapshot_epochs="$(seq -s, 0 1500)" > "$continued/return-1.csv" 2> "$continued/return-1-windows.csv"
+for choice in "$first 421 1205" "$continued 1 1500"; do
+  read -r directory seed finish <<< "$choice"
+  target/release/capri-nano additive-spectrum quantity=basis-windows directory="$directory" \
+    seeds="$seed" start=0 through="$finish" pairs=1,3,4,8,16,48 windows=1,2,4,8,16,32,64,128,256,512,1024 \
+    > "$directory/power-$seed.csv"
+  awk -F, '$5==4 {phase=($1==1&&$2>=807 ? "continuation" : "approach")
+    if ($1==1&&$2<807&&$3>807) next
+    key=phase " " $4; count[key]++; work[key]+=($8<=0); decline[key]+=($7<=$6)
+    share[key]+=($12<=0); changes[key]+=($10>0)}
+    END{for (key in count) print key,count[key],work[key],decline[key],share[key],changes[key]}' \
+    "$directory/power-$seed.csv" | sort -k1,1 -k2,2n
+done
+```
+
 #### Can GD leave the set of correct answers?
 
 Yes, even after 220 successive correct states. At rate 1 on seed 1 the
