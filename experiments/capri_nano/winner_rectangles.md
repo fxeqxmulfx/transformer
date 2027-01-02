@@ -119,3 +119,11 @@ only the input pairs, predictions and training labels up to its decision.
 It then checks each recovered class against the held-out labels. The
 claim concerns the current predictions. It gives no bound on when GD
 will reach zero violations.
+
+[Lean checks](../../src/Transformer/Rotate90/CapriNanoVersionTwo/WinnerRectangles.lean)
+the equivalence with a full solution, the recovery of each class, the
+exact set of error positions and the sparse anchor guarantee. These
+statements apply to any additive abelian group of labels. The graph
+step uses [rigidity of a connected observation pattern](../../src/Transformer/Grokking/FlatSpectrum/PatternGraph.lean).
+The formal proof takes connectivity as a hypothesis. The seed scan
+and the numerical checks of the logits are separate computations.
