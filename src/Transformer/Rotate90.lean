@@ -200,6 +200,7 @@ public import Transformer.Rotate90.CapriNano
 public import Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 public import Transformer.Rotate90.CapriNanoVersionTwo.EndpointMoment
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientProducts
+public import Transformer.Rotate90.CapriNanoVersionTwo.FixedRate
 public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedLimit
 public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts
 public import Transformer.Rotate90.CapriNanoVersionTwo.PairedChords

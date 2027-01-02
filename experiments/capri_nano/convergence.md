@@ -4,30 +4,35 @@ For each integer seed from 0 through $2^{32}-1$, use its original shuffled
 split and Box–Muller weights of variance $1/32$. Let $S$ be the first 4,704
 pairs and $F$ their mean cross-entropy. Use the tied, width-32, four-block
 residual model. Write $g_t=\nabla F(\theta_t)$ and
-$\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with **$\eta=1$**. There is
-no decay, momentum or learning rate schedule. The flags
-`optimizer=sgd batch=full` implement deterministic gradient descent (GD).
-The arguments keep $\eta$ explicit so they cover the earlier $\eta=0.1$
-experiment too.
+$\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with one constant
+$\eta>0$ for the entire run. There is no decay, momentum or learning
+rate schedule. The flags `optimizer=sgd batch=full` implement
+deterministic gradient descent (GD). We ask whether **each seed admits a
+rate** giving both guarantees. The experiments compare separate runs at
+1, 0.5 and 2.
 
-The proposed joint result has two different quantifiers in time.
+The two mathematical goals concern the same continued trajectory.
 
-1. **First solution.** Some $0\le t\le100000$ gives positive correct-class
-   margin on every one of the $97^2=9409$ ordered pairs at the same time.
-2. **Stationarity.** If we continue applying the same map forever, then
-   $\lim_{t\to\infty}\|g_t\|_2=0$. With 7,200 coordinates this is equivalent
-   to convergence to zero in the infinity norm by
-   $\|g\|_\infty\le\|g\|_2\le\sqrt{7200}\|g\|_\infty$.
+1. **Correct answers.** Eventually all $97^2=9409$ ordered pairs have
+   positive correct-class margins simultaneously. For instance, if each
+   correct-versus-rival margin has positive limit inferior, take the
+   maximum of the finitely many epochs after which each stays positive.
+2. **Stationarity.** $\lim_{t\to\infty}\|g_t\|_2=0$. With 7,200
+   coordinates this is equivalent to convergence to zero in the infinity
+   norm by $\|g\|_\infty\le\|g\|_2\le\sqrt{7200}\|g\|_\infty$.
 
-The first claim fails for the binary64 implementation.
-[Seed 839559434](README.md#which-seed-missed-the-deadline) missed the
-deadline despite a training loss below 0.000149. This leaves open the
-first claim for GD in real arithmetic and the second claim.
+The [fixed-rate proof](fixed_rate.md) establishes the second goal
+for every training list and every initial point throughout a common
+interval of sufficiently small positive rates. The first goal and
+the joint guarantee remain open.
 
-The second statement does not require the parameters to converge. The
-first allows subsequent errors. Neither claim follows from testing a
-finite set of successful runs. The arguments below concern real
-arithmetic. The [replays](README.md#checking-the-first-hit) concern the
+The **experimental** target is the first simultaneous hit by 100,000
+updates. This allows subsequent errors. [Seed 839559434](README.md#which-seed-missed-the-deadline)
+missed that deadline at rate 1 despite a training loss below 0.000149.
+It solved at rates 0.5 and 2. A missed deadline says nothing conclusive
+about eventual correctness. The finite-deadline criteria below address
+the experimental target. The arguments concern real arithmetic.
+The [replays](README.md#checking-the-first-hit) concern the
 binary64 implementation. The [real interval checks](real_steps.md)
 cover the first two updates from five original seeds and separate
 local steps from saved checkpoints. They show that a unit step can

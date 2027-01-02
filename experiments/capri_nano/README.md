@@ -198,9 +198,12 @@ For each seed, ask whether **one** constant rate gives a first hit by
 100,000 updates. Each trial starts again with the same original split
 and weights. The rate stays fixed throughout that trial. The budget is
 per trial, so a sequence of retries can cost more than 100,000 updates.
-The second goal asks for the full gradient to tend to zero on the
-continuation of the **same** successful run. A finite hit alone
-establishes only the first goal for that numerical run.
+The [asymptotic question](convergence.md) asks for eventual correctness
+and a vanishing full gradient on the **same** trajectory. A finite
+hit cannot establish either limit. [Lean proves stationarity](fixed_rate.md)
+for every training list and every real initial point throughout a
+common interval of sufficiently small steps. The interval comes from
+global smoothness. It does not justify the three rates in this table.
 
 | Seed | Rate 1 | Rate 0.5 | Rate 2 |
 | ---: | ---: | ---: | ---: |
