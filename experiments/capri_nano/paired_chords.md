@@ -88,7 +88,7 @@ two-cycle, $E_t=9-6=3$ and (3) cannot pay even $S_t/4=1$.
 ## What would imply an infinite limit?
 
 For the normalized Nano objective the [loss and the gradient are
-bounded](convergence.md#what-does-normalization-control-for-the-whole-trajectory).
+bounded uniformly across all splits](global_smoothness.md#4-does-the-actual-tied-addition-objective-qualify).
 Use $F_t\ge m$ and $S_t\le M$, so $E_t\ge9m-3M/2$. It suffices
 that for some finite $b$,
 

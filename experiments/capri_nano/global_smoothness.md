@@ -132,3 +132,76 @@ One still has to prove its descent hypothesis. On the split of seed
 650495152 [an interior chord](README.md#how-much-does-the-gradient-turn-inside-a-step)
 alone forces $L>65.593$, well above the threshold of two for the
 usual constant-step descent argument at rate one.
+
+## 4. Does the actual tied addition objective qualify?
+
+Use 97 embedding rows and four sets of 32 projection columns.
+Each group has 32 real components, so $(97+4\cdot32)32=7200$
+coordinates are trainable. Put $\epsilon=1/100000$. For a table
+index $c$ use $a_c=32\epsilon$ and for each column in layer $\ell$
+use $a_{\ell,i}=\epsilon$. With directions from (4), the embedding
+row $e_c$, column $p_{\ell,i}$ and input for $(a,b)$ are
+
+$$
+e_c=\sqrt{32}\,u_c,\qquad p_{\ell,i}=u_{\ell,i},\qquad
+h_0=(e_a+J e_b)/\sqrt 2. \tag{9}
+$$
+
+Here $J$ takes each consecutive channel pair $(x,y)$ to $(-y,x)$.
+For layer $\ell=0,1,2,3$ form the branch vector
+
+$$
+v_\ell=\phi\Big(\sum_{i=0}^{31}h_{\ell,i}p_{\ell,i}\Big),\qquad
+\phi(x)=\frac{6\tanh(x/6)}{1+\exp(-x)}, \tag{10}
+$$
+
+applying $\phi$ separately to each scalar. Then
+
+$$
+h_{\ell+1}=h_\ell+\frac12\,
+\frac{v_\ell}{\sqrt{\epsilon+\sum_i v_{\ell,i}^2/32}}. \tag{11}
+$$
+
+The [layer proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/AdditionLayer.lean)
+uses $\tanh(x)=\sinh(x)/\cosh(x)$ and $\cosh(x)>0$. Also
+$1+\exp(-x)>0$ and the square root in (11) is at least
+$\sqrt\epsilon>0$. Thus the composition is twice continuously
+differentiable in all effective directions, including points
+where the branch vanishes.
+
+Take a list $S$ of 4,704 operand pairs. The same $e_c$ as in (9)
+gives the score $z_c(a,b)=\sum_i e_{c,i}h_{4,i}$. The effective loss
+and the raw loss are
+
+$$
+B_S(u)=\frac1{4704}\sum_{(a,b)\in S}
+\left(\log\sum_{c=0}^{96}\exp z_c(a,b)
+-z_{(a+b)\bmod 97}(a,b)\right), \tag{12}
+$$
+
+$$
+F_S(w)=B_S((u_j(w_j))_j). \tag{13}
+$$
+
+The logarithm is applied to a sum of 97 positive terms. This
+verifies the last smoothness condition on $B_S$, so (8) applies
+for each list. There are finitely many such lists, even allowing
+repetitions. Take common upper bounds for the three sets of
+constants. The [final Lean theorem](../../src/Transformer/Rotate90/CapriNanoVersionTwo/AdditionObjective.lean)
+places them **before** the quantifier on $S$,
+
+$$
+\exists M,G,L<\infty\quad\forall S,x,y,\qquad
+\begin{aligned}
+|F_S(x)|&\le M,\\
+\|\nabla F_S(x)\|_2&\le G,\\
+|(\nabla F_S(x))_k|&\le G\quad\text{for every }k,\\
+\|\nabla F_S(x)-\nabla F_S(y)\|_2&\le L\|x-y\|_2.
+\end{aligned} \tag{14}
+$$
+
+The proof uses the real formulas in the
+[scalar forward pass](src/model/scalar.rs). It does not identify
+floating-point execution with real arithmetic. It also does not
+compute the smallest constants in (14). These bounds hold before
+choosing any initialization or taking any GD step.

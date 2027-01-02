@@ -1882,8 +1882,10 @@ Jacobians gives a finite uniform bound on the raw loss gradient, including
 its infinity norm. The measured peaks below are specific to the runs.
 
 In fact the gradient is [globally Lipschitz](global_smoothness.md)
-in the raw Euclidean parameter space. Lean proves this for any twice
-continuously differentiable objective on the effective parameters.
+in the raw Euclidean parameter space. Lean proves this for the
+[actual tied width-32 depth-four addition loss](global_smoothness.md#4-does-the-actual-tied-addition-objective-qualify).
+One set of constants works simultaneously for all raw weights and
+all lists of 4,704 pairs, hence for every seeded split.
 The proof represents all translated objectives with one additional
 bounded scalar per group, the reciprocal radius. It gives a finite
 bound with no assumption on the raw weights. Its size matters for

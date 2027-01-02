@@ -49,7 +49,9 @@ The [translation argument](global_smoothness.md) also bounds the
 raw Hessian. It treats the normalized directions and inverse radii
 as compact coordinates and differentiates with respect to a raw
 displacement. Lean proves the resulting global bounds for every
-twice continuously differentiable effective objective.
+twice continuously differentiable effective objective. In particular
+it [verifies the tied addition model](global_smoothness.md#4-does-the-actual-tied-addition-objective-qualify)
+and gives one set of constants valid across all training lists.
 
 For the raw gradient of this group the chain rule gives
 
