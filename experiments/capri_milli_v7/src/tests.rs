@@ -6,6 +6,8 @@ use crate::{
 };
 use capri_milli_mixed::data::Random;
 
+mod bounded_controls;
+mod gain_rounding;
 mod projections;
 mod reads;
 mod values;
@@ -220,7 +222,7 @@ fn open(variant: Variant) -> Vec<f32> {
     let start = model::shape().parameters();
     let count = model::matrices() - start;
     weights[start..start + count].copy_from_slice(&random.normals(count, 0.15));
-    if variant == Variant::NormalizedProjections {
+    if variant.normalizes_projections() {
         weights[model::matrices()..variant.controller_start()].fill(0.15);
         return weights;
     }

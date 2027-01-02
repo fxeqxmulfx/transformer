@@ -48,14 +48,7 @@ fn projection_coverage_and_distinct_draws() {
 }
 
 pub(super) fn gradient_plan(passes: usize, rounding: Option<(Nvfp4, bool, bool)>) -> (Plan, usize) {
-    let mut plan = Plan::new(ARCHITECTURE, passes, true, true);
-    if let Some((policy, inputs, weights)) = rounding {
-        apply(&mut plan, policy, inputs, weights);
-    }
-    let Some(Command::Kernel { name, addresses, .. }) = plan.commands.pop() else { unreachable!() };
-    assert_eq!(name, "optimize");
-    assert!(matches!(plan.commands.pop(), Some(Command::Kernel { name, .. }) if name == "limit_offsets"));
-    (plan, addresses[1])
+    Plan::gradient(ARCHITECTURE, passes, rounding)
 }
 
 #[test]

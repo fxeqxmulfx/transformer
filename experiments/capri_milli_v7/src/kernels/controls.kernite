@@ -1,0 +1,110 @@
+// Four blocks of four warps cover all eight depth and eight memory queries.
+// One warp also transforms the sixteen attention gains and eight gate gains.
+#[instances(0,1)]
+pub unsafe extern "ptx-kernel" fn bound_controls<const REVERSE: usize>(
+    raw: *const f32, effective: *mut f32, gradient: *mut f32, incoming: *const f32,
+    attention: u32, queries: u32, gates: u32
+) {
+    let (row,lane,start,index): (u32,u32,u32,u32);
+    let (values,changes): ([f32;4],[f32;4]);
+    let (largest,other,squares,product,factor,change): (f32,f32,f32,f32,f32,f32);
+    coordinates(row,lane);
+    mad.lo.u32(start,row,128,lane);
+    add.u32(start,start,queries);
+    // Divide numerator and denominator by max(1, max |q|) before squaring.
+    // This keeps even very large finite query coordinates in range.
+    mov.f32(largest,1.0);
+    for part in 0..4 {
+        add.u32(index,start,(part*32) as u32);
+        fetch(values[part],raw,index);
+        abs.f32(other,values[part]);
+        max.f32(largest,largest,other);
+    }
+    for step in 0..5 {
+        shfl.sync.bfly.b32(other,largest,(16 >> step) as u32,31,0xffffffff);
+        max.f32(largest,largest,other);
+    }
+    mov.f32(squares,0.0);
+    for part in 0..4 {
+        div.rn.f32(values[part],values[part],largest);
+        fma.rn.f32(squares,values[part],values[part],squares);
+    }
+    total(squares);
+    rcp.rn.f32(factor,largest);
+    mul.rn.f32(factor,factor,factor);
+    fma.rn.f32(factor,squares,0.0078125,factor);
+    sqrt.rn.f32(factor,factor);
+    rcp.rn.f32(factor,factor);
+    mov.f32(product,0.0);
+    for part in 0..4 {
+        add.u32(index,start,(part*32) as u32);
+        mul.rn.f32(values[part],values[part],factor);
+        if REVERSE == 0 { put(effective,index,values[part]); }
+        if REVERSE == 1 {
+            fetch(changes[part],incoming,index);
+            fma.rn.f32(product,values[part],changes[part],product);
+        }
+    }
+    if REVERSE == 1 {
+        // The derivative uses the original denominator and the effective query.
+        total(product);
+        mul.rn.f32(product,product,-0.0078125);
+        div.rn.f32(factor,factor,largest);
+        for part in 0..4 {
+            add.u32(index,start,(part*32) as u32);
+            fma.rn.f32(change,product,values[part],changes[part]);
+            mul.rn.f32(change,change,factor);
+            put(gradient,index,change);
+        }
+    }
+
+    // The two gain ranges are separated by the rotary offsets and queries.
+    let (outside,head): (pred,pred);
+    let (value,center,magnitude,exponential,denominator): (f32,f32,f32,f32,f32);
+    setp.ne.u32(outside,row,0);
+    if outside { ret(); }
+    setp.ge.u32(outside,lane,24);
+    if outside { ret(); }
+    setp.lt.u32(head,lane,16);
+    sub.u32(index,gates,16);
+    selp.u32(index,attention,index,head);
+    add.u32(index,index,lane);
+    fetch(value,raw,index);
+    // Center each map at its initial value so its initial derivative is one.
+    selp.f32(center,1.0,0.0,head);
+    sub.rn.f32(value,value,center);
+    // Use a nonpositive exponent in both tails. Direct tanh.approx loses
+    // several digits here, and 1 + tanh rounds to zero in the left tail.
+    abs.f32(magnitude,value);
+    mul.rn.f32(exponential,magnitude,-2.8853900817779268);
+    ex2.approx.f32(exponential,exponential);
+    add.rn.f32(denominator,1.0,exponential);
+    if REVERSE == 0 {
+        let (negative,small): (pred,pred);
+        let (numerator,tangent,series): (f32,f32,f32);
+        setp.lt.f32(negative,value,0.0);
+        selp.f32(numerator,exponential,1.0,negative);
+        mul.rn.f32(numerator,numerator,2.0);
+        sub.rn.f32(tangent,1.0,exponential);
+        copysign.f32(tangent,value,tangent);
+        selp.f32(numerator,numerator,tangent,head);
+        div.rn.f32(tangent,numerator,denominator);
+        // Near zero a Taylor expansion avoids cancellation in 1 - exp(-2 |value|).
+        setp.lt.f32(small,magnitude,0.03125);
+        mul.rn.f32(squares,value,value);
+        fma.rn.f32(series,squares,0.13333333333333333,-0.3333333333333333);
+        fma.rn.f32(series,series,squares,1.0);
+        fma.rn.f32(series,series,value,center);
+        selp.f32(value,series,tangent,small);
+        put(effective,index,value);
+    }
+    if REVERSE == 1 {
+        fetch(change,incoming,index);
+        mul.rn.f32(value,exponential,4.0);
+        mul.rn.f32(denominator,denominator,denominator);
+        div.rn.f32(value,value,denominator);
+        min.f32(value,value,1.0);
+        mul.rn.f32(change,change,value);
+        put(gradient,index,change);
+    }
+}

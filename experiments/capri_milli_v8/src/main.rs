@@ -8,7 +8,8 @@ const USAGE: &str = "Capri-Milli v8 · N-Hop Lookup
   capri-milli-v8 predict CHECKPOINT --tokens 5,0,6,1,7,2,8,3,9,4,66,7 [--passes COUNT]
   capri-milli-v8 kl0 CHECKPOINT [--passes COUNT]
 
-Every projection column uses epsilon 0.00001. Keep model.txt beside final.bin.
+Training bounds the read queries and gains and uses epsilon 0.00001 for projection columns.
+Keep model.txt beside final.bin. Inference also accepts the original v8-norm-e checkpoints.
 Inference defaults to five passes. The KL0 audit defaults to all ten pass counts.";
 
 fn train(arguments: &[OsString]) -> Result<()> {
@@ -36,8 +37,9 @@ fn train(arguments: &[OsString]) -> Result<()> {
     }
     let precision = rounding.map_or_else(String::new, |policy| format!("-nvfp4-{}", policy.name()));
     let suffix = if checked { "-kl0" } else { "" };
+    let architecture = model::BOUNDED_ARCHITECTURE;
     let directory =
-        directory.unwrap_or_else(|| PathBuf::from(format!("runs/v8-norm-e{precision}{suffix}-seed-{seed}")));
+        directory.unwrap_or_else(|| PathBuf::from(format!("runs/{architecture}{precision}{suffix}-seed-{seed}")));
     let stop_at = stop_at.unwrap_or(updates);
     if let Some(policy) = rounding {
         model::train_nvfp4(&directory, seed, updates, stop_at, checked, policy)?;
@@ -45,7 +47,10 @@ fn train(arguments: &[OsString]) -> Result<()> {
         model::train_with_checks(&directory, seed, updates, stop_at, checked)?;
     }
     let checkpoint = if stop_at == updates { "final.bin" } else { "resume.bin" };
-    println!("v8-norm-e{precision} seed {seed} update {stop_at} checkpoint {}", directory.join(checkpoint).display());
+    println!(
+        "{architecture}{precision} seed {seed} update {stop_at} checkpoint {}",
+        directory.join(checkpoint).display()
+    );
     Ok(())
 }
 

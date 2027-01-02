@@ -13,7 +13,7 @@ const MATRIX: usize = WIDTH * WIDTH;
 #[test]
 #[ignore = "uses CUDA"]
 fn stabilized_columns_differentiate_the_full_loss_at_a_zero_column() {
-    use crate::{device::Command, workspace::Plan};
+    use crate::workspace::Plan;
     let variant = Variant::StabilizedProjections;
     let mut weights = variant.initial(101);
     weights[model::matrices()..variant.controller_start()].fill(0.25);
@@ -22,12 +22,7 @@ fn stabilized_columns_differentiate_the_full_loss_at_a_zero_column() {
     for index in column.clone() {
         weights[index] = 0.0;
     }
-    let mut plan = Plan::new(variant, 3, true, true);
-    let Some(Command::Kernel { addresses, name, .. }) = plan.commands.pop() else { unreachable!() };
-    assert_eq!(name, "optimize");
-    let gradient = addresses[1];
-    let Some(Command::Kernel { name, .. }) = plan.commands.pop() else { unreachable!() };
-    assert_eq!(name, "limit_offsets");
+    let (plan, gradient) = Plan::gradient(variant, 3, None);
     let mut device = Device::with_capacity(true, plan.elements);
     let batch = lookup::batch(101, 640, 4, true);
     device.upload(INPUT, &batch);
@@ -53,11 +48,20 @@ fn stabilized_columns_differentiate_the_full_loss_at_a_zero_column() {
 #[test]
 #[ignore = "uses CUDA"]
 fn stabilized_columns_reload_and_pass_the_distribution_audit() {
-    let directory = std::env::temp_dir().join(format!("capri-milli-v8-frozen-{}", std::process::id()));
+    for variant in [Variant::StabilizedProjections, Variant::BoundedControls] {
+        reload_and_audit(variant);
+    }
+}
+
+fn reload_and_audit(variant: Variant) {
+    let directory = std::env::temp_dir().join(format!("capri-milli-{}-frozen-{}", variant.name(), std::process::id()));
     std::fs::create_dir(&directory).unwrap();
-    let variant = Variant::StabilizedProjections;
     let mut weights = variant.initial(101);
     weights[model::matrices()..variant.controller_start()].fill(0.25);
+    if variant == Variant::BoundedControls {
+        weights[model::shape().gains()..model::shape().offsets()].fill(1.25);
+        weights[model::shape().parameters()..model::matrices()].fill(-0.2);
+    }
     // A zero column in the first query matrix exercises the new denominator.
     let start = model::shape().q(0);
     for index in (start..start + MATRIX).step_by(WIDTH) {
@@ -66,7 +70,8 @@ fn stabilized_columns_reload_and_pass_the_distribution_audit() {
     let mut bytes = vec![0; 8];
     bytes.extend(weights.into_iter().flat_map(f32::to_le_bytes));
     std::fs::write(directory.join("final.bin"), bytes).unwrap();
-    std::fs::write(directory.join("model.txt"), "Capri-Milli v8\ntask n-hop-lookup\narchitecture v8-norm-e\n").unwrap();
+    let manifest = format!("Capri-Milli v8\ntask n-hop-lookup\narchitecture {}\n", variant.name());
+    std::fs::write(directory.join("model.txt"), manifest).unwrap();
     let mut network = crate::CapriMilli::<true>::load(&directory).unwrap();
     assert_eq!(network.name(), variant.name());
     assert_eq!(network.passes(), 5);

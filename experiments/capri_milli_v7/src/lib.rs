@@ -29,7 +29,7 @@ use std::{fs, path::Path};
 
 pub use curriculum::compare_curricula;
 pub use engine::{TEST_QUESTIONS, UPDATES};
-pub use model::MAXIMUM_PASSES;
+pub use model::{BOUNDED_ARCHITECTURE, MAXIMUM_PASSES};
 pub use nvfp4::Nvfp4;
 pub use race::study;
 
@@ -75,7 +75,7 @@ pub fn train_with_normalized_projections(
     train_variant(directory, seed, updates, stop_at, checked, Variant::NormalizedProjections, None)
 }
 
-/// Train v8 with the same planner and initialization as v7 Norm-E.
+/// Reproduce the first v8 revision with only the column stabilizer.
 pub fn train_with_stabilized_projections(
     directory: &Path,
     seed: u32,
@@ -85,6 +85,18 @@ pub fn train_with_stabilized_projections(
     rounding: Option<Nvfp4>,
 ) -> Result<()> {
     train_variant(directory, seed, updates, stop_at, checked, Variant::StabilizedProjections, rounding)
+}
+
+/// Train v8 with bounded read queries and gains, preserving learned rotary offsets.
+pub fn train_with_bounded_controls(
+    directory: &Path,
+    seed: u32,
+    updates: usize,
+    stop_at: usize,
+    checked: bool,
+    rounding: Option<Nvfp4>,
+) -> Result<()> {
+    train_variant(directory, seed, updates, stop_at, checked, Variant::BoundedControls, rounding)
 }
 
 /// Norm-E training with quantized projection adjoints.
@@ -112,7 +124,7 @@ fn train_variant(
         return Err("expected 1 <= stop-at <= updates <= 2147483647".into());
     }
     let architecture = if variant == ORIGINAL { "B3" } else { variant.name() };
-    let version = if variant == Variant::StabilizedProjections { "v8" } else { "v7" };
+    let version = if variant.stabilizes_projections() { "v8" } else { "v7" };
     let mut identity = format!(
         "Capri-Milli {version}\ntask n-hop-lookup\narchitecture {architecture}\nseed {seed}\nupdates {updates}\nparameters {}\n",
         variant.parameters()
@@ -183,13 +195,14 @@ impl<const STABILIZED_COLUMNS: bool> CapriMilli<STABILIZED_COLUMNS> {
         let variant = if STABILIZED_COLUMNS {
             // Bare v7 weights have the same length. Require a v8 run identity.
             let identity = fs::read_to_string(manifest)?;
-            if identity.lines().next() != Some("Capri-Milli v8")
-                || identity.lines().find_map(|line| line.strip_prefix("architecture "))
-                    != Some(Variant::StabilizedProjections.name())
-            {
+            if identity.lines().next() != Some("Capri-Milli v8") {
                 return Err("expected a Capri-Milli v8 model.txt".into());
             }
-            Variant::StabilizedProjections
+            match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {
+                Some(BOUNDED_ARCHITECTURE) => Variant::BoundedControls,
+                Some(name) if name == Variant::StabilizedProjections.name() => Variant::StabilizedProjections,
+                _ => return Err("unknown v8 architecture in model.txt".into()),
+            }
         } else if manifest.try_exists()? {
             let identity = fs::read_to_string(manifest)?;
             match identity.lines().find_map(|line| line.strip_prefix("architecture ")) {

@@ -4,7 +4,7 @@ default-run = "capri-milli-v8"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Capri-Milli v8 with stabilized projection columns"
+description = "Capri-Milli v8 with stabilized projections, bounded read queries and centered gains"
 
 [workspace]
 

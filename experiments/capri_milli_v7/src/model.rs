@@ -10,11 +10,15 @@ use capri_milli_mixed::{
 };
 
 #[cfg(test)]
+#[path = "bounded_controls.rs"]
+mod bounded_controls;
+#[cfg(test)]
 #[path = "stabilized_columns.rs"]
 mod stabilized_columns;
 
 pub const WIDTH: usize = 128;
 pub const MAXIMUM_PASSES: usize = 10;
+pub const BOUNDED_ARCHITECTURE: &str = "v8-bounded-controls";
 const RANK: usize = 64;
 const ELEMENTS: usize = ROWS * WIDTH;
 const GATE_MATRIX: usize = 2 * WIDTH * RANK;
@@ -36,6 +40,7 @@ pub enum Variant {
     NormalizedValues,
     NormalizedProjections,
     StabilizedProjections,
+    BoundedControls,
 }
 
 pub const ORIGINAL: Variant = Variant::UnnormalizedController;
@@ -57,7 +62,11 @@ impl Variant {
     }
 
     pub fn normalizes_projections(self) -> bool {
-        matches!(self, Self::NormalizedProjections | Self::StabilizedProjections)
+        self == Self::NormalizedProjections || self.stabilizes_projections()
+    }
+
+    pub fn stabilizes_projections(self) -> bool {
+        matches!(self, Self::StabilizedProjections | Self::BoundedControls)
     }
 
     pub fn normalizes_values(self) -> bool {
@@ -76,6 +85,7 @@ impl Variant {
             Self::NormalizedValues => "v7-normalized-values",
             Self::NormalizedProjections => "v7-norm-e",
             Self::StabilizedProjections => "v8-norm-e",
+            Self::BoundedControls => BOUNDED_ARCHITECTURE,
             Self::Feedback { mode, preserve } => {
                 ["v7-A", "v7-B", "v7-C", "v7-D", "v7-E", "v7-F"][mode + 3 * usize::from(preserve)]
             }
@@ -187,21 +197,35 @@ impl Planner {
         self.product(input, self.projections + weights, [1, ROWS, inner, columns], true, [shared, true])
     }
 
+    // Queries and gains use the unused slots of the effective matrix allocation.
+    // Rotary offsets always point directly into the original parameter array.
+    fn control(&self, parameter: usize) -> usize {
+        if self.variant == Variant::BoundedControls { self.projections + parameter } else { parameter }
+    }
+
     // Materialize the effective projection matrices once, shared across passes.
     // Reverse mode first collects all uses, then differentiates each column once.
     fn prepare_projections(&mut self) {
         let count = self.variant.parameters();
         self.projections = self.reserve(count);
         self.shared(self.projections, count);
+        if self.variant == Variant::BoundedControls {
+            // Register this pair first so the reverse pass receives the sum of
+            // every use, including the controller column reductions below.
+            self.pair(
+                "bound_controls",
+                &[],
+                4,
+                &[0, self.projections, GRADIENT, GRADIENT + self.projections],
+                &[shape().gains() as u32, shape().parameters() as u32, matrices() as u32],
+            );
+        }
+        let gains = self.control(matrices());
         let partials = self.reserve(8 * RANK);
-        self.backward.push(kernel("sum_groups", &[], 2, &[partials, GRADIENT + matrices()], &[8, RANK as u32]));
+        self.backward.push(kernel("sum_groups", &[], 2, &[partials, GRADIENT + gains], &[8, RANK as u32]));
         let controller = self.variant.controller_start();
         // The offset belongs to the whole column, before the square root.
-        let epsilon = match self.variant {
-            Variant::NormalizedProjections => 0.0_f32,
-            Variant::StabilizedProjections => 1.0e-5_f32,
-            _ => unreachable!(),
-        };
+        let epsilon = if self.variant.stabilizes_projections() { 1.0e-5_f32 } else { 0.0_f32 };
         for (start, inputs, copies, spacing, gated) in [
             (shape().q(0), WIDTH, 24, GATE_MATRIX, 0),
             (controller, 2 * WIDTH, 8, 2 * GATE_MATRIX, 0),
@@ -214,7 +238,7 @@ impl Planner {
                 "directions",
                 &[gated],
                 copies * inputs / 4,
-                &[start, effective, GRADIENT + start, GRADIENT + effective, matrices(), partials],
+                &[start, effective, GRADIENT + start, GRADIENT + effective, gains, partials],
                 &[inputs as u32, spacing as u32, scale.to_bits(), epsilon.to_bits()],
             );
         }
@@ -231,6 +255,7 @@ impl Planner {
     }
 
     fn read(&mut self, saved: usize, core: usize, query: usize, count: usize, memory: bool) -> usize {
+        let query = self.control(query);
         let output = self.reserve(ELEMENTS);
         let gamma = shape().gamma() as f32;
         let (prior, mass) = if memory { (0.0, 1.0) } else { (gamma.ln(), 1.0 + (count - 1) as f32 * gamma) };
@@ -251,7 +276,8 @@ impl Planner {
             Variant::UnnormalizedController
             | Variant::NormalizedValues
             | Variant::NormalizedProjections
-            | Variant::StabilizedProjections => (1, false, false),
+            | Variant::StabilizedProjections
+            | Variant::BoundedControls => (1, false, false),
             Variant::Baseline => unreachable!(),
         };
         let gate = 4 * (layer - 1) + role;
@@ -294,7 +320,7 @@ impl Planner {
 
     fn heads(&mut self, input: usize, layer: usize, role: usize) -> usize {
         let output = self.reserve(ELEMENTS);
-        let gains = shape().gains() + 4 * layer;
+        let gains = self.control(shape().gains() + 4 * layer);
         let offsets = shape().offsets();
         self.pair(
             "heads",

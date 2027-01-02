@@ -80,6 +80,19 @@ impl TrainingPlans {
 }
 
 impl Plan {
+    /// Stop just after backpropagation, before offset clipping and AdamW.
+    #[cfg(test)]
+    pub fn gradient(variant: Variant, passes: usize, rounding: Option<(crate::Nvfp4, bool, bool)>) -> (Self, usize) {
+        let mut plan = Self::new(variant, passes, true, true);
+        if let Some((policy, inputs, weights)) = rounding {
+            crate::nvfp4::apply(&mut plan, policy, inputs, weights);
+        }
+        let Some(Command::Kernel { name, addresses, .. }) = plan.commands.pop() else { unreachable!() };
+        assert_eq!(name, "optimize");
+        assert!(matches!(plan.commands.pop(), Some(Command::Kernel { name, .. }) if name == "limit_offsets"));
+        (plan, addresses[1])
+    }
+
     pub fn new(variant: Variant, passes: usize, training: bool, ordered: bool) -> Self {
         Self::lower(variant, passes, training, ordered, false)
     }
