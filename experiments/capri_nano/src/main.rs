@@ -3,6 +3,7 @@
 mod big;
 mod cert;
 mod comparison;
+mod coverage;
 mod data;
 mod discovery;
 mod edge;
@@ -131,6 +132,7 @@ fn main() -> Outcome {
         Some("compare") => comparison::run(&args),
         Some("kl0") => comparison::audit(&args),
         Some("verify-solutions") => comparison::verify_solutions(&args),
+        Some("split-coverage") => coverage::report(&args),
         Some("smoothness") => smoothness::run(&args),
         Some("sweep") => sweep(configs(&args)),
         Some("growth") => {
@@ -230,7 +232,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano compare|kl0|verify-solutions|initial-radius|initial-groups|rare-splits|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano compare|kl0|verify-solutions|initial-radius|initial-groups|rare-splits|split-coverage|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

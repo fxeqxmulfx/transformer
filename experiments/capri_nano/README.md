@@ -369,6 +369,56 @@ target/release/capri-nano rare-splits from=0 to=1048575 count=16 > "$directory/s
 target/release/capri-nano initial-radius > "$directory/initial-radius.csv"
 ```
 
+#### Does any seeded split omit a token in a given role?
+
+For each split we count the occurrences of every residue as left operand,
+right operand and answer. The question is whether any residue is absent or
+very rare in any of those roles. The [checked GPU kernel](src/coverage/device.rs)
+recovers training membership without storing 9,409 triples per seed.
+
+The last 4,703 swaps of the shuffle only permute the first 4,704 rows.
+Mark those positions with ones and the others with zeros. Reverse the
+preceding 4,705 swaps, starting at position 4,704 and ending at 9,408.
+Before a position is processed its bit is zero, because all earlier
+reversed swaps involved smaller indices. Transferring the selected bit
+into that position and clearing its source implements the swap, including
+a self-swap. The final ones mark the original training pairs.
+
+We can read generator words in reverse if all 4,705 draws used one word
+each. The rejection threshold for any draw is below 9,409. If any of
+these candidate words is smaller than 9,409 the program recomputes the
+entire split on the CPU with the rejection loop. This conservative check
+also catches the first rejection, before the word positions can differ.
+
+A row of 97 bits gives the left count. Adding rows in seven binary planes
+counts each right operand. For answers, rotate the previous counts one
+place before adding each row, so counter `b` on row `a` represents the
+residue `a+b`. Every residue occurs 97 times in each role across the
+full table. Thus the smallest held-out count is 97 minus the largest
+training count for that role.
+
+The program checks the six extrema against the original CPU shuffle for
+643 test seeds, the first seed of each launch and every reported witness.
+`count` selects the lowest per-seed counts per split and role, breaking
+ties by seed. The last column counts all seeds at that frequency even if
+only some witnesses fit in the output.
+
+| Seed range | Lowest training left / right / answer | Lowest held-out left / right / answer |
+| --- | --- | --- |
+| 0 to 1,048,575 | 21 / 22 / 21 | 21 / 21 / 22 |
+
+These counts concern the split alone. They say nothing about when the
+network gets a particular pair right.
+
+```sh
+directory=runs/addition-first-solution-100000/coverage
+mkdir -p "$directory"
+cargo build --release --locked
+target/release/capri-nano split-coverage from=0 to=1048575 count=3 > "$directory/pilot-check.csv"
+target/release/capri-nano split-coverage from=0 to=4294967295 count=64 \
+  > "$directory/every-seed.csv" 2> "$directory/every-seed.log"
+```
+
 #### How small can any of the 225 groups start?
 
 The CUDA command below checks the 97 raw embedding rows and 128 raw

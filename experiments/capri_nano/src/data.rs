@@ -11,6 +11,7 @@ pub struct Random(pub u64);
 pub const RANDOM_INCREMENT: u64 = 0x9e3779b97f4a7c15;
 pub const FIRST_MULTIPLIER: u64 = 0xbf58476d1ce4e5b9;
 pub const SECOND_MULTIPLIER: u64 = 0x94d049bb133111eb;
+pub const SPLIT_KEY: u64 = 0x73706c6974730002;
 
 impl Random {
     pub fn next(&mut self) -> u64 {
@@ -87,7 +88,7 @@ impl Task {
                     .collect()
             }
         };
-        Random(u64::from(seed) ^ 0x73706c6974730002).shuffle(&mut rows);
+        Random(u64::from(seed) ^ SPLIT_KEY).shuffle(&mut rows);
         // The odd row of the addition table goes to the held-out split.
         let heldout = rows.split_off(rows.len() / 2);
         (rows, heldout)
