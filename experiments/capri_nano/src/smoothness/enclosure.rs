@@ -1,5 +1,6 @@
 //! Certify one or more exact-real GD steps by enclosing the complete objective
 //! and all 7,200 partial derivatives. Later checkpoints start separate boxes.
+pub(super) mod convexity;
 pub(super) mod curvature;
 mod elementary;
 pub(super) mod endpoint_bounds;
@@ -78,6 +79,16 @@ fn counts(predictions: &Predictions) -> String {
 fn squared_norm(direction: &[Interval]) -> Interval {
     assert_eq!(direction.len(), PARAMETERS);
     direction.iter().fold(Interval::ZERO, |total, value| total + value.square())
+}
+
+fn rate(text: &str) -> Outcome<Interval> {
+    match text {
+        "0.1" => Ok(Interval::ONE.divide(10)),
+        "0.5" => Ok(Interval::ONE.divide(2)),
+        "1" | "1.0" => Ok(Interval::ONE),
+        "2" | "2.0" => Ok(Interval::ONE.times(2)),
+        _ => Err("select learning_rate=0.1, 0.5, 1 or 2".into()),
+    }
 }
 
 fn certify(directory: &Path, seed: u32, epoch: usize, radius: i128, steps: usize) -> Outcome {

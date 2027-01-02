@@ -2,7 +2,7 @@
 //! real GD step. Decompose each gap, derivative and change by character.
 use super::initial::character_cosines;
 use super::network::TangentModel;
-use super::{Interval, Network, SCALE, endpoints, selected_seeds, start};
+use super::{Interval, Network, SCALE, endpoints, rate, selected_seeds, start};
 use crate::data::{P, Row, Task};
 use crate::{Outcome, list};
 use std::path::Path;
@@ -31,15 +31,6 @@ fn probe(text: &str) -> Outcome<Probe> {
     Ok(Probe { row: [left, right, answer], rival })
 }
 
-fn rate(text: &str) -> Outcome<Interval> {
-    match text {
-        "0.5" => Ok(Interval::ONE.divide(2)),
-        "1" | "1.0" => Ok(Interval::ONE),
-        "2" | "2.0" => Ok(Interval::ONE.times(2)),
-        _ => Err("select learning_rate=0.5, 1 or 2".into()),
-    }
-}
-
 // The two class positions receive the conjugate pair's real inverse
 // transform. Subtract before summing to cancel the constant component.
 fn frequency_gap(cosines: &Profile, scores: &Profile, answer: usize, rival: usize, frequency: usize) -> Interval {
@@ -59,13 +50,13 @@ struct Changes {
 }
 
 impl Changes {
-    fn report(&self, prefix: &str, answer: usize, rival: usize, details: bool) -> Outcome {
+    fn report(&self, prefix: &str, answer: usize, rival: usize, details: bool, rate_upper: i128) -> Outcome {
         let profiles = [&self.profile, &self.current, &self.linear, &self.next];
         let total = profiles.map(|values| values[answer] - values[rival]);
         let show = |selection: &str, [profile, current, linear, next]: [Interval; 4]| {
             let gain = next - current;
             println!(
-                "{prefix},{selection},{},{},{},{},{},{}",
+                "{prefix},{selection},{},{},{},{},{},{},{rate_upper}",
                 endpoints(profile),
                 endpoints(current),
                 endpoints(linear),
@@ -124,8 +115,9 @@ impl Request {
                 let predictions = model.predictions(&rows);
                 let minimum = predictions.minimum.ok_or("empty addition table")?;
                 eprintln!(
-                    "seed={seed} epoch={epoch} rate_units={} scale={SCALE} {position} correct={} failed={} unresolved={} minimum={}",
+                    "seed={seed} epoch={epoch} rate_units={} rate_upper_units={} scale={SCALE} {position} correct={} failed={} unresolved={} minimum={}",
                     self.rate.lower(),
+                    self.rate.upper(),
                     predictions.correct,
                     predictions.failed,
                     predictions.unresolved,
@@ -147,7 +139,7 @@ impl Request {
                 next: next.logits(row),
             };
             let prefix = format!("{seed},{epoch},{},{SCALE},{left},{right},{answer},{rival}", self.rate.lower());
-            changes.report(&prefix, answer, rival, self.details)?;
+            changes.report(&prefix, answer, rival, self.details, self.rate.upper())?;
         }
         Ok(())
     }
@@ -168,7 +160,7 @@ pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> O
     println!(concat!(
         "seed,epoch,rate_units,scale,left,right,answer,rival,frequency,profile_lower,profile_upper,",
         "current_lower,current_upper,linear_lower,linear_upper,next_lower,next_upper,",
-        "gain_lower,gain_upper,remainder_lower,remainder_upper"
+        "gain_lower,gain_upper,remainder_lower,remainder_upper,rate_upper_units"
     ));
     for seed in selected_seeds(arguments, directory)? {
         let folder = directory.join(format!("seed-{seed}"));
@@ -191,6 +183,7 @@ mod tests {
             assert!(probe(invalid).is_err());
         }
         assert!(rate("NaN").is_err());
+        assert_eq!(rate("0.1")?, Interval::new(SCALE / 10, SCALE / 10 + 1));
         Ok(())
     }
 

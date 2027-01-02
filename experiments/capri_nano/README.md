@@ -262,6 +262,16 @@ has the smallest weighted cosine gap at both points. The two runs
 have 315 and 332 total errors respectively. Only the second run
 reaches a perfect table by the deadline.
 
+At the first crossing below 0.2 all 12 training losses were between
+0.1961 and 0.2000. The smallest rate had the fewest errors on two
+of the three splits. The same seed fixes both split and initialization.
+
+| Held-out errors | Rate 0.1 | Rate 0.5 | Rate 1 | Rate 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 521 | 4 | 319 | 314 | 379 |
+| 571 | 273 | 90 | 372 | 122 |
+| 839559434 | 175 | 207 | 241 | 255 |
+
 The [matching command](src/comparison/matching.rs) selects the first
 **pre-update** state strictly below each requested loss. It rejects
 missing levels. After checking the completed run it replays through
@@ -290,6 +300,58 @@ do
         quantity="$quantity" epochs="$epochs" details=true
     done
   done
+done
+```
+
+#### Is the training loss convex along the observed GD steps?
+
+Convexity in the scores does not carry over to the raw weights.
+Let $Z$ collect the training logits, let $F=\ell\circ Z$ be the
+mean training loss and write $x,y$ for two parameter vectors.
+Set $\Delta Z=Z(y)-Z(x)$. The tangent gap splits exactly as
+
+$$
+\begin{aligned}
+F(y)-F(x)-\langle\nabla F(x),y-x\rangle
+&=\big[F(y)-F(x)-\langle\nabla\ell(Z(x)),\Delta Z\rangle\big]\\
+&\quad+\big[\langle\nabla\ell(Z(x)),\Delta Z\rangle
+                     -\langle\nabla F(x),y-x\rangle\big].
+\end{aligned}
+$$
+
+The first bracket is nonnegative. Substituting the log-sum-exp
+formula cancels the label terms and leaves the mean relative entropy
+of the first softmax distributions with respect to the second.
+The second bracket measures the effect of nonlinear score changes.
+The [interval calculation](src/smoothness/enclosure/convexity.rs)
+uses the current training gradient for the last term. It checks both
+the next saved state and $y=x-\nabla F(x)/10$ in real arithmetic
+from the same saved $x$. For that real step the tangent gap equals
+$F(y)-F(x)+\|\nabla F(x)\|^2/10$.
+
+| Rate 0.1 | Start epoch | Score gap | Network term | Parameter gap |
+| --- | ---: | ---: | ---: | ---: |
+| 521 | 800 | +4.97510e−5 | −5.60142e−5 | −6.26328e−6 |
+| 571 | 3,558 | +1.29231e−5 | −1.43874e−5 | −1.46433e−6 |
+| 839559434 | 1,348 | +2.07265e−6 | −2.14846e−6 | −7.58098e−8 |
+
+These real-step values are rounded. All six parameter gaps have
+strictly negative upper endpoints. This violates the supporting
+hyperplane inequality even on the indicated segments. An invertible
+linear change to Fourier coordinates preserves the same inequality.
+This test leaves open other parameterizations and the role of
+[convex classifier-only directions](basis_growth.md#3-where-does-convexity-enter).
+The epochs were chosen after inspecting the gradient logs.
+
+```sh
+directory=runs/addition-tenth-rate-first-solution-100000
+for selection in "521 800 3.14,3.136" "571 3558 0.426,0.425" "839559434 1348 3.2076,3.2071"
+do
+  read -r seed epoch levels <<< "$selection"
+  target/release/capri-nano match-loss directory="$directory" learning_rate=0.1 \
+    seeds="$seed" levels="$levels"
+  target/release/capri-nano smoothness action=convexity directory="$directory" \
+    learning_rate=0.1 seeds="$seed" epochs="$epoch"
 done
 ```
 
@@ -1468,6 +1530,41 @@ for directory in "$directory" runs/addition-half-rate-first-solution-100000 \
 do
   target/release/capri-nano additive-spectrum directory="$directory" \
     seeds=571 epochs=467,terminal details=true
+done
+```
+
+#### Which pair repairs the last error at rate 0.1?
+
+For each previous miss the replay verified every stored failure
+in a box of radius $2^{-52}$ and the terminal weights byte for byte.
+The three runs contain 2,730 + 6,367 + 5,544 = 14,641 failed states.
+For each last one, evaluate one **real** GD step at rate $1/10$.
+The interval calculation verifies 9,408 strict winners before it and
+9,409 afterward. It encloses the change in the margin against the
+specified rival and the contribution of each pair of frequencies.
+
+| Seed | Last wrong row | Rival | Before | After | Largest absolute contribution | Leading frequency in the final table |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| 521 | 73 + 96 = 72 | 70 | −0.179401 | +0.006307 | 43 at +0.181209 | 48 |
+| 571 | 1 + 17 = 18 | 16 | −0.001686 | +0.001522 | 25 at +0.001547 | 46 |
+| 839559434 | 17 + 90 = 10 | 93 | −0.000268 | +0.000950 | 1 at +0.000970 | 28 |
+
+In all three cases the largest contribution comes from a different
+frequency than the largest power in the final table. The two rate
+columns `rate_units` and `rate_upper_units` enclose the rational rate
+in units of $2^{-96}$. Each real step starts from its own saved
+binary64 point. These checks do not enclose the preceding trajectory
+from the exact real initialization.
+
+```sh
+directory=runs/addition-tenth-rate-first-solution-100000
+for selection in "521 2729 73+96=70" "571 6366 1+17=16,1+17=20" "839559434 5543 17+90=93"
+do
+  read -r seed epoch probes <<< "$selection"
+  target/release/capri-nano verify-solutions directory="$directory" learning_rate=0.1 \
+    seeds="$seed" replay=true winner_history=true enclose_witnesses=true snapshot_epochs="$epoch"
+  target/release/capri-nano smoothness action=margin-step directory="$directory" \
+    seeds="$seed" epochs="$epoch" probes="$probes" learning_rate=0.1 details=true check_table=true
 done
 ```
 
