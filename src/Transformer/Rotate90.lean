@@ -202,6 +202,7 @@ public import Transformer.Rotate90.CapriNanoVersionTwo.EndpointMoment
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientProducts
 public import Transformer.Rotate90.CapriNanoVersionTwo.FixedRate
 public import Transformer.Rotate90.CapriNanoVersionTwo.BasisSelection
+public import Transformer.Rotate90.CapriNanoVersionTwo.WindowMargins
 public import Transformer.Rotate90.CapriNanoVersionTwo.LossThreshold
 public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedLimit
 public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts

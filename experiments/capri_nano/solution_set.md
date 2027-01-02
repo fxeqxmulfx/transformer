@@ -120,3 +120,76 @@ Counts use binary64 comparisons with no rounding tolerance. The
 independent interval checks in the [experiment](README.md#can-gd-leave-the-set-of-correct-answers)
 apply to classification at selected saved weights. They do not
 enclose an entire real-arithmetic training trajectory.
+
+## 4. Can time averages settle the original predictions?
+
+Take any of the $9409\cdot96$ choices $q=(i,c)$ of input and wrong
+class. Define $G_q(w)=Z_{i,y_i}(w)-Z_{i,c}(w)$ and $g_t=\nabla F(w_t)$.
+The difference of two smooth effective scores is smooth. Applying
+the [global normalization bound](global_smoothness.md) to this
+difference in place of the training loss bounds its raw gradient by
+some finite $K_q$. Integrating the derivative along any segment gives
+
+$$
+|G_q(v)-G_q(w)|\le K_q\|v-w\|. \tag{6}
+$$
+
+Suppose $g_t\to0$ with a fixed finite step $\eta$. From the original
+updates and the triangle inequality, for each fixed $j$,
+
+$$
+\|w_{t+j}-w_t\|\le|\eta|\sum_{k=0}^{j-1}\|g_{t+k}\|\to0. \tag{7}
+$$
+
+Write $M_t(q)=G_q(w_t)$. Equations (6) and (7), with finitely many
+comparisons and offsets, give for every fixed $h\ge0$
+
+$$
+\max_{q,\,0\le j\le h}|M_{t+j}(q)-M_t(q)|\to0. \tag{8}
+$$
+
+The condition on the gradient follows for every training list and
+initial vector for [all sufficiently small constant steps](fixed_rate.md).
+The threshold in that theorem has no demonstrated numerical value
+here. Equation (8) also applies at any other fixed rate for which
+gradient convergence can be proved independently.
+
+Let a sequence of margins have a sustained reserve if
+
+$$
+\exists\gamma>0,\ \exists T,\ \forall t\ge T,\ \forall q,\quad
+ M_t(q)\ge\gamma.
+\qquad
+\overline M_{t,h}(q)=\frac1{h+1}\sum_{j=0}^h M_{t+j}(q). \tag{9}
+$$
+
+The second expression is the corresponding margin of the mean logits.
+Suppose that for some $\delta>0$ every sufficiently late window
+contains **one favorable state for each comparison**,
+
+$$
+\forall t\ge T,\ \forall q,\ \exists j\in\{0,\ldots,h\},\qquad
+ M_{t+j}(q)\ge\delta. \tag{10}
+$$
+
+The chosen state may depend on both $q$ and $t$. Equation (8) eventually
+makes all these changes smaller than $\delta/2$. Subtract this variation
+from the witness in (10). It gives $M_t(q)>\delta/2$ simultaneously for
+every $q$. A mean at least $\delta$ supplies a witness since a finite
+mean cannot exceed every summand. In the other direction, averaging
+preserves any sustained reserve, so
+
+$$
+\overline M_{\cdot,h}\text{ has a sustained reserve}
+\quad\Longleftrightarrow\quad M\text{ has a sustained reserve}. \tag{11}
+$$
+
+[Lean checks the variation](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ScoreVariation.lean)
+and [the witness and averaging implications](../../src/Transformer/Rotate90/CapriNanoVersionTwo/WindowMargins.lean).
+The same proof allows different solutions at different times. No bound
+on the final travel of the weights appears in (7). A positive reserve
+is stronger than strict classification at each late state since positive
+margins might tend to zero. Proving the existence of the reserve for
+the specified seeded trajectories is still open. A single favorable
+window and a growing, unbounded averaging length both fall outside
+this argument.
