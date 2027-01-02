@@ -1,5 +1,6 @@
 //! Check additive consistency of the complete table of strict winners.
 //! Anchor selection and the inferred errors use only training labels.
+mod bounds;
 mod history;
 pub(crate) use history::WinnerHistory;
 
@@ -99,13 +100,15 @@ fn estimate<const SIZE: usize>(winners: &[usize], training: &[Row]) -> Outcome<E
 
 pub(super) const HEADER: &str = concat!(
     "seed,epoch,violations,mean_fourth_power,minimum_incident,training_errors,",
-    "anchor_left,anchor_right,inferred_errors,strict,checked_held_errors"
+    "anchor_left,anchor_right,inferred_errors,strict,checked_held_errors,",
+    "minimum_degree,off_diagonal_squared,count_lower,count_upper"
 );
 
 pub(super) fn report(directory: &Path, seed: u32, epoch: usize, details: bool) -> Outcome {
     let run = scores::load_run(directory, seed, epoch)?;
     let winners = scores::unlabeled(&run.model, &run.w, winner)?;
     let Estimate { violations, minimum, training_errors, accepted } = estimate::<P>(&winners, &run.train)?;
+    let evidence = bounds::Evidence::new(&run.train, training_errors, violations)?;
     let strict = training_errors == 0 && violations == 0;
     let mean = P.pow(4) - 4 * violations;
     let fields = if let Some((anchor, count)) = accepted {
@@ -137,6 +140,7 @@ pub(super) fn report(directory: &Path, seed: u32, epoch: usize, details: bool) -
     if strict != (errors == 0) || accepted.map_or(errors < P, |(_, count)| count != errors) {
         return Err("rectangle certificate disagrees with the labeled table".into());
     }
-    println!("{seed},{epoch},{violations},{mean},{minimum},{training_errors},{fields},{strict},{held}");
+    evidence.verify(minimum, errors)?;
+    println!("{seed},{epoch},{violations},{mean},{minimum},{training_errors},{fields},{strict},{held},{evidence}");
     Ok(())
 }

@@ -931,6 +931,26 @@ three errors, and the two-error offsets never cancel. The common-column
 offsets differ, and neither diagonal pair sums to zero. Hence the count
 is 3 × 9,216 − 96 − 1 − 1.
 
+Can we deduce the three **from the count alone**? For this split the
+minimum graph degree is 36 and the squared correlation sum is 928,272.
+The [15-erasure test](split_robustness.md) therefore applies. With
+perfect training accuracy the [fourth moment argument](winner_rectangles.md#what-does-the-fourth-moment-alone-say-about-the-number-of-errors)
+gives the total number of errors as ⌈27,550 / 9,216⌉ = 3. No anchor
+positions or held-out labels enter that inference.
+
+The last four columns report the minimum degree, squared correlation
+sum and lower and upper bounds on the number of mistakes. The bounds
+use the mask, training error count and the number of violated rectangles.
+Empty bounds mean the test is inconclusive. On seed 421 the bounds
+first applied at epoch 876 and gave an exact count from 893 through
+1,205 inclusive. On the [65 saved states of seed 839559434](#did-a-better-additive-profile-correct-the-last-error)
+they applied 55 times. Of those, 54 gave the exact count. At 5,000
+the range was 13–15 and there were 13 errors. All returned intervals
+in both runs contained the subsequent labeled count. On a separate
+mask of minimum degree 16, the test suite constructs two prediction
+tables with perfect training accuracy, the same 124,416 violations
+and respectively 16 and 81 errors. This shows why a cutoff is needed.
+
 Use the preceding replay to save the seed-421 weights. For the count of
 newly wrong pairs, read the error files in epoch order and record when
 each pair last appeared.

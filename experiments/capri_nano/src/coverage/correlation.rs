@@ -8,7 +8,7 @@ use std::time::Instant;
 
 const PAIRS: u64 = (P * (P - 1)) as u64;
 
-fn off_diagonal<const SIZE: usize>(columns: &[u128; SIZE]) -> u64 {
+pub(crate) fn off_diagonal<const SIZE: usize>(columns: &[u128; SIZE]) -> u64 {
     let mut total = 0;
     for (index, column) in columns.iter().enumerate() {
         for earlier in &columns[..index] {
