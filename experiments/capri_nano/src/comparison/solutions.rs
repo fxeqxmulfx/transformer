@@ -18,7 +18,7 @@ fn settings(seed: u32, learning_rate: f64) -> Cfg {
     configuration
 }
 
-fn witness(line: &str, epoch: usize) -> Outcome<(Row, usize, f64, f64)> {
+pub(crate) fn witness(line: &str, epoch: usize) -> Outcome<(Row, usize, f64, f64)> {
     let fields: Vec<_> = line.split(',').collect();
     let [index, left, right, answer, rival, score, competing] = fields[..] else {
         return Err(format!("malformed witness at epoch {epoch}").into());

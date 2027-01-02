@@ -7,6 +7,7 @@ mod completion;
 mod construction;
 mod forecast;
 mod gradient;
+mod rivals;
 mod scores;
 #[cfg(test)]
 mod tests;
@@ -158,7 +159,8 @@ pub fn report(arguments: &[String]) -> Outcome {
         "completion" => println!("{}", completion::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
-        _ => return Err("choose quantity=scores, gradient, forecast, capacity or completion".into()),
+        "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
+        _ => return Err("choose quantity=scores, gradient, forecast, capacity, completion or rivals".into()),
     };
     for seed in seeds {
         let folder = directory.join(format!("seed-{seed}"));

@@ -8,7 +8,7 @@ use std::path::Path;
 const SELECTED: usize = 4;
 const EARLY: usize = 100;
 
-fn check_prefix(early: &Path, full: &Path, seed: u32, first: usize) -> Outcome {
+pub(super) fn check_prefix(early: &Path, full: &Path, seed: u32, first: usize) -> Outcome {
     if first <= EARLY || first > 100_000 || scores::epoch(early, seed, "terminal")? != EARLY {
         return Err("expected a 100-epoch prefix and a later first solution".into());
     }

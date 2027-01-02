@@ -428,6 +428,58 @@ target/release/capri-nano additive-spectrum quantity=forecast seeds="$(seq -s, 0
   directory="$directory" early_directory="$early" > "$early/forecast-exploration.csv"
 ```
 
+#### Which rival survives the longest?
+
+At a fixed checkpoint rank the 48 pairs by training profile power.
+For each unsigned offset from 1 through 48, sum the four leading
+cosine gaps weighted by the positive parts of twice their real
+coefficients. The [forecast](src/additive_spectrum/rivals.rs) orders
+offsets by this sum, smallest first. It abstains if all four weights
+vanish. The comparison with the full profile uses the even gap from
+all 48 pairs, including signed coefficients.
+
+The outcome is the unsigned circular distance between the correct
+answer and its rival in the **last recorded failure before the first
+solution**. There can be multiple errors at that epoch. The log stores
+one witness. The last column counts matches across all recorded
+witnesses from epoch 1,000 onward. A slow seed contributes more rows
+to that column, while the other columns give each seed equal weight.
+
+| Seeds | Forecast epoch | First choice correct | In the first three | Full profile first choice correct | Later witness matches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0–127 | 0 | 3/128 | 13/128 | 5/128 | 89/130,564 |
+| 0–127 | 100 | 33/128 | 66/128 | 23/128 | 32,203/130,564 |
+| 0–127 | 467 | 66/128 | 95/128 | 64/128 | 59,642/130,564 |
+| 256–319 | 0 | 3/64 | 6/64 | 1/64 | 1,101/67,077 |
+| 256–319 | 467 | 32/64 | 48/64 | 31/64 | 23,980/67,077 |
+
+The most frequent final offset occurs five times in each group.
+At initialization there were eight abstentions in the first group and
+two in the second, counted as misses. There were none at epoch 467.
+The rule was motivated by seed 839559434, outside both groups.
+At epoch 467 it selected frequencies 41, 43, 42 and 28 and gave
+offset 7 the smallest weighted gap. Of 28,750 recorded failures from
+epochs 3,250 through 31,999, exactly 28,036 had offset 7. The remaining
+714 had offset 45. Predicting the offset leaves the duration open.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+early=runs/addition-unit-rate-early-100
+additional=runs/addition-unit-rate-contiguous-100000
+target/release/capri-nano additive-spectrum quantity=rivals directory="$directory" \
+  seeds="$(seq -s, 0 127)" epochs=0,467 witness_directory="$directory" > "$directory/rival-development.csv"
+target/release/capri-nano additive-spectrum quantity=rivals directory="$early" \
+  seeds="$(seq -s, 0 127)" epochs=100 witness_directory="$directory" > "$early/rival-early-development.csv"
+target/release/capri-nano additive-spectrum quantity=rivals directory="$additional" \
+  seeds="$(seq -s, 256 319)" epochs=0,467 witness_directory="$additional" > "$additional/rivals-256-319.csv"
+target/release/capri-nano additive-spectrum quantity=rivals directory="$directory" seeds=839559434 epochs=467
+cargo test --release --locked additive_spectrum::rivals
+```
+
+Omit `witness_directory` to predict from a checkpoint without reading
+later errors. An external epoch-100 prefix is checked against the longer
+run before scoring it. The command reports rank zero for an abstention.
+
 #### How much of the additive signal reaches the GD step?
 
 Each cosine centered on the answer would improve the loss if we
