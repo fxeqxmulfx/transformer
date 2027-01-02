@@ -204,6 +204,7 @@ public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
+public import Transformer.Rotate90.CapriNanoVersionTwo.RectangleBounds
 public import Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
 public import Transformer.Rotate90.CapriNanoVersionTwo.SplitDiscrepancy
 public import Transformer.Rotate90.CapriNanoVersionTwo.SplitRecovery

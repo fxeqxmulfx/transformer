@@ -161,6 +161,12 @@ The zero case follows because the prediction table is then additive.
 The first two inequalities also apply to the distance from **any**
 additive table. Only the last inequality uses the choice of anchor.
 
+For $p=97$ Lean checks the [single-error rectangle count](../../src/Transformer/Rotate90/CapriNanoVersionTwo/IsolatedCorners.lean),
+the [four orientations and anchor identity](../../src/Transformer/Rotate90/CapriNanoVersionTwo/RectangleIncidence.lean)
+and [both incidence inequalities](../../src/Transformer/Rotate90/CapriNanoVersionTwo/RectangleBounds.lean).
+The inequalities use the ordered count $4D$ throughout. No rounding or
+spectral approximation enters their proofs.
+
 What if every possible $m$ in (5) satisfies $m+r\le15$? At most $m+r$
 training labels disagree with the chosen reconstruction. Delete the
 disagreements. Under the [15-erasure test](split_robustness.md) the
