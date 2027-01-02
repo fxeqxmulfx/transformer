@@ -29,8 +29,9 @@ that all radii stay near 2^64 ulps; 431 bits are left at update 467.
 
 **The deadline fails in binary64 at GD step size 1.**
 [Seed 839559434](#which-seed-missed-the-deadline) still had three
-held-out errors at 100,000 updates. Every state back to initialization
-has a logged failure. The limit of the training gradient and the
+held-out errors at 100,000 updates. A replay from initialization verified
+a strictly wrong answer at every one of the 100,001 states, including
+an interval check around each state. The limit of the training gradient and the
 trajectory in exact real arithmetic are separate questions.
 
 Every block keeps its input and adds a normalized update,
@@ -213,6 +214,16 @@ examples. The [audit](#checking-the-first-hit) checked the sequence of
 witness records and independently recomputed all terminal classifications
 and the minimum margins with the scalar model.
 
+A full replay reproduced all 100,000 loss, gradient norm and group
+norm records and the terminal weights byte for byte. The independent
+scalar calculation checked both witness logits at each epoch. The
+outward-rounded integer calculation then showed that each rival wins
+even if all 7,200 coordinates independently change by up to 2⁻⁵².
+The smallest lower bound was
+4,209,204,623,815,368,427,967,158 / 2⁹⁶ ≈ 0.00005312763 at epoch 14,302.
+These boxes certify failures along the binary64 path. They do not
+propagate the rounding error of real GD from one epoch to the next.
+
 The [interval calculation](real_steps.md) resolved a unique winner on
 every pair at the saved terminal weights. For each nonzero offset
 `d = winner − answer` modulo 97, average the difference between the
@@ -255,6 +266,47 @@ target/release/capri-nano smoothness action=blocks directory="$directory" seeds=
 target/release/capri-nano smoothness action=enclosure directory="$directory" seeds="$seed" epochs=terminal
 target/release/capri-nano smoothness action=gaps directory="$directory" seeds="$seed" epochs=terminal
 target/release/capri-nano smoothness action=gaps directory="$directory" seeds="$seed" epochs=terminal boundary=true
+```
+
+#### Did a better additive profile correct the last error?
+
+At epoch 25,000 exactly one prediction was wrong. The network gave
+48 for 23 + 32. By 27,999 it also gave 48 for 19 + 36. By 57,999
+it gave 24 for 33 + 36 as well. The observed winner tables at 57,999
+and 100,000 agree everywhere. The table compares **snapshots**.
+“Top four” is the share of the mean centered logit profile's power in
+its four largest conjugate Fourier pairs. The gap uses the training
+profile. The rectangle count uses predictions only.
+
+| Epoch | Training loss | Training profile gap | Top four | Inconsistent rectangles | Held-out errors |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,250 | 0.00556765 | 7.9876 | 99.16% | 64,199 | 7 |
+| 5,000 | 0.00237996 | 9.2982 | 98.88% | 119,139 | 13 |
+| 12,500 | 0.00078096 | 10.7333 | 98.42% | 36,476 | 4 |
+| 25,000 | 0.00041800 | 11.4297 | 98.20% | 9,216 | 1 |
+| 27,999 | 0.00038054 | 11.5274 | 98.17% | 18,431 | 2 |
+| 57,999 | 0.00021710 | 12.0766 | 98.01% | 27,550 | 3 |
+| 100,000 | 0.00014818 | 12.2958 | 97.93% | 27,550 | 3 |
+
+At the deadline the leading pair at frequency ±43 alone carries
+70.43% of the profile energy. The target has a flat spectrum across
+its nonconstant character slices. The **learned logit profile** can
+be highly concentrated. Its mean gap rose while new local errors
+appeared. This separates the average ordering of rivals from the
+strict ordering on every input.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+epochs=100,467,500,699,700,750,1000,1200,1500,2000,3250,5000,7500,10000,12500,14052,14302,15000,16750,17500,20000,22250,24000,25000,27500,27999,28000,30000,32000,35000,38000,40000,41250,42500,45000,47500,50000,51000,52500,55000,57500,57999,58000,60000,62500,65000,67500,70000,71000,71500,72000,72500,75000,77500,80000,82500,85000,87500,90000,92500,93000,95000,97500,99999,100000
+target/release/capri-nano verify-solutions directory="$directory" seeds=839559434 learning_rate=1 \
+  replay=true enclose_witnesses=true snapshot_epochs="$epochs" \
+  > "$directory/hard-replay.csv" 2> "$directory/hard-replay-enclosures.log"
+target/release/capri-nano additive-spectrum directory="$directory" seeds=839559434 \
+  epochs="$epochs" details=true > "$directory/hard-additive-samples.csv"
+for quantity in rectangles gradient completion; do
+  target/release/capri-nano additive-spectrum directory="$directory" seeds=839559434 \
+    epochs="$epochs" quantity="$quantity" details=true > "$directory/hard-${quantity%s}-samples.csv"
+done
 ```
 
 #### What happened on seeds 0 through 255?
