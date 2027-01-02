@@ -7,14 +7,40 @@ use std::path::Path;
 
 type Profile = [Interval; P];
 
-fn loss(logits: &Profile, answer: usize) -> Interval {
+fn partition_logarithm(logits: &Profile) -> Interval {
     let peak = Interval::point(logits.iter().map(|entry| entry.upper()).max().unwrap());
     let mut mass = Interval::ZERO;
     for &score in logits {
         mass += (peak - score).decay();
     }
     assert!(mass.lower() > 0);
-    mass.logarithm() + (peak - logits[answer])
+    mass.logarithm() + peak
+}
+
+fn loss(logits: &Profile, answer: usize) -> Interval {
+    partition_logarithm(logits) - logits[answer]
+}
+
+fn minimum(first: Interval, second: Interval) -> Interval {
+    Interval::new(first.lower().min(second.lower()), first.upper().min(second.upper()))
+}
+
+// Each order statistic is monotone in every coordinate. This also
+// covers an uncertain ordering when the best two intervals overlap.
+fn top_scores(logits: &Profile) -> (Interval, Interval) {
+    let leading = |endpoint: fn(Interval) -> i128| {
+        let mut first = i128::MIN;
+        let mut second = i128::MIN;
+        for &value in logits {
+            let score = endpoint(value);
+            second = second.max(first.min(score));
+            first = first.max(score);
+        }
+        (first, second)
+    };
+    let lower = leading(Interval::lower);
+    let upper = leading(Interval::upper);
+    (Interval::new(lower.0, upper.0), Interval::new(lower.1, upper.1))
 }
 
 fn gap(logits: &Profile, answer: usize) -> (usize, Interval) {
@@ -28,6 +54,9 @@ struct Split {
     count: usize,
     errors: usize,
     total: Interval,
+    baseline: Interval,
+    lead: Interval,
+    excess: Interval,
     profile: Profile,
     weakest: (Row, usize, Interval),
 }
@@ -36,6 +65,9 @@ impl Split {
     fn evaluate(model: &Network, rows: &[Row]) -> Outcome<Self> {
         let mut profile = [Interval::ZERO; P];
         let mut total = Interval::ZERO;
+        let mut baseline = Interval::ZERO;
+        let mut lead = None;
+        let mut excess = Interval::ZERO;
         let mut errors = 0;
         let mut weakest = None;
         for &row in rows {
@@ -50,18 +82,42 @@ impl Split {
             if weakest.is_none_or(|(_, _, before): (Row, usize, Interval)| margin.lower() < before.lower()) {
                 weakest = Some((row, rival, margin));
             }
-            total += loss(&logits, answer);
+            let partition = partition_logarithm(&logits);
+            let (best, second) = top_scores(&logits);
+            let separation = best - second;
+            lead = Some(lead.map_or(separation, |before| minimum(before, separation)));
+            baseline += partition - best;
+            total += partition - logits[answer];
+            excess += best - logits[answer];
             for (offset, value) in profile.iter_mut().enumerate() {
                 *value += logits[(answer + offset) % P];
             }
         }
         let weakest = weakest.ok_or("empty split")?;
-        Ok(Self { count: rows.len(), errors, total, profile, weakest })
+        Ok(Self { count: rows.len(), errors, total, baseline, lead: lead.ok_or("no lead")?, excess, profile, weakest })
     }
 
     fn report(&self, prefix: &str, split: &str) -> Outcome {
         let threshold = Interval::ONE.times(2).logarithm();
         let certified = self.total.upper() < threshold.lower();
+        let cutoff = self.baseline + self.lead;
+        let difference = self.total - self.baseline - self.excess;
+        if difference.lower() > 0 || difference.upper() < 0 || cutoff.upper() < threshold.lower() {
+            return Err("inconsistent excess loss or threshold".into());
+        }
+        let exact_test = if self.total.upper() < cutoff.lower() {
+            if self.errors != 0 {
+                return Err("a wrong answer passed the strict test".into());
+            }
+            "pass"
+        } else if self.total.lower() >= cutoff.upper() {
+            if self.errors == 0 {
+                return Err("a correct table failed the strict test".into());
+            }
+            "fail"
+        } else {
+            "unresolved"
+        };
         let mean = self.total.divide(self.count as i128);
         let average = self.profile.map(|score| score.divide(self.count as i128));
         let profile_loss = loss(&average, 0);
@@ -70,14 +126,18 @@ impl Split {
         }
         let ([left, right, answer], rival, margin) = self.weakest;
         println!(
-            "{prefix},{split},{},{},{certified},{},{},{},{},{left},{right},{answer},{rival},{}",
+            "{prefix},{split},{},{},{certified},{},{},{},{},{left},{right},{answer},{rival},{},{},{},{},{},{exact_test}",
             self.count,
             self.errors,
             endpoints(self.total),
             endpoints(mean),
             endpoints(profile_loss),
             endpoints(gap(&average, 0).1),
-            endpoints(margin)
+            endpoints(margin),
+            endpoints(self.baseline.divide(self.count as i128)),
+            endpoints(self.lead),
+            endpoints(self.excess),
+            endpoints(cutoff.divide(self.count as i128))
         );
         Ok(())
     }
@@ -87,6 +147,9 @@ impl Split {
             count: self.count + other.count,
             errors: self.errors + other.errors,
             total: self.total + other.total,
+            baseline: self.baseline + other.baseline,
+            lead: minimum(self.lead, other.lead),
+            excess: self.excess + other.excess,
             profile: std::array::from_fn(|index| self.profile[index] + other.profile[index]),
             weakest: if self.weakest.2.lower() < other.weakest.2.lower() { self.weakest } else { other.weakest },
         }
@@ -118,6 +181,19 @@ fn challenge(weights: &[Interval], row: Row, rival: usize) -> Outcome<Vec<Interv
     Ok(displaced)
 }
 
+fn unit_response(weights: &[Interval], seed: u32, kind: &str, row: Row, rival: usize) {
+    let model = Network::new(weights);
+    let gradient = model.training(&Task::Addition.split(seed).0).gradient;
+    let after: Vec<_> = weights.iter().zip(gradient).map(|(&value, partial)| value - partial).collect();
+    let current_margin = -model.rival_gap(row, rival);
+    let next_margin = -Network::new(&after).rival_gap(row, rival);
+    eprintln!(
+        "unit_response seed={seed} point={kind} row={row:?} rival={rival} scale={SCALE} margin={} gain={}",
+        endpoints(current_margin),
+        endpoints(next_margin - current_margin)
+    );
+}
+
 fn inspect(weights: &[Interval], seed: u32, epoch: usize, kind: &str) -> Outcome<Split> {
     let (training, held) = Task::Addition.split(seed);
     let model = Network::new(weights);
@@ -133,10 +209,12 @@ fn inspect(weights: &[Interval], seed: u32, epoch: usize, kind: &str) -> Outcome
 pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> Outcome {
     let epochs = list::<String>(arguments, "epochs", "terminal");
     let challenged = list::<bool>(arguments, "challenge", "false")[0];
+    let response = list::<bool>(arguments, "unit_response", "false")[0];
     println!(concat!(
         "seed,epoch,point,scale,split,count,errors,certified,total_lower,total_upper,mean_lower,mean_upper,",
         "profile_loss_lower,profile_loss_upper,profile_gap_lower,profile_gap_upper,",
-        "left,right,answer,rival,margin_lower,margin_upper"
+        "left,right,answer,rival,margin_lower,margin_upper,baseline_mean_lower,baseline_mean_upper,",
+        "lead_lower,lead_upper,excess_lower,excess_upper,cutoff_mean_lower,cutoff_mean_upper,exact_test"
     ));
     for seed in selected_seeds(arguments, directory)? {
         let folder = directory.join(format!("seed-{seed}"));
@@ -145,10 +223,16 @@ pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> O
             let weights = start(&folder, seed, epoch, 0)?;
             let kind = if epoch == 0 { "initial" } else { "checkpoint" };
             let held = inspect(&weights, seed, epoch, kind)?;
+            let (row, rival, _) = held.weakest;
+            if response {
+                unit_response(&weights, seed, kind, row, rival);
+            }
             if challenged {
-                let (row, rival, _) = held.weakest;
                 let point = challenge(&weights, row, rival)?;
                 inspect(&point, seed, epoch, "challenge")?;
+                if response {
+                    unit_response(&point, seed, "challenge", row, rival);
+                }
             }
         }
     }
@@ -160,6 +244,18 @@ mod tests {
     use super::*;
     use crate::smoothness::enclosure::initial;
     use crate::smoothness::enclosure::network::TangentModel;
+
+    #[test]
+    fn label_free_order_statistics_include_crossings_and_ties() {
+        let mut scores = [Interval::ZERO; P];
+        assert_eq!(top_scores(&scores), (Interval::ZERO, Interval::ZERO));
+        scores[1] = Interval::new(4, 7);
+        scores[10] = Interval::new(2, 10);
+        scores[58] = Interval::new(1, 9);
+        assert_eq!(top_scores(&scores), (Interval::new(4, 10), Interval::new(2, 9)));
+        scores[68] = Interval::point(12);
+        assert_eq!(top_scores(&scores), (Interval::point(12), Interval::new(4, 10)));
+    }
 
     #[test]
     fn both_ties_and_strict_errors_consume_the_threshold() {

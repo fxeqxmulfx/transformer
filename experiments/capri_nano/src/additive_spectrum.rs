@@ -7,6 +7,7 @@ mod completion;
 mod construction;
 mod forecast;
 mod gradient;
+mod levels;
 mod rectangles;
 pub(crate) use rectangles::WinnerHistory;
 mod rivals;
@@ -158,13 +159,17 @@ pub fn report(arguments: &[String]) -> Outcome {
             "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
         ),
         "gradient" => println!("{}", gradient::HEADER),
+        "loss-levels" => println!("{}", levels::HEADER),
         "completion" => println!("{}", completion::HEADER),
         "rectangles" => println!("{}", rectangles::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
         "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
         _ => {
-            return Err("choose quantity=scores, gradient, forecast, capacity, completion, rectangles or rivals".into());
+            return Err(
+                "choose quantity=scores, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
+                    .into(),
+            );
         }
     };
     for seed in seeds {
@@ -173,6 +178,7 @@ pub fn report(arguments: &[String]) -> Outcome {
             let epoch = scores::epoch(&folder, seed, selection)?;
             match quantity {
                 "gradient" => gradient::report(&folder, seed, epoch, details)?,
+                "loss-levels" => levels::report(&folder, seed, epoch)?,
                 "completion" => completion::report(&folder, seed, epoch, details)?,
                 "rectangles" => rectangles::report(&folder, seed, epoch, details)?,
                 _ => spectrum(&folder, seed, epoch, scores::read(&folder, seed, epoch)?, details)?,

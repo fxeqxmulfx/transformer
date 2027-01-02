@@ -1362,6 +1362,40 @@ top-two lead divided by 4,705. A strict comparison with this second
 cutoff is necessary and sufficient. Both tests apply separately to
 the training rows and to the full table with their own row counts.
 
+At rate 1, seed 421 has just one error at epoch 1,204.
+Its excess loss $E$ equals the smallest lead $\delta$. One update
+later, $E=0$ while the lead is positive. The fixed test still fails.
+The same pattern occurs at quite different losses on seed 41.
+
+| Seed | Epoch | Held-out errors | Mean held-out loss | Total excess | Smallest lead |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 421 | 1,204 | 1 | 0.04222071 | 0.00296367 | 0.00296367 |
+| 421 | 1,205 | 0 | 0.04213708 | 0 | 0.00055148 |
+| 41 | 19,239 | 1 | 0.00216352 | 0.00009742 | 0.00009742 |
+| 41 | 19,240 | 0 | 0.00216341 | 0 | 0.00005993 |
+| 839559434 | 20,000 | 4 | 0.00421073 | 2.36947 | 0.20500 |
+| 839559434 | 70,000 | 3 | 0.00171835 | 3.01934 | 0.22318 |
+
+In the last two rows, even the number of errors falls while the
+total excess rises. The [binary64 check](src/additive_spectrum/levels.rs)
+computes the predictions before reading the answers. It sums the
+score differences directly to avoid subtracting two nearly equal
+losses. At every epoch from 0 through 1,205 on seed 421 the strict
+test agrees with the direct margin count on all three tables.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+for selection in "421 $(seq -s, 0 1205)" "41 19239,19240" "839559434 20000,70000"
+do
+  seed=${selection%% *}
+  epochs=${selection#* }
+  target/release/capri-nano verify-solutions directory="$directory" seeds="$seed" \
+    learning_rate=1 replay=true snapshot_epochs="$epochs"
+  target/release/capri-nano additive-spectrum quantity=loss-levels \
+    directory="$directory" seeds="$seed" epochs="$epochs"
+done
+```
+
 #### Can a training loss below 0.0001 force every answer?
 
 No, if only the architecture is specified. Consider seed 41 at
@@ -1398,13 +1432,26 @@ For a recorded failure, seed 521 at 100,000 has training loss
 83. The average training gap for this offset is +11.4916, while this
 particular margin is −0.09128. Its one-step change is +0.00002304.
 
+Does the **training** gradient repair the constructed held-out
+errors? One unit step raises all three targeted margins, by 0.00432,
+0.90165 and 0.08513 for seeds 41, 421 and 729157413 respectively.
+All three remain negative. On the actual seed 571 checkpoint, the
+worst held-out margin instead falls by 0.00006286 in one unit step.
+These are local evaluations from the specified weights. No trajectory
+has been restarted from a constructed point.
+
+The interval report uses endpoints in units of $2^{-96}$. It
+compares the total loss against the baseline total plus the smallest
+lead. At equality these intervals overlap and `exact_test` reports
+`unresolved`. The direct margin intervals still certify the error.
+
 ```sh
 directory=runs/addition-unit-rate-gradient-100000
 target/release/capri-nano smoothness action=loss-levels directory="$directory" \
-  seeds=41,421,729157413 epochs=terminal challenge=true
+  seeds=41,421,729157413 epochs=terminal challenge=true unit_response=true
 directory=runs/addition-unit-rate-contiguous-100000
 target/release/capri-nano smoothness action=loss-levels directory="$directory" \
-  seeds=521,571 epochs=terminal
+  seeds=521,571 epochs=terminal unit_response=true
 target/release/capri-nano smoothness action=margin-step directory="$directory" \
   seeds=521 epochs=terminal probes=9+58=83 learning_rate=1
 ```
