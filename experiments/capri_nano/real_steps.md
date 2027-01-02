@@ -62,6 +62,33 @@ the terminal epoch when reached. Later differences are measurements
 of sensitivity to a single rounding change. Further rounding is common
 to the two procedures and its accumulated error is unknown.
 
+### How much separation can a failure tolerate?
+
+With `failure_boxes=true`, the [box checker](src/smoothness/enclosure/failures.rs)
+collects the distinct pairs from the failure log through the requested
+horizon. It requires a failure at every epoch including epoch zero.
+At each epoch it sorts these pairs by a scalar estimate of the winning
+rival's lead at the reference weights. This is a search order only.
+For acceptance, the interval forward pass must show that **one fixed
+rival on one fixed pair** wins against the correct answer throughout
+the whole box at that epoch.
+
+Each coordinate may move independently within radius $2^{-k}$.
+Start at $k=18$. If no candidate succeeds, increase $k$ and try the
+smaller radius. The last radius is valid at every earlier epoch by
+inclusion. This procedure gives a sufficient radius and makes no
+optimality claim. The lead lower bound and the distance upper bound
+between the two binary64 calculations are integers in units of $2^{-96}$.
+At epoch zero both use the original binary64 initialization for this
+distance comparison. The real seeded vector is checked separately in
+the first-step report.
+
+If the maximum of all distance upper bounds is within the final
+radius, the same witnesses exclude a perfect table on the diagnostic
+path. To exclude the real trajectory this way one would need to bound
+its distance from the reference **at every epoch**. None of the box
+tests assumes or proves propagation from one epoch to the next.
+
 ## What is being compared?
 
 Write $g_j=\nabla F(\theta_j)$, where $F$ is mean training cross-entropy.

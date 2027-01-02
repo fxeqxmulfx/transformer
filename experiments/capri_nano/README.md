@@ -476,6 +476,20 @@ target/release/capri-nano smoothness action=rounding directory="$directory" \
   seeds=839559434,421,41 through=1000 > "$directory/rounding-three.csv" 2> "$directory/rounding-three.log"
 ```
 
+The hard seed's log contains 25 distinct failing pairs. The
+[larger box test](real_steps.md#how-much-separation-can-a-failure-tolerate)
+chooses a witness from those pairs separately at every epoch. It
+uses outward integer bounds on the rival's lead throughout each box
+and on the distance between the two numerical paths.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+target/checked/release/capri-nano smoothness action=rounding failure_boxes=true \
+  directory="$directory" seeds=839559434 through=100000 \
+  > "$directory/hard-neighborhoods.csv" 2> "$directory/hard-neighborhoods.log"
+```
+
 Use the [replay command](#how-much-of-the-additive-signal-reaches-the-gd-step)
 to generate the epoch-1,204 snapshot. Epoch zero requires only the seed.
 The report gives lower and upper integer endpoints with a common

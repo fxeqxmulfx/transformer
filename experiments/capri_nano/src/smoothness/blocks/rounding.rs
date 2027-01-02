@@ -25,7 +25,7 @@ fn differences(left: &[f64], right: &[f64]) -> (f64, f64) {
     (maximum, square.sqrt())
 }
 
-fn analyze(directory: &Path, seed: u32, through: usize) -> Outcome {
+fn analyze(directory: &Path, seed: u32, through: usize, boxes: bool) -> Outcome {
     let history = history::read(directory, seed)?;
     let terminal = history.points.len() - 1;
     if through == 0 || through > terminal {
@@ -33,7 +33,15 @@ fn analyze(directory: &Path, seed: u32, through: usize) -> Outcome {
     }
     let mut objective = Objective::for_seed(seed);
     let mut reference = objective.run.w.clone();
-    let (_, first_gradient) = objective.evaluate(&reference);
+    let (initial_loss, first_gradient) = objective.evaluate(&reference);
+    let mut witnesses = if boxes {
+        let mut failures = enclosure::FailureBoxes::load(directory, seed, through)?;
+        let result = failures.check(&reference, &reference)?;
+        println!("{seed},0,{initial_loss},,,,,{result}");
+        Some(failures)
+    } else {
+        None
+    };
     apply(&mut reference, &first_gradient);
     let mut diagnostic = enclosure::first_step(seed, &objective.run.w, &reference);
     for (epoch, &recorded) in history.points.iter().enumerate().take(through + 1).skip(1) {
@@ -53,7 +61,11 @@ fn analyze(directory: &Path, seed: u32, through: usize) -> Outcome {
         }
         let (maximum, distance) = differences(&reference, &diagnostic);
         let (_, change) = differences(&gradient, &other_gradient);
-        println!("{seed},{epoch},{loss},{other_loss},{maximum},{distance},{change}");
+        let fields = match &mut witnesses {
+            Some(failures) => format!(",{}", failures.check(&reference, &diagnostic)?),
+            None => String::new(),
+        };
+        println!("{seed},{epoch},{loss},{other_loss},{maximum},{distance},{change}{fields}");
         if epoch < through {
             apply(&mut reference, &gradient);
             apply(&mut diagnostic, &other_gradient);
@@ -64,10 +76,12 @@ fn analyze(directory: &Path, seed: u32, through: usize) -> Outcome {
 
 pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> Outcome {
     let through = list::<usize>(arguments, "through", "1000")[0];
+    let boxes = list::<bool>(arguments, "failure_boxes", "false")[0];
     let seeds = selected_seeds(arguments, directory)?;
-    println!("seed,epoch,reference_loss,diagnostic_loss,maximum_difference,weight_distance,gradient_distance");
+    let fields = if boxes { enclosure::FailureBoxes::FIELDS } else { "" };
+    println!("seed,epoch,reference_loss,diagnostic_loss,maximum_difference,weight_distance,gradient_distance{fields}");
     for seed in seeds {
-        analyze(&directory.join(format!("seed-{seed}")), seed, through)?;
+        analyze(&directory.join(format!("seed-{seed}")), seed, through, boxes)?;
     }
     Ok(())
 }
