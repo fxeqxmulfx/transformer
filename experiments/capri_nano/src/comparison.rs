@@ -9,10 +9,12 @@ use std::fs;
 use std::path::Path;
 
 mod history;
+mod rates;
 mod snapshots;
 mod solutions;
 mod zero_mismatch;
 use history::{History, first_failure};
+pub use rates::verify_rates;
 use snapshots::Snapshots;
 pub(crate) use snapshots::{checkpoint_epoch, read_weights};
 pub use solutions::verify_solutions;

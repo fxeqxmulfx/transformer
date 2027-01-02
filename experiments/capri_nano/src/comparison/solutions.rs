@@ -214,14 +214,30 @@ fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, sol
     Ok(first)
 }
 
-fn audit_seed(
+pub(super) struct Audit {
+    pub(super) first: Option<usize>,
+    pub(super) checked_training: bool,
+    epoch: usize,
+    solved: bool,
+    count: usize,
+    training: usize,
+    held: usize,
+    minimum: f64,
+}
+
+fn checked_training(log: &str, rows: usize, epoch: usize) -> bool {
+    let expected = format!("KL0 passed on {} training rows before {epoch} updates", rows * epoch);
+    log.lines().filter(|line| line.starts_with("KL0 ")).eq([expected.as_str()])
+}
+
+pub(super) fn audit_seed(
     directory: &Path,
     seed: u32,
     learning_rate: f64,
     mode: Replay,
     requested: &[usize],
     winner_history: bool,
-) -> Outcome {
+) -> Outcome<Audit> {
     let replay = mode != Replay::Disabled;
     let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
@@ -253,9 +269,8 @@ fn audit_seed(
         minimum = minimum.min(margin);
     }
     snapshots.publish(directory, seed)?;
-    let solution = first.map(|number| number.to_string()).unwrap_or_default();
-    println!("{seed},{epoch},{solved},{count},{training},{held},{minimum},{replay},{solution}");
-    Ok(())
+    let checked_training = checked_training(&log, run.train.len(), epoch);
+    Ok(Audit { first, checked_training, epoch, solved, count, training, held, minimum })
 }
 
 pub fn verify_solutions(arguments: &[String]) -> Outcome {
@@ -287,8 +302,11 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
         "seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed,first_solution"
     );
     for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, mode, &requested, winner_history)
-            .map_err(|error| format!("seed {seed}: {error}"))?;
+        let Audit { first, epoch, solved, count, training, held, minimum, .. } =
+            audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, mode, &requested, winner_history)
+                .map_err(|error| format!("seed {seed}: {error}"))?;
+        let solution = first.map(|number| number.to_string()).unwrap_or_default();
+        println!("{seed},{epoch},{solved},{count},{training},{held},{minimum},{replay},{solution}");
     }
     Ok(())
 }
@@ -316,6 +334,16 @@ pub(crate) fn selected_seeds(arguments: &[String], directory: &Path) -> Outcome<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn training_comparison_requires_one_matching_row_count() {
+        let record = "KL0 passed on 9408 training rows before 2 updates";
+        assert!(checked_training(record, 4704, 2));
+        assert!(!checked_training(record, 4704, 3));
+        assert!(!checked_training(record, 4703, 2));
+        assert!(!checked_training("", 4704, 2));
+        assert!(!checked_training(&format!("{record}\n{record}"), 4704, 2));
+    }
 
     #[test]
     fn the_first_solution_and_final_score_can_differ_only_on_a_continued_run() {

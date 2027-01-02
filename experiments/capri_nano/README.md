@@ -161,7 +161,7 @@ The fastest time sets the integer cutoff at ⌊11 × 582 / 10⌋ = 640.
 This identifies the smallest qualifying rate on the tested list.
 The list samples the real line, so it cannot give a continuous optimum.
 The last two times come from the separate 100,000-epoch experiment.
-**The subsequent rate is fixed at 1 by design.** It gives the direct
+**The reference rate is 1.** It gives the direct
 update `weights ← weights − mean_gradient`. At epoch 1,000 the model still
 missed four held-out pairs on seed 421. The longer run reproduced all
 1,000 gradients and the wrong answers at epochs 0 through 1,000 exactly.
@@ -191,6 +191,50 @@ done
 For the subsequent seed study use the same command with a fresh directory
 per seed, `learning_rate=1` and `budget=100000`. The verifier takes
 `learning_rate=1` as well.
+
+#### Can the same seed solve at another constant rate?
+
+For each seed, ask whether **one** constant rate gives a first hit by
+100,000 updates. Each trial starts again with the same original split
+and weights. The rate stays fixed throughout that trial. The budget is
+per trial, so a sequence of retries can cost more than 100,000 updates.
+The second goal asks for the full gradient to tend to zero on the
+continuation of the **same** successful run. A finite hit alone
+establishes only the first goal for that numerical run.
+
+| Seed | Rate 1 | Rate 0.5 | Rate 2 |
+| ---: | ---: | ---: | ---: |
+| 521 | Miss | 2,324 | 1,630 |
+| 839559434 | Miss | 1,429 | 849 |
+
+These two retries were selected because the reference runs missed.
+They establish existence of successful numerical runs for these seeds.
+They give no estimate of a success probability. Interval checks at the
+two saved rate 0.5 endpoints give 9,409 unique correct winners each.
+
+The [joint audit](src/comparison/rates.rs) checks each recorded trial
+with the same witness count, scalar checkpoint evaluation and terminal
+KL0 checks as `verify-solutions` without replay. It also requires the
+training log to record KL0 on exactly 4,704 rows per update. The audit
+distinguishes `untested` from `miss`. An incomplete, repeated or mislabeled
+trial is an error. The first solving rate follows the order of rate
+arguments. The fastest rate uses the fewest updates, breaking ties in
+argument order. Omit `seeds` to audit the union of all seed directories.
+
+To reproduce the table, use the training command above for both seeds
+at each rate, replacing `learning_rate` and the output directory. The
+reference directories below contain disjoint sets of seeds.
+
+```sh
+unit=runs/addition-unit-rate-first-solution-100000
+continued=runs/addition-unit-rate-contiguous-100000
+half=runs/addition-half-rate-first-solution-100000
+double=runs/addition-double-rate-first-solution-100000
+target/release/capri-nano verify-rates rate=1:"$unit" rate=1:"$continued" \
+  rate=0.5:"$half" rate=2:"$double" seeds=521,839559434
+target/release/capri-nano smoothness action=gaps directory="$half" \
+  seeds=521,839559434 epochs=terminal
+```
 
 #### Which seed missed the deadline?
 

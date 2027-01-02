@@ -133,6 +133,7 @@ fn main() -> Outcome {
         Some("compare") => comparison::run(&args),
         Some("kl0") => comparison::audit(&args),
         Some("verify-solutions") => comparison::verify_solutions(&args),
+        Some("verify-rates") => comparison::verify_rates(&args[1..]),
         Some("split-coverage") => coverage::report(&args),
         Some("split-correlation") => coverage::correlation::report(&args),
         Some("additive-spectrum") => additive_spectrum::report(&args),
@@ -235,7 +236,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano compare|kl0|verify-solutions|initial-radius|initial-groups|rare-splits|split-coverage|split-correlation|additive-spectrum|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano compare|kl0|verify-solutions|verify-rates|initial-radius|initial-groups|rare-splits|split-coverage|split-correlation|additive-spectrum|smoothness|sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }
