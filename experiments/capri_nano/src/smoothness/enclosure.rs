@@ -1,6 +1,7 @@
 //! Certify one or more exact-real GD steps by enclosing the complete objective
 //! and all 7,200 partial derivatives. Later checkpoints start separate boxes.
 mod elementary;
+pub(super) mod gaps;
 mod initial;
 mod interval;
 mod network;

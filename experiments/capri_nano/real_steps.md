@@ -23,6 +23,17 @@ margin means **strictly** correct on every input in that split throughout
 the starting box at the indicated step. An unresolved sign is recorded
 separately. Only the 4,704 training examples contribute to the update.
 
+For a single state, [the error report](src/smoothness/enclosure/gaps.rs)
+checks that the largest lower endpoint of the 97 logits exceeds every
+other upper endpoint on each pair. If any winner is unresolved, the
+command fails. It accumulates 96 training averages, one for each
+nonzero offset of a rival class from the correct answer. Each incorrect
+pair gets three intervals in units of $2^{-96}$ for its margin, the
+average at this offset, and their difference. With `boundary=true`
+only the raw weight normalizations use their limits as the common raw
+scale tends to infinity. See [the sublevel obstruction](compact_descent.md#can-a-bad-fixed-point-have-small-training-loss).
+The regular `enclosure` command always applies the original GD rule.
+
 ## What is being compared?
 
 Write $g_j=\nabla F(\theta_j)$, where $F$ is mean training cross-entropy.

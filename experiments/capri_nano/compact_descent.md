@@ -204,3 +204,53 @@ states, including possible limits, with a usable horizon and cost.
 A finite successful prefix by itself provides neither. Lean covers the
 abstract implications. Equation (1) and the Taylor argument are the
 analytical connection to this architecture.
+
+## Can a bad fixed point have small training loss?
+
+Take the [terminal weights of seed 839559434](README.md#which-seed-missed-the-deadline)
+as a tuple of nonzero vectors $w_i$. Multiply all groups by a common
+positive number $c$. The effective coordinates satisfy
+
+$$
+u_i(c)=\frac{w_i}{\sqrt{\|w_i\|^2+a_i/c^2}}\longrightarrow
+q_i=\frac{w_i}{\|w_i\|}.
+$$
+
+All hidden activations retain the original epsilon. In the product of
+closed balls every group of $q$ has $s_i=0$. By (1), $Tq=q$ and $G(q)=0$.
+The [integer gap check](src/smoothness/enclosure/gaps.rs) with
+`boundary=true` bounds the loss there between 0.00014809595 and
+0.00014809596. It resolves all 9,409 winners. The three errors are the
+same as at $c=1$, with the worst margin strictly below $-1.3236$.
+The least nonzero-offset mean training gap exceeds 12.298. The integer
+calculations agree with and without release overflow checks.
+
+This excludes a uniform positive failure cost on the full sublevel
+with ceiling 0.000149, for **every** choice of window size. Indeed
+$W(q)=B(q)=W(T^K q)$ while the last state of the first window is $q$
+and has negative margin. The same obstruction persists on the finite
+part of that sublevel. Given any finite horizon $N$ and tolerance
+$\delta>0$, for every $j=0,\ldots,N$ we have
+
+$$
+T^j u(c)\to q,\quad B(T^j u(c))\to B(q),\quad
+m(T^j u(c))\to m(q),\quad G(T^j u(c))\to0.
+$$
+
+These follow from continuity and $T^j q=q$. There are finitely many
+indices, so choose $c$ larger than the largest of their individual
+thresholds. Then at every such epoch the loss is below 0.000149, the
+margin is below $-1.3236$ and the gradient norm is below $\delta$.
+Taking $N=2K-1$ and also requiring the losses to lie within
+$\delta/3$ of $B(q)$ makes the difference between the minima of the
+two consecutive windows less than $\delta$ in absolute value.
+
+These scaled starting weights are a test of a proposed regional proof.
+They are outside the original initialization rule. The limit point
+also has a nonzero derivative in angular directions. The reported
+`derivative_squared` for `boundary=true` differentiates
+$w\mapsto B((w_i/\|w_i\|)_i)$ at the supplied representatives.
+Its square root exceeds $3.19\cdot10^{-5}$. The derivative of the
+direction map is $(I-q_iq_i^\top)/\|w_i\|$, so some
+$(I-q_iq_i^\top)h_i(q)$ is nonzero. This is consistent with the
+vanishing **raw** gradient in (1), which has a factor $\sqrt{s_i/a_i}$.

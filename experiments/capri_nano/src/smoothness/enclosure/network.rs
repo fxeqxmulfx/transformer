@@ -1,6 +1,7 @@
 //! Direct real forward and reverse passes. A group is an embedding row or
 //! one input channel's column of an outgoing linear map.
 use super::interval::{Interval, SCALE};
+use crate::Outcome;
 use crate::data::{P, Row};
 use crate::smoothness::PARAMETERS;
 use std::sync::LazyLock;
@@ -35,11 +36,15 @@ struct Normalization {
 
 impl Normalization {
     fn new(values: Vector, divisor: i128) -> Self {
+        Self::with_offset(values, divisor, Interval::ONE.divide(100_000))
+    }
+
+    fn with_offset(values: Vector, divisor: i128, offset: Interval) -> Self {
         let mut square = Interval::ZERO;
         for value in values {
             square += value.square();
         }
-        let inverse = (square.divide(divisor) + Interval::ONE.divide(100_000)).inverse_root();
+        let inverse = (square.divide(divisor) + offset).inverse_root();
         Self { values: values.map(|value| value * inverse), inverse, divisor }
     }
 
@@ -68,6 +73,22 @@ pub(super) struct Network {
 
 impl Network {
     pub(super) fn new(weights: &[Interval]) -> Self {
+        Self::from_groups(weights, Interval::ONE.divide(100_000))
+    }
+
+    /// Limit as all nonzero raw groups are scaled together to infinity.
+    /// Internal activations keep their original normalization.
+    pub(super) fn boundary(weights: &[Interval]) -> Outcome<Self> {
+        for group in weights.as_chunks::<WIDTH>().0 {
+            let square = group.iter().fold(Interval::ZERO, |total, value| total + value.square());
+            if square.divide(WIDTH as i128).lower() <= 0 {
+                return Err("cannot certify a direction for every group".into());
+            }
+        }
+        Ok(Self::from_groups(weights, Interval::ZERO))
+    }
+
+    fn from_groups(weights: &[Interval], offset: Interval) -> Self {
         assert_eq!(weights.len(), PARAMETERS);
         assert_eq!(PARAMETERS, WIDTH * GROUPS);
         let groups = weights
@@ -75,14 +96,18 @@ impl Network {
             .0
             .iter()
             .enumerate()
-            .map(|(index, group)| Normalization::new(*group, if index < P { WIDTH as i128 } else { 1 }))
+            .map(|(index, group)| Normalization::with_offset(*group, if index < P { WIDTH as i128 } else { 1 }, offset))
             .collect();
         Self { groups }
     }
 
     pub(super) fn rival_gap(&self, row: Row, rival: usize) -> Interval {
-        let logits = self.forward(row).logits;
+        let logits = self.logits(row);
         logits[rival] - logits[row[2] as usize]
+    }
+
+    pub(super) fn logits(&self, row: Row) -> [Interval; P] {
+        self.forward(row).logits
     }
 
     fn forward(&self, row: Row) -> Trace {
@@ -138,6 +163,10 @@ impl Network {
     }
 
     pub(super) fn training(&self, rows: &[Row]) -> Evaluation {
+        self.inspect_training(rows, |_, _| {})
+    }
+
+    pub(super) fn inspect_training(&self, rows: &[Row], mut inspect: impl FnMut(Row, &[Interval; P])) -> Evaluation {
         assert!(!rows.is_empty());
         let count = rows.len() as i128;
         let mut gradient = vec![ZERO; GROUPS];
@@ -145,6 +174,7 @@ impl Network {
         let mut predictions = Predictions::default();
         for &row in rows {
             let trace = self.forward(row);
+            inspect(row, &trace.logits);
             let answer = row[2] as usize;
             predictions.record(&trace.logits, answer);
             // Cancel the correct score exactly when its dominance is known.

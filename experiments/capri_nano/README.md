@@ -27,6 +27,12 @@ that all radii stay near 2^64 ulps; 431 bits are left at update 467.
 
 ## CAPRI Nano v2
 
+**The deadline fails in binary64 at GD step size 1.**
+[Seed 839559434](#which-seed-missed-the-deadline) still had three
+held-out errors at 100,000 updates. Every state back to initialization
+has a logged failure. The limit of the training gradient and the
+trajectory in exact real arithmetic are separate questions.
+
 Every block keeps its input and adds a normalized update,
 `state += RMSNorm(bounded_silu(projection × state)) / √depth`.
 At depth four the factor is ½. The backward pass adds the gradient
@@ -184,6 +190,72 @@ done
 For the subsequent seed study use the same command with a fresh directory
 per seed, `learning_rate=1` and `budget=100000`. The verifier takes
 `learning_rate=1` as well.
+
+#### Which seed missed the deadline?
+
+**839559434** came from the [initial group scan](#how-small-can-any-of-the-225-groups-start).
+For group 150 it maximized the rounded product bound at 346,957,507.
+Its smallest initial raw norm was 0.3375323814. The seed still sets
+both the original split and the original weights. It entered after
+rate selection. This targeted search cannot estimate a failure rate
+for a uniformly drawn seed.
+
+| Epoch | Training correct | Held-out correct | Smallest held-out margin |
+| ---: | ---: | ---: | ---: |
+| 600 | 4,703 | 4,510 | −2.213454 |
+| 650 | 4,704 | 4,587 | −1.850108 |
+| 24,500 | 4,704 | 4,704 | −0.974952 |
+| 100,000 | 4,704 | 4,702 | −1.320751 |
+
+These rows are scheduled scores. The failure log covers **all 100,001
+states**, including both endpoints. KL0 passed on 470,400,000 training
+examples. The [audit](#checking-the-first-hit) checked the sequence of
+witness records and independently recomputed all terminal classifications
+and the minimum margins with the scalar model.
+
+The [interval calculation](real_steps.md) resolved a unique winner on
+every pair at the saved terminal weights. For each nonzero offset
+`d = winner − answer` modulo 97, average the difference between the
+answer logit and the logit at `answer + d` on the 4,704 training rows.
+Call this the profile gap. All 96 profile gaps exceed 12.2958. Here are
+all the errors with their own margin minus that average.
+
+| Pair | Answer | Winner | Signed offset | Margin | Profile gap | Deviation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 19 + 36 | 55 | 48 | −7 | −1.320751 | 12.425724 | −13.746475 |
+| 23 + 32 | 55 | 48 | −7 | −0.483200 | 12.425724 | −12.908924 |
+| 33 + 36 | 69 | 24 | −45 | −0.070845 | 13.834510 | −13.905355 |
+
+The profile learned the correct ordering. Deviations on specific
+inputs were large enough to reverse it. From epochs 3,250 through
+100,000 inclusive, the recorded rival was at distance 7 in 54,036
+states and at distance 45 in the other 42,715. Each record describes
+one failing pair, so it need not give the largest error.
+
+The full training loss at the deadline was 0.00014818415, with
+gradient norm 0.00003175255. Every one of the 99,297 updates starting
+at epoch 703 or later passed the observed half-descent test. One exact
+GD step from the terminal dyadic weights lowers the loss and leaves
+three held-out errors. This local check does not link the checkpoint
+to the exact-real initialization. The first-hit experiment ends at
+100,000. No conclusion about eventual solution or the limiting gradient
+follows from this miss.
+
+Use the [training command](#first-solution-by-epoch-100000) with
+`seed=839559434`, then run the checks below. The final command evaluates
+a [limiting direction](compact_descent.md#can-a-bad-fixed-point-have-small-training-loss)
+without changing the training loop.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+seed=839559434
+target/release/capri-nano verify-solutions directory="$directory" seeds="$seed" learning_rate=1 \
+  replay=true enclose_witnesses=true
+target/release/capri-nano smoothness action=blocks directory="$directory" seeds="$seed" coefficient_power=7
+target/release/capri-nano smoothness action=enclosure directory="$directory" seeds="$seed" epochs=terminal
+target/release/capri-nano smoothness action=gaps directory="$directory" seeds="$seed" epochs=terminal
+target/release/capri-nano smoothness action=gaps directory="$directory" seeds="$seed" epochs=terminal boundary=true
+```
 
 #### What happened on seeds 0 through 255?
 
@@ -633,9 +705,10 @@ epoch 467. Across the first 256 seeds, the first-choice counts were
 4 at initialization, 64 at epoch 100 and 128 at epoch 467.
 The rule was motivated by seed 839559434, outside all three groups.
 At epoch 467 it selected frequencies 41, 43, 42 and 28 and gave
-offset 7 the smallest weighted gap. Of 28,750 recorded failures from
-epochs 3,250 through 31,999, exactly 28,036 had offset 7. The remaining
-714 had offset 45. Predicting the offset leaves the duration open.
+offset 7 the smallest weighted gap. The rival in the recorded witness
+had distance 7 at epochs 3,250–11,357 and 12,072–57,999. At epochs
+11,358–12,071 and 58,000–100,000 it had distance 45.
+Predicting the offset leaves the duration open.
 
 ```sh
 directory=runs/addition-unit-rate-first-solution-100000

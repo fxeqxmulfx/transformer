@@ -19,6 +19,11 @@ The proposed joint result has two different quantifiers in time.
    to convergence to zero in the infinity norm by
    $\|g\|_\infty\le\|g\|_2\le\sqrt{7200}\|g\|_\infty$.
 
+The first claim fails for the binary64 implementation.
+[Seed 839559434](README.md#which-seed-missed-the-deadline) missed the
+deadline despite a training loss below 0.000149. This leaves open the
+first claim for GD in real arithmetic and the second claim.
+
 The second statement does not require the parameters to converge. The
 first allows subsequent errors. Neither claim follows from testing a
 finite set of successful runs. The arguments below concern real

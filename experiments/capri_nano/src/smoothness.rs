@@ -126,6 +126,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     match list::<String>(arguments, "action", "replay")[0].as_str() {
         "blocks" => blocks::report(directory, arguments),
         "enclosure" => enclosure::report(directory, arguments),
+        "gaps" => enclosure::gaps::report(directory, arguments),
         "windows" => blocks::windows::report(directory, arguments),
         "replay" => replay(directory),
         "lyapunov" => lyapunov::report(directory),
