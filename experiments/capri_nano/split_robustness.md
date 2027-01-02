@@ -70,7 +70,9 @@ Otherwise $17\le s\le81$. Then
 $st=17\cdot81+(s-17)(81-s)\ge1377$.
 This contradicts the large rectangle bound. So every set of rows has at
 least as many neighbors as rows. Hall's marriage theorem gives a perfect
-matching.
+matching. The [Lean proof of the count and matching](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ObservationCounts.lean)
+uses the full set of columns outside the neighbors. Its size is at
+least $98-s$, which only increases the bounds above.
 
 ## Can a connected component split off?
 
@@ -92,6 +94,16 @@ for every additive character from the remaining entries. Connectivity
 alone gives uniqueness among additive label tables, since agreement
 propagates along every path. This argument says nothing about whether
 a training algorithm finds those tables.
+
+The [connectivity and recovery proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/SplitRecovery.lean)
+in Lean uses a cut defined by equal row potentials. It bounds both
+empty rectangles to force equal numbers of rows and columns on each
+side. The proof takes the three counting hypotheses from
+`coverageOfSmallCorrelations` and works for arbitrary complex phases
+of modulus one. In particular, set both phase vectors equal to the
+same additive character $\chi$. Their outer product has entries
+$\chi(a)\chi(b)=\chi(a+b)$. The numerical checks of the initial
+degrees and $O$ remain separate from the implication in Lean.
 
 ## What arithmetic does the scan use?
 

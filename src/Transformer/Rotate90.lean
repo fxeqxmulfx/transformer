@@ -200,11 +200,13 @@ public import Transformer.Rotate90.CapriNano
 public import Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
 public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedLimit
+public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 public import Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
 public import Transformer.Rotate90.CapriNanoVersionTwo.SplitDiscrepancy
+public import Transformer.Rotate90.CapriNanoVersionTwo.SplitRecovery
 public import Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
 public import Transformer.Rotate90.CapriNanoVersionTwo.WindowDeadline
 public import Transformer.Rotate90.CapriNanoVersionTwo.WinnerRectangles
