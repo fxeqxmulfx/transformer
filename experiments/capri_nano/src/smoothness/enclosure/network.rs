@@ -9,38 +9,78 @@ use std::sync::LazyLock;
 pub(super) const WIDTH: usize = 32;
 const DEPTH: usize = 4;
 const GROUPS: usize = P + DEPTH * WIDTH;
-type Vector = [Interval; WIDTH];
+type Vector<Value = Interval> = [Value; WIDTH];
 const ZERO: Vector = [Interval::ZERO; WIDTH];
 static INPUT_SCALE: LazyLock<Interval> = LazyLock::new(|| Interval::point(2 * SCALE).inverse_root());
 
-fn inner(left: &Vector, right: &Vector) -> Interval {
-    let mut result = Interval::ZERO;
+mod segment;
+pub(super) use segment::line_gradient;
+use std::ops::{Add, AddAssign, Mul, Neg, Sub};
+
+/// The same full forward and adjoint passes accept either a real
+/// interval or an interval carrying a derivative along a segment.
+pub(super) trait Enclosed:
+    Copy
+    + Default
+    + From<Interval>
+    + Add<Output = Self>
+    + AddAssign
+    + Mul<Output = Self>
+    + Neg<Output = Self>
+    + Sub<Output = Self>
+{
+    const ZERO: Self;
+    fn divide(self, divisor: i128) -> Self;
+    fn square(self) -> Self;
+    fn inverse_root(self) -> Self;
+    fn activation(self) -> (Self, Self);
+}
+
+impl Enclosed for Interval {
+    const ZERO: Self = Interval::ZERO;
+
+    fn divide(self, divisor: i128) -> Self {
+        self.divide(divisor)
+    }
+    fn square(self) -> Self {
+        self.square()
+    }
+    fn inverse_root(self) -> Self {
+        self.inverse_root()
+    }
+    fn activation(self) -> (Self, Self) {
+        self.activation()
+    }
+}
+
+fn inner<Value: Enclosed>(left: &Vector<Value>, right: &Vector<Value>) -> Value {
+    let mut result = Value::ZERO;
     for (first, second) in left.iter().zip(right) {
         result += *first * *second;
     }
     result
 }
 
-fn add_scaled(destination: &mut Vector, source: &Vector, coefficient: Interval) {
+fn add_scaled<Value: Enclosed>(destination: &mut Vector<Value>, source: &Vector<Value>, coefficient: Value) {
     for (total, value) in destination.iter_mut().zip(source) {
         *total += *value * coefficient;
     }
 }
 
 #[derive(Clone, Copy, Default)]
-struct Normalization {
-    values: Vector,
-    inverse: Interval,
+struct Normalization<Value> {
+    values: Vector<Value>,
+    inverse: Value,
     divisor: i128,
 }
 
-impl Normalization {
-    fn new(values: Vector, divisor: i128) -> Self {
-        Self::with_offset(values, divisor, Interval::ONE.divide(100_000))
+impl<Value: Enclosed> Normalization<Value> {
+    fn new(values: Vector<Value>, divisor: i128) -> Self {
+        Self::with_offset(values, divisor, Value::from(Interval::ONE.divide(100_000)))
     }
 
-    fn with_offset(values: Vector, divisor: i128, offset: Interval) -> Self {
-        let mut square = Interval::ZERO;
+    fn with_offset(values: Vector<Value>, divisor: i128, offset: Value) -> Self {
+        let mut square = Value::ZERO;
         for value in values {
             square += value.square();
         }
@@ -48,47 +88,35 @@ impl Normalization {
         Self { values: values.map(|value| value * inverse), inverse, divisor }
     }
 
-    fn pullback(&self, direction: &Vector) -> Vector {
+    fn pullback(&self, direction: &Vector<Value>) -> Vector<Value> {
         let radial = inner(direction, &self.values).divide(self.divisor);
         std::array::from_fn(|index| self.inverse * (direction[index] - self.values[index] * radial))
     }
 }
 
 #[derive(Clone, Copy, Default)]
-struct Layer {
-    input: Vector,
-    derivative: Vector,
-    branch: Normalization,
+struct Layer<Value> {
+    input: Vector<Value>,
+    derivative: Vector<Value>,
+    branch: Normalization<Value>,
 }
 
-struct Trace {
-    layers: [Layer; DEPTH],
-    state: Vector,
-    logits: [Interval; P],
+struct Trace<Value> {
+    layers: [Layer<Value>; DEPTH],
+    state: Vector<Value>,
+    logits: [Value; P],
 }
 
-pub(super) struct Network {
-    groups: Vec<Normalization>,
+pub(super) struct Network<Value = Interval> {
+    groups: Vec<Normalization<Value>>,
 }
 
-impl Network {
-    pub(super) fn new(weights: &[Interval]) -> Self {
-        Self::from_groups(weights, Interval::ONE.divide(100_000))
+impl<Value: Enclosed> Network<Value> {
+    pub(super) fn new(weights: &[Value]) -> Self {
+        Self::from_groups(weights, Value::from(Interval::ONE.divide(100_000)))
     }
 
-    /// Limit as all nonzero raw groups are scaled together to infinity.
-    /// Internal activations keep their original normalization.
-    pub(super) fn boundary(weights: &[Interval]) -> Outcome<Self> {
-        for group in weights.as_chunks::<WIDTH>().0 {
-            let square = group.iter().fold(Interval::ZERO, |total, value| total + value.square());
-            if square.divide(WIDTH as i128).lower() <= 0 {
-                return Err("cannot certify a direction for every group".into());
-            }
-        }
-        Ok(Self::from_groups(weights, Interval::ZERO))
-    }
-
-    fn from_groups(weights: &[Interval], offset: Interval) -> Self {
+    fn from_groups(weights: &[Value], offset: Value) -> Self {
         assert_eq!(weights.len(), PARAMETERS);
         assert_eq!(PARAMETERS, WIDTH * GROUPS);
         let groups = weights
@@ -101,27 +129,18 @@ impl Network {
         Self { groups }
     }
 
-    pub(super) fn rival_gap(&self, row: Row, rival: usize) -> Interval {
-        let logits = self.logits(row);
-        logits[rival] - logits[row[2] as usize]
-    }
-
-    pub(super) fn logits(&self, row: Row) -> [Interval; P] {
-        self.forward(row).logits
-    }
-
-    fn forward(&self, row: Row) -> Trace {
+    fn forward(&self, row: Row) -> Trace<Value> {
         let left = &self.groups[row[0] as usize].values;
         let right = &self.groups[row[1] as usize].values;
-        let mut state = ZERO;
+        let mut state = [Value::ZERO; WIDTH];
         for channel in (0..WIDTH).step_by(2) {
-            state[channel] = (left[channel] - right[channel + 1]) * *INPUT_SCALE;
-            state[channel + 1] = (left[channel + 1] + right[channel]) * *INPUT_SCALE;
+            state[channel] = (left[channel] - right[channel + 1]) * Value::from(*INPUT_SCALE);
+            state[channel + 1] = (left[channel + 1] + right[channel]) * Value::from(*INPUT_SCALE);
         }
         let mut layers = [Layer::default(); DEPTH];
         for (number, layer) in layers.iter_mut().enumerate() {
             layer.input = state;
-            let mut projection = ZERO;
+            let mut projection = [Value::ZERO; WIDTH];
             for (column, value) in self.groups[P + number * WIDTH..].iter().zip(state) {
                 add_scaled(&mut projection, &column.values, value);
             }
@@ -129,14 +148,14 @@ impl Network {
                 (*value, *derivative) = value.activation();
             }
             layer.branch = Normalization::new(projection, WIDTH as i128);
-            add_scaled(&mut state, &layer.branch.values, Interval::point(SCALE / 2));
+            add_scaled(&mut state, &layer.branch.values, Value::from(Interval::point(SCALE / 2)));
         }
         let logits = std::array::from_fn(|class| inner(&self.groups[class].values, &state));
         Trace { layers, state, logits }
     }
 
-    fn backward(&self, row: Row, trace: &Trace, errors: [Interval; P], gradient: &mut [Vector]) {
-        let mut direction = ZERO;
+    fn backward(&self, row: Row, trace: &Trace<Value>, errors: [Value; P], gradient: &mut [Vector<Value>]) {
+        let mut direction = [Value::ZERO; WIDTH];
         for (class, error) in errors.into_iter().enumerate() {
             add_scaled(&mut direction, &self.groups[class].values, error);
             add_scaled(&mut gradient[class], &trace.state, error);
@@ -153,13 +172,44 @@ impl Network {
             }
         }
         for channel in (0..WIDTH).step_by(2) {
-            let first = direction[channel] * *INPUT_SCALE;
-            let second = direction[channel + 1] * *INPUT_SCALE;
+            let first = direction[channel] * Value::from(*INPUT_SCALE);
+            let second = direction[channel + 1] * Value::from(*INPUT_SCALE);
             gradient[row[0] as usize][channel] += first;
             gradient[row[0] as usize][channel + 1] += second;
             gradient[row[1] as usize][channel] += second;
             gradient[row[1] as usize][channel + 1] += -first;
         }
+    }
+
+    fn finish_gradient(&self, gradient: Vec<Vector<Value>>, count: i128) -> Vec<Value> {
+        self.groups
+            .iter()
+            .zip(gradient)
+            .flat_map(|(group, direction)| group.pullback(&direction).map(|value| value.divide(count)))
+            .collect()
+    }
+}
+
+impl Network {
+    /// Limit as all nonzero raw groups are scaled together to infinity.
+    /// Internal activations keep their original normalization.
+    pub(super) fn boundary(weights: &[Interval]) -> Outcome<Self> {
+        for group in weights.as_chunks::<WIDTH>().0 {
+            let square = group.iter().fold(Interval::ZERO, |total, value| total + value.square());
+            if square.divide(WIDTH as i128).lower() <= 0 {
+                return Err("cannot certify a direction for every group".into());
+            }
+        }
+        Ok(Self::from_groups(weights, Interval::ZERO))
+    }
+
+    pub(super) fn rival_gap(&self, row: Row, rival: usize) -> Interval {
+        let logits = self.logits(row);
+        logits[rival] - logits[row[2] as usize]
+    }
+
+    pub(super) fn logits(&self, row: Row) -> [Interval; P] {
+        self.forward(row).logits
     }
 
     pub(super) fn training(&self, rows: &[Row]) -> Evaluation {
@@ -201,12 +251,7 @@ impl Network {
             errors[answer] = if dominant { -(total - Interval::ONE) * inverse } else { errors[answer] - Interval::ONE };
             self.backward(row, &trace, errors, &mut gradient);
         }
-        let gradient = self
-            .groups
-            .iter()
-            .zip(gradient)
-            .flat_map(|(group, direction)| group.pullback(&direction).map(|value| value.divide(count)))
-            .collect();
+        let gradient = self.finish_gradient(gradient, count);
         Evaluation { loss: loss.divide(count), gradient, predictions }
     }
 

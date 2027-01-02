@@ -576,6 +576,55 @@ target/release/capri-nano smoothness action=enclosure directory="$directory" see
 cargo test --release --locked smoothness::enclosure
 ```
 
+#### How much does the gradient turn inside a step?
+
+For each of three stored epoch-100,000 states, start an exact real
+unit GD step. Bound the gradient Lipschitz constant on the **whole
+segment**, including the interior. The [calculation](segment_curvature.md)
+encloses the product of the real Hessian with the starting gradient
+at every position on the line.
+
+| Seed | Equal parts | Upper bound on the segment constant | Upper bound on the weighted curvature divided by squared gradient norm | Same ratio from endpoint losses |
+| ---: | ---: | ---: | ---: | ---: |
+| 421 | 1 | 1.513 | 0.613 | [0.000008192, 0.000008194] |
+| 421 | 2 | 0.757 | 0.307 | [0.000008192, 0.000008194] |
+| 41 | 1 | 0.240 | 0.104 | [0.000011448, 0.000011450] |
+| 839559434 | 1 | 0.681 | 0.284 | [0.000008788, 0.000008790] |
+
+All three segments have gradient Lipschitz constant below one.
+Each step drops the mean training loss by at least half the squared
+gradient norm, even on the seed that missed the deadline. The
+independent endpoint calculation encloses the signed integral much
+more tightly. It leaves the maximum gradient turn undetermined.
+No row bounds a later step or implies convergence of an infinite run.
+
+Use the `stop=budget` runs for seeds 421 and 41 and the
+`stop=solution` run for 839559434. The two builds produced identical
+integer bounds for all four rows.
+
+```sh
+missed=runs/addition-unit-rate-first-solution-100000
+continued=runs/addition-unit-rate-gradient-100000
+cargo build --release --locked
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=curvature directory="$missed" \
+    seeds=839559434 > "$missed/curvature-missed$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature directory="$continued" \
+    seeds=421,41 > "$continued/curvature-solved$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature directory="$continued" \
+    seeds=421 subdivisions=2 > "$continued/curvature-solved-two$suffix.csv"
+done
+cmp "$missed/curvature-missed.csv" "$missed/curvature-missed-checked.csv"
+cmp "$continued/curvature-solved.csv" "$continued/curvature-solved-checked.csv"
+cmp "$continued/curvature-solved-two.csv" "$continued/curvature-solved-two-checked.csv"
+target/release/capri-nano smoothness action=enclosure directory="$missed" seeds=839559434 epochs=terminal
+target/release/capri-nano smoothness action=enclosure directory="$continued" seeds=421,41 epochs=terminal
+```
+
 #### Do the logits solve addition in the additive Fourier basis?
 
 With rate 1 and seed 421, the energy fraction explained by a common

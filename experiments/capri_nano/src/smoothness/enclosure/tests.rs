@@ -1,5 +1,5 @@
 use super::interval::{Interval, SCALE};
-use super::network::Network;
+use super::network::{Network, line_gradient};
 use super::{PARAMETERS, initial};
 use crate::data::{Random, Task, initial_with_variance};
 use crate::model::VersionTwo;
@@ -135,4 +135,41 @@ fn identically_zero_network_ties_every_class_with_zero_gradient() {
     assert_eq!(evaluation.predictions.minimum, Some(Interval::ZERO));
     assert_eq!(evaluation.loss, Interval::point(97 * SCALE).logarithm());
     assert!(evaluation.gradient.iter().all(|&value| value == Interval::ZERO));
+}
+
+#[test]
+fn segment_derivatives_cover_all_gradient_secants_and_agree_at_the_center() {
+    let rows = [[0, 0, 0], [18, 79, 0], [12, 5, 17], [96, 96, 95]];
+    let center = initial::weights(421);
+    let direction: Vec<_> =
+        (0..PARAMETERS).map(|index| Interval::point(((index % 11) as i128 - 5) * (SCALE >> 33))).collect();
+    let (recorded, slopes) = line_gradient(&center, &direction, &rows).unwrap();
+    let evaluate = |numerator: i128| {
+        let weights: Vec<_> = center
+            .iter()
+            .zip(&direction)
+            .map(|(&weight, &change)| weight + change * Interval::point(numerator * (SCALE / 2)))
+            .collect();
+        Network::new(&weights).training(&rows).gradient
+    };
+    for (computed, expected) in recorded.iter().zip(evaluate(0)) {
+        assert!(computed.lower() <= expected.upper() && expected.lower() <= computed.upper());
+    }
+    let mut previous = evaluate(-2);
+    for position in -1..=2 {
+        let current = evaluate(position);
+        for ((&left, &right), &slope) in previous.iter().zip(&current).zip(&slopes) {
+            let secant = (right - left).times(2);
+            assert!(slope.lower() <= secant.upper() && secant.lower() <= slope.upper());
+        }
+        previous = current;
+    }
+    assert!(slopes.iter().any(|slope| slope.lower() > SCALE >> 30 || slope.upper() < -(SCALE >> 30)));
+}
+
+#[test]
+fn a_zero_direction_leaves_every_segment_derivative_zero() {
+    let center = initial::weights(421);
+    let (_, slopes) = line_gradient(&center, &[Interval::ZERO; PARAMETERS], &[[23, 32, 55]]).unwrap();
+    assert!(slopes.iter().all(|&slope| slope == Interval::ZERO));
 }

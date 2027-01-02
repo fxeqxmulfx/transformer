@@ -1,5 +1,6 @@
 //! Certify one or more exact-real GD steps by enclosing the complete objective
 //! and all 7,200 partial derivatives. Later checkpoints start separate boxes.
+pub(super) mod curvature;
 mod elementary;
 mod failures;
 pub(super) use failures::FailureBoxes;

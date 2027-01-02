@@ -125,6 +125,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     let directory = Path::new(&directories[0]);
     match list::<String>(arguments, "action", "replay")[0].as_str() {
         "blocks" => blocks::report(directory, arguments),
+        "curvature" => enclosure::curvature::report(directory, arguments),
         "enclosure" => enclosure::report(directory, arguments),
         "gaps" => enclosure::gaps::report(directory, arguments),
         "rounding" => blocks::rounding::report(directory, arguments),
