@@ -742,6 +742,12 @@ done
 target/release/capri-nano smoothness action=enclosure directory="$continued" seeds=729157413 epochs=terminal
 ```
 
+The [cumulative condition](segment_curvature.md#what-if-a-few-segments-are-steep)
+allows occasional steep steps. Lean proves that the gradients tend to
+zero if the cumulative excess above a fixed threshold below two,
+weighted by the squared gradient norms, stays bounded above. The
+excess is signed. The required infinite bound remains open here.
+
 #### Do the logits solve addition in the additive Fourier basis?
 
 With rate 1 and seed 421, the energy fraction explained by a common
@@ -1547,6 +1553,7 @@ lake build Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 lake build Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets
+lake build Transformer.Rotate90.CapriNanoVersionTwo.SegmentCurvature
 lake build Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
 lake build Transformer.Rotate90.CapriNanoVersionTwo.WindowDeadline
 lake env lean scripts/Axioms.lean

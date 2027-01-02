@@ -158,3 +158,49 @@ Taylor line as the enclosed slope in (1). This gives
 $0.000013695\le L\le0.000013716$ on the example above without
 subdividing the step. A much larger early step may need subdivisions
 even to resolve every denominator.
+
+## What if a few segments are steep?
+
+Suppose $L_t$ bounds (1) for the update starting at epoch $t$.
+Let $F_t$ be the loss and $S_t=\|g_t\|^2$. On a stationary step
+the segment is a point and one can take $L_t=0$. On each step (2)
+and Cauchy–Schwarz imply
+
+$$
+(1-L_t/2)S_t\le F_t-F_{t+1}. \tag{3}
+$$
+
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/SegmentCurvature.lean)
+also gives a first-derivative argument. Fix one step. At local time
+$s\in[0,1]$ the derivative of the loss is
+$-\langle g_t,h(s)\rangle$. Subtract its initial value $-S_t$.
+By (1) the difference is at most
+$\|g_t\|\|g_t-h(s)\|\le L_t S_t s$.
+The quadratic $F_t-s S_t+L_t S_t s^2/2$ starts at the same value
+and its derivative dominates the loss derivative throughout. Compare
+at $s=1$ for (3).
+
+Take any $\gamma>0$. A sufficient condition for stationarity is
+a single real $B$ such that
+
+$$
+Q_n=\sum_{t<n}(L_t/2+\gamma-1)S_t\le B
+\qquad\text{for all }n. \tag{4}
+$$
+
+In fact, $V_n=F_n-Q_n$ satisfies
+$V_n-V_{n+1}\ge\gamma S_n$ by (3). If $F_n\ge m$, then
+$V_n\ge m-B$. Summing gives
+$\sum_{t<n}S_t\le (F_0-m+B)/\gamma$ for every $n$. Thus
+$\sum_t S_t<\infty$ and $g_t\to0$. Mean cross-entropy permits $m=0$.
+The Lean example takes the scalar loss $x^2/2$ starting at one.
+The first update goes to zero, $L_t=1$ suffices throughout, and
+$\gamma=1/2$ makes every term in (4) zero.
+
+Condition (4) permits arbitrarily steep individual steps. For example,
+if the $S_t$-weighted average of the $L_t$ is at most $2-2\gamma$
+for all sufficiently long prefixes with positive total weight, then
+all those $Q_n$ are nonpositive. A maximum over the finitely many
+earlier prefixes and zero supplies $B$. Proving an estimate like
+this for the original real trajectories remains open. The finite
+segment computations do not give a uniform tail bound.
