@@ -208,12 +208,14 @@ global smoothness. It does not justify the three rates in this table.
 | Seed | Rate 1 | Rate 0.5 | Rate 2 |
 | ---: | ---: | ---: | ---: |
 | 521 | Miss | 2,324 | 1,630 |
+| 571 | Miss | 1,077 | 7,099 |
 | 839559434 | Miss | 1,429 | 849 |
 
-These two retries were selected because the reference runs missed.
+These retries were selected because the reference runs missed or were
+still incomplete late in training.
 They establish existence of successful numerical runs for these seeds.
 They give no estimate of a success probability. Interval checks at the
-two saved rate 0.5 endpoints give 9,409 unique correct winners each.
+three saved rate 0.5 endpoints give 9,409 unique correct winners each.
 
 The [joint audit](src/comparison/rates.rs) checks each recorded trial
 with the same witness count, scalar checkpoint evaluation and terminal
@@ -224,7 +226,7 @@ trial is an error. The first solving rate follows the order of rate
 arguments. The fastest rate uses the fewest updates, breaking ties in
 argument order. Omit `seeds` to audit the union of all seed directories.
 
-To reproduce the table, use the training command above for both seeds
+To reproduce the table, use the training command above for all three seeds
 at each rate, replacing `learning_rate` and the output directory. The
 reference directories below contain disjoint sets of seeds.
 
@@ -234,9 +236,9 @@ continued=runs/addition-unit-rate-contiguous-100000
 half=runs/addition-half-rate-first-solution-100000
 double=runs/addition-double-rate-first-solution-100000
 target/release/capri-nano verify-rates rate=1:"$unit" rate=1:"$continued" \
-  rate=0.5:"$half" rate=2:"$double" seeds=521,839559434
+  rate=0.5:"$half" rate=2:"$double" seeds=521,571,839559434
 target/release/capri-nano smoothness action=gaps directory="$half" \
-  seeds=521,839559434 epochs=terminal
+  seeds=521,571,839559434 epochs=terminal
 ```
 
 #### Which seed missed the deadline?
@@ -1319,6 +1321,83 @@ target/release/capri-nano verify-solutions directory="$unit" seeds=$seed \
   learning_rate=1 replay=true snapshot_epochs=5000,35000,70000
 target/release/capri-nano smoothness action=margin-step directory="$unit" \
   seeds=$seed epochs=5000,35000,70000,100000 learning_rate=1 probes=$probes details=true
+```
+
+On seed 571 at rate 1, all 37 remaining errors at the deadline have
+offset +2 (20 cases) or −2 (17). The even training gap at distance
+two was 0.968 at epoch 467, the smallest of the 48 distances. It had
+grown to 9.649 by the deadline. Frequency 15 contributes +4.309 to
+the training gaps averaged with those 20 and 17 weights. Its mean
+contribution on the 37 errors is **−1.606**. One real unit step from
+the saved weights improves 17 of those margins and worsens 20. Their
+sum decreases by 0.00029422. The sum for these fixed rivals can be
+checked without assuming that the winners will stay fixed.
+
+At rate 0.5 the same frequency 15 has 96.3% coherence at the first
+solution, compared with 36.6% at the rate 1 deadline. Rate 2 also
+solves, with a different leading set of frequencies. Thus a large
+mean additive gap can coexist with the wrong phase on specific rows.
+
+```sh
+directory=runs/addition-unit-rate-contiguous-100000
+target/release/capri-nano smoothness action=gaps directory="$directory" seeds=571 \
+  epochs=terminal > "$directory/gaps-571.csv"
+probes=$(awk -F, 'NR>1{print $6 "+" $7 "=" $9}' "$directory/gaps-571.csv" | paste -sd,)
+target/release/capri-nano smoothness action=margin-step directory="$directory" \
+  seeds=571 epochs=terminal learning_rate=1 probes="$probes" details=true
+for directory in "$directory" runs/addition-half-rate-first-solution-100000 \
+  runs/addition-double-rate-first-solution-100000
+do
+  target/release/capri-nano additive-spectrum directory="$directory" \
+    seeds=571 epochs=467,terminal details=true
+done
+```
+
+#### Can a training loss below 0.0001 force every answer?
+
+No, if only the architecture is specified. Consider seed 41 at
+epoch 100,000 and rate 1. Every answer is correct. The smallest
+held-out margin $m$ is 1.25632 on $45+82=30$ modulo 97 against class
+3. Use the margin gradient at this checkpoint to specify a second
+point in the **same** parameter space,
+
+$$
+w^*=w-\frac{5m(w)}{4\|\nabla m(w)\|^2}\nabla m(w).
+$$
+
+The linear prediction is $m(w)-5m(w)/4=-m(w)/4$. The
+[interval check](src/smoothness/enclosure/loss_levels.rs) evaluates
+the actual nonlinear network at both points. It includes both uses
+of the tied embedding rows when differentiating. It never saves the
+constructed weights or uses them for training.
+
+| Seed 41 | Training mean loss | Held-out mean loss | Worst training margin | Worst held-out margin |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded weights | 0.00005292071 | 0.00026515925 | 8.59722 | 1.25632 |
+| Distance 0.01035 away | 0.00005307084 | 0.00039487675 | 8.50258 | −0.29769 |
+
+The second point has one strict error on the held-out split and
+none on the training split. The loss of the **mean aligned training
+profile** even falls from 0.00000919510 to 0.00000918748. The test
+refutes the proposed architectural implication at 0.0001. It leaves
+open whether original seeded GD can reach a failure below that level.
+The same calculation at the saved 100,000-step states of seeds 421
+and 729157413 also produces one held-out error each.
+
+For a recorded failure, seed 521 at 100,000 has training loss
+0.00010183883 and one wrong pair. On $9+58=67$ the network predicts
+83. The average training gap for this offset is +11.4916, while this
+particular margin is −0.09128. Its one-step change is +0.00002304.
+
+```sh
+directory=runs/addition-unit-rate-gradient-100000
+target/release/capri-nano smoothness action=loss-levels directory="$directory" \
+  seeds=41,421,729157413 epochs=terminal challenge=true
+directory=runs/addition-unit-rate-contiguous-100000
+target/release/capri-nano smoothness action=loss-levels directory="$directory" \
+  seeds=521,571 epochs=terminal
+target/release/capri-nano smoothness action=margin-step directory="$directory" \
+  seeds=521 epochs=terminal probes=9+58=83 learning_rate=1
 ```
 
 #### How much of the additive signal reaches the GD step?

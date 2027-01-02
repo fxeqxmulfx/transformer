@@ -314,6 +314,18 @@ impl Network {
         logits[rival] - logits[row[2] as usize]
     }
 
+    /// Pull back the difference of the true class and one rival through
+    /// both uses of the same table. No training pass uses this direction.
+    pub(super) fn margin_gradient(&self, row: Row, rival: usize) -> Vec<Interval> {
+        assert!(rival < P && rival != row[2] as usize);
+        let mut cotangent = [Interval::ZERO; P];
+        cotangent[row[2] as usize] = Interval::ONE;
+        cotangent[rival] = -Interval::ONE;
+        let mut partials = vec![[Interval::ZERO; WIDTH]; GROUPS];
+        self.backward(row, &self.forward(row), cotangent, &mut partials);
+        self.finish_gradient(partials, 1)
+    }
+
     pub(super) fn logits(&self, row: Row) -> [Interval; P] {
         self.forward(row).logits
     }

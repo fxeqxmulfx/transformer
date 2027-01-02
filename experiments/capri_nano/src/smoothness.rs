@@ -131,6 +131,7 @@ pub fn run(arguments: &[String]) -> Outcome {
         "enclosure" => enclosure::report(directory, arguments),
         "extended" => enclosure::extended_report(directory, arguments),
         "gaps" => enclosure::gaps::report(directory, arguments),
+        "loss-levels" => enclosure::loss_levels::report(directory, arguments),
         "margin-step" => enclosure::margin_step::report(directory, arguments),
         "rounding" => blocks::rounding::report(directory, arguments),
         "windows" => blocks::windows::report(directory, arguments),
