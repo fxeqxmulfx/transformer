@@ -1,5 +1,6 @@
 module
 
+public import Transformer.Rotate90.CapriNanoVersionTwo.GlobalLipschitz
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientProducts
 public import Transformer.Rotate90.CapriNanoVersionTwo.SegmentCurvature
 
@@ -67,52 +68,9 @@ theorem additionQuadraticBound :
       additionLoss training (weight + motion) ≤ additionLoss training weight +
         inner ℝ (gradient (additionLoss training) weight) motion +
         constant / 2 * ‖motion‖ ^ 2 := by
-  obtain ⟨_, _, bound, estimates⟩ := uniformAdditionSmoothness
-  refine ⟨bound, NNReal.coe_nonneg _, ?_⟩
-  intro training weight motion
-  let objective := additionLoss training
-  let line := fun time : ℝ => weight + time • motion
-  let slope := fun time : ℝ => inner ℝ (gradient objective (line time)) motion
-  let start := inner ℝ (gradient objective weight) motion
-  let curvature := (bound : ℝ) * ‖motion‖ ^ 2
-  let upper := fun time : ℝ => objective weight + start * time + curvature / 2 * time ^ 2
-  have smooth : Differentiable ℝ objective :=
-    ((additionMeanLossSmooth training).comp additionNormalizationSmooth).differentiable two_ne_zero
-  have derivative (time : ℝ) : HasDerivAt (objective ∘ line) (slope time) time := by
-    have velocity : HasDerivAt line motion time := by
-      simpa only [one_smul] using ((hasDerivAt_id' time).smul_const motion).const_add weight
-    simpa only [InnerProductSpace.toDual_apply_apply, slope] using
-      (smooth (line time)).hasGradientAt.hasFDerivAt.comp_hasDerivAt time velocity
-  have comparison (time : ℝ) (inside : time ∈ Ico (0 : ℝ) 1) :
-      slope time ≤ start + curvature * time := by
-    have boundAlong := (estimates training).2.2.2.dist_le_mul (line time) weight
-    rw [dist_eq_norm_sub, dist_eq_norm_sub, show line time - weight = time • motion from
-      add_sub_cancel_left _ _, norm_smul, Real.norm_of_nonneg inside.1] at boundAlong
-    have estimate := (real_inner_le_norm (gradient objective (line time) -
-      gradient objective weight) motion).trans
-      (mul_le_mul_of_nonneg_right boundAlong (norm_nonneg _))
-    rw [inner_sub_left] at estimate
-    dsimp only [slope, start, curvature]
-    linarith only [estimate]
-  have upperDerivative (time : ℝ) : HasDerivAt upper (start + curvature * time) time := by
-    have identity := hasDerivAt_id' time
-    have computed := ((identity.const_mul start).const_add (objective weight)).fun_add
-      ((identity.fun_pow 2).const_mul (curvature / 2))
-    convert computed using 1
-    norm_num
-    ring
-  have endpoint := image_le_of_deriv_right_le_deriv_boundary
-    (f := objective ∘ line) (f' := slope) (a := 0) (b := 1)
-    (B := upper) (B' := fun time => start + curvature * time)
-    (fun time _ => (derivative time).continuousAt.continuousWithinAt)
-    (fun time _ => (derivative time).hasDerivWithinAt)
-    (by simp [line, upper])
-    (fun time _ => (upperDerivative time).continuousAt.continuousWithinAt)
-    (fun time _ => (upperDerivative time).hasDerivWithinAt)
-    comparison (x := 1) (by norm_num)
-  simp only [Function.comp_apply, line, one_smul, upper, start, curvature, objective,
-    mul_one, one_pow] at endpoint
-  linarith only [endpoint]
+  obtain ⟨_, bound, estimates⟩ := uniformAdditionLipschitz
+  exact ⟨bound, NNReal.coe_nonneg _, fun training =>
+    additionQuadraticBoundOfLipschitz (estimates training).2⟩
 
 /-- Fixed rate note, (4). One positive threshold suffices for every
 split and every weight, even if the iterates are unbounded. -/

@@ -69,9 +69,15 @@ are bounded, so their successive differences tend to zero.
 using the common $L$ before choosing the training set or initial point.
 The proof needs no boundedness or convergence of the raw iterates.
 
-The interval is existential. The [steep step measured on one split](README.md#how-much-does-the-gradient-turn-inside-a-step)
-already forces the common $L>65.593$, so (4) with this threshold cannot
-justify any of the tested rates 0.5, 1 and 2. A trajectory can still
-satisfy a better descent estimate. Stationarity alone also leaves the
+The Lean theorem gives an existential interval. The [explicit bounds](global_bounds.md)
+give $L<10^{28}$ for each seeded split and $L<1.9\cdot10^{28}$ even
+with repeated pairs. For (4) we only need $\eta L\le1$. Thus
+$0<\eta\le10^{-28}$ suffices on the seeded splits and
+$0<\eta\le5\cdot10^{-29}$ works on every list.
+
+The lower bound $L>2\cdot10^{27}$ on each split forces
+$2/L<10^{-27}$. The global descent argument cannot justify any of the
+tested rates 0.1, 0.5, 1 and 2. A trajectory can still satisfy a
+better descent estimate. Stationarity alone also leaves the
 answers undetermined. At the [tied stationary family](convergence.md#a-stationary-family-with-all-logits-tied)
 all classifications fail to be strict.

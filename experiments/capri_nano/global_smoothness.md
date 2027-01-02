@@ -205,3 +205,10 @@ The proof uses the real formulas in the
 floating-point execution with real arithmetic. It also does not
 compute the smallest constants in (14). These bounds hold before
 choosing any initialization or taking any GD step.
+
+The [quantitative argument](global_bounds.md) bounds the least gradient
+constant between $2\cdot10^{27}$ and $10^{28}$ for each seeded split.
+It also bounds the least Lipschitz constant of the loss itself. The
+[Lean extension](../../src/Transformer/Rotate90/CapriNanoVersionTwo/GlobalLipschitz.lean)
+proves (1)–(2) of that note, including the test on three loss values
+used for both lower bounds.

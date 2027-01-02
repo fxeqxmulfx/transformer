@@ -9,6 +9,8 @@ pub(super) use failures::FailureBoxes;
 mod first;
 pub(super) use first::first_step;
 pub(super) mod gaps;
+#[cfg(test)]
+mod global_smoothness;
 mod initial;
 mod interval;
 pub(super) mod loss_levels;

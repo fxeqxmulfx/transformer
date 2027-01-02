@@ -202,8 +202,11 @@ The [asymptotic question](convergence.md) asks for eventual correctness
 and a vanishing full gradient on the **same** trajectory. A finite
 hit cannot establish either limit. [Lean proves stationarity](fixed_rate.md)
 for every training list and every real initial point throughout a
-common interval of sufficiently small steps. The interval comes from
-global smoothness. It does not justify the four rates in this table.
+common interval of sufficiently small steps. The [quantitative global
+bounds](global_bounds.md) give an explicit sufficient interval
+$0<\eta\le10^{-28}$ for every seeded split. Even the smallest global
+gradient Lipschitz constant puts $2/L$ below $10^{-27}$, so this
+argument cannot justify the four rates in the table.
 
 | Seed | Rate 1 | Rate 0.5 | Rate 2 | Rate 0.1 |
 | ---: | ---: | ---: | ---: | ---: |
@@ -2694,9 +2697,32 @@ One set of constants works simultaneously for all raw weights and
 all lists of 4,704 pairs, hence for every seeded split.
 The proof represents all translated objectives with one additional
 bounded scalar per group, the reciprocal radius. It gives a finite
-bound with no assumption on the raw weights. Its size matters for
-unit GD. On one split a [short chord](#how-much-does-the-gradient-turn-inside-a-step)
-already forces a Lipschitz constant above 65.593.
+bound with no assumption on the raw weights.
+
+### How large is the global constant?
+
+For every seeded addition split, the [quantitative bounds](global_bounds.md)
+on the least constants in the raw Euclidean norm are
+
+| Map | Lower bound | Upper bound |
+| --- | ---: | ---: |
+| Mean training loss | $3.3\cdot10^{13}$ | $1.84\cdot10^{14}$ |
+| Full training gradient | $2\cdot10^{27}$ | $10^{28}$ |
+
+Both inequalities are strict. A [short chord on an actual update](#how-much-does-the-gradient-turn-inside-a-step)
+forced a constant above 65.593 on one step. The global lower bound uses
+constructed weights where a change of norm $10^{-15}$ in the first
+matrix passes through four branches near zero. Lean verifies the
+inequalities relating three losses to any proposed constants. Rust
+encloses those losses for all eight combinations of operand and target
+types and checks the arithmetic of the analytic upper bound. Run from
+this directory with
+
+```sh
+cargo test --release --locked --offline global_smoothness -- --nocapture --test-threads=1
+```
+
+### What happens to the gradient at a fixed rate?
 
 For the actual unit GD trajectory, [Lean checks a stronger
 coordinate estimate](gradient_average.md). The gradient of any
