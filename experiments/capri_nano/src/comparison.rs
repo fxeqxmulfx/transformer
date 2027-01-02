@@ -9,9 +9,12 @@ use std::fs;
 use std::path::Path;
 
 mod history;
+mod snapshots;
 mod solutions;
 mod zero_mismatch;
 use history::{History, first_failure};
+use snapshots::Snapshots;
+pub(crate) use snapshots::read_weights;
 pub(crate) use solutions::selected_seeds;
 pub use solutions::verify_solutions;
 use zero_mismatch::Verification;
@@ -330,14 +333,29 @@ mod tests {
         let path = directory.join("addition-v2-sgd-full-421-2.bin");
         let recorded = fs::read(&path)?;
         let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
-        assert_eq!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true)?, 3);
+        let mut snapshots = Snapshots::new(&[1, 2], 2, true)?;
+        assert_eq!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true, &mut snapshots)?, 3);
+        snapshots.publish(&directory, 421)?;
+        assert!(!directory.join("replay-421-2.bin").exists());
+        let mut first_step = Run::for_task(&settings, Task::Addition, Architecture::Tied);
+        let mut version = VersionTwo::new(&first_step.model, first_step.w.len());
+        let mut partial = vec![0.0; first_step.g.len()];
+        first_step.step_full_batch(&mut partial, |model, weights, rows, scratch, output| {
+            Ok(version.gradient(model, weights, rows, scratch, output))
+        })?;
+        assert_eq!(
+            read_weights(&directory, 421, 1)?,
+            first_step.w.iter().flat_map(|weight| weight.to_le_bytes()).collect::<Vec<_>>()
+        );
         assert_eq!(replay.t, 2);
         assert_eq!(replay.w.iter().flat_map(|weight| weight.to_le_bytes()).collect::<Vec<_>>(), recorded);
         let gradients = directory.join("v2-421-gradients.csv");
         let original = fs::read_to_string(&gradients)?;
         fs::write(&gradients, original.replacen("\n0,", "\n9,", 1))?;
         let mut replay = Run::for_task(&settings, Task::Addition, Architecture::Tied);
-        assert!(solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true).is_err());
+        assert!(
+            solutions::verify_prefix(&mut replay, &directory, 421, 2, None, true, &mut Snapshots::default()).is_err()
+        );
         fs::write(&gradients, original)?;
         tracking.history = false;
         tracking.zero_mismatch = false;

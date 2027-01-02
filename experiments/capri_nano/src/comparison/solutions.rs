@@ -57,6 +57,7 @@ pub(super) fn verify_prefix(
     terminal: usize,
     first: Option<usize>,
     replay: bool,
+    snapshots: &mut Snapshots,
 ) -> Outcome<usize> {
     let mut evaluation = replay.then(|| Evaluation {
         version_two: Some(VersionTwo::new(&run.model, run.w.len())),
@@ -76,6 +77,7 @@ pub(super) fn verify_prefix(
     }
     let count = first.unwrap_or(terminal + 1);
     for epoch in 0..=terminal {
+        snapshots.capture(epoch, &run.w)?;
         if epoch < count {
             let line = failures.next().ok_or_else(|| format!("missing witness at epoch {epoch}"))??;
             let (row, rival, score, competing) = witness(&line, epoch)?;
@@ -183,7 +185,7 @@ fn first_solution(log: &str, seed: u32, learning_rate: f64, terminal: usize, sol
     Ok(first)
 }
 
-fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> Outcome {
+fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool, requested: &[usize]) -> Outcome {
     let mut run = Run::for_task(&settings(seed, learning_rate), Task::Addition, Architecture::Tied);
     let log = fs::read_to_string(directory.join("training.log"))?;
     let scores = fs::read_to_string(directory.join("scores.csv"))?;
@@ -199,7 +201,8 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> 
         return Err("incorrect seed in terminal scores".into());
     }
     let first = first_solution(&log, seed, learning_rate, epoch, solved)?;
-    let count = verify_prefix(&mut run, directory, seed, epoch, first, replay)?;
+    let mut snapshots = Snapshots::new(requested, epoch, replay)?;
+    let count = verify_prefix(&mut run, directory, seed, epoch, first, replay, &mut snapshots)?;
     load_checkpoint(&mut run, directory, seed, epoch, replay)?;
     zero_mismatch::verify_table(&run)?;
     let mut minimum = f64::INFINITY;
@@ -211,6 +214,7 @@ fn audit_seed(directory: &Path, seed: u32, learning_rate: f64, replay: bool) -> 
         }
         minimum = minimum.min(margin);
     }
+    snapshots.publish(directory, seed)?;
     let solution = first.map(|number| number.to_string()).unwrap_or_default();
     println!("{seed},{epoch},{solved},{count},{training},{held},{minimum},{replay},{solution}");
     Ok(())
@@ -225,11 +229,16 @@ pub fn verify_solutions(arguments: &[String]) -> Outcome {
     let directory = Path::new(&directories[0]);
     let seeds = selected_seeds(arguments, directory)?;
     let replay = list::<bool>(arguments, "replay", "false")[0];
+    let requested = if arguments.iter().any(|argument| argument.starts_with("snapshot_epochs=")) {
+        list::<usize>(arguments, "snapshot_epochs", "0")
+    } else {
+        Vec::new()
+    };
     println!(
         "seed,terminal_epoch,solved,witnesses,training_correct,held_correct,minimum_margin,replayed,first_solution"
     );
     for seed in seeds {
-        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay)
+        audit_seed(&directory.join(format!("seed-{seed}")), seed, learning_rate, replay, &requested)
             .map_err(|error| format!("seed {seed}: {error}"))?;
     }
     Ok(())

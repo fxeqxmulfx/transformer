@@ -53,7 +53,7 @@ fn readout(weights: &[f64]) -> [Profile; WIDTH] {
 pub(super) fn read(directory: &Path, seed: u32, epoch: usize) -> Outcome<Scores> {
     let mut run = Run::for_task(&Cfg::fast(4, seed), Task::Addition, Architecture::Tied);
     if epoch > 0 {
-        let bytes = fs::read(directory.join(format!("addition-v2-sgd-full-{seed}-{epoch}.bin")))?;
+        let bytes = crate::comparison::read_weights(directory, seed, epoch)?;
         if bytes.len() != 8 * run.w.len() {
             return Err("expected width 32, four blocks and a tied classifier".into());
         }

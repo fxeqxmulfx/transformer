@@ -295,6 +295,21 @@ With `details=true`, the frequency ranking for each checkpoint is
 written to `seed-<seed>/additive-spectrum-<epoch>.csv`. Use
 `epochs=terminal` for the last saved state of a completed run.
 
+To inspect intermediate states, request their weights during a full
+replay. The verifier retains the selected states until all checks pass.
+It compares existing checkpoints byte for byte and writes missing
+states to separate `replay-<seed>-<epoch>.bin` files. Repeating a replay
+checks earlier snapshots without overwriting them. The spectrum command
+uses the original checkpoint when available.
+
+```sh
+epochs=100,250,400,467,500,600,700,767,800,900,1000,1100,1204,1205
+target/release/capri-nano verify-solutions directory="$directory" learning_rate=1 seeds=421 \
+  replay=true snapshot_epochs="$epochs"
+target/release/capri-nano additive-spectrum directory="$directory" seeds=421 \
+  epochs="0,$epochs" details=true > "$directory/character-growth.csv"
+```
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares
