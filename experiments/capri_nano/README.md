@@ -185,6 +185,44 @@ For the subsequent seed study use the same command with a fresh directory
 per seed, `learning_rate=1` and `budget=100000`. The verifier takes
 `learning_rate=1` as well.
 
+#### What happened on seeds 0 through 255?
+
+These 256 consecutive seeds exclude the tuning seed. With rate one,
+all 256 reached a strict simultaneous solution in binary64. The median
+of the two middle first-hit epochs, 1,212 and 1,216, was **1,214**.
+
+| Statistic | First-hit epoch | Seed when applicable |
+| --- | ---: | ---: |
+| Minimum | 495 | 137 |
+| 90th percentile, rank 231 | 3,559 | 109 |
+| 99th percentile, rank 254 | 9,184 | 54 |
+| Maximum | 19,240 | 41 |
+
+The runs contain 483,719 updates with one logged failure per pre-hit
+state. KL0 passed on 483,719 × 4,704 = 2,275,414,176 training examples.
+The [verification](#checking-the-first-hit) checked every failure log
+for consecutive epochs, then recomputed all 256 final tables and margins
+with the scalar model. The smallest margin was about 1.47042 × 10⁻⁶
+on seed 240. Full optimizer replay is a separate, optional check.
+These results say nothing conclusive about seeds outside this range.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+for seed in $(seq 0 255); do
+  folder="$directory/seed-$seed"
+  mkdir -p "$folder"
+  target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
+    seed="$seed" schedule=constant learning_rate=1 weight_decay=0 optimizer=sgd batch=full \
+    stop=solution budget=100000 history=true directory="$folder" \
+    > "$folder/scores.csv" 2> "$folder/training.log" || exit 1
+done
+seeds=$(seq -s, 0 255)
+target/release/capri-nano verify-solutions directory="$directory" learning_rate=1 \
+  seeds="$seeds" > "$directory/audit-sequential.csv"
+target/release/capri-nano smoothness action=blocks directory="$directory" coefficient_power=7 \
+  seeds="$seeds" save_boundaries=true > "$directory/blocks-sequential.csv"
+```
+
 #### How long do the blocks need to be at rate one?
 
 Let `F` denote the recorded mean training loss and `g` the recorded
@@ -230,11 +268,21 @@ For example, seed 421 admits boundaries 0, 42, 369, 696, 878 and 1,205.
 Seed 35 needs only 0, 3, 2,262 and 4,073 with its larger limit. Neither
 example gives a bound for later epochs or other seeds.
 
+On seeds 0 through 255 all **256** trajectories admit a partition
+at coefficient 1/128 up to their first solutions. Seed 195 needs the
+largest block limit of 2,392. One optimal sequence of boundaries is
+0, 737, 3,129, 5,110 and 7,502. Every run included a loss increase,
+with 55,722 increases in total. On 193 seeds the corrected energy
+failed at least one 17-update test. On 135 seeds some starting state
+had no qualifying end by the first hit. The partitions work by
+skipping such states as boundaries.
+
 `constant_cost_excluded` uses a stronger version of the obstruction in
 the note. Every budget from epoch zero has to cover the **sum** of the
 squared norms through the last update before success. If it is at least
 100,001 times the smallest squared norm on a recorded error, a constant
 error cost cannot prove the deadline from zero.
+This exclusion applies on all 256 consecutive seeds at rate one.
 
 The [checker](src/smoothness/blocks.rs) uses exact nonnegative multiples
 of 2⁻¹⁹² for these comparisons and rejects overflow or lost bits.
@@ -466,6 +514,14 @@ The leader is the strongest training frequency pair at the first hit.
 | Epoch 100 | 117 | 89.98% | 1,069,780 | 113,780 | 10 |
 | First solution | 128 | 99.98% | 1,203,697 | 14,482 | 30 |
 
+On seeds 128 through 255, the epoch-100 network itself had 8,316 correct
+held-out predictions. The same selection at epoch 100 found the eventual
+leader on **112 of 128** seeds. These four pairs accounted for 85.40% of
+the aligned energy on average. Keeping them at the first solution
+preserved 1,039,874 of 1,204,352 predictions, including 13 entire
+tables. Removing them left 129,845 correct. Across the two groups the
+early choices found the leader on 229 of 256 seeds.
+
 Early concentration is a tendency. Seed 22's four early choices cover
 only 5.55% of the aligned energy at its first solution. Even knowing
 the leading four pairs at the solution does not generally preserve
@@ -474,7 +530,7 @@ every prediction.
 ```sh
 directory=runs/addition-unit-rate-first-solution-100000
 early=runs/addition-unit-rate-early-100
-for seed in $(seq 0 127); do
+for seed in $(seq 0 255); do
   prefix="$early/seed-$seed"
   mkdir -p "$prefix"
   target/release/capri-nano compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied \
@@ -482,8 +538,8 @@ for seed in $(seq 0 127); do
     stop=solution budget=100 history=true directory="$prefix" \
     > "$prefix/scores.csv" 2> "$prefix/training.log" || exit 1
 done
-target/release/capri-nano additive-spectrum quantity=forecast seeds="$(seq -s, 0 127)" \
-  directory="$directory" early_directory="$early" > "$early/forecast-exploration.csv"
+target/release/capri-nano additive-spectrum quantity=forecast seeds="$(seq -s, 0 255)" \
+  directory="$directory" early_directory="$early" > "$early/forecast-sequential.csv"
 ```
 
 #### Which rival survives the longest?
@@ -508,13 +564,18 @@ to that column, while the other columns give each seed equal weight.
 | 0–127 | 0 | 3/128 | 13/128 | 5/128 | 89/130,564 |
 | 0–127 | 100 | 33/128 | 66/128 | 23/128 | 32,203/130,564 |
 | 0–127 | 467 | 66/128 | 95/128 | 64/128 | 59,642/130,564 |
+| 128–255 | 0 | 1/128 | 9/128 | 5/128 | 33/116,194 |
+| 128–255 | 100 | 31/128 | 61/128 | 24/128 | 19,488/116,194 |
+| 128–255 | 467 | 62/128 | 101/128 | 58/128 | 53,619/116,194 |
 | 256–319 | 0 | 3/64 | 6/64 | 1/64 | 1,101/67,077 |
 | 256–319 | 467 | 32/64 | 48/64 | 31/64 | 23,980/67,077 |
 
-The most frequent final offset occurs five times in each group.
-At initialization there were eight abstentions in the first group and
-two in the second, counted as misses. There were none at epoch 467.
-The rule was motivated by seed 839559434, outside both groups.
+The most frequent final offset occurs five, seven and five times in
+these three groups respectively. At initialization there were eight,
+seven and two abstentions, counted as misses. There were none at
+epoch 467. Across the first 256 seeds, the first-choice counts were
+4 at initialization, 64 at epoch 100 and 128 at epoch 467.
+The rule was motivated by seed 839559434, outside all three groups.
 At epoch 467 it selected frequencies 41, 43, 42 and 28 and gave
 offset 7 the smallest weighted gap. Of 28,750 recorded failures from
 epochs 3,250 through 31,999, exactly 28,036 had offset 7. The remaining
@@ -525,9 +586,9 @@ directory=runs/addition-unit-rate-first-solution-100000
 early=runs/addition-unit-rate-early-100
 additional=runs/addition-unit-rate-contiguous-100000
 target/release/capri-nano additive-spectrum quantity=rivals directory="$directory" \
-  seeds="$(seq -s, 0 127)" epochs=0,467 witness_directory="$directory" > "$directory/rival-development.csv"
+  seeds="$(seq -s, 0 255)" epochs=0,467 witness_directory="$directory" > "$directory/rivals-sequential.csv"
 target/release/capri-nano additive-spectrum quantity=rivals directory="$early" \
-  seeds="$(seq -s, 0 127)" epochs=100 witness_directory="$directory" > "$early/rival-early-development.csv"
+  seeds="$(seq -s, 0 255)" epochs=100 witness_directory="$directory" > "$early/rivals-sequential-early.csv"
 target/release/capri-nano additive-spectrum quantity=rivals directory="$additional" \
   seeds="$(seq -s, 256 319)" epochs=0,467 witness_directory="$additional" > "$additional/rivals-256-319.csv"
 target/release/capri-nano additive-spectrum quantity=rivals directory="$directory" seeds=839559434 epochs=467
