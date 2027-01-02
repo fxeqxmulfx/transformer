@@ -701,6 +701,9 @@ From the repository root, check the statements and their dependencies with
 
 ```sh
 export LAKE_ARTIFACT_CACHE=false
+lake build Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
+lake build Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 lake build Transformer.Rotate90.CapriNanoVersionTwo.VariableBlocks
 lake env lean scripts/Axioms.lean
 ```

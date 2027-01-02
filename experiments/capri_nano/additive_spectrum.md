@@ -151,7 +151,22 @@ $$
 \sum_{k=1}^{48} f_k/q=97/2 .
 $$
 
-These hold for any training split. Uniform rival probabilities give
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/CosineForces.lean)
+computes the derivative at every real $s$ for a row of finite scores.
+It writes the loss as
+$\log\sum_d\exp(z_d-z_0-s(1-\operatorname{Re}\chi_k(d)))$.
+Subtracting the shifted correct score inside the exponential gives
+this formula without changing cross-entropy. The force sum in Lean
+includes all 97 frequencies. Frequency zero contributes zero and
+the two members of a conjugate pair have equal real parts, giving
+the factor of two above.
+
+Strict descent for a nonzero cosine even holds for a composite
+modulus. Offset one alone gives a strictly positive summand. A
+single mode then separates every class only if its frequency is
+coprime to the modulus.
+
+The bounds for modulus 97 hold for any training split. Uniform rival probabilities give
 $f_k/q=97/96$ for every pair. The individual forces change as the
 remaining probability becomes concentrated on particular offsets.
 
