@@ -11,6 +11,7 @@ pub(super) mod gaps;
 mod initial;
 mod interval;
 mod network;
+pub(super) use network::extended_report;
 #[cfg(test)]
 mod tests;
 

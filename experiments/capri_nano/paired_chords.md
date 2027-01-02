@@ -132,3 +132,28 @@ summed over every covered update. A constant shift keeps the integer
 representation nonnegative without changing any difference.
 Blank block limits indicate failure even with one block over the whole
 range. The final two updates never enter the paid sum.
+
+## Does the square in (3) matter on a real trajectory?
+
+Start at the saved dyadic weights of seed 3003371809 at epoch 675.
+The [extended calculation](real_steps.md#how-can-we-follow-five-steps-without-resetting)
+propagates five exact-real updates in one interval computation. At
+each of the three available starts, first compute
+
+$$
+R_t=F_t+3F_{t+1}-4F_{t+3}
+ -\tfrac32(S_{t+1}-S_{t+2})-\tfrac14 S_t .
+$$
+
+Subtracting the two expressions in (1) cancels $4F_{t+2}$ and one
+copy of $F_{t+1}$, giving $R_t=E_t-E_{t+1}-S_t/4$. Next compute
+$Q_t=\|g_t-g_{t+1}-g_{t+2}\|^2/8$ from all 7,200 coordinates.
+By (3), $R_t-Q_t=3A_t+B_t$. The report gives both endpoints for
+the drop, $R_t$, $Q_t$ and $R_t-Q_t$ on the row for step $t+3$.
+
+At the first start, $R_t>0.00748$ and $Q_t>0.00873$, with
+$-0.001253<R_t-Q_t<-0.001252$. The same sign pattern occurs
+twice more. Discarding the square loses all three successful
+comparisons. This tests a finite local trajectory. The starting
+state comes from binary64 replay, so these inequalities do not
+assert that the exact-real trajectory from the seed reaches it.

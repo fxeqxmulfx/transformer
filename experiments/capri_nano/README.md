@@ -546,6 +546,45 @@ target/release/capri-nano smoothness action=blocks energy=paired directory="$con
 cargo test --release --locked smoothness::blocks::paired
 ```
 
+Can we certify the three rises in real arithmetic? Start with the
+stored epoch-675 parameters of seed 3003371809 and carry one
+[192-bit interval calculation](real_steps.md#how-can-we-follow-five-steps-without-resetting)
+through five **real** GD steps. The table rounds each lower bound
+down and each upper bound up. The last column subtracts the
+[squared vector term](paired_chords.md#does-the-square-in-3-matter-on-a-real-trajectory)
+from the excess over the required payment.
+
+| Step from checkpoint | Loss increase above | Energy drop above | Excess over `S/4` above | Combined chord surplus below |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.00009344 | 0.02860 | 0.00748 | −0.00125 |
+| 1 | 0.00030475 | 0.03190 | 0.00586 | −0.00546 |
+| 2 | 0.00059982 | 0.03690 | 0.00547 | −0.00932 |
+
+Each energy drop pays for the step even though the combined chord
+surplus is negative. In a separate check starting at **seed 39's
+original real initialization**, the first four updates give
+`E(0) − E(1) > 107.49` and `E(1) − E(2) < −105.85`. Thus the direct
+test fails as an every-step argument from initialization. Both
+builds gave identical integer reports for both trajectories.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano verify-solutions directory="$directory" learning_rate=1 \
+  seeds=3003371809 replay=true snapshot_epochs=675
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=extended directory="$directory" \
+    seeds=3003371809 epochs=675 steps=5 > "$directory/extended-675$suffix.csv"
+  "$build/release/capri-nano" smoothness action=extended directory="$directory" \
+    seeds=39 epochs=0 steps=4 > "$directory/extended-first$suffix.csv"
+done
+cmp "$directory/extended-675.csv" "$directory/extended-675-checked.csv"
+cmp "$directory/extended-first.csv" "$directory/extended-first-checked.csv"
+cargo test --release --locked smoothness::enclosure::network::extended
+```
+
 #### Can strict progress alone imply stationarity?
 
 [The sliding-window proof](compact_descent.md) uses the minimum of

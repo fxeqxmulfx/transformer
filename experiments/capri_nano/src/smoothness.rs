@@ -129,6 +129,7 @@ pub fn run(arguments: &[String]) -> Outcome {
         "endpoint-bounds" => enclosure::endpoint_bounds::report(directory, arguments),
         "chords" => enclosure::endpoint_bounds::chords::report(directory, arguments),
         "enclosure" => enclosure::report(directory, arguments),
+        "extended" => enclosure::extended_report(directory, arguments),
         "gaps" => enclosure::gaps::report(directory, arguments),
         "rounding" => blocks::rounding::report(directory, arguments),
         "windows" => blocks::windows::report(directory, arguments),

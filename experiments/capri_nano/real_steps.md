@@ -191,7 +191,7 @@ held-out margin unresolved.
 
 ### Integer intervals
 
-All [endpoints](src/smoothness/enclosure/interval.rs) are signed integers
+The standard [endpoints](src/smoothness/enclosure/interval.rs) are signed integers
 in units of $1/S$, with $S=2^{96}=79228162514264337593543950336$.
 Decode normal and subnormal binary64 weights from their bits. Right shifts
 round down, and negating a floor of a negative gives a ceiling. Addition
@@ -292,3 +292,48 @@ to each tied row before its normalization pullback. Divide by 4,704.
 The scalar checker uses ordinary safe Rust with integer endpoints. Its
 tests compare all partials on a small batch with the original Kernite
 0.11.0 training path. The checker is separate from the Lean kernel.
+
+### How can we follow five steps without resetting?
+
+At the stored epoch-675 state of seed 3003371809, the standard
+enclosure of $F_2$ is already wider than $10^{-6}$, where the
+subscript counts steps from that state. At step three the lower
+bound on one softmax sum reaches zero and the calculation stops.
+The [extended check](src/smoothness/enclosure/network/extended.rs)
+keeps the same draw, forward pass, loss and pullback. It represents
+each endpoint in units of $2^{-192}$ until it prints the outward
+rounded bounds in units of $2^{-96}$.
+
+The [integer operations](src/smoothness/enclosure/network/extended/fixed.rs)
+use four 64-bit words per magnitude. Multiplication accumulates
+eight words. One product, one existing word and one carry fit in
+128 bits because $(2^{64}-1)^2+2(2^{64}-1)=2^{128}-1$.
+The bottom three words give the remainder on division by $2^{192}$.
+If it is nonzero, increase the absolute quotient by one for a
+negative lower bound or a positive upper bound. Check the high
+words before narrowing. A scalar division uses long division
+with a remainder smaller than the 64-bit divisor.
+
+For $x>0$, floating point proposes an inverse or an inverse square
+root. After three Newton corrections, expand a bracket $[l,h]$
+until $0\le l\le h$ and the integer checks give $xl^p\le1\le xh^p$,
+using $p=1$ or $p=2$ respectively. The left product is rounded up
+and the right one down. Only these checks justify the bracket.
+
+The [series](src/smoothness/enclosure/network/extended/elementary.rs)
+use the same reductions as above. Each omitted tail is smaller
+than one extended unit, which we add on both sides.
+
+| Function or reduction | Upper bound on absolute truncation error |
+| --- | --- |
+| $e^{-t}$ on $[0,1/8]$ through degree 32 | $2^{-99}/33!$ |
+| Logarithm through degree 127 in $z$ | $2\cdot3^{-129}/(129(1-1/9))$ |
+| Arctangent through degree 83 | $5^{-85}/85$ |
+| Sine and cosine through degrees 63 and 62 | $2^{64}/64!$ |
+
+For $t\ge192$, $0<e^{-t}<2^{-192}$. The input factor $1/\sqrt2$
+and the normalization offset $1/100000$ are also enclosed at the
+higher precision. The maximum width of the final loss interval in
+the [five-step example](README.md#can-the-energy-decrease-during-several-consecutive-loss-increases)
+is below $7.47\cdot10^{-11}$. This precision gives no fixed
+guarantee about the number of resolvable future steps.

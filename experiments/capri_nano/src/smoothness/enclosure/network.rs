@@ -10,9 +10,10 @@ pub(super) const WIDTH: usize = 32;
 const DEPTH: usize = 4;
 const GROUPS: usize = P + DEPTH * WIDTH;
 type Vector<Value = Interval> = [Value; WIDTH];
-const ZERO: Vector = [Interval::ZERO; WIDTH];
 static INPUT_SCALE: LazyLock<Interval> = LazyLock::new(|| Interval::point(2 * SCALE).inverse_root());
 
+mod extended;
+pub(in crate::smoothness) use extended::report as extended_report;
 mod segment;
 pub(super) use segment::line_gradient;
 mod taylor;
@@ -32,6 +33,9 @@ pub(super) trait Enclosed:
     + Sub<Output = Self>
 {
     const ZERO: Self;
+    fn input_scale() -> Self {
+        Self::from(*INPUT_SCALE)
+    }
     fn divide(self, divisor: i128) -> Self;
     fn square(self) -> Self;
     fn inverse_root(self) -> Outcome<Self>;
@@ -78,7 +82,7 @@ struct Normalization<Value> {
 
 impl<Value: Enclosed> Normalization<Value> {
     fn new(values: Vector<Value>, divisor: i128) -> Outcome<Self> {
-        Self::with_offset(values, divisor, Value::from(Interval::ONE.divide(100_000)))
+        Self::with_offset(values, divisor, Value::from(Interval::ONE).divide(100_000))
     }
 
     fn with_offset(values: Vector<Value>, divisor: i128, offset: Value) -> Outcome<Self> {
@@ -115,7 +119,7 @@ pub(super) struct Network<Value = Interval> {
 
 impl<Value: Enclosed> Network<Value> {
     fn try_new(weights: &[Value]) -> Outcome<Self> {
-        Self::from_groups(weights, Value::from(Interval::ONE.divide(100_000)))
+        Self::from_groups(weights, Value::from(Interval::ONE).divide(100_000))
     }
 
     fn from_groups(weights: &[Value], offset: Value) -> Outcome<Self> {
@@ -136,8 +140,8 @@ impl<Value: Enclosed> Network<Value> {
         let right = &self.groups[row[1] as usize].values;
         let mut state = [Value::ZERO; WIDTH];
         for channel in (0..WIDTH).step_by(2) {
-            state[channel] = (left[channel] - right[channel + 1]) * Value::from(*INPUT_SCALE);
-            state[channel + 1] = (left[channel + 1] + right[channel]) * Value::from(*INPUT_SCALE);
+            state[channel] = (left[channel] - right[channel + 1]) * Value::input_scale();
+            state[channel + 1] = (left[channel + 1] + right[channel]) * Value::input_scale();
         }
         let mut layers = [Layer::default(); DEPTH];
         for (number, layer) in layers.iter_mut().enumerate() {
@@ -174,8 +178,8 @@ impl<Value: Enclosed> Network<Value> {
             }
         }
         for channel in (0..WIDTH).step_by(2) {
-            let first = direction[channel] * Value::from(*INPUT_SCALE);
-            let second = direction[channel + 1] * Value::from(*INPUT_SCALE);
+            let first = direction[channel] * Value::input_scale();
+            let second = direction[channel + 1] * Value::input_scale();
             gradient[row[0] as usize][channel] += first;
             gradient[row[0] as usize][channel + 1] += second;
             gradient[row[1] as usize][channel] += second;
@@ -189,6 +193,96 @@ impl<Value: Enclosed> Network<Value> {
             .zip(gradient)
             .flat_map(|(group, direction)| group.pullback(&direction).map(|value| value.divide(count)))
             .collect()
+    }
+}
+
+/// Scalar operators used by the real initialization and cross entropy.
+/// Both precisions use exactly the same draw, loss and pullback formulas.
+pub(super) trait Scalar: Enclosed {
+    type Endpoint: Ord + Copy;
+    const ONE: Self;
+    const TANGENT_TERMS: i128;
+    const DIRECTION_TERMS: i128;
+    fn upper(self) -> Self::Endpoint;
+    fn lower(self) -> Self::Endpoint;
+    fn point(value: Self::Endpoint) -> Self;
+    fn expand_unit(self) -> Self;
+    fn times(self, count: i128) -> Self;
+    fn logarithm(self) -> Self;
+    fn decay(self) -> Self;
+    fn reciprocal(self) -> Self;
+}
+
+impl Scalar for Interval {
+    type Endpoint = i128;
+    const ONE: Self = Self::ONE;
+    const TANGENT_TERMS: i128 = 20;
+    const DIRECTION_TERMS: i128 = 17;
+    fn upper(self) -> i128 {
+        self.upper()
+    }
+    fn lower(self) -> i128 {
+        self.lower()
+    }
+    fn point(value: i128) -> Self {
+        Self::point(value)
+    }
+    fn expand_unit(self) -> Self {
+        self.expand(1)
+    }
+    fn times(self, count: i128) -> Self {
+        self.times(count)
+    }
+    fn logarithm(self) -> Self {
+        self.logarithm()
+    }
+    fn decay(self) -> Self {
+        self.decay()
+    }
+    fn reciprocal(self) -> Self {
+        self.reciprocal()
+    }
+}
+
+impl<Value: Scalar> Network<Value> {
+    fn evaluate(&self, rows: &[Row], mut inspect: impl FnMut(Row, &[Value; P])) -> Outcome<(Value, Vec<Value>)> {
+        assert!(!rows.is_empty());
+        let count = rows.len() as i128;
+        let mut gradient = vec![[Value::ZERO; WIDTH]; GROUPS];
+        let mut loss = Value::ZERO;
+        for &row in rows {
+            let trace = self.try_forward(row)?;
+            inspect(row, &trace.logits);
+            let answer = row[2] as usize;
+            // Cancel the correct score exactly when its dominance is known.
+            // Carrying independent copies through the logarithm would waste
+            // most of the available precision on confident rows.
+            let correct = trace.logits[answer];
+            let dominant = trace
+                .logits
+                .iter()
+                .enumerate()
+                .all(|(class, score)| class == answer || score.upper() <= correct.lower());
+            let peak = if dominant {
+                correct
+            } else {
+                Value::point(trace.logits.iter().map(|value| value.upper()).max().unwrap())
+            };
+            let masses: [Value; P] = std::array::from_fn(|class| {
+                if dominant && class == answer { Value::ONE } else { (peak - trace.logits[class]).decay() }
+            });
+            let total = masses.iter().fold(Value::ZERO, |sum, value| sum + *value);
+            if total.lower() <= Value::ZERO.lower() {
+                return Err("the softmax enclosure no longer proves positive mass".into());
+            }
+            loss += total.logarithm() + if dominant { Value::ZERO } else { peak - correct };
+            let inverse = total.reciprocal();
+            let mut errors = masses.map(|mass| mass * inverse);
+            errors[answer] = if dominant { -(total - Value::ONE) * inverse } else { errors[answer] - Value::ONE };
+            self.backward(row, &trace, errors, &mut gradient);
+        }
+        let gradient = self.finish_gradient(gradient, count);
+        Ok((loss.divide(count), gradient))
     }
 }
 
@@ -227,42 +321,14 @@ impl Network {
     }
 
     pub(super) fn inspect_training(&self, rows: &[Row], mut inspect: impl FnMut(Row, &[Interval; P])) -> Evaluation {
-        assert!(!rows.is_empty());
-        let count = rows.len() as i128;
-        let mut gradient = vec![ZERO; GROUPS];
-        let mut loss = Interval::ZERO;
         let mut predictions = Predictions::default();
-        for &row in rows {
-            let trace = self.forward(row);
-            inspect(row, &trace.logits);
-            let answer = row[2] as usize;
-            predictions.record(&trace.logits, answer);
-            // Cancel the correct score exactly when its dominance is known.
-            // Carrying independent copies through the logarithm would waste
-            // most of the available precision on confident rows.
-            let correct = trace.logits[answer];
-            let dominant = trace
-                .logits
-                .iter()
-                .enumerate()
-                .all(|(class, score)| class == answer || score.upper() <= correct.lower());
-            let peak = if dominant {
-                correct
-            } else {
-                Interval::point(trace.logits.iter().map(|value| value.upper()).max().unwrap())
-            };
-            let masses: [Interval; P] = std::array::from_fn(|class| {
-                if dominant && class == answer { Interval::ONE } else { (peak - trace.logits[class]).decay() }
-            });
-            let total = masses.iter().fold(Interval::ZERO, |sum, value| sum + *value);
-            loss += total.logarithm() + if dominant { Interval::ZERO } else { peak - correct };
-            let inverse = total.reciprocal();
-            let mut errors = masses.map(|mass| mass * inverse);
-            errors[answer] = if dominant { -(total - Interval::ONE) * inverse } else { errors[answer] - Interval::ONE };
-            self.backward(row, &trace, errors, &mut gradient);
-        }
-        let gradient = self.finish_gradient(gradient, count);
-        Evaluation { loss: loss.divide(count), gradient, predictions }
+        let (loss, gradient) = self
+            .evaluate(rows, |row, logits| {
+                inspect(row, logits);
+                predictions.record(logits, row[2] as usize);
+            })
+            .expect("training interval must resolve a positive softmax mass");
+        Evaluation { loss, gradient, predictions }
     }
 
     pub(super) fn predictions(&self, rows: &[Row]) -> Predictions {
