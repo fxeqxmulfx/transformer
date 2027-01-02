@@ -1,6 +1,7 @@
 //! Which additive characters explain the tied Nano v2 scores?
 //! The ranking uses the training split only. A projection changes no weights.
 mod characters;
+mod gradient;
 mod scores;
 #[cfg(test)]
 mod tests;
@@ -140,13 +141,26 @@ pub fn report(arguments: &[String]) -> Outcome {
     let seeds = crate::comparison::selected_seeds(arguments, directory)?;
     let requested = list::<String>(arguments, "epochs", "terminal");
     let details = list::<bool>(arguments, "details", "false")[0];
-    println!(
-        "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
-    );
+    let gradients = match list::<String>(arguments, "quantity", "scores")[0].as_str() {
+        "scores" => false,
+        "gradient" => true,
+        _ => return Err("choose quantity=scores or quantity=gradient".into()),
+    };
+    if gradients {
+        println!("{}", gradient::HEADER);
+    } else {
+        println!(
+            "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
+        );
+    }
     for seed in seeds {
         let folder = directory.join(format!("seed-{seed}"));
         for selection in &requested {
             let epoch = scores::epoch(&folder, seed, selection)?;
+            if gradients {
+                gradient::report(&folder, seed, epoch, details)?;
+                continue;
+            }
             let scores = scores::read(&folder, seed, epoch)?;
             spectrum(&folder, seed, epoch, scores, details)?;
         }

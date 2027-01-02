@@ -110,11 +110,18 @@ impl VersionTwo {
         scratch: &mut Scratch,
         gradient: &mut [f64],
     ) -> f64 {
-        let width = model.d;
-        let count = rows.len() * width;
-        self.prepare(weights, width);
+        self.prepare(weights, model.d);
         self.forward(model, rows, scratch);
         let loss = model.cross_entropy_cotangent(rows, scratch);
+        self.pullback(model, rows, scratch, gradient);
+        loss
+    }
+
+    /// Apply the transpose of the logit Jacobian to the entries of
+    /// scratch.r using the current forward traces, with no row averaging.
+    pub(crate) fn pullback(&self, model: &Model, rows: &[Row], scratch: &mut Scratch, gradient: &mut [f64]) {
+        let width = model.d;
+        let count = rows.len() * width;
         let classifier = self.classifier_start;
         model.readout_backward(&self.effective[classifier..], rows.len(), scratch, &mut gradient[classifier..]);
         for layer in (0..model.depth).rev() {
@@ -139,6 +146,5 @@ impl VersionTwo {
         }
         model.input_backward(rows, &scratch.u, gradient);
         self.differentiate_weights(gradient, width);
-        loss
     }
 }

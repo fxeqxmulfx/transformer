@@ -122,6 +122,94 @@ bound on the worst margin. A nonpositive bound is inconclusive. The
 probe checks both inequalities, the width constraint, Fourier inversion
 and Parseval's identity against the recorded binary64 scores.
 
+## Does cross-entropy favor every cosine?
+
+Index the classes by their offsets $d$ from the sum. For training row
+$r$ let $p_{r,d}$ be its softmax probability. Write $\bar p_d$ for the
+training mean and $q=1-\bar p_0=\sum_{d\ne0}\bar p_d$. Increase the score
+of offset $d$ on **each** row by $s\cos(2\pi kd/97)$. Differentiating
+the log-sum-exp minus the correct score at $s=0$ gives
+
+$$
+f_k=-\frac{dF}{ds}(0)
+=1-\sum_d\bar p_d\cos(2\pi kd/97)
+=\sum_{d\ne0}\bar p_d(1-\cos(2\pi kd/97)).
+$$
+
+Every summand is positive for $1\le k\le48$ and finite scores. The
+smallest possible factor is $1-\cos(2\pi/97)$, since multiplication by
+$k$ permutes nonzero residues. For every such $d$, the nonconstant
+characters sum to $-1$, so the 48 real cosines sum to $-1/2$. Hence
+
+$$
+1-\cos(2\pi/97)\le f_k/q\le2,\qquad
+\sum_{k=1}^{48} f_k/q=97/2 .
+$$
+
+These hold for any training split. Uniform rival probabilities give
+$f_k/q=97/96$ for every pair. The individual forces change as the
+remaining probability becomes concentrated on particular offsets.
+
+## What survives the map back to weights?
+
+Put $R_{r,d}=p_{r,d}-\mathbf1_{d=0}$ and let $J_r$ send a parameter
+perturbation to first-order changes in the 97 aligned logits. With
+$n=4704$ the actual gradient is $g=n^{-1}\sum_r J_r^\top R_r$.
+Consider two common profiles $A$.
+
+* The **aligned** profile is the training mean $\bar R$.
+* The **flat** profile has $A_0=-q$ and $A_d=q/96$ elsewhere. It is
+  $-97q/96$ times the centered one-hot target, with equal nonconstant
+  Fourier coefficients.
+
+For either choice the repeated profile and the remaining rows are
+orthogonal in score space. For the mean this follows by summing the
+residuals. For the flat profile the residuals sum to zero in the
+correct column and their total across all other columns is zero.
+Compute the two parameter vectors independently,
+
+$$
+u=\frac1n\sum_r J_r^\top A,\qquad
+v=\frac1n\sum_r J_r^\top(R_r-A).
+$$
+
+They add to $g$ but can point almost opposite ways. To get a lower
+bound that does not depend on the magnitude of the remainder, minimize
+$\|u+\lambda v\|$ over $\lambda\ge0$. The squared norm is
+$\|u\|^2+2\lambda\langle u,v\rangle+\lambda^2\|v\|^2$. Its minimum
+occurs at $\lambda_*=\max(0,-\langle u,v\rangle/\|v\|^2)$ for $v\ne0$.
+Take $\lambda_*=0$ for $v=0$. In particular,
+
+$$
+b=\|u+\lambda_*v\|\le\|g\|,
+$$
+
+since $\lambda=1$ is allowed. A positive uniform lower bound on $b/F$
+before a first solution would give a gradient growth condition relative
+to the loss. A bound on the score-space forces alone cannot establish
+it. The direction of the remainder matters.
+
+## Can probability alone certify the entire table?
+
+For each of the 9,409 rows define $q_r=1-p_{r,0}$. A rival ties or
+beats the correct class exactly when $q_r+p_{r,d}\ge1$. Pair opposite
+offsets and set
+
+$$
+U=\max_{1\le d\le48}\left[
+\max_r\left(q_r+\frac{p_{r,d}+p_{r,-d}}2\right)
++\max_r\frac{|p_{r,d}-p_{r,-d}|}2\right].
+$$
+
+For each row the larger rival probability is the half-sum plus half
+the absolute difference. Thus $U$ bounds the maximum competition from
+above, even when two different rows attain the two inner maxima.
+The test $U<1$ suffices for a strict solution. Since $-\log x\ge1-x$
+on $(0,1]$, the training loss satisfies $F\ge q$. A failed state
+therefore satisfies $1/F\le1/q\le U/q$. This is the part that needs
+information about generalization. Only the evaluation of $U$ and the
+direct competition maximum uses held-out rows in the gradient probe.
+
 ## What remains to prove for training?
 
 [Theorem E](../../src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean)

@@ -310,6 +310,52 @@ target/release/capri-nano additive-spectrum directory="$directory" seeds=421 \
   epochs="0,$epochs" details=true > "$directory/character-growth.csv"
 ```
 
+At epoch 100, seed 421 already ranks 32, 11 and 13 first, with just
+76 correct held-out rows. The aligned fraction rises from 7.23% at
+epoch 600 to 66.23% at 700 and 86.94% at 767. On seed 41 the four
+leading pairs at epoch 100 are 36, 35, 33 and 15. At its first solution
+at 19,240 the same set appears in the order 35, 36, 15 and 33.
+
+#### How much of the additive signal reaches the GD step?
+
+Each cosine centered on the answer would improve the loss if we
+could add it directly to the logits. The [gradient probe](src/additive_spectrum/gradient.rs)
+computes the parameter gradients for a common score derivative and the
+remaining row-specific terms independently through the tied network.
+It checks that their sum agrees with the training gradient. The common
+profile is either flat in Fourier space or the actual mean aligned
+score derivative. The [lower bound](additive_spectrum.md#what-survives-the-map-back-to-weights)
+allows any nonnegative rescaling of the remainder.
+
+| Seed and epoch | Gradient norm | Flat component cosine with remainder | Flat lower bound | Aligned component cosine with remainder | Aligned lower bound |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 421 at 0 | 5.34004 | 0.03014 | 0.90321 | 0.03076 | 0.90319 |
+| 421 at 1,205 | 0.00714583 | −0.99496 | 0.00685580 | −0.92467 | 0.00714508 |
+| 41 at 19,240 | 0.0001740039 | −0.99708 | 0.0001739987 | −0.99140 | 0.0001740026 |
+
+At seed 421's first solution the 48 negative cosine derivatives divided
+by the mean wrong probability range from 0.20490 to 1.79095. Their sum
+is 48.5, as the character identity predicts. The even and odd probability
+bound drops from 1.001425 at epoch 1,204 to 0.999735 at 1,205, certifying
+the strict hit in those scores. This test uses all rows. Only the
+training rows enter the derivative calculation.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano verify-solutions directory="$directory" seeds=41,421 learning_rate=1 \
+  replay=true snapshot_epochs=100,467,600,700,767,1204
+target/release/capri-nano additive-spectrum directory="$directory" seeds=41,421 \
+  epochs=100,467,600,700,767,first details=true > "$directory/early-modes.csv"
+target/release/capri-nano additive-spectrum directory="$directory" seeds=41,421 \
+  epochs=0,100,467,600,700,767,1204,first quantity=gradient details=true \
+  > "$directory/gradient-bounds.csv"
+cargo test --release --locked additive_spectrum::gradient
+```
+
+The per-frequency files are named `cosine-forces-<epoch>.csv`. A
+geometric lower bound evaluated at a checkpoint gives no uniform
+guarantee at future epochs.
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares

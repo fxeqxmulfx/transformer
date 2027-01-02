@@ -50,7 +50,7 @@ fn readout(weights: &[f64]) -> [Profile; WIDTH] {
     columns
 }
 
-pub(super) fn read(directory: &Path, seed: u32, epoch: usize) -> Outcome<Scores> {
+pub(super) fn load_run(directory: &Path, seed: u32, epoch: usize) -> Outcome<Run> {
     let mut run = Run::for_task(&Cfg::fast(4, seed), Task::Addition, Architecture::Tied);
     if epoch > 0 {
         let bytes = crate::comparison::read_weights(directory, seed, epoch)?;
@@ -64,6 +64,11 @@ pub(super) fn read(directory: &Path, seed: u32, epoch: usize) -> Outcome<Scores>
             }
         }
     }
+    Ok(run)
+}
+
+pub(super) fn read(directory: &Path, seed: u32, epoch: usize) -> Outcome<Scores> {
+    let run = load_run(directory, seed, epoch)?;
     let training = run.train.len();
     let mut pairs = [run.train, run.heldout].concat();
     let count = pairs.len();
