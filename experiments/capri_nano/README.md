@@ -320,6 +320,42 @@ family rules out the strict progress test on the entire sublevel.
 Using this criterion requires control of a smaller region or a later
 start.
 
+How long do we wait for the first strictly lower loss? For each start,
+a stack keeps the losses still waiting for a decrease. When a lower
+loss arrives we remove every larger one at the top. An unresolved
+start with `r` updates left excludes all window sizes through `r`.
+The largest of the resolved waits and these lower bounds `r + 1` is
+the least size consistent with all complete windows. A second pass
+checks the rolling minima directly. Both passes compare the recorded
+binary64 losses as exact dyadic numbers.
+
+* Across seeds 0–255 the median such size was 26 and the largest was
+  997 on seed 195. Size 17 failed on 185 seeds. Ten runs ended with
+  68 starts in total still waiting for a decrease.
+* On seed 421 through 100,000 updates the least size was 23. Every
+  start before the endpoint saw a decrease. Among the 1,183 pairs
+  of consecutive windows whose first window ended before the hit,
+  the smallest drop in the minimum was 0.0006190633 at start 382.
+  Charging this amount once per 23 steps gives too little to force
+  the deadline from the initial window. From epoch 767 onward every
+  step decreased the recorded loss. The smallest of the 438 pre-hit
+  drops was 0.00005121325 at 1,204. This amount would suffice from
+  767 if guaranteed on all future failures.
+
+The budget check multiplies the smallest observed drop by the number
+of disjoint windows left through 100,000 and compares it with the
+first window minimum. Only 28 of 256 first-hit prefixes passed this
+check at their respective least sizes. These are finite observations.
+They give no lower bound for unobserved states.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano smoothness action=windows directory="$directory" seeds="$(seq -s, 0 255)"
+target/release/capri-nano smoothness action=windows directory="$directory" seeds="$(seq -s, 0 255)" window=17
+directory=runs/addition-unit-rate-gradient-100000
+target/release/capri-nano smoothness action=windows directory="$directory" seeds=421 start_epoch=767
+```
+
 #### Can a real GD step increase the loss?
 
 Yes. The [integer interval calculation](real_steps.md) starts from the

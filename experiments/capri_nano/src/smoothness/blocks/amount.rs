@@ -69,6 +69,21 @@ impl Amount {
         Ok(Self { high, low })
     }
 
+    pub(super) fn minus(self, other: Self) -> Outcome<Self> {
+        let (low, borrow) = self.low.overflowing_sub(other.low);
+        let high = self
+            .high
+            .checked_sub(other.high)
+            .and_then(|difference| difference.checked_sub(u128::from(borrow)))
+            .ok_or("negative fixed-point difference")?;
+        Ok(Self { high, low })
+    }
+
+    /// For display only. Every comparison uses the full fixed-point value.
+    pub(super) fn approximate(self) -> f64 {
+        self.high as f64 * 2_f64.powi(-64) + self.low as f64 * 2_f64.powi(-192)
+    }
+
     pub(super) fn times(self, mut count: usize) -> Outcome<Self> {
         let mut result = Self::default();
         let mut multiple = self;
@@ -107,6 +122,9 @@ mod tests {
     fn fixed_point_addition_carries_or_rejects_overflow() {
         let first = Amount::loss(2_f64.powi(-65)).unwrap();
         assert_eq!(first.times(2).unwrap(), Amount::loss(2_f64.powi(-64)).unwrap());
+        assert_eq!(first.times(2).unwrap().minus(first).unwrap(), first);
+        assert!(first.minus(first.times(2).unwrap()).is_err());
+        assert_eq!(first.approximate(), 2_f64.powi(-65));
         let largest = Amount::loss(2_f64.powi(63)).unwrap();
         assert!(largest.plus(largest).is_err());
         assert!(Amount::loss(2_f64.powi(64)).is_err());
