@@ -1899,6 +1899,13 @@ bound with no assumption on the raw weights. Its size matters for
 unit GD. On one split a [short chord](#how-much-does-the-gradient-turn-inside-a-step)
 already forces a Lipschitz constant above 65.593.
 
+For the actual unit GD trajectory, [Lean checks a stronger
+coordinate estimate](gradient_average.md). The gradient of any
+coordinate times the radius of its group stays bounded. Consequently
+the full gradient tends to zero **if and only if** successive gradient
+differences tend to zero. This excludes every nonzero gradient limit.
+It leaves open the possibility of persistent oscillation.
+
 We used seed 421 for addition modulo 97, width 32, four residual blocks
 and a tied table. Each update uses the mean gradient over all 4,704
 training pairs, so one update is one epoch. Both optimizers use constant

@@ -68,6 +68,12 @@ $$
 r_{t+1}^2-r_t^2=\eta^2\|g_t\|^2-2\eta\langle w_t,g_t\rangle .
 $$
 
+For the actual tied model [the Lean argument](gradient_average.md)
+tests motions in a coordinate direction and in the radial direction.
+It uses a maximum norm on the effective product. If $H$ bounds the
+effective derivative in that operator norm, it gives the uniform
+coordinate bound $|rg_k|\le 2H$ and $|r^2\langle w,g\rangle|\le aH$.
+
 In particular, $r_{t+1}^2\le r_t^2+C/r_t^2$ where
 $C=\eta^2G^2+2\eta aG$. Square the positive right side and use
 $r_t^2\ge a$ to obtain

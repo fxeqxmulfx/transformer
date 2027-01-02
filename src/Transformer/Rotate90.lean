@@ -197,10 +197,9 @@ public import Transformer.Rotate90.CapriMicro.EmbeddingScaleTraining
 public import Transformer.Rotate90.CapriMicro.WeightScale
 public import Transformer.Rotate90.CapriMicro.WeightScaleTraining
 public import Transformer.Rotate90.CapriNano
-public import Transformer.Rotate90.CapriNanoVersionTwo.AdditionObjective
 public import Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 public import Transformer.Rotate90.CapriNanoVersionTwo.EndpointMoment
-public import Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+public import Transformer.Rotate90.CapriNanoVersionTwo.GradientProducts
 public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedLimit
 public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts
 public import Transformer.Rotate90.CapriNanoVersionTwo.PairedChords
