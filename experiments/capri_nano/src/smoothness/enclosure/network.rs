@@ -15,7 +15,9 @@ static INPUT_SCALE: LazyLock<Interval> = LazyLock::new(|| Interval::point(2 * SC
 
 mod segment;
 pub(super) use segment::line_gradient;
+mod taylor;
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
+pub(super) use taylor::taylor_gradient;
 
 /// The same full forward and adjoint passes accept either a real
 /// interval or an interval carrying a derivative along a segment.
@@ -32,7 +34,7 @@ pub(super) trait Enclosed:
     const ZERO: Self;
     fn divide(self, divisor: i128) -> Self;
     fn square(self) -> Self;
-    fn inverse_root(self) -> Self;
+    fn inverse_root(self) -> Outcome<Self>;
     fn activation(self) -> (Self, Self);
 }
 
@@ -45,8 +47,8 @@ impl Enclosed for Interval {
     fn square(self) -> Self {
         self.square()
     }
-    fn inverse_root(self) -> Self {
-        self.inverse_root()
+    fn inverse_root(self) -> Outcome<Self> {
+        Ok(self.inverse_root())
     }
     fn activation(self) -> (Self, Self) {
         self.activation()
@@ -75,17 +77,17 @@ struct Normalization<Value> {
 }
 
 impl<Value: Enclosed> Normalization<Value> {
-    fn new(values: Vector<Value>, divisor: i128) -> Self {
+    fn new(values: Vector<Value>, divisor: i128) -> Outcome<Self> {
         Self::with_offset(values, divisor, Value::from(Interval::ONE.divide(100_000)))
     }
 
-    fn with_offset(values: Vector<Value>, divisor: i128, offset: Value) -> Self {
+    fn with_offset(values: Vector<Value>, divisor: i128, offset: Value) -> Outcome<Self> {
         let mut square = Value::ZERO;
         for value in values {
             square += value.square();
         }
-        let inverse = (square.divide(divisor) + offset).inverse_root();
-        Self { values: values.map(|value| value * inverse), inverse, divisor }
+        let inverse = (square.divide(divisor) + offset).inverse_root()?;
+        Ok(Self { values: values.map(|value| value * inverse), inverse, divisor })
     }
 
     fn pullback(&self, direction: &Vector<Value>) -> Vector<Value> {
@@ -112,11 +114,11 @@ pub(super) struct Network<Value = Interval> {
 }
 
 impl<Value: Enclosed> Network<Value> {
-    pub(super) fn new(weights: &[Value]) -> Self {
+    fn try_new(weights: &[Value]) -> Outcome<Self> {
         Self::from_groups(weights, Value::from(Interval::ONE.divide(100_000)))
     }
 
-    fn from_groups(weights: &[Value], offset: Value) -> Self {
+    fn from_groups(weights: &[Value], offset: Value) -> Outcome<Self> {
         assert_eq!(weights.len(), PARAMETERS);
         assert_eq!(PARAMETERS, WIDTH * GROUPS);
         let groups = weights
@@ -125,11 +127,11 @@ impl<Value: Enclosed> Network<Value> {
             .iter()
             .enumerate()
             .map(|(index, group)| Normalization::with_offset(*group, if index < P { WIDTH as i128 } else { 1 }, offset))
-            .collect();
-        Self { groups }
+            .collect::<Outcome<Vec<_>>>()?;
+        Ok(Self { groups })
     }
 
-    fn forward(&self, row: Row) -> Trace<Value> {
+    fn try_forward(&self, row: Row) -> Outcome<Trace<Value>> {
         let left = &self.groups[row[0] as usize].values;
         let right = &self.groups[row[1] as usize].values;
         let mut state = [Value::ZERO; WIDTH];
@@ -147,11 +149,11 @@ impl<Value: Enclosed> Network<Value> {
             for (value, derivative) in projection.iter_mut().zip(&mut layer.derivative) {
                 (*value, *derivative) = value.activation();
             }
-            layer.branch = Normalization::new(projection, WIDTH as i128);
+            layer.branch = Normalization::new(projection, WIDTH as i128)?;
             add_scaled(&mut state, &layer.branch.values, Value::from(Interval::point(SCALE / 2)));
         }
         let logits = std::array::from_fn(|class| inner(&self.groups[class].values, &state));
-        Trace { layers, state, logits }
+        Ok(Trace { layers, state, logits })
     }
 
     fn backward(&self, row: Row, trace: &Trace<Value>, errors: [Value; P], gradient: &mut [Vector<Value>]) {
@@ -191,6 +193,14 @@ impl<Value: Enclosed> Network<Value> {
 }
 
 impl Network {
+    pub(super) fn new(weights: &[Interval]) -> Self {
+        Self::try_new(weights).expect("ordinary intervals have nonnegative squares and positive epsilon")
+    }
+
+    fn forward(&self, row: Row) -> Trace<Interval> {
+        self.try_forward(row).expect("internal normalizations have positive epsilon")
+    }
+
     /// Limit as all nonzero raw groups are scaled together to infinity.
     /// Internal activations keep their original normalization.
     pub(super) fn boundary(weights: &[Interval]) -> Outcome<Self> {
@@ -200,7 +210,7 @@ impl Network {
                 return Err("cannot certify a direction for every group".into());
             }
         }
-        Ok(Self::from_groups(weights, Interval::ZERO))
+        Self::from_groups(weights, Interval::ZERO)
     }
 
     pub(super) fn rival_gap(&self, row: Row, rival: usize) -> Interval {

@@ -1,6 +1,6 @@
 //! Bound changes of the full real gradient on the line from a starting
 //! point to its unit GD update. All comparisons use integer endpoints.
-use super::network::line_gradient;
+use super::network::{line_gradient, taylor_gradient};
 use super::{Interval, Network, SCALE, Task, endpoints, selected_seeds, squared_norm, start};
 use crate::comparison::checkpoint_epoch;
 use crate::data::Row;
@@ -22,7 +22,12 @@ fn maximum(previous: Option<Interval>, next: Interval) -> Interval {
     }
 }
 
-fn enclose(weights: &[Interval], rows: &[Row], subdivisions: i128) -> Outcome<Curvature> {
+fn enclose(weights: &[Interval], rows: &[Row], subdivisions: i128, order: usize) -> Outcome<Curvature> {
+    let derivative = match order {
+        1 => line_gradient,
+        3 => taylor_gradient,
+        _ => return Err("choose order=1 or order=3".into()),
+    };
     if !(1..=1_000_000).contains(&subdivisions) {
         return Err("choose between 1 and 1000000 subdivisions".into());
     }
@@ -40,7 +45,7 @@ fn enclose(weights: &[Interval], rows: &[Row], subdivisions: i128) -> Outcome<Cu
         // one. The derivative is therefore H g / (2 * subdivisions).
         let center: Vec<_> =
             weights.iter().zip(&direction).map(|(&weight, &change)| weight - change.times(2 * index + 1)).collect();
-        let (_, slopes) = line_gradient(&center, &direction, rows)?;
+        let (_, slopes) = derivative(&center, &direction, rows)?;
         let mut product_square = Interval::ZERO;
         let mut quadratic = Interval::ZERO;
         for (slope, &component) in slopes.iter().zip(&gradient) {
@@ -65,6 +70,7 @@ fn enclose(weights: &[Interval], rows: &[Row], subdivisions: i128) -> Outcome<Cu
 pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> Outcome {
     let epochs = list::<String>(arguments, "epochs", "terminal");
     let subdivisions = list::<i128>(arguments, "subdivisions", "1")[0];
+    let order = list::<usize>(arguments, "order", "1")[0];
     let radius = list::<i128>(arguments, "radius_units", "0")[0];
     if !(0..=SCALE).contains(&radius) || epochs.is_empty() {
         return Err("expected a radius in [0,1] and at least one starting epoch".into());
@@ -72,7 +78,7 @@ pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> O
     println!(concat!(
         "seed,epoch,subdivisions,radius_units,scale,gradient_squared_lower,gradient_squared_upper,",
         "maximum_product_squared_lower,maximum_product_squared_upper,maximum_quadratic_lower,maximum_quadratic_upper,",
-        "weighted_quadratic_lower,weighted_quadratic_upper,lipschitz_at_most_one,half_descent,strict_descent"
+        "weighted_quadratic_lower,weighted_quadratic_upper,lipschitz_at_most_one,half_descent,strict_descent,order"
     ));
     for seed in selected_seeds(arguments, directory)? {
         let folder = directory.join(format!("seed-{seed}"));
@@ -80,10 +86,10 @@ pub(in crate::smoothness) fn report(directory: &Path, arguments: &[String]) -> O
         for selected in &epochs {
             let epoch = checkpoint_epoch(&folder, seed, selected)?;
             let weights = start(&folder, seed, epoch, radius)?;
-            let bounds = enclose(&weights, &training, subdivisions)?;
+            let bounds = enclose(&weights, &training, subdivisions, order)?;
             let lower = bounds.gradient_square.lower();
             println!(
-                "{seed},{epoch},{subdivisions},{radius},{SCALE},{},{},{},{},{},{},{}",
+                "{seed},{epoch},{subdivisions},{radius},{SCALE},{},{},{},{},{},{},{},{order}",
                 endpoints(bounds.gradient_square),
                 endpoints(bounds.maximum_product_square),
                 endpoints(bounds.maximum_quadratic),
@@ -110,15 +116,16 @@ mod tests {
         let end: Vec<_> = weights.iter().zip(&start.gradient).map(|(&weight, &change)| weight - change).collect();
         let finish = Network::new(&end).training(&rows);
         let recovered = (finish.loss - start.loss + squared_norm(&start.gradient)).times(2);
-        for subdivisions in [1, 2, 5] {
-            let result = enclose(&weights, &rows, subdivisions).unwrap();
+        for (subdivisions, order) in [(1, 1), (2, 1), (5, 1), (1, 3), (3, 3)] {
+            let result = enclose(&weights, &rows, subdivisions, order).unwrap();
             let weighted = result.weighted_quadratic;
             assert!(weighted.lower() <= recovered.upper() && recovered.lower() <= weighted.upper());
             assert!(weighted.upper() <= result.maximum_quadratic.upper() + subdivisions * subdivisions);
             assert!(weighted.upper() < result.gradient_square.lower());
         }
-        assert!(enclose(&weights, &rows, 0).is_err());
-        assert!(enclose(&weights, &rows, 1_000_001).is_err());
-        assert!(enclose(&vec![Interval::ZERO; weights.len()], &rows, 1).is_err());
+        assert!(enclose(&weights, &rows, 0, 1).is_err());
+        assert!(enclose(&weights, &rows, 1_000_001, 1).is_err());
+        assert!(enclose(&weights, &rows, 1, 2).is_err());
+        assert!(enclose(&vec![Interval::ZERO; weights.len()], &rows, 1, 3).is_err());
     }
 }

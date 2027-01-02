@@ -694,6 +694,54 @@ target/release/capri-nano smoothness action=enclosure directory="$missed" seeds=
 target/release/capri-nano smoothness action=enclosure directory="$continued" seeds=421,41 epochs=terminal
 ```
 
+For a tighter bound, carry the [third derivative of the gradient
+along the line](segment_curvature.md#why-keep-the-next-two-derivatives)
+as an interval. The table gives outward-rounded bounds for the least
+Lipschitz constant between points on each step. The two earlier
+checkpoints immediately precede the first solution. Seed 729157413
+is another continued run with its first hit at epoch 16,244.
+
+| Seed | Starting epoch | Parts | Lower bound | Upper bound |
+| ---: | ---: | ---: | ---: | ---: |
+| 421 | 1,204 | 4 | 0.00233971 | 0.00236361 |
+| 41 | 19,239 | 1 | 0.000084363 | 0.000084447 |
+| 421 | 100,000 | 1 | 0.000013695 | 0.000013716 |
+| 41 | 100,000 | 1 | 0.000013295 | 0.000013299 |
+| 729157413 | 100,000 | 1 | 0.000012584 | 0.000012594 |
+| 839559434 | 100,000 | 1 | 0.000011421 | 0.000011429 |
+
+The missed run has the **smallest** constant among the four steps
+starting at 100,000. Local smoothness at that point says little about
+which sums are correct. All six calculations agree with the two-loss
+identity for the weighted curvature. The two release builds return
+identical integer endpoints.
+
+```sh
+first=runs/addition-unit-rate-first-solution-100000
+continued=runs/addition-unit-rate-gradient-100000
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
+    seeds=421 epochs=1204 subdivisions=4 > "$first/taylor-hit-refined$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
+    seeds=41 epochs=19239 > "$first/taylor-before-41$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
+    seeds=839559434 > "$first/taylor-terminal-missed$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$continued" \
+    seeds=421,41 > "$continued/taylor-terminal-solved$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$continued" \
+    seeds=729157413 > "$continued/taylor-after-729157413$suffix.csv"
+done
+for file in "$first/taylor-hit-refined" "$first/taylor-before-41" "$first/taylor-terminal-missed" \
+  "$continued/taylor-terminal-solved" "$continued/taylor-after-729157413"
+do
+  cmp "$file.csv" "$file-checked.csv" || exit 1
+done
+target/release/capri-nano smoothness action=enclosure directory="$continued" seeds=729157413 epochs=terminal
+```
+
 #### Do the logits solve addition in the additive Fourier basis?
 
 With rate 1 and seed 421, the energy fraction explained by a common

@@ -76,12 +76,14 @@ impl Enclosed for Line {
         Self { center: self.center.square(), slope: (self.range() * self.slope).times(2) }
     }
 
-    fn inverse_root(self) -> Self {
+    fn inverse_root(self) -> Outcome<Self> {
         let range = self.range();
-        assert!(range.lower() > 0, "unresolved normalization on a segment, increase subdivisions");
+        if range.lower() <= 0 {
+            return Err("unresolved normalization on a segment, increase subdivisions".into());
+        }
         let inverse = range.inverse_root();
         let slope = -(self.slope * inverse * inverse.square()).divide(2);
-        Self { center: self.center.inverse_root(), slope }
+        Ok(Self { center: self.center.inverse_root(), slope })
     }
 
     fn activation(self) -> (Self, Self) {
@@ -102,7 +104,7 @@ impl Enclosed for Line {
     }
 }
 
-fn probabilities(scores: &[Interval; P]) -> Outcome<[Interval; P]> {
+pub(super) fn probabilities(scores: &[Interval; P]) -> Outcome<[Interval; P]> {
     let peak = Interval::point(scores.iter().map(|value| value.upper()).max().unwrap());
     let mass = scores.map(|score| (peak - score).decay());
     let total = mass.iter().fold(Interval::ZERO, |sum, &value| sum + value);
@@ -146,18 +148,22 @@ pub(in crate::smoothness::enclosure) fn line_gradient(
     assert_eq!(center.len(), direction.len());
     assert!(!rows.is_empty());
     let input: Vec<_> = center.iter().zip(direction).map(|(&center, &slope)| Line { center, slope }).collect();
-    let network = Network::new(&input);
-    let mut gradient = vec![[Line::ZERO; WIDTH]; GROUPS];
+    Ok(differentiate(&input, rows, errors)?.into_iter().map(|value| (value.center, value.slope)).unzip())
+}
+
+pub(super) fn differentiate<Value: Enclosed>(
+    input: &[Value],
+    rows: &[Row],
+    softmax_errors: impl Fn(&[Value; P], usize) -> Outcome<[Value; P]>,
+) -> Outcome<Vec<Value>> {
+    let network = Network::try_new(input)?;
+    let mut gradient = vec![[Value::ZERO; WIDTH]; GROUPS];
     for &row in rows {
-        let trace = network.forward(row);
-        let changes = errors(&trace.logits, row[2] as usize)?;
+        let trace = network.try_forward(row)?;
+        let changes = softmax_errors(&trace.logits, row[2] as usize)?;
         network.backward(row, &trace, changes, &mut gradient);
     }
-    Ok(network
-        .finish_gradient(gradient, rows.len() as i128)
-        .into_iter()
-        .map(|value| (value.center, value.slope))
-        .unzip())
+    Ok(network.finish_gradient(gradient, rows.len() as i128))
 }
 
 #[cfg(test)]
@@ -179,7 +185,8 @@ mod tests {
         assert!(output.slope.upper() >= Interval::ONE.divide(2).upper());
         assert!(derivative.slope.lower() <= Interval::ONE.divide(2).lower());
         assert!(derivative.slope.upper() >= Interval::ONE.divide(2).upper());
-        let tiny = Line { center: Interval::ONE, slope: Interval::point(2) }.inverse_root();
+        assert!(Line { center: Interval::ONE, slope: Interval::ONE }.inverse_root().is_err());
+        let tiny = Line { center: Interval::ONE, slope: Interval::point(2) }.inverse_root().unwrap();
         covers(tiny.center, Interval::ONE);
         covers(tiny.slope, Interval::point(-1));
     }
