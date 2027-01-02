@@ -29,6 +29,8 @@ pub struct Scratch {
     pub inv_h: Vec<f64>,
     pub z: Vec<f64>,
     pub r: Vec<f64>,
+    /// The one probability per row that the label subtraction overwrites.
+    pub answer_probabilities: [f64; BATCH],
     u: Vec<f64>,
     t: Vec<f64>,
     tr: Vec<f64>,
@@ -85,6 +87,7 @@ impl Model {
             inv_h: z(b),
             z: z(b * Q),
             r: z(b * Q),
+            answer_probabilities: [0.0; BATCH],
             u: z(b * d),
             t: z(b * d),
             tr: z(d * d),
@@ -145,16 +148,23 @@ impl Model {
         let mut loss = 0.0;
         for (k, row) in rows.iter().enumerate() {
             let (z, r) = (&s.z[k * Q..][..Q], &mut s.r[k * Q..][..Q]);
-            let peak = z[..P].iter().fold(f64::MIN, |a, &b| a.max(b));
-            exp(r, z, peak);
-            r[P..].fill(0.0);
-            let sum: f64 = r.iter().sum();
-            let inv = 1.0 / sum;
-            r.iter_mut().for_each(|v| *v *= inv);
+            let (peak, sum) = Self::probabilities(z, r);
+            s.answer_probabilities[k] = r[row[2] as usize];
             r[row[2] as usize] -= 1.0;
             loss += sum.ln() + peak - z[row[2] as usize];
         }
         loss
+    }
+
+    /// Stable softmax over the real classes. Padding contributes zero mass.
+    pub fn probabilities(scores: &[f64], output: &mut [f64]) -> (f64, f64) {
+        let peak = scores[..P].iter().copied().fold(f64::MIN, f64::max);
+        exp(output, scores, peak);
+        output[P..].fill(0.0);
+        let sum: f64 = output.iter().sum();
+        let inverse = 1.0 / sum;
+        output.iter_mut().for_each(|probability| *probability *= inverse);
+        (peak, sum)
     }
 
     /// Pull back the uniform-minus-label cotangent for each training row.

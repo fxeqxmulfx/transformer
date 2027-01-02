@@ -132,6 +132,49 @@ records and N wrong answers at epochs 0 through N − 1. A missed deadline
 gives 100,000 gradients and 100,001 wrong answers. The default budget of
 `compare` stays at 20,000 for older experiments.
 
+#### Do training and inference give identical distributions?
+
+[KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares
+the supervised trainer and inference at the same weights. For Nano v2,
+inference receives the operands with the answer removed and each row
+shifted one batch position. The check compares all 97 binary64 logits
+and all 97 softmax probabilities, bit for bit. Training saves the correct
+class probability before subtracting one for backpropagation, since
+adding one back can lose bits. The other probabilities remain intact.
+
+The standalone command runs the gradient and inference paths on the whole
+table without an optimizer step. With no checkpoint it uses the original
+initialization. It defaults to addition, width 32, depth four and a tied
+classifier. Raw checkpoints hold weights only, so specify the matching
+task, shape and classifier for any other experiment.
+
+```sh
+runner=target/release/capri-nano
+"$runner" kl0 task=addition seed=421
+"$runner" kl0 runs/addition-first-solution-100000/seed-421/addition-v2-sgd-full-421-6200.bin task=addition seed=421
+directory=runs/addition-first-solution-100000/verified/seed-421
+mkdir -p "$directory"
+"$runner" compare --kl0 version=v2 task=addition width=32 depth=4 classifier=tied seed=421 \
+  schedule=constant learning_rate=0.1 weight_decay=0 batch=full stop=solution \
+  budget=100000 optimizer=sgd history=true directory="$directory" \
+  > "$directory/scores.csv" 2> "$directory/training.log"
+```
+
+With `compare --kl0` (equivalently `kl0=true`), every training row
+is checked before each optimizer step. A single different bit or a
+nonfinite value stops the run before any change to the weights or
+optimizer moments. The full gradient keeps its original fixed order of
+nine 512-row chunks and the final 96. The held-out labels remain outside
+the optimizer. Training and inference use the same kernels, so KL0
+checks agreement. A separate scalar implementation checks the logits
+independently.
+
+Seed 421 passed KL0 on 4,704 × 6,200 = **29,164,800 training rows**
+through its first solution. Both raw checkpoints, the scores and the
+gradient and failure histories matched the unchecked run byte for byte.
+The standalone audit passed on all 9,409 pairs at initialization and at
+the first-solution checkpoints of seeds 421 and 8.
+
 #### Which seeds should stress the two claims?
 
 The first claim concerns a perfect table before the deadline. The second

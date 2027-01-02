@@ -172,8 +172,20 @@ impl Run {
     pub(crate) fn step_with_gradient(
         &mut self,
         gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
-        mut trial: Option<&mut [f64]>,
+        trial: Option<&mut [f64]>,
     ) -> f64 {
+        self.try_step_with_gradient(
+            |model, weights, rows, scratch, output| Ok(gradient(model, weights, rows, scratch, output)),
+            trial,
+        )
+        .expect("the supplied gradient is infallible")
+    }
+
+    pub(crate) fn try_step_with_gradient(
+        &mut self,
+        gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> Result<f64, String>,
+        mut trial: Option<&mut [f64]>,
+    ) -> Result<f64, String> {
         self.g.fill(0.0);
         let batch = self.sampler.next();
         let mut rows = Vec::with_capacity(BATCH);
@@ -182,28 +194,28 @@ impl Run {
             trial.fill(0.0);
             self.model.gradient(&self.w, &rows, &mut self.s, trial);
         }
-        let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g);
+        let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g)?;
         self.rows = rows;
-        self.apply_gradient(loss, self.rows.len(), trial)
+        Ok(self.apply_gradient(loss, self.rows.len(), trial))
     }
 
     /// Sum the unaveraged gradients at fixed weights, including the short final chunk.
     pub(crate) fn step_full_batch(
         &mut self,
         partial: &mut [f64],
-        mut gradient: impl FnMut(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
-    ) -> f64 {
+        mut gradient: impl FnMut(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> Result<f64, String>,
+    ) -> Result<f64, String> {
         assert_eq!(partial.len(), self.g.len());
         self.g.fill(0.0);
         let mut loss = 0.0;
         for rows in self.train.chunks(BATCH) {
             partial.fill(0.0);
-            loss += gradient(&self.model, &self.w, rows, &mut self.s, partial);
+            loss += gradient(&self.model, &self.w, rows, &mut self.s, partial)?;
             for (total, contribution) in self.g.iter_mut().zip(partial.iter()) {
                 *total += contribution;
             }
         }
-        self.apply_gradient(loss, self.train.len(), None)
+        Ok(self.apply_gradient(loss, self.train.len(), None))
     }
 
     fn apply_gradient(&mut self, loss: f64, count: usize, mut trial: Option<&mut [f64]>) -> f64 {
@@ -325,8 +337,9 @@ mod tests {
                 for (index, gradient) in coordinates.into_iter().zip(gradients) {
                     output[index] = rows.len() as f64 * gradient;
                 }
-                0.0
-            });
+                Ok(0.0)
+            })
+            .unwrap();
             let step = run.t as i32;
             for (slot, index) in coordinates.into_iter().enumerate() {
                 let gradient = gradients[slot];

@@ -9,25 +9,45 @@ use std::fs;
 use std::path::Path;
 
 mod history;
+mod zero_mismatch;
 use history::{History, first_failure};
+use zero_mismatch::Verification;
+pub use zero_mismatch::audit;
+
+#[derive(Clone, Copy, Default)]
+struct Tracking {
+    stop_at_solution: bool,
+    history: bool,
+    zero_mismatch: bool,
+}
 
 struct Evaluation {
     version_two: Option<VersionTwo>,
     partial_gradient: Option<Vec<f64>>,
+    verification: Option<Verification>,
     scratch: Scratch,
 }
 
 impl Evaluation {
-    fn step(&mut self, run: &mut Run) -> f64 {
+    fn step(&mut self, run: &mut Run) -> Result<f64, String> {
         let version = &mut self.version_two;
-        let gradient =
-            |model: &Model, weights: &[f64], rows: &[Row], scratch: &mut Scratch, output: &mut [f64]| match version {
+        let verification = &mut self.verification;
+        if let Some(check) = verification {
+            check.prepare(&run.w, run.model.d);
+        }
+        let gradient = |model: &Model, weights: &[f64], rows: &[Row], scratch: &mut Scratch, output: &mut [f64]| {
+            let loss = match version {
                 None => model.gradient(weights, rows, scratch, output),
                 Some(normalized) => normalized.gradient(model, weights, rows, scratch, output),
             };
+            if let Some(check) = verification {
+                check.verify(model, rows, scratch)?;
+            }
+            Ok(loss)
+        };
         match &mut self.partial_gradient {
             Some(partial) => run.step_full_batch(partial, gradient),
-            None => run.step_with_gradient(gradient, None),
+            None => run.try_step_with_gradient(gradient, None),
         }
     }
 
@@ -57,8 +77,7 @@ fn trajectory(
     task: Task,
     architecture: Architecture,
     full_batch: bool,
-    stop_at_solution: bool,
-    history: bool,
+    tracking: Tracking,
 ) -> Outcome {
     let mut run = Run::for_task(configuration, task, architecture);
     let name = match architecture {
@@ -69,6 +88,7 @@ fn trajectory(
     let mut evaluation = Evaluation {
         version_two: (architecture != Architecture::Original).then(|| VersionTwo::new(&run.model, run.w.len())),
         partial_gradient: full_batch.then(|| vec![0.0; run.w.len()]),
+        verification: tracking.zero_mismatch.then(|| Verification::new(&run)),
         scratch: run.model.scratch(),
     };
     let rows = [run.train.as_slice(), run.heldout.as_slice()].concat();
@@ -85,7 +105,7 @@ fn trajectory(
     let mut first_full = None;
     let mut peak_gradient = 0.0;
     let mut peak_update = 0;
-    let mut history = history.then(|| History::new(directory, name, configuration.seed)).transpose()?;
+    let mut history = tracking.history.then(|| History::new(directory, name, configuration.seed)).transpose()?;
     for update in 0..=configuration.budget {
         if update > 0 {
             let sizes = history.as_ref().map(|_| {
@@ -94,7 +114,7 @@ fn trajectory(
                     .map(|group| group.iter().map(|weight| weight * weight).sum::<f64>().sqrt())
                     .fold((f64::INFINITY, 0.0_f64), |(smallest, largest), size| (smallest.min(size), largest.max(size)))
             });
-            let loss = evaluation.step(&mut run);
+            let loss = evaluation.step(&mut run).map_err(|error| format!("update {update}: {error}"))?;
             if !loss.is_finite() {
                 return Err(format!("{name} nonfinite training loss on update {update}").into());
             }
@@ -187,12 +207,15 @@ fn trajectory(
                 bytes,
             )?;
         }
-        if stop_at_solution && full_hit {
+        if tracking.stop_at_solution && full_hit {
             break;
         }
     }
     if let Some(writer) = history {
         writer.finish()?;
+    }
+    if let Some(check) = evaluation.verification {
+        eprintln!("KL0 passed on {} training rows before {} updates", check.checked_rows, run.t);
     }
     eprintln!("{name} seed {} first held {first_held:?}, first full {first_full:?}", configuration.seed);
     eprintln!("{name} peak gradient infinity norm {peak_gradient:.12} on update {peak_update}");
@@ -233,6 +256,20 @@ fn configuration(arguments: &[String]) -> Result<Cfg, String> {
     Ok(settings)
 }
 
+fn task_and_classifier(arguments: &[String], default_task: &str) -> Result<(Task, Architecture), String> {
+    let task = match list::<String>(arguments, "task", default_task)[0].as_str() {
+        "division" => Task::Division,
+        "addition" => Task::Addition,
+        _ => return Err("choose task=addition or task=division".into()),
+    };
+    let classifier = match list::<String>(arguments, "classifier", "tied")[0].as_str() {
+        "tied" => Architecture::Tied,
+        "separate" => Architecture::Separate,
+        _ => return Err("choose classifier=tied or classifier=separate".into()),
+    };
+    Ok((task, classifier))
+}
+
 pub fn run(arguments: &[String]) -> Outcome {
     let configuration = configuration(arguments)?;
     let full_batch = match list::<String>(arguments, "batch", "minibatch")[0].as_str() {
@@ -246,18 +283,13 @@ pub fn run(arguments: &[String]) -> Outcome {
         _ => return Err("choose stop=budget or stop=solution".into()),
     };
     let history = list::<bool>(arguments, "history", "false")[0];
-    let task = match list::<String>(arguments, "task", "division")[0].as_str() {
-        "division" => Task::Division,
-        "addition" => Task::Addition,
-        _ => return Err("choose task=addition or task=division".into()),
-    };
-    let classifier = match list::<String>(arguments, "classifier", "tied")[0].as_str() {
-        "tied" => Architecture::Tied,
-        "separate" => Architecture::Separate,
-        _ => return Err("choose classifier=tied or classifier=separate".into()),
-    };
-    let versions: &[Architecture] = match list::<String>(arguments, "version", "both")[0].as_str() {
+    let zero_mismatch = arguments.iter().any(|argument| argument == "--kl0") || list(arguments, "kl0", "false")[0];
+    let tracking = Tracking { stop_at_solution, history, zero_mismatch };
+    let (task, classifier) = task_and_classifier(arguments, "division")?;
+    let default_version = if zero_mismatch { "v2" } else { "both" };
+    let versions: &[Architecture] = match list::<String>(arguments, "version", default_version)[0].as_str() {
         "v2" => &[classifier],
+        "both" if zero_mismatch => return Err("KL0 checks Nano v2, choose version=v2".into()),
         "both" => &[Architecture::Original, classifier],
         _ => return Err("choose version=v2 or version=both".into()),
     };
@@ -272,7 +304,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     fs::create_dir_all(directory)?;
     println!("version,seed,update,training_correct,held_correct,training_margin,held_margin,coherent_fraction");
     for &architecture in versions {
-        trajectory(&configuration, directory, task, architecture, full_batch, stop_at_solution, history)?;
+        trajectory(&configuration, directory, task, architecture, full_batch, tracking)?;
     }
     Ok(())
 }
@@ -289,7 +321,8 @@ mod tests {
         assert!(configuration(&[String::from("budget=0")]).is_err());
         let directory = std::env::temp_dir().join(format!("capri-nano-history-{}", std::process::id()));
         fs::create_dir(&directory)?;
-        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, true, true)?;
+        let mut tracking = Tracking { stop_at_solution: true, history: true, zero_mismatch: true };
+        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, tracking)?;
         let epochs = |suffix| -> std::io::Result<Vec<usize>> {
             let contents = fs::read_to_string(directory.join(format!("v2-421-{suffix}.csv")))?;
             Ok(contents.lines().skip(1).map(|line| line.split(',').next().unwrap().parse().unwrap()).collect())
@@ -298,7 +331,9 @@ mod tests {
         assert_eq!(epochs("gradients")?, [0, 1]);
         let path = directory.join("addition-v2-sgd-full-421-2.bin");
         let recorded = fs::read(&path)?;
-        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, true, false)?;
+        tracking.history = false;
+        tracking.zero_mismatch = false;
+        trajectory(&settings, &directory, Task::Addition, Architecture::Tied, true, tracking)?;
         assert_eq!(fs::read(&path)?, recorded);
         fs::remove_dir_all(directory)?;
         Ok(())
@@ -318,15 +353,16 @@ mod tests {
         let mut evaluation = Evaluation {
             version_two: Some(VersionTwo::new(&run.model, initial.len())),
             partial_gradient: Some(vec![0.0; initial.len()]),
+            verification: None,
             scratch: run.model.scratch(),
         };
-        let loss = evaluation.step(&mut run);
+        let loss = evaluation.step(&mut run).unwrap();
         assert_eq!(run.t, 1);
 
         let arguments = ["optimizer=sgd", "weight_decay=0", "schedule=constant"].map(String::from);
         let mut descent = Run::for_task(&configuration(&arguments).unwrap(), Task::Addition, Architecture::Tied);
         assert_eq!(descent.w, initial);
-        assert_eq!(evaluation.step(&mut descent), loss);
+        assert_eq!(evaluation.step(&mut descent).unwrap(), loss);
         assert_eq!(descent.t, 1);
         assert!(descent.m.is_empty() && descent.v.is_empty());
         assert_eq!(descent.g, run.g);
@@ -356,7 +392,7 @@ mod tests {
 
         // A second update would reveal any carry-over from the first gradient.
         let before = descent.w.clone();
-        evaluation.step(&mut descent);
+        evaluation.step(&mut descent).unwrap();
         for ((weight, previous), change) in descent.w.iter().zip(before).zip(&descent.g) {
             assert_eq!(*weight, previous - 0.1 * change);
         }
