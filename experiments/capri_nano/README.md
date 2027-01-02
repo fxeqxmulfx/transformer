@@ -493,6 +493,59 @@ target/release/capri-nano smoothness action=blocks directory="$directory" seeds=
 cargo test --release --locked smoothness::blocks
 ```
 
+#### Can the energy decrease during several consecutive loss increases?
+
+Yes. For the [three-step energy](paired_chords.md) write `S` for
+the squared gradient norm and define
+
+```text
+E(t) = F(t) + 4 F(t+1) + 4 F(t+2) − 1.5 S(t+1).
+```
+
+The test requires `E(t) − E(t+1) ≥ S(t)/4`. It uses losses and
+norms only. The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/PairedChords.lean)
+explains the two longer chords behind the coefficients. A lower
+bound on their cumulative signed surplus suffices for stationarity.
+
+In the [500-run cohort](#which-of-the-500-runs-missed-the-deadline)
+there are 1,074,628 eligible starts. The last two updates of each
+run have too few successors. Of 108,675 loss increases, 1,094 passed
+the test. Every run also contained failures, 273,612 in total.
+A nonempty suffix passing at every start existed on 495 runs. On
+12 of these runs the suffix included loss increases, 17 altogether.
+Seed 3003371809 passed at every eligible start from 641 onwards,
+including three consecutive increases at 675, 676 and 677.
+
+| Seed continued to 100,000 | First hit | Passing suffix starts at | Comparisons left | Stronger sufficient surplus test starts at |
+| ---: | ---: | ---: | ---: | ---: |
+| 421 | 1,205 | 765 | 99,233 | 766 |
+| 41 | 19,240 | 409 | 99,589 | 412 |
+| 729157413 | 16,244 | 960 | 99,038 | 963 |
+| 839559434 | None | 701 | 99,297 | 702 |
+
+The miss also passed throughout a long suffix. The direct comparison
+uses the recorded binary64 values exactly. The surplus interpretation
+and the infinite theorem require the real GD relation.
+
+How does raw loss do at the same scale? With `9 F(t)` in place of
+`E(t)`, the suffix starts earlier on 405 of the 500 runs, at the same
+epoch on 55 and later on 40, counting an empty suffix as the last
+possible start. From zero through the last available energy, a
+partition into paying blocks exists on 152 runs for `E` and 488 for
+`9 F`. In every case where both exist the latter needs a smaller
+maximum block length. This particular energy accommodates some
+successive rises but gives a poor test of the entire early trajectory.
+
+```sh
+first=runs/addition-unit-rate-first-solution-100000
+continued=runs/addition-unit-rate-gradient-100000
+target/release/capri-nano smoothness action=blocks energy=paired directory="$first" \
+  > "$first/paired-500.csv"
+target/release/capri-nano smoothness action=blocks energy=paired directory="$continued" \
+  seeds=421,41,729157413 > "$continued/paired-tail-3.csv"
+cargo test --release --locked smoothness::blocks::paired
+```
+
 #### Can strict progress alone imply stationarity?
 
 [The sliding-window proof](compact_descent.md) uses the minimum of
@@ -1601,6 +1654,7 @@ export LAKE_ARTIFACT_CACHE=false
 lake build Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 lake build Transformer.Rotate90.CapriNanoVersionTwo.EndpointMoment
 lake build Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+lake build Transformer.Rotate90.CapriNanoVersionTwo.PairedChords
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent

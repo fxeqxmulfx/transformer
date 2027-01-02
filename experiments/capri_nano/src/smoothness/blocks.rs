@@ -2,6 +2,7 @@
 //! The inputs are the rounded binary64 observations, not an enclosure of training.
 mod amount;
 mod history;
+mod paired;
 mod paths;
 pub(super) mod rounding;
 pub(super) mod windows;
@@ -167,6 +168,17 @@ fn report_seed(directory: &Path, seed: u32, power: u8, save: bool) -> Outcome {
 
 pub(super) fn report(directory: &Path, arguments: &[String]) -> Outcome {
     let seeds = crate::comparison::selected_seeds(arguments, directory)?;
+    let energies = list::<String>(arguments, "energy", "loss");
+    match energies[0].as_str() {
+        "loss" => {}
+        "paired" => {
+            if list::<u8>(arguments, "coefficient_power", "2") != [2] {
+                return Err("paired energy uses the fixed coefficient 1/4".into());
+            }
+            return paired::report(directory, &seeds);
+        }
+        _ => return Err("expected energy=loss or energy=paired".into()),
+    }
     let power = list::<u8>(arguments, "coefficient_power", "7")[0];
     let save = list::<bool>(arguments, "save_boundaries", "false")[0];
     println!(
