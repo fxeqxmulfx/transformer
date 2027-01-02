@@ -751,6 +751,58 @@ cmp "$directory/endpoint-checkpoints.csv" "$directory/endpoint-checkpoints-check
 
 #### How much does the gradient turn inside a step?
 
+For seed 650495152 the gradient secant across the entire second
+update is below 1.041. Zoom in on the fraction from $27/8192$ to
+$28/8192$ of the same step. The secant there lies between **65.5930
+and 65.5942**. This forces the gradient Lipschitz constant on the
+whole step above 65.5930, even though the loss drops by more than
+2.91. A global constant on that split exceeds 65.7196 by (3).
+
+Here are lower bounds from [shorter chords](endpoint_bounds.md#where-inside-a-step-should-we-look)
+of the first two real GD steps. We start from eight equal parts and
+bisect the most informative part four times. For seed 650495152 we
+also start with the whole step and bisect fourteen times. The table
+keeps the strongest certified segment bound per step, rounded down.
+
+| Seed | First update | Second update |
+| ---: | ---: | ---: |
+| 39 | 2.2114 | 42.4682 |
+| 421 | 2.3471 | 6.4810 |
+| 571 | 2.0738 | 15.5671 |
+| 650495152 | 6.0101 | 65.5930 |
+| 839559434 | 1.9924 | 5.2428 |
+| 2859140805 | 11.7044 | 29.1746 |
+
+For local steps from seed 421's stored states at epochs 467, 767
+and 1,204, the same eight-part search gives lower bounds of 2.0955,
+0.86631 and 0.0023519 respectively. All 298 chord records matched
+byte for byte in the two builds.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=chords directory="$directory" \
+    epochs=0 steps=2 subdivisions=8 refinements=4 seeds=650495152,39,2859140805 \
+    > "$directory/chords-large$suffix.csv"
+  "$build/release/capri-nano" smoothness action=chords directory="$directory" \
+    epochs=0 steps=2 subdivisions=8 refinements=4 seeds=421,839559434,571 \
+    > "$directory/chords-standard$suffix.csv"
+  "$build/release/capri-nano" smoothness action=chords directory="$directory" \
+    epochs=467,767,1204 steps=1 subdivisions=8 refinements=4 seeds=421 \
+    > "$directory/chords-late$suffix.csv"
+  "$build/release/capri-nano" smoothness action=chords directory="$directory" \
+    epochs=0 steps=2 subdivisions=1 refinements=14 seeds=650495152 \
+    > "$directory/chords-deep$suffix.csv"
+done
+for label in large standard late deep
+do
+  cmp "$directory/chords-$label.csv" "$directory/chords-$label-checked.csv" || exit 1
+done
+```
+
 For each of three stored epoch-100,000 states, start an exact real
 unit GD step. Bound the gradient Lipschitz constant on the **whole
 segment**, including the interior. The [calculation](segment_curvature.md)

@@ -131,3 +131,31 @@ reports enclosures for the **right sides** of these three inequalities.
 An upper endpoint in this report bounds the corresponding expression
 only. Upper bounds on the segment constant itself require a separate
 argument, such as the [continuous check](segment_curvature.md).
+
+## Where inside a step should we look?
+
+Suppose the gradient changes rapidly and then returns close to its
+initial value. The endpoints of the whole step can miss the rapid
+change. Every shorter chord has a Lipschitz constant at most that of
+the whole segment, so a **lower** bound on any one suffices.
+
+For a step with initial gradient $g$, take adjacent grid points
+$i/n$ and $(i+1)/n$ in the original parameterization. Restart the
+formulas at $x-ig/n$ with $d=g/n$. The gradient at this left
+endpoint is generally different from $g$. In particular the term
+in the numerator of $A+D$ is
+
+$$
+2\big(F(x-(i+1)g/n)-F(x-ig/n)+\langle g/n,\nabla F(x-ig/n)\rangle\big).
+$$
+
+The [search](src/smoothness/enclosure/endpoint_bounds/chords.rs)
+compares the certified lower endpoints of (1) and (2) on each
+initial part. It bisects the part with the largest value, evaluates
+one new midpoint, compares the two children and repeats. The
+strongest certificate can occur before the last refinement because
+interval error matters more as the displacement shrinks. We keep
+every row. Each row uses the original step's weights and gradient.
+Only the endpoint at $t=1$ advances the real trajectory. The
+search can miss the steepest part, so no upper bound follows from
+this procedure.

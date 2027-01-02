@@ -5,6 +5,7 @@ use super::{Interval, Network, SCALE, Task, endpoints, selected_seeds, squared_n
 use crate::comparison::checkpoint_epoch;
 use crate::{Outcome, list};
 use std::path::Path;
+pub(in crate::smoothness) mod chords;
 
 fn absolute(value: Interval) -> Interval {
     if value.lower() >= 0 {
