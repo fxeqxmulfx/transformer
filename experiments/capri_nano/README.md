@@ -563,6 +563,13 @@ The held-out answers enter a separate check after the decision. The
 certificate covers this checkpoint. A proof that the exact-real GD
 trajectory reaches such a state for every seed remains open.
 
+Lean proves [the uniform implication](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ProbabilityCompletion.lean)
+from a real factorization with bounded cost, a mask inequality and
+observed partner means. A three-token example in the same file checks
+the hypotheses with every diagonal pair missing. The
+[factor formulation](probability_completion.md#factor-formulation)
+connects this theorem to the separate integer computation.
+
 Use the continuation command under [the loss floor](#when-must-more-than-one-frequency-contribute)
 to produce the checkpoints. The two commands below use ordinary and
 overflow-checked arithmetic for the same test.
@@ -847,6 +854,7 @@ From the repository root, check the statements and their dependencies with
 export LAKE_ARTIFACT_CACHE=false
 lake build Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 lake build Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
+lake build Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileCapacity
 lake build Transformer.Rotate90.CapriNanoVersionTwo.ProfileDescent
 lake build Transformer.Rotate90.CapriNanoVersionTwo.RivalOffsets

@@ -140,6 +140,65 @@ This replaces a worst-case held-out comparison by an assumption on
 one scalar computed without held-out labels. Uniform control of that
 scalar and of the optimization trajectory remains open.
 
+## Factor formulation
+
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/ProbabilityCompletion.lean)
+uses a finite real factorization $C=\sum_\ell x_\ell y_\ell^\top$.
+Define the cost of a pair by $P(x,y)=(\|x\|^2+\|y\|^2)/2$. Take
+
+$$
+N\ge\sum_\ell P(x_\ell,y_\ell),\qquad A=\sum_\ell P(Hx_\ell,Hy_\ell).
+$$
+
+For instance a singular value $s$ and its two unit vectors give factors
+scaled by $\sqrt{s}$, at cost $s$. The bounds in the integer check also
+give this type of factorization directly. Each nonzero complex term
+$xy^*$ can be rescaled by multiplying $x$ by $\sqrt{\|y\|/\|x\|}$ and
+dividing $y$ by the same number. Its cost then equals $\|x\|\|y\|$.
+Take real parts, since the final matrix $C$ is real. The two real outer
+products from the real and imaginary components have the same total
+cost. Drop zero terms. This applies to each row term after multiplication
+by the inverse in step 4 below, with both diagonal contractions and the
+averaging weight included, and to the single-entry errors in step 3.
+
+[Centering a factor](../../src/Transformer/Rotate90/CapriNanoVersionTwo/CompletionFactors.lean)
+subtracts $p\bar x^2$ from its squared norm. The loss of cost on a pair
+is $p(\bar x^2+\bar y^2)/2\ge p\bar x\bar y$. The sum of the right sides is
+$\sum_{ij}C_{ij}/p=p-U$, so $A+p-U\le N$.
+
+Take $M=HDH$. It has zero total and $M_{ij}+\alpha/p\le D_{ij}$.
+Since $M$ annihilates constants on both sides,
+
+$$
+x^\top M y=(Hx)^\top M(Hy)\le\nu\|Hx\|\|Hy\|\le\nu P(Hx,Hy).
+$$
+
+[The mask argument](../../src/Transformer/Rotate90/CapriNanoVersionTwo/CompletionMask.lean)
+uses only this last bilinear bound, zero total and the entrywise lower
+bound with $\alpha\ge0$. Pair the lower bound with $Q\ge0$. This gives
+$E\ge\alpha U-\langle M,C\rangle\ge\alpha U-\nu A$. Substituting
+$U\ge p+A-N$ gives $(\alpha-\nu)A\le\alpha(N-p)+E$.
+
+For partner distributions $u,v$ choose $K$ at least both
+$1+\|u\|^2$ and $1+\|v\|^2$. Each contrast
+$(e_a-u)^\top x=(e_a-u)^\top Hx$ has square at most $K\|Hx\|^2$.
+By $-st\le(s^2+t^2)/2$ the negative product of the two contrasts
+is at most $K P(Hx,Hy)$. Summing proves the
+[entry estimate](../../src/Transformer/Rotate90/CapriNanoVersionTwo/CompletionEntry.lean)
+$Q_{ab}\le L+B+KA$ and hence (1). The theorem `strictFromCompletion`
+applies this to all pairs and compares every rival with the correct mass.
+
+A checked example takes $p=3$, $D=J-I$, $M=-H$, $\alpha=2$,
+$\nu=1$ and $C=xx^\top$ with $x=(0.99,0.98,0.97)$. The six observed
+errors sum to $E=2(0.0298+0.0397+0.0494)=0.2378$. The two partners
+per token give $K=1.5$ and $L,B\le0.06$. The cost is $2.8814$,
+so $A\le2(2.8814-3)+0.2378=0.0006$. The bound on all nine errors
+is $0.12+1.5(0.0006)=0.1209$, including all three missing diagonal pairs.
+
+Lean checks the real factor argument and this example. The construction
+of factors from the character matrices, the integer implementation and
+the GD trajectory are separate from that formal proof.
+
 ## How is the numerical decision checked?
 
 The implementation uses training labels and all input pairs. It passes
