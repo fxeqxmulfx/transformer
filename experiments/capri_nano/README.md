@@ -907,12 +907,16 @@ target/release/capri-nano smoothness action=enclosure directory="$continued" see
 For a tighter bound, carry the [third derivative of the gradient
 along the line](segment_curvature.md#why-keep-the-next-two-derivatives)
 as an interval. The table gives outward-rounded bounds for the least
-Lipschitz constant between points on each step. The two earlier
-checkpoints immediately precede the first solution. Seed 729157413
-is another continued run with its first hit at epoch 16,244.
+Lipschitz constant between points on each step. At epoch 767 on
+seed 421, 32 equal parts bring the upper bound below one. The
+lower bound in this row uses the stronger result from the short
+chord above. Epochs 1,204 and 19,239 immediately precede the
+respective first solutions. Seed 729157413 is another continued
+run with its first hit at epoch 16,244.
 
 | Seed | Starting epoch | Parts | Lower bound | Upper bound |
 | ---: | ---: | ---: | ---: | ---: |
+| 421 | 767 | 32 | 0.86631 | 0.87562 |
 | 421 | 1,204 | 4 | 0.00233971 | 0.00236361 |
 | 41 | 19,239 | 1 | 0.000084363 | 0.000084447 |
 | 421 | 100,000 | 1 | 0.000013695 | 0.000013716 |
@@ -922,7 +926,7 @@ is another continued run with its first hit at epoch 16,244.
 
 The missed run has the **smallest** constant among the four steps
 starting at 100,000. Local smoothness at that point says little about
-which sums are correct. All six calculations agree with the two-loss
+which sums are correct. All seven calculations agree with the two-loss
 identity for the weighted curvature. The two release builds return
 identical integer endpoints.
 
@@ -934,6 +938,8 @@ do
   suffix=
   if [ "$build" = target/checked ]; then suffix=-checked; fi
   "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
+    seeds=421 epochs=767 subdivisions=32 > "$first/taylor-start-descent-refined$suffix.csv"
+  "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
     seeds=421 epochs=1204 subdivisions=4 > "$first/taylor-hit-refined$suffix.csv"
   "$build/release/capri-nano" smoothness action=curvature order=3 directory="$first" \
     seeds=41 epochs=19239 > "$first/taylor-before-41$suffix.csv"
@@ -944,7 +950,8 @@ do
   "$build/release/capri-nano" smoothness action=curvature order=3 directory="$continued" \
     seeds=729157413 > "$continued/taylor-after-729157413$suffix.csv"
 done
-for file in "$first/taylor-hit-refined" "$first/taylor-before-41" "$first/taylor-terminal-missed" \
+for file in "$first/taylor-start-descent-refined" "$first/taylor-hit-refined" \
+  "$first/taylor-before-41" "$first/taylor-terminal-missed" \
   "$continued/taylor-terminal-solved" "$continued/taylor-after-729157413"
 do
   cmp "$file.csv" "$file-checked.csv" || exit 1
