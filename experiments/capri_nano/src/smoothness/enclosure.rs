@@ -17,6 +17,7 @@ mod network;
 pub(super) use network::extended_report;
 #[cfg(test)]
 mod tests;
+pub(super) mod window_reserve;
 
 use super::PARAMETERS;
 use crate::comparison::{read_weights, selected_seeds};

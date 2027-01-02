@@ -1475,6 +1475,47 @@ awk -F, 'NR>1 {size=$4; errors=$5+$6; count[size]++; missed[size]+=(errors>0)
   "$continued/mean-1.csv" | sort -n
 ```
 
+#### How can all longer averages be checked at once?
+
+Take one input and one rival. At each saved state enclose their
+signed margin in integer units of $2^{-96}$. Subtract the proposed
+reserve. Let $S_j$ be the sum of the first $j$ **lower** endpoints,
+starting at zero. For an end index $j$ and minimum length $h$, the
+worst lower bound on a sum is
+
+$$
+S_j-\max_{0\le i\le j-h}S_i.
+$$
+
+The prefix maximum gains only one candidate as $j$ increases.
+A positive minimum over all endpoints, inputs and rivals proves
+the requested reserve for every mean of length at least $h$ in the
+scanned interval. The [integer check](src/smoothness/enclosure/window_reserve.rs)
+also searches length $h-1$ using **upper** endpoints to exhibit a
+failure when possible. A negative upper bound after restoring the
+subtracted reserve certifies that failure. The minimum sum and the
+minimum average need not occur at the same window length.
+
+For a small check take the last wrong state of the seed-1 excursion
+and its successor. Give each raw coordinate at **each** checkpoint an
+independent radius $2^{-52}$. The minimum margin of the two-state
+mean exceeds 0.00076790 for all weights in these boxes. State 1,050
+alone has margin below −0.02635. Both witnesses use (67, 39), correct
+class 9 and rival 7. The bounds apply to real forward passes in the
+specified boxes. They do not assert that exact GD from the original
+random draw stays in those boxes.
+
+```sh
+continued=runs/addition-unit-rate-gradient-100000
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+target/checked/release/capri-nano smoothness action=window-reserve directory="$continued" \
+  seeds=1 start=1050 through=1051 states=2 reserve_units=0 radius_units=17592186044416
+# Use the consecutive seed-1 snapshots for the full test. The proposed reserve is 1/512.
+target/checked/release/capri-nano smoothness action=window-reserve directory="$continued" \
+  seeds=1 start=807 through=1500 states=47 reserve_units=154742504910672534362390528 \
+  radius_units=17592186044416 > "$continued/window-reserve-1.csv" 2> "$continued/window-reserve-1.log"
+```
+
 #### Can the exact architecture solve addition using one frequency pair?
 
 Yes. The [explicit construction](character_construction.md) uses the

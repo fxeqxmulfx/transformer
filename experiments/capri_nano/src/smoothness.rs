@@ -136,6 +136,7 @@ pub fn run(arguments: &[String]) -> Outcome {
         "margin-step" => enclosure::margin_step::report(directory, arguments),
         "rounding" => blocks::rounding::report(directory, arguments),
         "windows" => blocks::windows::report(directory, arguments),
+        "window-reserve" => enclosure::window_reserve::report(directory, arguments),
         "replay" => replay(directory),
         "lyapunov" => lyapunov::report(directory),
         "secants" => secants::report(directory),
