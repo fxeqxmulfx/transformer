@@ -2,6 +2,7 @@
 //! The ranking uses the training split only. A projection changes no weights.
 mod capacity;
 mod characters;
+mod completion;
 #[cfg(test)]
 mod construction;
 mod forecast;
@@ -147,30 +148,27 @@ pub fn report(arguments: &[String]) -> Outcome {
     let seeds = crate::comparison::selected_seeds(arguments, directory)?;
     let requested = list::<String>(arguments, "epochs", "terminal");
     let details = list::<bool>(arguments, "details", "false")[0];
-    let gradients = match list::<String>(arguments, "quantity", "scores")[0].as_str() {
-        "scores" => false,
-        "gradient" => true,
+    let quantities = list::<String>(arguments, "quantity", "scores");
+    let quantity = quantities[0].as_str();
+    match quantity {
+        "scores" => println!(
+            "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
+        ),
+        "gradient" => println!("{}", gradient::HEADER),
+        "completion" => println!("{}", completion::HEADER),
         "forecast" => return forecast::report(directory, &seeds, arguments),
         "capacity" => return capacity::report(&seeds),
-        _ => return Err("choose quantity=scores, quantity=gradient, quantity=forecast or quantity=capacity".into()),
+        _ => return Err("choose quantity=scores, gradient, forecast, capacity or completion".into()),
     };
-    if gradients {
-        println!("{}", gradient::HEADER);
-    } else {
-        println!(
-            "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
-        );
-    }
     for seed in seeds {
         let folder = directory.join(format!("seed-{seed}"));
         for selection in &requested {
             let epoch = scores::epoch(&folder, seed, selection)?;
-            if gradients {
-                gradient::report(&folder, seed, epoch, details)?;
-                continue;
+            match quantity {
+                "gradient" => gradient::report(&folder, seed, epoch, details)?,
+                "completion" => completion::report(&folder, seed, epoch, details)?,
+                _ => spectrum(&folder, seed, epoch, scores::read(&folder, seed, epoch)?, details)?,
             }
-            let scores = scores::read(&folder, seed, epoch)?;
-            spectrum(&folder, seed, epoch, scores, details)?;
         }
     }
     Ok(())

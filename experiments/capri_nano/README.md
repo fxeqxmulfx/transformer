@@ -487,6 +487,46 @@ target/release/capri-nano additive-spectrum directory="$directory" seeds=421 \
   epochs="0,$epochs" quantity=gradient > "$directory/forces-complete-421.csv"
 ```
 
+#### Can we certify the table without checking held-out answers?
+
+Use the network's predictions for every input, with the answer field
+set to zero. Convert them to integer masses summing to 2³⁶ per row.
+Check without labels that any class with more than half the mass has
+the unique highest logit. The [completion bound](probability_completion.md)
+uses the training answers and a nuclear norm bound obtained from the
+unlabeled predictions. Addition makes each character of the correct
+class a product of two unit phases. This lets the proof use a norm
+that is unchanged by aligning the two operands.
+
+| Seed 421 at rate 1 | Nuclear norm upper bound | Uniform wrong mass upper bound | Largest held-out wrong mass checked afterward |
+| --- | ---: | ---: | ---: |
+| First hit at epoch 1,205 | 118.70087 | 34.43773 | 0.5189832 |
+| Epoch 100,000 | 97.22519 | 0.372082 | 0.0056468 |
+
+At the first hit the largest logit suffices, while a majority of the
+probability can still belong to the rivals combined. At epoch 100,000
+the integer upper bound is **25,569,276,550 / 68,719,476,736 < 1/2**.
+It certifies strict classification for the evaluated binary64 logits.
+The held-out answers enter a separate check after the decision. The
+certificate covers this checkpoint. A proof that the exact-real GD
+trajectory reaches such a state for every seed remains open.
+
+Use the continuation command under [the loss floor](#when-must-more-than-one-frequency-contribute)
+to produce the checkpoints. The two commands below use ordinary and
+overflow-checked arithmetic for the same test.
+
+```sh
+directory=runs/addition-unit-rate-gradient-100000
+cargo build --release --locked
+target/release/capri-nano additive-spectrum quantity=completion directory="$directory" \
+  seeds=421 epochs=terminal,first,467,0 details=true > "$directory/verified-completion-421.csv"
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
+target/checked/release/capri-nano additive-spectrum quantity=completion directory="$directory" \
+  seeds=421 epochs=terminal,first,467,0 > "$directory/independent-completion.csv"
+cmp "$directory/verified-completion-421.csv" "$directory/independent-completion.csv"
+cargo test --release --locked additive_spectrum::completion
+```
+
 #### Do training and inference give identical distributions?
 
 [KL0](../capri_milli_v7/README.md#kl0-and-reproducible-training) compares

@@ -247,5 +247,9 @@ above. Both tests passed for the [first 1,048,576 training graphs](README.md#can
 Nano v2 uses gradient descent (GD) on cross-entropy with a tied readout
 and no weight decay. Showing that its trajectory learns the needed phases
 and controls the residuals is a separate problem.
+The [probability completion bound](probability_completion.md) gives a
+quantitative sufficient condition using only training labels and the
+character spectra of predictions across all inputs. No exact low-rank
+assumption on those predictions is required.
 The [descent criteria](convergence.md) describe what must also be
 controlled to establish the gradient limit.
