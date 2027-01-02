@@ -335,6 +335,38 @@ No training run uses them.
 cargo test --release --locked additive_spectrum::construction -- --nocapture
 ```
 
+#### When must more than one frequency contribute?
+
+The [loss bound](cosine_capacity.md) uses the split, the tied readout
+and the four bounded residual writes. It puts an upper bound on the
+sum of the positive cosine coefficients of the mean aligned training
+profile. On seeds 0 through 255 the computed upper bounds range from
+73.8 to 74.4. On seed 421 the bound is 74.1.
+
+| Positive cosine pairs allowed | Conservative training loss floor on split 421 | First recorded loss below it at rate 1 |
+| ---: | ---: | ---: |
+| At most one | 0.922351598 | 714 |
+| At most two | 0.000654593 | 51,319 |
+
+The first strict solution at epoch 1,205 already had three large pairs.
+By epoch 100,000 the loss of 0.00037369 would require at least 0.2969
+positive cosine weight outside any two pairs. The measured sum outside
+32 and 13 was 8.97155, including 8.00127 at frequency 11. These are
+coefficients of the training profile, twice the real Fourier coefficients
+in the per-frequency files. The proof allows arbitrary sine terms.
+The floors are real-arithmetic inequalities and the observed crossings
+use binary64 training records.
+
+```sh
+target/release/capri-nano additive-spectrum quantity=capacity seeds=421
+target/release/capri-nano additive-spectrum quantity=capacity seeds="$(seq -s, 0 255)"
+cargo test --release --locked additive_spectrum::capacity
+```
+
+The checker needs no checkpoint. It evaluates the signed mask moments
+and all 47 frequency ratios with integers. The tests also check all
+1,128 choices of two distinct conjugate pairs before reducing by symmetry.
+
 #### How early can we identify the eventual frequencies?
 
 For each seed choose four pairs by the training profile at initialization,

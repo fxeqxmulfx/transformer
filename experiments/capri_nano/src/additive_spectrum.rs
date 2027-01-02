@@ -1,5 +1,6 @@
 //! Which additive characters explain the tied Nano v2 scores?
 //! The ranking uses the training split only. A projection changes no weights.
+mod capacity;
 mod characters;
 #[cfg(test)]
 mod construction;
@@ -150,7 +151,8 @@ pub fn report(arguments: &[String]) -> Outcome {
         "scores" => false,
         "gradient" => true,
         "forecast" => return forecast::report(directory, &seeds, arguments),
-        _ => return Err("choose quantity=scores, quantity=gradient or quantity=forecast".into()),
+        "capacity" => return capacity::report(&seeds),
+        _ => return Err("choose quantity=scores, quantity=gradient, quantity=forecast or quantity=capacity".into()),
     };
     if gradients {
         println!("{}", gradient::HEADER);

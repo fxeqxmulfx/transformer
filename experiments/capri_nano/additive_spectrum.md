@@ -41,6 +41,11 @@ activation? The [one-pair construction](character_construction.md)
 realizes a perturbed cosine with a uniform margin above 0.029 on all
 inputs, with the original width, depth, residual connections and epsilon.
 
+The [loss bound](cosine_capacity.md) explains why a third pair is
+necessary for sufficiently small cross-entropy even though one pair
+can separate every answer. It uses the training mask to bound the
+possible amplitudes for arbitrary network weights.
+
 The exact target in one-hot coordinates uses a different readout. For
 $d=c-s$, the centered target $\mathbf1_{d=0}-1/97$ equals
 $\sum_{k=1}^{96}\chi_k(d)/97$ by summing a geometric progression.
