@@ -10,6 +10,8 @@ use std::path::Path;
 mod lyapunov;
 mod secants;
 mod spectrum;
+#[cfg(test)]
+mod stationary;
 
 const PARAMETERS: usize = 7200;
 const EPOCHS: usize = 6200;

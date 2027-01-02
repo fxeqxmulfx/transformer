@@ -277,6 +277,18 @@ mkdir -p "$directory"
 target/release/capri-nano initial-groups > "$directory/initial-groups.csv"
 ```
 
+#### What do these bounds prove about training?
+
+[The convergence analysis](convergence.md) separates first solution from
+stationarity. For any seed the raw parameter norm grows at most as
+O(t¹ᐟ⁴). The norm of the average gradient therefore tends to zero.
+The individual gradients could still cancel in this average. We derive
+two sufficient conditions for their norms to tend to zero and show why
+bounded group norms alone cannot give uniform progress in a bounded
+number of steps. The obstruction holds for every split of size 4,704
+and every constant rate at least 0.1. It concerns arbitrary weights
+within those norm bounds. It does not identify a failing seed.
+
 ### Gradient Lipschitz constant on the recorded states
 
 The training loss rose on **619 of 6,200 updates** before gradient descent

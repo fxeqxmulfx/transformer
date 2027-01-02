@@ -1,0 +1,285 @@
+# What would prove convergence of CAPRI Nano v2 for every seed?
+
+For each integer seed from 0 through $2^{32}-1$, use its original shuffled
+split and Box–Muller weights of variance $1/32$. Let $S$ be the first 4,704
+pairs and $F$ their mean cross-entropy. Use the tied, width-32, four-block
+residual model. Write $g_t=\nabla F(\theta_t)$ and
+$\theta_{t+1}=T(\theta_t)=\theta_t-\eta g_t$ with $\eta=0.1$. There is no
+decay, momentum or learning rate schedule.
+
+The proposed joint result has two different quantifiers in time.
+
+1. **First solution.** Some $0\le t\le100000$ gives positive correct-class
+   margin on every one of the $97^2=9409$ ordered pairs at the same time.
+2. **Stationarity.** If we continue applying the same map forever, then
+   $\lim_{t\to\infty}\|g_t\|_2=0$. With 7,200 coordinates this is equivalent
+   to convergence to zero in the infinity norm by
+   $\|g\|_\infty\le\|g\|_2\le\sqrt{7200}\|g\|_\infty$.
+
+The second statement does not require the parameters to converge. The
+first allows subsequent errors. Neither claim follows from testing a
+finite set of successful runs. The arguments below concern real
+arithmetic. The [replays](README.md#checking-the-first-hit) concern the
+binary64 implementation.
+
+## What does normalization control for the whole trajectory?
+
+Write $w$ for one of the 225 raw groups, $a=32\epsilon$ for a table row
+or $a=\epsilon$ for a projection column, with $\epsilon=10^{-5}$. Write
+$r^2=\|w\|^2+a$ and $u=w/r$. The effective vector is $\sqrt{32}\,u$ for a
+table row and $u$ for a column. Absorb the factor $\sqrt{32}$ into the
+loss $B$ as a function of all the $u$'s. The gradient $h=\nabla_u B$
+includes both uses of the tied table. On the product of closed unit
+balls, $B$ extends smoothly because every internal normalization has
+positive epsilon. There is a common finite upper bound $G$ on $\|h\|$
+over these groups, effective vectors and finitely many splits.
+
+For the raw gradient of this group the chain rule gives
+
+$$
+g=\frac{(I-uu^\top)h}{r},\qquad
+\|g\|\le G/r,\qquad
+\langle w,g\rangle=(1-\|u\|^2)\langle u,h\rangle
+=\frac{a}{r^2}\langle u,h\rangle .
+$$
+
+The radial term matters. A step changes the squared radius by
+
+$$
+r_{t+1}^2-r_t^2=\eta^2\|g_t\|^2-2\eta\langle w_t,g_t\rangle .
+$$
+
+In particular, $r_{t+1}^2\le r_t^2+C/r_t^2$ where
+$C=\eta^2G^2+2\eta aG$. Square the positive right side and use
+$r_t^2\ge a$ to obtain
+
+$$
+r_t^4\le r_0^4+t(2C+C^2/a^2).
+$$
+
+This proves $O(t^{1/4})$ growth at most for every seed. The same bound
+applies to the whole parameter vector since there are finitely many
+groups. Summing the update gives a small **vector average**
+$\|\frac1t\sum_{j<t}g_j\|=O(t^{-3/4})$. Alternating vectors can have a
+small average and large individual norms.
+
+### A sufficient condition using signed radial work
+
+For one group, put $A_t=\sum_{j<t}\|g_j\|^2$ and
+$D_t=\sum_{j<t}\langle w_j,g_j\rangle$. Suppose for some finite $b$ and
+$\alpha<\eta/2$ we can prove $D_t\le b+\alpha A_t$ for all $t$. If the
+nondecreasing $A_t$ stays bounded then its increments tend to zero.
+Otherwise
+
+$$
+r_t^2=r_0^2+\eta^2 A_t-2\eta D_t
+\ \ge\ r_0^2-2\eta b+\eta(\eta-2\alpha) A_t\ \longrightarrow\ \infty .
+$$
+
+In this case $\|g_t\|\le G/r_t\to0$ too. Applying the condition to each
+group suffices for stationarity. Conversely, if stationarity fails then
+some group has $\|g_t\|\ge d>0$ infinitely often. Along those times
+$r_t\le G/d$ and $A_t\to\infty$, so the exact radial identity forces
+$D_t/A_t\to\eta/2$ on that subsequence. The initialization bound alone
+gives no control of this ratio.
+
+## What would a variable number of steps buy us?
+
+For any energy $V$ bounded below on the trajectory, assume there is a
+constant $\gamma>0$ such that **at each starting epoch** $t$ one can find
+a finite later epoch $s$ with
+
+$$
+V_t-V_s\ \ge\ \gamma\eta\sum_{j=t}^{s-1}\|g_j\|^2. \tag{1}
+$$
+
+Start at zero and repeatedly take one such later epoch. After $n$ choices
+the endpoint is at least $n$. The intermediate energies cancel when we
+sum the inequalities. All squared norms are nonnegative, so every
+partial sum satisfies
+
+$$
+\gamma\eta\sum_{j=0}^{n-1}\|g_j\|^2\le V_0-\inf_{t\ge0} V_t.
+$$
+
+Hence the squared gradient norms are summable and the gradients tend
+to zero. No common upper bound on $s-t$ is needed for this conclusion.
+A single infinite sequence of adjacent blocks covering all updates is
+also enough. The missing input is a proof of continued progress starting
+from the actual seeds.
+
+For a fixed upper bound $K$ on the waiting time there is even a one-step
+energy. Set $a_t=\gamma\eta\|g_t\|^2$ and define
+
+$$
+W_t=\min_{0\le j<K}\left(V_{t+j}+\sum_{i=t}^{t+j-1}a_i\right).
+$$
+
+Then $a_t+W_{t+1}$ is the same minimum over $1\le j\le K$. The only
+candidate removed was $V_t$. Inequality (1) with $1\le s-t\le K$ supplies
+a remaining or new candidate no greater than $V_t$. Thus
+$W_t-W_{t+1}\ge a_t$. The minimum is bounded below by the lower bound on
+$V$. In either version there is still a separate question about held-out
+margins.
+
+## Can a group norm bound alone prove (1) with a common block limit?
+
+No. There is an obstruction even when every embedding row has norm above
+0.45 and every raw projection column has norm one. This is a statement
+about the scope of a proof. The weights constructed below are outside
+the seeded experiments.
+
+### A stationary family with all logits tied
+
+Fix *any* training subset of 4,704 pairs. Write $R$ for the quarter turn
+on each channel pair and $\mathbf1$ for the all-ones vector in 32
+dimensions. Thus $R^2=-I$ and $R^\top=-R$. Define
+
+$$
+\phi(x)=6\tanh(x/6)\,\sigma(x),\quad
+x=-1/5,\quad p=-\phi(x),\quad D=\sqrt{p^2+\epsilon},\quad r=p/D .
+$$
+
+Give every token the same raw embedding $p(I-R)\mathbf1/\sqrt2$.
+Its norm is $\sqrt{32}\,p$ since $(I-R)^\top(I-R)=2I$.
+After RMS normalization the input of **every** pair is
+$r(I+R)(I-R)\mathbf1/2=r\mathbf1$.
+
+Write $U=\mathbf1\mathbf1^\top/32$ for the orthogonal projector onto
+constant vectors. Put $c^2=1/(1+\epsilon)$. For layers $i=1,2$ take
+the effective matrices
+
+$$
+W_i=\alpha_i U+\beta_i(I-U),\qquad
+\alpha_i=ix/r,\qquad \beta_i=\sqrt{(32c^2-\alpha_i^2)/31}.
+$$
+
+Both have squared column norms $(\alpha_i^2+31\beta_i^2)/32=c^2$.
+Thus taking each raw matrix to be $\sqrt{1+\epsilon}\,W_i$ realizes
+these effective matrices with raw column norms one. The two layer
+inputs are $r\mathbf1$ and $r\mathbf1/2$, respectively. Both projections
+produce $x\mathbf1$. Each activated branch is $-p\mathbf1$ and each
+residual update adds $-r\mathbf1/2$. The state after block two is
+therefore zero. It stays zero for any remaining two matrices.
+
+Every logit vanishes. The per-row logit gradient
+$1/97-\mathbf1_{c=a+b}$ sums to zero over classes $c$, where addition
+is modulo 97. The readout rows are identical, so the gradient sent
+to the hidden state is zero. The readout weight gradient is zero too
+because the final state vanishes. All parameters are stationary and no
+answer has positive margin.
+
+### Why the same family precludes uniform quadratic progress
+
+For a perturbation transverse to $\mathbf1$, the derivatives of the first
+two blocks multiply it by
+
+$$
+d_i=1+\frac{\beta_i\phi'(x)}{2D}.
+$$
+
+Indeed the derivative of RMS normalization on a vector perpendicular to
+the branch is just division by $D$. At zero $\phi'(0)=1/2$ and the RMS
+derivative divides by $\sqrt\epsilon$. The derivative of either later
+block at zero is $I+W/q$ where $q=4\sqrt\epsilon$.
+
+Let $A$ and $B$ project onto the half-difference and half-sum subspaces of
+$\mathbb R^{16}\oplus\mathbb R^{16}$. For instance
+$B(u,v)=((u+v)/2,(u+v)/2)$ and $A=I-B$. Both have diagonal $1/2$.
+Set $b=\sqrt{2c^2-q^2}$ and choose the third matrix and two possible
+endpoints for the fourth as follows.
+
+$$
+W_3=-qA+bB,\quad W_4^{(0)}=bA-qB,\quad
+W_4^{(1)}=-qA+\tau bB,\qquad \tau\in\{-1,1\}.
+$$
+
+Each effective matrix again has column norm $c$. Move continuously from
+one fourth matrix to the other along the circle of coefficients
+$u^2+v^2=2c^2$ in $uA+vB$. The shared input of blocks three and four
+remains zero throughout. At the first endpoint
+$(I+W_4^{(0)}/q)(I+W_3/q)=0$. This kills every earlier first variation,
+and perturbing the last matrices directly gives zero variation at their
+zero inputs.
+
+To see the Hessian, denote the normalized readout rows by $e_c$ and the
+final state by $h$. At the stationary family the first logit variation
+$\langle e_c,\delta h\rangle$ is common to all classes. The softmax
+Hessian kills a common shift. The second variation of the logit is
+$2\langle\delta e_c,\delta h\rangle+\langle e_c,\delta^2h\rangle$,
+since $h=0$. The second term is common too. The entire loss Hessian
+quadratic form thus equals
+
+$$
+\frac{2}{4704}\sum_{(a,b')\in S}\sum_c
+(1/97-\mathbf1_{c=a+b'})\langle\delta e_c,\delta h_{a,b'}\rangle .
+$$
+
+It is identically zero at $W_4^{(0)}$. At $W_4^{(1)}$, choose a token
+$j$ with $0<n_j<97$ occurrences as a left operand. Such a token exists
+because $4704=48\cdot97+48$. Vary only its raw row, by the unit vector
+$v=(e^{\rm basis}_0-e^{\rm basis}_2+e^{\rm basis}_{16}-e^{\rm basis}_{18})/2$
+using zero-based channel numbers. Both $v$ and $Rv$ belong to the range
+of $B$, are perpendicular to $\mathbf1$ and to the common embedding, and
+are perpendicular to one another. The readout variation is $v/D$ in
+row $j$. The hidden input variation is
+$(\mathbf1_{a=j}v+\mathbf1_{b'=j}Rv)/(\sqrt2D)$. Only the left term
+survives the inner product. The Rayleigh quotient becomes
+
+$$
+\frac{\sqrt2\,d_1d_2}{4704D^2}
+(1+b/q)(1+\tau b/q)
+\left(\frac{n_j}{97}-\mathbf1_{(j,0)\in S}\right).
+$$
+
+Use $\tau=1$ for a positive parenthesis at the right and $-1$ otherwise.
+The resulting quotient is positive. Here are explicit conservative
+bounds for its size.
+
+* $1/31<\tanh(1/30)<1/30$ follows from
+  $e^{1/15}>1+1/15$ and $\tanh(t)<t$ for $t>0$.
+  Since $1<e^{1/5}<1/(1-1/5)$, we have $4/9<\sigma(x)<1/2$.
+  Thus $0.08<p<0.1$, $r>0.99$, $D<0.101$ and $D^{-2}>99$.
+* $\phi'(x)=(1-\tanh^2(x/6))\sigma(x)-p(1-\sigma(x))$
+  exceeds $(899/900)(4/9)-0.1(5/9)>0.38$. With
+  $|\alpha_i|<0.41$ and $\beta_i>1$ this gives $d_i>2.8$.
+* $|(1+b/q)(1+\tau b/q)|\ge b^2/q^2-1=
+  2/((1+\epsilon)q^2)-2>12000$. The final absolute parenthesis
+  is at least $1/97$.
+
+Consequently the quotient exceeds
+$1.4\cdot99\cdot2.8^2\cdot12000/(4704\cdot97)>28.57$.
+The largest Hessian eigenvalue varies continuously from zero to at
+least this value. For **any fixed $\eta\ge0.1$**, some member of the
+family has a unit eigenvector $v_*$ of eigenvalue $2/\eta$.
+
+### The gradient reverses to first order
+
+At that member $\theta_*$ the derivative of the update maps $v_*$ to
+$-v_*$. For a starting point $\theta_*+s v_*$, smoothness gives, for
+every fixed $j$,
+
+$$
+T^j(\theta_*+s v_*)=\theta_*+(-1)^j s v_*+O(s^2),\qquad
+g_j=(-1)^j(2/\eta)s v_*+O(s^2).
+$$
+
+Over any fixed positive block length $k$, the ratio
+$\sum_{j<k}\|g_j+g_{j+1}\|^2/\sum_{j<k}\|g_j\|^2$ tends to zero.
+For every fixed coefficient $c'$ the energy
+$V=F-c'\eta\|\nabla F\|^2$ has zero first derivative at $\theta_*$.
+Its quadratic term is unchanged by changing the sign of the direction.
+Thus $V_0-V_k=O(s^3)$ while
+$\eta\sum_{j<k}\|g_j\|^2=(4k/\eta)s^2+O(s^3)$.
+For any fixed $K$ the same conclusion holds uniformly over the finite
+choices $1\le k\le K$. No positive uniform $\gamma$ in (1) can cover
+all weights satisfying the measured norm lower bounds, even allowing the
+block length to vary up to $K$.
+
+The [regression test](src/smoothness/stationary.rs) compares the analytic
+quadratic form with centered differences of the full gradient on split 421
+for the cancelling endpoint and both signs of the other endpoint. Run
+`cargo test --release --locked stationary`. The test evaluates derivatives
+at those points without running a different training rule. A proof for the
+seeded trajectories would have to use properties beyond the raw group
+norms, or allow longer waits or a different progress inequality.
