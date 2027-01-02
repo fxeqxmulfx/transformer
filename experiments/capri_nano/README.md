@@ -1353,6 +1353,15 @@ do
 done
 ```
 
+#### How low must the held-out loss be?
+
+The fixed sufficient cutoff for the mean is $\log(2)/4705$.
+The [exact cutoff from the unlabeled scores](loss_threshold.md) is
+the mean loss with the predicted classes as labels plus the smallest
+top-two lead divided by 4,705. A strict comparison with this second
+cutoff is necessary and sufficient. Both tests apply separately to
+the training rows and to the full table with their own row counts.
+
 #### Can a training loss below 0.0001 force every answer?
 
 No, if only the architecture is specified. Consider seed 41 at
