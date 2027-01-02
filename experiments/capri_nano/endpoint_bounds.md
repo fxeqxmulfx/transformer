@@ -80,6 +80,29 @@ Bounds (1) and (2) are both necessary. Neither dominates in every
 case. For the tent example (1) is larger. If $D=A=0$ but $q$ is
 nonzero and perpendicular to $d$, only (2) detects the change.
 
+The [Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/EndpointMoment.lean)
+checks (2) using first derivatives. For $w(t)=1-2t$ the auxiliary
+function is
+
+$$
+V(t)=-2\langle P(t),h(t)\rangle +4c f(t)
+  +\tfrac12 c\langle q,d\rangle w(t)^2+\tfrac16 c^2 S w(t)^3.
+$$
+
+Since $P'=-2cd$, the derivative of the first term contributes
+$4c\langle d,h\rangle$, which cancels $4cf'$. The other terms give
+
+$$
+V'=2\langle P,v\rangle-2c\langle q,d\rangle w-c^2 S w^2
+  \le \|q\|^2+\|v\|^2 .
+$$
+
+Use any common upper bound $U$ on $\|v\|^2$ and compare $V(1)-V(0)$
+with $\|q\|^2+U$ by the mean value theorem. The difference is
+$2\|q\|^2+2cDS-c^2 S/3$ by substitution. This gives the previous
+inequality with $U=L^2 S$. The example in Lean takes $d=1$,
+$h(t)=1-t^2$ and $f(t)=t^3/3-t$. Thus $D=-1/3$ and $c=-1$.
+
 ## What would a bound on the full parameter space require?
 
 Suppose the gradient is $K$-Lipschitz everywhere. Integrating
