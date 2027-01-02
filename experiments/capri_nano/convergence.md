@@ -86,6 +86,61 @@ $r_t\le G/d$ and $A_t\to\infty$, so the exact radial identity forces
 $D_t/A_t\to\eta/2$ on that subsequence. The initialization bound alone
 gives no control of this ratio.
 
+## Can a large gradient persist without turning?
+
+Take one group, use the chosen unit step, and let
+
+$$
+D_{t,k}=\sum_{j=0}^{k-1}\|g_{t+j+1}-g_{t+j}\|.
+$$
+
+This is the total variation of the gradient over $k$ updates. The
+normalization bound $\|w_t\|\|g_t\|\le G$ above gives a finite test
+that is independent of monotone loss. For any $\delta>0$,
+
+$$
+\|g_t\|\ge D_{t,k}+\delta\quad\Longrightarrow\quad k\delta^2\le2G.
+$$
+
+Indeed, the triangle inequality gives $\|g_{t+j}-g_t\|\le D_{t,k}$
+for every $0\le j\le k$. Both endpoint gradients have norm at least
+$\delta$, so $\|w_t\|,\|w_{t+k}\|\le G/\delta$. On the other hand,
+summing the GD update yields
+
+$$
+\begin{aligned}
+\|w_{t+k}-w_t+kg_t\|
+ &=\left\|\sum_{j=0}^{k-1}(g_t-g_{t+j})\right\|\le kD_{t,k},\\
+k\delta&\le k(\|g_t\|-D_{t,k})\le\|w_{t+k}-w_t\|\le 2G/\delta.
+\end{aligned}
+$$
+
+The factor two is sharp given only these hypotheses. For example,
+take weights $1,0,-1,-2,-2,\ldots$ and gradients $1,1,1,0,0,\ldots$.
+The product bound is one. The first two updates give equality with
+$D_{0,2}=0$ and $\delta=1$.
+
+Consequently, on every original real-arithmetic trajectory,
+
+$$
+g_t\to0\quad\Longleftrightarrow\quad g_{t+1}-g_t\to0.
+$$
+
+The forward implication follows by subtraction. For the reverse,
+fix $\epsilon>0$ and choose an integer $k>8G/\epsilon^2$. For this
+fixed $k$, the $k$ terms of $D_{t,k}$ tend to zero. Eventually
+$D_{t,k}<\epsilon/2$. A gradient of norm at least $\epsilon$ would
+contradict the finite test with $\delta=\epsilon/2$. The
+[Lean proof](../../src/Transformer/Rotate90/CapriNanoVersionTwo/GradientVariation.lean)
+works on each group. Convergence of all 225 groups is equivalent to
+convergence of the full vector, since its squared norm is the sum of
+the squared group norms.
+
+This reduces the remaining stationarity question to whether the
+gradient differences vanish. A uniform finite Lipschitz constant
+alone bounds their size by a multiple of the gradient norm, which
+does not settle the limit.
+
 ## What would a variable number of steps buy us?
 
 For any energy $V$ bounded below on the trajectory, assume there is a
