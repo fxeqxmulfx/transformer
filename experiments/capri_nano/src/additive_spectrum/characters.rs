@@ -18,7 +18,7 @@ impl Coefficient {
 pub(super) struct Wave {
     pub(super) frequency: usize,
     pub(super) cosine: Profile,
-    sine: Profile,
+    pub(super) sine: Profile,
 }
 
 impl Wave {

@@ -72,6 +72,30 @@ impl VersionTwo {
         }
     }
 
+    /// Inspect a completed tied reverse pass without changing its output.
+    /// The scratch buffers retain both the state cotangent at the input
+    /// and the effective classifier gradient before table normalization.
+    pub(crate) fn table_gradients<'trace>(
+        &self,
+        model: &Model,
+        rows: &[Row],
+        scratch: &'trace Scratch,
+        input: &mut [f64],
+        classifier: &mut [f64],
+    ) -> &'trace [f64] {
+        let count = P * model.d;
+        assert_eq!(self.classifier_start, 0);
+        assert_eq!(input.len(), count);
+        assert_eq!(classifier.len(), count);
+        input.fill(0.0);
+        model.input_backward(rows, &scratch.u, input);
+        classifier.copy_from_slice(&scratch.ge[..count]);
+        for partial in [input, classifier] {
+            norm_back(&self.effective[..count], partial, &self.inverse_lengths, model.d);
+        }
+        &scratch.ge[..count]
+    }
+
     /// Reuse the prepared weights for all evaluation batches of one state.
     pub fn forward(&mut self, model: &Model, rows: &[Row], scratch: &mut Scratch) {
         let width = model.d;

@@ -1,5 +1,6 @@
 //! Which additive characters explain the tied Nano v2 scores?
 //! The ranking uses the training split only. A projection changes no weights.
+pub(crate) mod basis;
 mod capacity;
 mod characters;
 mod completion;
@@ -24,7 +25,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 const PAIRS: usize = (P - 1) / 2;
-const WIDTH: usize = 32;
+pub(crate) const WIDTH: usize = 32;
 type Profile = [f64; P];
 
 #[derive(Clone, Copy)]
@@ -159,6 +160,7 @@ pub fn report(arguments: &[String]) -> Outcome {
             "seed,epoch,correct,minimum_margin,coherent_fraction,effective_pairs,pairs_for_ninety_percent,top_four,top_eight,top_sixteen,training_profile_gap,oscillation_bound,parity_bound,keep_four,remove_four,keep_eight,remove_eight,keep_twelve,remove_twelve,keep_sixteen,remove_sixteen,first_perfect_projection"
         ),
         "gradient" => println!("{}", gradient::HEADER),
+        "basis" => println!("{}", basis::HEADER),
         "loss-levels" => println!("{}", levels::HEADER),
         "completion" => println!("{}", completion::HEADER),
         "rectangles" => println!("{}", rectangles::HEADER),
@@ -167,7 +169,7 @@ pub fn report(arguments: &[String]) -> Outcome {
         "rivals" => return rivals::report(directory, &seeds, &requested, arguments),
         _ => {
             return Err(
-                "choose quantity=scores, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
+                "choose quantity=scores, basis, gradient, loss-levels, forecast, capacity, completion, rectangles or rivals"
                     .into(),
             );
         }
@@ -178,6 +180,7 @@ pub fn report(arguments: &[String]) -> Outcome {
             let epoch = scores::epoch(&folder, seed, selection)?;
             match quantity {
                 "gradient" => gradient::report(&folder, seed, epoch, details)?,
+                "basis" => basis::report(&folder, seed, epoch)?,
                 "loss-levels" => levels::report(&folder, seed, epoch)?,
                 "completion" => completion::report(&folder, seed, epoch, details)?,
                 "rectangles" => rectangles::report(&folder, seed, epoch, details)?,

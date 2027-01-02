@@ -8,12 +8,14 @@ use crate::{Outcome, list};
 use std::fs;
 use std::path::Path;
 
+mod formation;
 mod history;
 mod matching;
 mod rates;
 mod snapshots;
 mod solutions;
 mod zero_mismatch;
+pub use formation::basis_growth;
 use history::{History, first_failure};
 pub use matching::match_loss;
 pub use rates::verify_rates;

@@ -1130,6 +1130,72 @@ epoch 600 to 66.23% at 700 and 86.94% at 767. On seed 41 the four
 leading pairs at epoch 100 are 36, 35, 33 and 15. At its first solution
 at 19,240 the same set appears in the order 35, 36, 15 and 33.
 
+#### Which part of GD builds the basis?
+
+Inspect the normalized table before feeding any pairs to the model.
+Take its centered Gram matrix and average along cyclic diagonals.
+At a perfect fit each nonzero Fourier pair is a circle in a separate
+two-dimensional plane. Width 32 then permits at most 16 such pairs.
+The [derivation](basis_growth.md) gives the exact decomposition of
+the error into distortions of the circles and overlap of their planes.
+
+| Rate 1, initial group | Median fraction of Gram energy invariant under shifts | Median table energy in four leading pairs | Median effective pair count |
+| --- | ---: | ---: | ---: |
+| 500 initializations | 25.94% | 11.13% | 46.59 |
+| Same seeds at epoch 467 | 95.46% | 82.91% | 3.96 |
+| 499 first solutions | 98.98% | 96.69% | 3.06 |
+
+Medians here use the lower middle value. The four largest powers
+accounted for at least 90.93% of the centered table energy at these
+499 first hits. The missed seed 839559434 reached 90.26% at the
+deadline. A cutoff of 90.5% suggested by these endpoints fails in
+both directions. Seed 386 first solves at 87.45%, and seed 199 at
+epoch 467 already has 96.29% with seven held-out errors. At rate 0.1
+seeds 521, 571 and 839559434 first solve with 96.41%, 97.43% and
+96.85% respectively.
+
+We can separate the effect of the two uses of the tied table on
+the **actual** GD update. Select frequencies 32, 13 and 11 by their
+energy in the final table of seed 421. Sum their powers in unit-ball
+coordinates. For each update use the same two endpoint radii for
+both terms of the [finite difference](basis_growth.md#2-what-changes-the-power-of-a-pair-in-one-update).
+
+| Epochs at rate 1 | Initial power | Input contribution | Classifier contribution | Final power | Final invariant fraction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0–100 | 0.074808 | +0.005237 | +0.022131 | 0.102176 | 0.199929 |
+| 100–600 | 0.102176 | −0.190781 | +0.343727 | 0.255122 | 0.371708 |
+| 600–800 | 0.255122 | +0.096294 | +0.506259 | 0.857675 | 0.978569 |
+| 800–1,205 | 0.857675 | −0.024308 | +0.091012 | 0.924378 | 0.991014 |
+
+The signs can disagree even within one step. On seed 521 with
+rate 0.1, the last 230 updates end at epoch 2,730. For all 690
+combinations of these updates and the eventual three leading pairs
+(48, 43, 1), the classifier-only derivative favors increasing that
+pair's amplitude. In 227 of the 690 cases the actual power decreases.
+The classifier and input contributions have opposite signs 688 times.
+The selection of the three pairs is retrospective.
+
+```sh
+unit=runs/addition-unit-rate-first-solution-100000
+tenth=runs/addition-tenth-rate-first-solution-100000
+target/release/capri-nano additive-spectrum quantity=basis directory="$unit" \
+  epochs=0,467,terminal > "$unit/weight-basis.csv"
+target/release/capri-nano additive-spectrum quantity=basis \
+  directory=runs/addition-unit-rate-contiguous-100000 seeds=386 epochs=terminal
+target/release/capri-nano additive-spectrum quantity=basis directory="$tenth" \
+  seeds=521,571,839559434 epochs=0,467,terminal
+target/release/capri-nano basis-growth directory="$unit" learning_rate=1 seeds=421 \
+  epochs=100,600,800,1205 > "$unit/growth-intervals-421.csv"
+target/release/capri-nano basis-growth directory="$tenth" learning_rate=0.1 \
+  seeds=521 epochs=2500,terminal > "$tenth/growth-intervals-521.csv"
+awk -F, '$5==32||$5==13||$5==11 {initial[$3]+=$7; input[$3]+=$9;
+  classifier[$3]+=$10; final[$3]+=$8; fraction[$3]=$16}
+  END{for (start in initial) print start,initial[start],input[start],classifier[start],final[start],fraction[start]}' \
+  "$unit/growth-intervals-421.csv" | sort -n
+awk -F, '$3==2500&&($5==48||$5==43||$5==1) {declines+=$12; negative+=$13; opposing+=$14}
+  END{print declines,negative,opposing}' "$tenth/growth-intervals-521.csv"
+```
+
 #### Can the exact architecture solve addition using one frequency pair?
 
 Yes. The [explicit construction](character_construction.md) uses the
