@@ -1786,14 +1786,19 @@ target/release/capri-nano split-coverage from=0 to=4294967295 count=64 \
 The [rectangle bound](split_robustness.md) gives a sufficient test for
 connectivity and a perfect matching after **any** 15 edge deletions.
 In addition to the degree bound, it needs the off-diagonal squared
-Gram norm of the sign mask to be at most 1,210,000. An isolated token
-is possible after 16 deletions. GD always trains on the original split.
+Gram norm of the sign mask to be at most 1,210,000. The complete scan
+gave **1,028,368** at most. Together with the degree scan, this gives
+unique recovery of each additive character by minimum nuclear norm after
+any 15 erasures for every seeded split. An isolated token is possible
+after 16 deletions, so the uniform erasure count is sharp. GD always
+trains on the original split.
 
 | Seed range | Largest off-diagonal squared norm | Seed attaining it | CPU comparisons |
 | --- | ---: | ---: | --- |
 | 0 to 8,191 | 972,224 | 1,423 | Every seed |
 | 4,294,959,104 to 4,294,967,295 | 981,072 | 4,294,960,410 | Every seed |
 | 0 to 1,048,575 | 1,005,712 | 1,033,136 | Validation set, launch boundaries and extrema |
+| 0 to 4,294,967,295 | 1,028,368 | 204,110,947 | Validation set, launch boundaries and 64 extrema |
 
 ```sh
 directory=runs/addition-first-solution-100000/coverage

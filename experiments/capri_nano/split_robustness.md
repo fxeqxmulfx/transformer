@@ -10,6 +10,11 @@ at once. Write $p=97$ and regard the observations as edges from left
 tokens to right tokens. Suppose that every vertex has degree at least
 16. The [degree scan](README.md#does-any-seeded-split-omit-a-token-in-a-given-role)
 checks this over all 32-bit seeds. We need one more number from the mask.
+The [full scan](README.md#what-if-15-training-pairs-were-erased) computed
+it for each of the $2^{32}$ splits. Its maximum was 1,028,368 at seed
+204,110,947. The sum across all seeds was 3,879,502,784,317,424.
+No shuffle needed a CPU fallback. This exhaustive computation and
+the degree scan supply the numerical hypotheses of the proof below.
 
 ## How can a large rectangle be nearly empty?
 
