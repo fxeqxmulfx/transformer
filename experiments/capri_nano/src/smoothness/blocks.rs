@@ -3,6 +3,7 @@
 mod amount;
 mod history;
 mod paths;
+pub(super) mod rounding;
 pub(super) mod windows;
 
 use crate::{Outcome, list};

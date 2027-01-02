@@ -127,6 +127,7 @@ pub fn run(arguments: &[String]) -> Outcome {
         "blocks" => blocks::report(directory, arguments),
         "enclosure" => enclosure::report(directory, arguments),
         "gaps" => enclosure::gaps::report(directory, arguments),
+        "rounding" => blocks::rounding::report(directory, arguments),
         "windows" => blocks::windows::report(directory, arguments),
         "replay" => replay(directory),
         "lyapunov" => lyapunov::report(directory),

@@ -452,6 +452,30 @@ For seed 41, one exact-real GD step at the saved epoch-19,239 weights
 also fixes the last error. Its worst held margin increases from below
 −0.0000974 to above 0.0000599.
 
+What happens when we improve only the arithmetic of the first update?
+The [first-step diagnostic](real_steps.md#how-sensitive-is-the-path-to-rounding-the-first-step)
+uses the same seed, split, full mean gradient and unit step. After the
+first update it continues both calculations with the binary64 kernels.
+The second column bounds the actual reference error at epoch one by
+integer intervals. The last two distances compare two numerical paths.
+
+| Seed | First update error in maximum norm | Largest separation through 1,000 | Epoch | Separation at 1,000 |
+| ---: | ---: | ---: | ---: | ---: |
+| 839559434 | [4.0295, 4.0299] × 10⁻¹⁶ | 1.5050 × 10⁻¹⁰ | 703 | 5.5630 × 10⁻¹¹ |
+| 421 | [9.8795, 9.8797] × 10⁻¹⁶ | 2.0980 × 10⁻⁴ | 757 | 5.2558 × 10⁻⁵ |
+| 41 | [6.1427, 6.1429] × 10⁻¹⁶ | 2.4428 × 10⁻⁹ | 352 | 4.1772 × 10⁻¹⁰ |
+
+The hard seed has the smallest peak separation of these three. Even
+its first update error is greater than 2⁻⁵², so a sequence of
+independent boxes of that radius misses the real trajectory already
+at epoch one.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+target/release/capri-nano smoothness action=rounding directory="$directory" \
+  seeds=839559434,421,41 through=1000 > "$directory/rounding-three.csv" 2> "$directory/rounding-three.log"
+```
+
 Use the [replay command](#how-much-of-the-additive-signal-reaches-the-gd-step)
 to generate the epoch-1,204 snapshot. Epoch zero requires only the seed.
 The report gives lower and upper integer endpoints with a common

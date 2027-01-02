@@ -34,6 +34,34 @@ only the raw weight normalizations use their limits as the common raw
 scale tends to infinity. See [the sublevel obstruction](compact_descent.md#can-a-bad-fixed-point-have-small-training-loss).
 The regular `enclosure` command always applies the original GD rule.
 
+## How sensitive is the path to rounding the first step?
+
+The [first-step checker](src/smoothness/enclosure/first.rs) compares
+the original weights and the weights after one binary64 step with
+intervals from the real initialization and one full GD update. For
+each coordinate subtract the binary64 value from the enclosure to
+obtain $[l,u]$. Then $\max(0,l,-u)$ and $\max(u,-l)$ bound the absolute
+error from below and above. Taking maxima over the 7,200 coordinates
+gives bounds on the maximum norm of the error.
+
+For a diagnostic, round the midpoint of each first-step interval to
+binary64. The interval endpoints are in units of $2^{-96}$, so this
+requires rounding their integer sum once and scaling by $2^{-97}$.
+To test if this is the closest representable number to the exact
+coordinate, take the two adjacent floating-point neighbors and their
+midpoints with the candidate. Count a success only when the entire
+interval lies strictly between those midpoints. On seed 839559434 this
+certifies 7,192 coordinates. For the other eight the test is inconclusive.
+The maximum error of this rounded vector is below $5.523\cdot10^{-17}$.
+
+The [sensitivity calculation](src/smoothness/blocks/rounding.rs)
+continues the standard and midpoint vectors with identical binary64
+GD. It checks the original loss and gradient norm against the recorded
+history and the original weights against saved checkpoints at 467 and
+the terminal epoch when reached. Later differences are measurements
+of sensitivity to a single rounding change. Further rounding is common
+to the two procedures and its accumulated error is unknown.
+
 ## What is being compared?
 
 Write $g_j=\nabla F(\theta_j)$, where $F$ is mean training cross-entropy.
