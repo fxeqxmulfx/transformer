@@ -1881,6 +1881,15 @@ Its gradient is therefore bounded there. Applying the bounded normalization
 Jacobians gives a finite uniform bound on the raw loss gradient, including
 its infinity norm. The measured peaks below are specific to the runs.
 
+In fact the gradient is [globally Lipschitz](global_smoothness.md)
+in the raw Euclidean parameter space. Lean proves this for any twice
+continuously differentiable objective on the effective parameters.
+The proof represents all translated objectives with one additional
+bounded scalar per group, the reciprocal radius. It gives a finite
+bound with no assumption on the raw weights. Its size matters for
+unit GD. On one split a [short chord](#how-much-does-the-gradient-turn-inside-a-step)
+already forces a Lipschitz constant above 65.593.
+
 We used seed 421 for addition modulo 97, width 32, four residual blocks
 and a tied table. Each update uses the mean gradient over all 4,704
 training pairs, so one update is one epoch. Both optimizers use constant

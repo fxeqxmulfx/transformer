@@ -45,6 +45,12 @@ balls, $B$ extends smoothly because every internal normalization has
 positive epsilon. There is a common finite upper bound $G$ on $\|h\|$
 over these groups, effective vectors and finitely many splits.
 
+The [translation argument](global_smoothness.md) also bounds the
+raw Hessian. It treats the normalized directions and inverse radii
+as compact coordinates and differentiates with respect to a raw
+displacement. Lean proves the resulting global bounds for every
+twice continuously differentiable effective objective.
+
 For the raw gradient of this group the chain rule gives
 
 $$

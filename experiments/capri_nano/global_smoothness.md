@@ -1,0 +1,134 @@
+# How can a gradient be globally Lipschitz on unbounded weights?
+
+Consider one coordinate normalized to $w/\sqrt{a+w^2}$ with $a>0$.
+The output stays between $-1$ and $1$ even when the weight diverges.
+But bounded values alone say little about derivatives. For example
+$\sin(w^2)$ has derivative $2w\cos(w^2)$, which diverges along
+$w=\sqrt{2\pi n}$.
+
+What if we keep enough information to describe an entire neighborhood
+of the current weight? Write $r=\sqrt{a+w^2}$ and keep
+$u=w/r$ and $s=1/r$. For **any** displacement $z$ the new value is
+
+$$
+\frac{w+z}{\sqrt{a+(w+z)^2}}
+=\frac{u+sz}{\sqrt{1+(u+sz)^2-u^2}}.
+$$
+
+The denominator on the right equals one at $z=0$. The parameters
+$u,s$ stay in the rectangle $[-1,1]\times[0,1/\sqrt a]$. Every
+local slope and second derivative can therefore be read off from
+one smooth formula on a compact set.
+
+## 1. Which functions of the displacement do we need?
+
+Let $F$ be an objective on a real Hilbert space. Suppose a compact
+set $K$ in a normed space and a family $H(q,z)$ satisfy
+
+$$
+\forall w\ \exists q\in K\ \forall z,\quad H(q,z)=F(w+z). \tag{1}
+$$
+
+Assume $H$ is jointly twice continuously differentiable at every
+$(q,0)$ with $q\in K$. We need no continuity of the choice of $q$
+in (1). Differentiate only in $z$, keeping $q$ fixed. Translation
+has identity derivative, so the three functions
+
+$$
+H(q,0),\qquad D_zH(q,0),\qquad D_z^2H(q,0)
+$$
+
+give $F(w)$, $DF(w)$ and $D^2F(w)$ respectively. Each is continuous
+on $K$ with values in the corresponding normed space. In particular
+the first two are uniformly bounded, and the second bound implies
+
+$$
+\|F(x)-F(y)\|\le \sup_{q\in K}\|D_zH(q,0)\|\,\|x-y\|. \tag{2}
+$$
+
+Here we used the mean value inequality on the segment between $x$
+and $y$. The same argument works for a normed vector output.
+Apply it again, this time to the derivative-valued function
+$DF$. Its translating family is $(q,z)\mapsto D_zH(q,z)$,
+jointly continuously differentiable at the points under consideration.
+For scalar $F$ the Riesz isometry identifies $DF$ with $\nabla F$
+and preserves distances. Thus
+
+$$
+\|\nabla F(x)-\nabla F(y)\|
+\le \sup_{q\in K}\|D_z^2H(q,0)\|\,\|x-y\|. \tag{3}
+$$
+
+[Lean checks both applications](../../src/Transformer/Rotate90/CapriNanoVersionTwo/CompactTranslates.lean)
+using existence of bounds, without computing the suprema.
+
+## 2. Can a whole vector share the same denominator?
+
+For one raw group $w=(w_i)_i$ with offset $a>0$, put
+
+$$
+r=\sqrt{a+\sum_i w_i^2},\qquad
+u_i=w_i/r,\qquad s=1/r. \tag{4}
+$$
+
+The inequalities $w_i^2\le\sum_j w_j^2\le r^2$ and $a\le r^2$
+give $|u_i|\le1$ and $0<s\le1/\sqrt a$. As in the scalar example,
+form the polynomial and the translated direction
+
+$$
+D=1+\sum_i\big((u_i+sz_i)^2-u_i^2\big),\qquad
+U_i(u,s,z)=\frac{u_i+sz_i}{\sqrt D}. \tag{5}
+$$
+
+For the actual $u,s$ the sum in $D$ is
+$(\sum_i(w_i+z_i)^2-\sum_iw_i^2)/r^2$. Since $r^2-\sum_iw_i^2=a$,
+
+$$
+D=\frac{a+\sum_i(w_i+z_i)^2}{r^2},\qquad
+U_i=\frac{w_i+z_i}{\sqrt{a+\sum_j(w_j+z_j)^2}}. \tag{6}
+$$
+
+For arbitrary points of the enclosing box, even ones that cannot
+arise from (4), $D=1$ at zero displacement. Continuity gives a
+neighborhood with $D>0$, so taking the square root and dividing
+are smooth there. [Lean verifies the box, identity and local
+smoothness](../../src/Transformer/Rotate90/CapriNanoVersionTwo/GroupTranslation.lean).
+
+## 3. What happens when the groups interact?
+
+Let $B$ be any twice continuously differentiable real function of all
+the normalized directions. Use the product $K$ of the closed intervals
+in §2 over the finitely many groups and coordinates. Each group $j$
+has its own positive offset $a_j$. Define
+
+$$
+F(w)=B((u_j(w_j))_j),\qquad
+H((u,s),z)=B((U(u_j,s_j,z_j))_j). \tag{7}
+$$
+
+Equation (6) gives (1) simultaneously in all groups. The argument
+in §1 therefore gives finite $M,G,L$ such that over the **whole**
+Euclidean raw parameter space
+
+$$
+|F(w)|\le M,\qquad \|\nabla F(w)\|_2\le G,\qquad
+\|\nabla F(x)-\nabla F(y)\|_2\le L\|x-y\|_2. \tag{8}
+$$
+
+The [Lean theorem](../../src/Transformer/Rotate90/CapriNanoVersionTwo/NormalizedObjective.lean)
+allows arbitrary interactions inside $B$. For Nano the embedding
+rows use $a_j=32\epsilon$, the projection columns use $a_j=\epsilon$,
+and $\epsilon=10^{-5}$. Multiplication of each normalized table row by
+$\sqrt{32}$ belongs to $B$, since
+$\sqrt{32}w/\sqrt{32\epsilon+\sum_i w_i^2}=
+w/\sqrt{\epsilon+\sum_i w_i^2/32}$.
+
+For every coordinate $k$, $|(\nabla F)_k|^2$ is one term of the sum
+$\|\nabla F\|_2^2$, so the same $G$ bounds the infinity norm.
+These estimates supply the lower bound $F\ge-M$ and
+$\|\nabla F\|_2^2\le G^2$ used in the
+[three-step argument](paired_chords.md#what-would-imply-an-infinite-limit).
+One still has to prove its descent hypothesis. On the split of seed
+650495152 [an interior chord](README.md#how-much-does-the-gradient-turn-inside-a-step)
+alone forces $L>65.593$, well above the threshold of two for the
+usual constant-step descent argument at rate one.

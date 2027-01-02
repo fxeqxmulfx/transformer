@@ -201,6 +201,7 @@ public import Transformer.Rotate90.CapriNanoVersionTwo.CosineForces
 public import Transformer.Rotate90.CapriNanoVersionTwo.EndpointMoment
 public import Transformer.Rotate90.CapriNanoVersionTwo.GradientVariation
 public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedLimit
+public import Transformer.Rotate90.CapriNanoVersionTwo.NormalizedObjective
 public import Transformer.Rotate90.CapriNanoVersionTwo.ObservationCounts
 public import Transformer.Rotate90.CapriNanoVersionTwo.PairedChords
 public import Transformer.Rotate90.CapriNanoVersionTwo.ProbabilityCompletion
