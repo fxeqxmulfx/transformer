@@ -126,6 +126,7 @@ pub fn run(arguments: &[String]) -> Outcome {
     match list::<String>(arguments, "action", "replay")[0].as_str() {
         "blocks" => blocks::report(directory, arguments),
         "curvature" => enclosure::curvature::report(directory, arguments),
+        "endpoint-bounds" => enclosure::endpoint_bounds::report(directory, arguments),
         "enclosure" => enclosure::report(directory, arguments),
         "gaps" => enclosure::gaps::report(directory, arguments),
         "rounding" => blocks::rounding::report(directory, arguments),

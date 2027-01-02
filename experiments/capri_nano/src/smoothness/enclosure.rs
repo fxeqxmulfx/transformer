@@ -2,6 +2,7 @@
 //! and all 7,200 partial derivatives. Later checkpoints start separate boxes.
 pub(super) mod curvature;
 mod elementary;
+pub(super) mod endpoint_bounds;
 mod failures;
 pub(super) use failures::FailureBoxes;
 mod first;

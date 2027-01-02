@@ -645,6 +645,57 @@ target/release/capri-nano smoothness action=enclosure directory="$directory" see
 cargo test --release --locked smoothness::enclosure
 ```
 
+#### Can a small endpoint change hide a steep step?
+
+Yes. For seed 650495152 the endpoint gradient secant on the second
+step is less than 1.041. Every valid gradient Lipschitz constant
+for that segment exceeds 2.352. The loss still decreases by more
+than 2.91. For seed 39 the loss rises on step two with an endpoint
+secant below 1.892.
+
+Use [both gradients and the change in loss](endpoint_bounds.md).
+The first two steps here start at the original real initialization.
+All 7,200 coordinates of the intermediate interval state pass into
+step two. Each lower bound for the segment is the larger of (1)
+and (2) in the note, rounded down. The last column uses (3) and
+applies to a gradient bound on the **entire parameter space**.
+
+| Seed | Update | Endpoint secant interval | Segment lower bound | Global lower bound |
+| ---: | ---: | ---: | ---: | ---: |
+| 39 | 2 | [1.8909, 1.8911] | 2.4682 | 3.0170 |
+| 54 | 2 | [1.4777, 1.4782] | 1.6626 | 1.9817 |
+| 2859140805 | 2 | [1.0515, 1.0516] | 2.3245 | 2.3660 |
+| 421 | 2 | [1.4278, 1.4283] | 1.7929 | 2.1389 |
+| 650495152 | 2 | [1.0400, 1.0401] | 2.3520 | 2.3788 |
+| 839559434 | 2 | [1.5596, 1.5604] | 1.8355 | 2.2155 |
+| 571 | 2 | [1.2920, 1.2926] | 2.0426 | 2.2523 |
+
+The first step of seed 650495152 already requires a segment
+constant above 2.724. On a separate local step from the saved
+epoch-467 weights of seed 421 the secant is below 1.991 and the
+segment constant exceeds 2.0073. These checks exclude descent
+arguments that assume every constant is below two.
+At epoch 1,204, the secant alone raises the lower bound for the
+[first-solution step](#how-much-does-the-gradient-turn-inside-a-step)
+to 0.0023505. All 18 endpoint calculations gave identical integer
+enclosures with and without release overflow checks.
+
+```sh
+directory=runs/addition-unit-rate-first-solution-100000
+for build in target target/checked
+do
+  suffix=
+  if [ "$build" = target/checked ]; then suffix=-checked; fi
+  "$build/release/capri-nano" smoothness action=endpoint-bounds directory="$directory" \
+    seeds=39,54,2859140805,421,650495152,839559434,571 epochs=0 steps=2 \
+    > "$directory/endpoint-prefix$suffix.csv"
+  "$build/release/capri-nano" smoothness action=endpoint-bounds directory="$directory" \
+    seeds=421 epochs=467,767,1204,1205 > "$directory/endpoint-checkpoints$suffix.csv"
+done
+cmp "$directory/endpoint-prefix.csv" "$directory/endpoint-prefix-checked.csv"
+cmp "$directory/endpoint-checkpoints.csv" "$directory/endpoint-checkpoints-checked.csv"
+```
+
 #### How much does the gradient turn inside a step?
 
 For each of three stored epoch-100,000 states, start an exact real
