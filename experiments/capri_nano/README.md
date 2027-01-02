@@ -1251,6 +1251,73 @@ Omit `witness_directory` to predict from a checkpoint without reading
 later errors. An external epoch-100 prefix is checked against the longer
 run before scoring it. The command reports rank zero for an abstention.
 
+#### Which training updates repair a held-out margin?
+
+At rate 2 on seed 839559434 the pair $85+12=0$ modulo 97 was
+the only error from epoch 814 through epoch 848. The winning class
+was 85. A real GD step **from the saved epoch 848 weights** moves the
+margin against 85 from −0.0015507501 to +0.0056851193. Interval
+evaluation resolves every row before and after the step. The other
+9,408 remain correct. The decimals here are rounded. The CSV gives
+integer enclosures in units of $2^{-96}$.
+
+For a fixed rival $c$ and answer $y$, write $m=z_y-z_c$ and
+$v=-\eta\nabla F(w)$ for the full training update. The
+[directional calculation](src/smoothness/enclosure/margin_step.rs)
+evaluates $m(w)$, $Dm(w)[v]$ and $m(w+v)$ separately with interval
+arithmetic. Subtract the first two from the last to bound the complete
+nonlinear remainder. Here the derivative gives +0.0072322315 of a
+gain of +0.0072358694. The remainder is +0.0000036379. For frequency
+pair $k,97-k$, apply the same linear functional to each of the three
+logit vectors $z$,
+
+$$
+\frac{2}{97}\sum_{j=0}^{96}z_j
+\left[\cos\left(\frac{2\pi k(j-y)}{97}\right)
+-\cos\left(\frac{2\pi k(j-c)}{97}\right)\right].
+$$
+
+Summing over $1\le k\le48$ gives the entire margin by Fourier inversion.
+The constant term cancels. The largest two positive contributions to
+the derivative here come from frequencies 1 and 34, +0.00189639 and
++0.00158068. The cosine enclosures use the same integer series bounds
+as the [original initialization](real_steps.md).
+
+At rate 1 the last three errors on this seed all have **positive**
+one-step changes at the deadline. The fixed rival can still lead by
+far more than that change. The profile column averages the margin for
+the same relative rival over the training pairs.
+
+| Input | Answer | Rival | Training profile | Margin at 100,000 | Linear change | Remainder |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 19 + 36 | 55 | 48 | 12.42572 | −1.32075 | +0.0000226398 | +1.27 × 10⁻¹⁰ |
+| 23 + 32 | 55 | 48 | 12.42572 | −0.48320 | +0.0000213952 | +8.44 × 10⁻¹¹ |
+| 33 + 36 | 69 | 24 | 13.83451 | −0.07085 | +0.0000129931 | +2.23 × 10⁻¹⁰ |
+
+For $19+36$ the contributions to the **margin** from frequencies 48
+and 43 are −5.38005 and +4.53070. The first of these contributes
++0.0000163549 to the **derivative**. Earlier the same margin was
++7.30762 at 5,000, −0.68276 at 35,000 and −1.69112 at 70,000.
+Its changes can reverse sign over long intervals. These calculations
+give no guarantee of a future crossing. Each real step begins at the
+specified binary64 state. Rounding errors from preceding updates are
+outside these enclosures.
+
+```sh
+unit=runs/addition-unit-rate-first-solution-100000
+double=runs/addition-double-rate-first-solution-100000
+seed=839559434
+probes=85+12=85,19+36=48,23+32=48,33+36=24
+target/release/capri-nano verify-solutions directory="$double" seeds=$seed \
+  learning_rate=2 replay=true winner_history=true enclose_witnesses=true snapshot_epochs=848
+target/release/capri-nano smoothness action=margin-step directory="$double" \
+  seeds=$seed epochs=848 learning_rate=2 probes=$probes details=true check_table=true
+target/release/capri-nano verify-solutions directory="$unit" seeds=$seed \
+  learning_rate=1 replay=true snapshot_epochs=5000,35000,70000
+target/release/capri-nano smoothness action=margin-step directory="$unit" \
+  seeds=$seed epochs=5000,35000,70000,100000 learning_rate=1 probes=$probes details=true
+```
+
 #### How much of the additive signal reaches the GD step?
 
 Each cosine centered on the answer would improve the loss if we

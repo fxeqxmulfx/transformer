@@ -26,7 +26,11 @@ fn quarter_turn<Value: Scalar>() -> Value {
 // The omitted terms are bounded by 2^36/36! < 2⁻⁹⁶
 // or 2^64/64! < 2⁻¹⁹², respectively.
 fn direction<Value: Scalar>(turn: u64, quarter: Value) -> (Value, Value) {
-    let angle = quarter.times(i128::from(turn % (1 << 22))).divide(1 << 22);
+    rational_direction(turn, 1 << 22, quarter)
+}
+
+fn rational_direction<Value: Scalar>(turn: u64, quarter_units: u64, quarter: Value) -> (Value, Value) {
+    let angle = quarter.times(i128::from(turn % quarter_units)).divide(i128::from(quarter_units));
     let square = angle.square();
     let mut cosine = Value::ONE;
     let mut sine = Value::ONE;
@@ -37,13 +41,19 @@ fn direction<Value: Scalar>(turn: u64, quarter: Value) -> (Value, Value) {
     }
     let cosine = cosine.expand_unit();
     let sine = (angle * sine).expand_unit();
-    match turn >> 22 {
+    match turn / quarter_units {
         0 => (cosine, sine),
         1 => (-sine, cosine),
         2 => (-cosine, -sine),
         3 => (sine, -cosine),
         _ => unreachable!(),
     }
+}
+
+/// Enclose cos(2π index / 97) using the same quarter-turn reduction as the draw.
+pub(super) fn character_cosines() -> [Interval; crate::data::P] {
+    let quarter = quarter_turn::<Interval>();
+    std::array::from_fn(|index| rational_direction(4 * index as u64, crate::data::P as u64, quarter).0)
 }
 
 pub(super) fn weights(seed: u32) -> Vec<Interval> {

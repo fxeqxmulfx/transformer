@@ -10,6 +10,7 @@ pub(super) use first::first_step;
 pub(super) mod gaps;
 mod initial;
 mod interval;
+pub(super) mod margin_step;
 mod network;
 pub(super) use network::extended_report;
 #[cfg(test)]

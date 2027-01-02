@@ -16,6 +16,8 @@ mod extended;
 pub(in crate::smoothness) use extended::report as extended_report;
 mod segment;
 pub(super) use segment::line_gradient;
+mod tangent;
+pub(super) use tangent::TangentModel;
 mod taylor;
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
 pub(super) use taylor::taylor_gradient;
