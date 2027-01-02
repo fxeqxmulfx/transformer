@@ -89,6 +89,21 @@ path. To exclude the real trajectory this way one would need to bound
 its distance from the reference **at every epoch**. None of the box
 tests assumes or proves propagation from one epoch to the next.
 
+For seed 839559434 the exponent reached 18, 19, 20, 21, 22, 23 and
+24 at epochs 0, 22, 439, 464, 496, 1,773 and 18,280 respectively.
+The smallest accepted advantage was
+$3889643848780865142353915/2^{96}$.
+The largest distance upper bound was
+$12328894250996465664/2^{96}$. Compare the latter to the **final**
+radius in integer units. Since
+
+$$
+383\cdot12328894250996465664 < 2^{72}=2^{96}\cdot 2^{-24},
+$$
+
+the diagnostic path stays inside every certified box even after
+shrinking all earlier boxes to that common radius.
+
 ## What is being compared?
 
 Write $g_j=\nabla F(\theta_j)$, where $F$ is mean training cross-entropy.

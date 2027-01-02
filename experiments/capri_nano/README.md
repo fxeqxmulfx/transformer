@@ -695,6 +695,21 @@ chooses a witness from those pairs separately at every epoch. It
 uses outward integer bounds on the rival's lead throughout each box
 and on the distance between the two numerical paths.
 
+The replay passed at **all 100,001 epochs** for seed 839559434.
+Every coordinate can vary independently by **2⁻²⁴** (about
+5.96 × 10⁻⁸) at each state. Even on this larger box at least one
+fixed rival at that epoch beats the correct answer by more than
+0.00004909. The checker used 22 different operand pairs. Its
+smallest certified lead occurred at epoch 1,772. The search first
+selected the final radius at epoch 18,280.
+
+The largest certified upper bound on separation from the diagnostic
+path was 1.55613 × 10⁻¹⁰, rounded up, at epoch 100,000. The common
+radius is more than **383 times** this maximum. Both numerical paths
+therefore miss the deadline. The diagnostic path changes the rounding
+of the first update only. We still lack a propagated enclosure for
+the real trajectory over 100,000 steps.
+
 ```sh
 directory=runs/addition-unit-rate-first-solution-100000
 CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true CARGO_TARGET_DIR=target/checked cargo build --release --locked
